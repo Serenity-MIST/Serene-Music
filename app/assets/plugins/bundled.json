@@ -1,0 +1,34 @@
+{
+  "plugins": [
+    {
+      "id": "serene.deezer",
+      "version": "0.1.1",
+      "dir": "deezer"
+    },
+    {
+      "id": "serene.itunes",
+      "version": "0.1.0",
+      "dir": "itunes"
+    },
+    {
+      "id": "serene.lrclib",
+      "version": "0.1.1",
+      "dir": "lrclib"
+    },
+    {
+      "id": "serene.musicbrainz",
+      "version": "0.1.0",
+      "dir": "musicbrainz"
+    },
+    {
+      "id": "serene.spotify-import",
+      "version": "0.1.0",
+      "dir": "spotify-import"
+    },
+    {
+      "id": "serene.youtube-import",
+      "version": "0.1.0",
+      "dir": "youtube-import"
+    }
+  ]
+}

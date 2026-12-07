@@ -1,0 +1,152 @@
+/// Pure helpers for the player: volume maths, loudness gain, the mpv audio
+/// filter string, the sleep-timer fade and the gapless playlist bookkeeping.
+/// No media_kit and no Rust in here, so all of it is unit-testable.
+library;
+
+import 'dart:math' as math;
+
+/// Loudness every song is nudged towards when normalisation is on.
+const double kTargetLufs = -14.0;
+
+/// Gain limits for normalisation, in dB.
+const double kMinGainDb = -12.0;
+const double kMaxGainDb = 6.0;
+
+/// Linear gain (1.0 = unchanged) that moves a song of [lufs] loudness to
+/// [kTargetLufs], clamped to [kMinGainDb]..[kMaxGainDb]. Returns 1.0 when
+/// normalisation is off or the loudness is unknown.
+double normalisationGain({required double? lufs, required bool enabled}) {
+  if (!enabled || lufs == null || lufs.isNaN || lufs.isInfinite) return 1.0;
+  final db = (kTargetLufs - lufs).clamp(kMinGainDb, kMaxGainDb).toDouble();
+  return math.pow(10, db / 20).toDouble();
+}
+
+/// Final player volume (0..1): user volume x normalisation gain x fades.
+/// Capped at 1.0 because the player's own range tops out there.
+double computeVolume({
+  required double userVolume,
+  double normGain = 1.0,
+  double fadeFactor = 1.0,
+}) {
+  final v = userVolume.clamp(0.0, 1.0) * normGain * fadeFactor.clamp(0.0, 1.0);
+  return v.clamp(0.0, 1.0).toDouble();
+}
+
+/// Sleep-timer fade: 1.0 at the start of the fade window, 0.0 when the time
+/// has run out. [windowMs] is the remaining time at the first fading event.
+double sleepFadeFactor({required int remainingMs, required int windowMs}) {
+  if (windowMs <= 0) return remainingMs <= 0 ? 0.0 : 1.0;
+  return (remainingMs / windowMs).clamp(0.0, 1.0).toDouble();
+}
+
+/// The mpv `af` property value for mono and/or left-right balance.
+/// Empty string = no filter (clears any earlier one).
+/// [balance] is -1.0 (left) .. 1.0 (right).
+String buildAudioFilter({required bool mono, required double balance}) {
+  final b = balance.clamp(-1.0, 1.0).toDouble();
+  final hasBalance = b.abs() >= 0.005;
+  if (!mono && !hasBalance) return '';
+  // Moving the balance right turns the left side down, and the other way.
+  final left = b > 0 ? 1.0 - b : 1.0;
+  final right = b < 0 ? 1.0 + b : 1.0;
+  String ch(String src, double gain) {
+    final g = gain.toStringAsFixed(3);
+    final parts = mono ? ['0.5*c0', '0.5*c1'] : [src];
+    final sum = parts.join('+');
+    return gain == 1.0 ? sum : '$g*($sum)';
+  }
+
+  return 'lavfi=[pan=stereo|c0=${ch('c0', left)}|c1=${ch('c1', right)}]';
+}
+
+/// What to change in the media_kit playlist for a `Preload`.
+class PreloadPlan {
+  const PreloadPlan({required this.removeIndices, required this.add});
+
+  /// Playlist indices to remove (older preloaded entries), highest first.
+  final List<int> removeIndices;
+
+  /// Whether to append the new entry.
+  final bool add;
+}
+
+/// A song that media_kit moved on to by itself (gapless).
+class AutoAdvance {
+  const AutoAdvance({required this.endedTrackId, required this.newTrackId});
+  final String endedTrackId;
+  final String newTrackId;
+}
+
+/// Tracks which song sits at which place in media_kit's playlist, so we know
+/// when it advanced on its own and which `NowPlaying` must not reload.
+class GaplessBook {
+  final List<String> _entries = [];
+  int _index = 0;
+  String? _pendingAdvance;
+
+  String? get currentId => _entries.isEmpty ? null : _entries[_index];
+  String? get preloadedId =>
+      _index + 1 < _entries.length ? _entries[_index + 1] : null;
+  int get length => _entries.length;
+  int get index => _index;
+
+  /// A fresh `Playlist([current])`.
+  void reset(String trackId) {
+    _entries
+      ..clear()
+      ..add(trackId);
+    _index = 0;
+    _pendingAdvance = null;
+  }
+
+  /// Forget everything (stop / queue ended).
+  void clear() {
+    _entries.clear();
+    _index = 0;
+    _pendingAdvance = null;
+  }
+
+  /// Plan for a `Preload` of [trackId]; updates the book as if it was done.
+  /// If that song is already preloaded nothing changes, unless [force]
+  /// (its link changed, so the entry must be replaced).
+  PreloadPlan planPreload(String trackId, {bool force = false}) {
+    if (_entries.isEmpty) {
+      return const PreloadPlan(removeIndices: [], add: false);
+    }
+    if (!force && preloadedId == trackId) {
+      return const PreloadPlan(removeIndices: [], add: false);
+    }
+    final remove = <int>[for (var i = _entries.length - 1; i > _index; i--) i];
+    _entries.removeRange(_index + 1, _entries.length);
+    _entries.add(trackId);
+    return PreloadPlan(removeIndices: remove, add: true);
+  }
+
+  /// media_kit says the playlist index is now [newIndex]. Returns the advance
+  /// if it moved to the preloaded entry, else null.
+  AutoAdvance? onIndexChanged(int newIndex) {
+    if (newIndex == _index || _entries.isEmpty) return null;
+    if (newIndex == _index + 1 && newIndex < _entries.length) {
+      final ended = _entries[_index];
+      _index = newIndex;
+      _pendingAdvance = _entries[_index];
+      return AutoAdvance(endedTrackId: ended, newTrackId: _entries[_index]);
+    }
+    // Unexpected jump: just follow it.
+    _index = newIndex.clamp(0, _entries.length - 1);
+    return null;
+  }
+
+  /// True (once) if a `NowPlaying` for [trackId] is the echo of an automatic
+  /// advance, meaning the song is already playing and must not be reloaded.
+  bool consumeAdvanceEcho(String trackId) {
+    if (_pendingAdvance != null && _pendingAdvance == trackId) {
+      _pendingAdvance = null;
+      return true;
+    }
+    return false;
+  }
+
+  /// A fresh load made the old echo stale.
+  void dropPendingEcho() => _pendingAdvance = null;
+}

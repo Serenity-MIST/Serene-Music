@@ -1,0 +1,11 @@
+# flutter_rust_bridge v2 codegen config. Re-run after the api crate changes:
+#   cd app && flutter_rust_bridge_codegen generate
+# Rust side: every pub item in core/crates/api (crate) is exposed.
+# Rust output: core/crates/api/src/frb_generated.rs (lib.rs must have `mod frb_generated;`).
+# The native library is built by scripts/build-android-core.ps1 (cargo-ndk), not cargokit.
+rust_input: "crate"
+rust_root: ../core/crates/api/
+dart_output: lib/core/bridge/generated
+web: false
+dart_entrypoint_class_name: RustLib
+auto_upgrade_dependency: false

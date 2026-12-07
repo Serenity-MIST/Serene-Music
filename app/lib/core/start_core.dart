@@ -1,0 +1,56 @@
+/// Starts the Rust core (`initCore`) with this device's folders and locale.
+/// Call after `initRustCore()` and before the player or any other api call.
+library;
+
+import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:path_provider/path_provider.dart';
+
+import 'bridge/bridge.dart';
+
+Future<void> startSereneCore() async {
+  if (isCoreStarted()) return;
+  final support = await getApplicationSupportDirectory();
+  final cache = await getTemporaryDirectory();
+  // App-specific external music folder when there is one (no permission
+  // needed); otherwise inside the app's own data.
+  final external = await getExternalStorageDirectory();
+  final downloads = Directory(
+    '${(external ?? support).path}${Platform.pathSeparator}downloads',
+  );
+  await downloads.create(recursive: true);
+  final locale = PlatformDispatcher.instance.locale;
+  await initCore(
+    config: CoreConfig(
+      dataDir: support.path,
+      downloadDir: downloads.path,
+      cacheDir: cache.path,
+      platform: DevicePlatform.android,
+      deviceName: 'Phone',
+      country: locale.countryCode ?? 'GB',
+      locale: locale.toLanguageTag(),
+    ),
+  );
+  await _builtInSync();
+}
+
+/// The Supabase project is built into the app (scripts/build-app.ps1 passes
+/// it from .env with --dart-define-from-file), so people only ever see
+/// "Sign in". Saved silently on first start; a no-op afterwards.
+const _syncUrl = String.fromEnvironment('SERENE_SUPABASE_URL');
+const _syncAnonKey = String.fromEnvironment('SERENE_SUPABASE_ANON_KEY');
+
+/// true when this build has the Supabase project built in.
+bool get hasBuiltInSync => _syncUrl.isNotEmpty && _syncAnonKey.isNotEmpty;
+
+Future<void> _builtInSync() async {
+  if (!hasBuiltInSync) return;
+  try {
+    await ensureSyncConfig(url: _syncUrl, anonKey: _syncAnonKey);
+  } catch (e) {
+    // Sync stays off; the rest of the app works without it.
+    // ignore: avoid_print
+    print('Serene: built-in sync config failed: $e');
+  }
+}
