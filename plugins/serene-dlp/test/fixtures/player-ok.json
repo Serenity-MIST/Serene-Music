@@ -1,0 +1,73 @@
+{
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "J7p4bzqLvCw",
+  "title": "Blinding Lights",
+  "lengthSeconds": "202",
+  "author": "The Weeknd - Topic"
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "adaptiveFormats": [
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 50265,
+    "averageBitrate": 48863,
+    "contentLength": "1231206",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "201573",
+    "url": "https://rr1---sn-fake.googlevideo.com/videoplayback?expire=1796695490&id=o-fake&itag=139&source=youtube&c=VISIONOS"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130916,
+    "averageBitrate": 129548,
+    "contentLength": "3264188",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "201573",
+    "url": "https://rr1---sn-fake.googlevideo.com/videoplayback?expire=1796695490&id=o-fake&itag=140&source=youtube&c=VISIONOS"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 53962,
+    "averageBitrate": 50842,
+    "contentLength": "1281106",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "201581",
+    "url": "https://rr1---sn-fake.googlevideo.com/videoplayback?expire=1796695490&id=o-fake&itag=249&source=youtube&c=VISIONOS"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 73621,
+    "averageBitrate": 67307,
+    "contentLength": "1695997",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "201581",
+    "url": "https://rr1---sn-fake.googlevideo.com/videoplayback?expire=1796695490&id=o-fake&itag=250&source=youtube&c=VISIONOS"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 143824,
+    "averageBitrate": 132852,
+    "contentLength": "3347570",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "201581",
+    "url": "https://rr1---sn-fake.googlevideo.com/videoplayback?expire=1796695490&id=o-fake&itag=251&source=youtube&c=VISIONOS"
+   },
+   {
+    "itag": 137,
+    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+    "bitrate": 4000000,
+    "url": "https://rr1---sn-fake.googlevideo.com/videoplayback?expire=1796695490&itag=137"
+   }
+  ],
+  "hlsManifestUrl": "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1796695490/id/fake/file/index.m3u8"
+ }
+}

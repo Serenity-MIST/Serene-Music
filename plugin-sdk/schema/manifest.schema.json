@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://serene.music/schema/plugin-manifest/v1.json",
+  "title": "Serene plugin manifest",
+  "description": "manifest.json at the root of every Serene plugin. The core reads it before loading plugin.js and enforces what it declares (domains, rate limit, settings).",
+  "type": "object",
+  "required": ["sdk", "id", "name", "version", "kinds", "provides", "domains", "rateLimit"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "sdk": {
+      "description": "Plugin SDK major version this plugin is written against.",
+      "const": 1
+    },
+    "id": {
+      "description": "Globally unique, stable id. Lowercase, dot-separated, e.g. 'serene.musicbrainz' or 'yourname.mysource'. Never change it after release: stream picks, provider priority and settings are keyed on it.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*(?:\\.[a-z0-9]+(?:[-_][a-z0-9]+)*)+$",
+      "maxLength": 100
+    },
+    "name": { "description": "Display name.", "type": "string", "minLength": 1, "maxLength": 60 },
+    "version": {
+      "description": "Semantic version. The core updates a plugin when the repo lists a higher version.",
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "description": { "type": "string", "maxLength": 300 },
+    "author": { "type": "string", "maxLength": 100 },
+    "homepage": { "type": "string", "pattern": "^https://" },
+    "icon": { "description": "Path inside the plugin folder or https URL to a square PNG/SVG.", "type": "string" },
+    "entry": { "description": "JavaScript entry module. Default 'plugin.js'.", "type": "string", "default": "plugin.js", "pattern": "^[A-Za-z0-9_./-]+\\.js$" },
+    "minCoreVersion": { "type": "string", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$" },
+    "kinds": {
+      "description": "Any non-empty combination. source = returns streams; metadata = song info only; importer = reads playlists from other apps.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["source", "metadata", "importer"] }
+    },
+    "provides": {
+      "description": "The functions plugin.js exports. A source must provide search and resolveStream; an importer must provide importPlaylist.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["search", "getTrack", "getAlbum", "getArtist", "getPlaylist", "related", "resolveStream", "getLyrics", "newReleases", "importPlaylist"]
+      }
+    },
+    "fields": {
+      "description": "Metadata fields this provider can supply. Used for the per-field provider priority in settings.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["title", "artists", "album", "artwork", "releaseDate", "duration", "isrc", "upc", "mbid", "credits", "genres", "label", "trackNumber", "explicit", "similarArtists", "lyrics", "bpm"]
+      }
+    },
+    "importUrlPatterns": {
+      "description": "Regular expressions (JavaScript syntax) for playlist URLs this importer handles. Required for importers.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "domains": {
+      "description": "Hosts host.fetch may reach. Exact host ('api.deezer.com') or one wildcard label at the start ('*.dzcdn.net', which does not match the bare domain). HTTPS only. Redirects to other hosts are refused. Empty for offline-only plugins.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+      }
+    },
+    "oauth": {
+      "description": "Optional sign-in through the service's official OAuth flow (authorization code + PKCE, system browser, loopback redirect). The core runs the whole flow and stores the tokens encrypted; the plugin never sees passwords and only gets an access token from host.auth. Used only for things that need the user's account, such as private playlists.",
+      "type": "object",
+      "required": ["provider", "authorizeUrl", "tokenUrl", "scopes", "clientIdSetting"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "description": "Display name on the sign-in button, e.g. 'Google'.", "type": "string", "minLength": 1 },
+        "authorizeUrl": { "type": "string", "pattern": "^https://" },
+        "tokenUrl": { "type": "string", "pattern": "^https://" },
+        "revokeUrl": { "type": "string", "pattern": "^https://" },
+        "scopes": { "description": "Ask for the narrowest, read-only scopes.", "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "clientIdSetting": { "description": "Key of the setting that holds the user's own OAuth client ID (from their own developer project).", "type": "string" },
+        "clientSecretSetting": { "description": "Key of the setting holding the client secret, for providers that require one even for desktop apps.", "type": "string" }
+      }
+    },
+    "rateLimit": {
+      "description": "Required. Most requests the core lets through per time window, shared by every call of this plugin. Set it at or below the service's published limit.",
+      "type": "object",
+      "required": ["requests", "perSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "requests": { "type": "integer", "minimum": 1 },
+        "perSeconds": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "timeoutMs": {
+      "description": "Time limit per function call. The core clamps it to 3000..60000 and defaults to 15000.",
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 60000
+    },
+    "settings": {
+      "description": "Settings shown on the plugin's page. Values reach the plugin as host.settings. 'secret' values are encrypted with the user's passphrase before sync.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/setting" }
+    }
+  },
+  "$defs": {
+    "setting": {
+      "type": "object",
+      "required": ["key", "type", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$" },
+        "type": { "enum": ["string", "secret", "boolean", "number", "select"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 300 },
+        "required": { "type": "boolean", "default": false },
+        "default": { "type": ["string", "number", "boolean"] },
+        "options": {
+          "description": "For type 'select'.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["value", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "type": ["string", "number"] },
+              "label": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

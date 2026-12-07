@@ -1,0 +1,3 @@
+# Plugin files are hashed into repo.json; keep LF everywhere so hashes match.
+plugins/** text eol=lf
+examples/** text eol=lf
