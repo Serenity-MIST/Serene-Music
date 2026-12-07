@@ -305,10 +305,21 @@ mod tests {
     #[test]
     fn video_frames_lose_to_cover_art() {
         let art = vec![
-            Artwork { url: "https://i.ytimg.com/vi/abc/maxresdefault.jpg".into(), width: Some(1280), height: Some(720) },
-            Artwork { url: "https://cdn-images.dzcdn.net/c.jpg".into(), width: Some(250), height: Some(250) },
+            Artwork {
+                url: "https://i.ytimg.com/vi/abc/maxresdefault.jpg".into(),
+                width: Some(1280),
+                height: Some(720),
+            },
+            Artwork {
+                url: "https://cdn-images.dzcdn.net/c.jpg".into(),
+                width: Some(250),
+                height: Some(250),
+            },
         ];
-        assert_eq!(best_artwork(&art), Some("https://cdn-images.dzcdn.net/c.jpg".into()));
+        assert_eq!(
+            best_artwork(&art),
+            Some("https://cdn-images.dzcdn.net/c.jpg".into())
+        );
         assert!(is_video_thumbnail("https://i.ytimg.com/vi/abc/hq.jpg"));
         assert!(!is_video_thumbnail("https://yt3.googleusercontent.com/x"));
     }

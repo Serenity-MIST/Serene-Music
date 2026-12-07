@@ -676,14 +676,38 @@ async fn secrets_set_up_and_unlock() {
 async fn ensure_sync_config_only_sets_when_empty() {
     let _l = LOCK.lock().await;
     fresh();
-    assert!(!sync_api::ensure_sync_config("".into(), "key".into()).await.unwrap());
-    assert!(!sync_api::ensure_sync_config("https://a.supabase.co".into(), "  ".into()).await.unwrap());
+    assert!(
+        !sync_api::ensure_sync_config("".into(), "key".into())
+            .await
+            .unwrap()
+    );
+    assert!(
+        !sync_api::ensure_sync_config("https://a.supabase.co".into(), "  ".into())
+            .await
+            .unwrap()
+    );
     assert!(sync_api::sync_config().await.unwrap().is_none());
-    assert!(!sync_api::ensure_sync_config("not a url".into(), "key".into()).await.unwrap());
-    assert!(sync_api::ensure_sync_config("https://a.supabase.co".into(), "key1".into()).await.unwrap());
+    assert!(
+        !sync_api::ensure_sync_config("not a url".into(), "key".into())
+            .await
+            .unwrap()
+    );
+    assert!(
+        sync_api::ensure_sync_config("https://a.supabase.co".into(), "key1".into())
+            .await
+            .unwrap()
+    );
     // same again, or a different one: kept as it is
-    assert!(!sync_api::ensure_sync_config("https://a.supabase.co".into(), "key1".into()).await.unwrap());
-    assert!(!sync_api::ensure_sync_config("https://b.supabase.co".into(), "key2".into()).await.unwrap());
+    assert!(
+        !sync_api::ensure_sync_config("https://a.supabase.co".into(), "key1".into())
+            .await
+            .unwrap()
+    );
+    assert!(
+        !sync_api::ensure_sync_config("https://b.supabase.co".into(), "key2".into())
+            .await
+            .unwrap()
+    );
     let cfg = sync_api::sync_config().await.unwrap().unwrap();
     assert_eq!(cfg.url, "https://a.supabase.co");
     assert_eq!(cfg.anon_key, "key1");
@@ -693,13 +717,28 @@ async fn ensure_sync_config_only_sets_when_empty() {
 async fn email_sign_in_needs_the_real_engine_and_a_real_address() {
     let _l = LOCK.lock().await;
     fresh();
-    let e = sync_api::send_password_reset("nope".into()).await.unwrap_err();
+    let e = sync_api::send_password_reset("nope".into())
+        .await
+        .unwrap_err();
     assert!(e.to_string().contains("email"), "{e}");
     // the fakes have no GoTrue: a plain "not set up" answer
-    let e = sync_api::send_sign_in_link("a@b.c".into()).await.unwrap_err();
-    assert_eq!(friendly_api::friendly_error(e.to_string()), "Sign in to sync your library.");
-    assert!(sync_api::verify_sign_in_code("a@b.c".into(), "123456".into()).await.is_err());
-    assert!(sync_api::complete_sign_in_link("serene://auth#x".into()).await.is_err());
+    let e = sync_api::send_sign_in_link("a@b.c".into())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        friendly_api::friendly_error(e.to_string()),
+        "Sign in to sync your library."
+    );
+    assert!(
+        sync_api::verify_sign_in_code("a@b.c".into(), "123456".into())
+            .await
+            .is_err()
+    );
+    assert!(
+        sync_api::complete_sign_in_link("serene://auth#x".into())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -712,20 +751,32 @@ async fn playlist_cover_and_move_to_folder() {
     )
     .await
     .unwrap();
-    assert_eq!(p.cover_url.as_deref(), Some("/storage/emulated/0/Pictures/cover.jpg"));
+    assert_eq!(
+        p.cover_url.as_deref(),
+        Some("/storage/emulated/0/Pictures/cover.jpg")
+    );
     let p = library_api::set_playlist_cover(data::PLAYLIST_SUNDAY.into(), None)
         .await
         .unwrap();
     assert_eq!(p.cover_url, None);
-    library_api::move_playlist_to_folder(data::PLAYLIST_SUNDAY.into(), Some(data::FOLDER_MOODS.into()))
+    library_api::move_playlist_to_folder(
+        data::PLAYLIST_SUNDAY.into(),
+        Some(data::FOLDER_MOODS.into()),
+    )
+    .await
+    .unwrap();
+    let p = library_api::get_playlist(data::PLAYLIST_SUNDAY.into())
         .await
+        .unwrap()
         .unwrap();
-    let p = library_api::get_playlist(data::PLAYLIST_SUNDAY.into()).await.unwrap().unwrap();
     assert_eq!(p.folder_id.as_deref(), Some(data::FOLDER_MOODS));
     library_api::move_playlist_to_folder(data::PLAYLIST_SUNDAY.into(), None)
         .await
         .unwrap();
-    let p = library_api::get_playlist(data::PLAYLIST_SUNDAY.into()).await.unwrap().unwrap();
+    let p = library_api::get_playlist(data::PLAYLIST_SUNDAY.into())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(p.folder_id, None);
 }
 
@@ -733,20 +784,34 @@ async fn playlist_cover_and_move_to_folder() {
 async fn credits_and_other_versions_work_on_the_fakes() {
     let _l = LOCK.lock().await;
     fresh();
-    let credits = versions_api::track_credits(data::TRACK_01.into()).await.unwrap();
+    let credits = versions_api::track_credits(data::TRACK_01.into())
+        .await
+        .unwrap();
     assert!(!credits.is_empty());
     assert!(versions_api::track_credits("missing".into()).await.is_err());
-    let versions = versions_api::other_versions(data::TRACK_01.into(), 10).await.unwrap();
+    let versions = versions_api::other_versions(data::TRACK_01.into(), 10)
+        .await
+        .unwrap();
     assert!(versions.iter().all(|v| v.track.id != data::TRACK_01));
     assert!(versions.len() <= 10);
-    assert!(versions_api::other_versions("missing".into(), 0).await.is_err());
+    assert!(
+        versions_api::other_versions("missing".into(), 0)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
 async fn metadata_fields_are_listed_for_songs_albums_and_artists() {
-    assert!(catalog_api::editable_metadata_fields(EntityType::Track).contains(&"title".to_string()));
-    assert!(catalog_api::editable_metadata_fields(EntityType::Album).contains(&"title".to_string()));
-    assert!(catalog_api::editable_metadata_fields(EntityType::Artist).contains(&"name".to_string()));
+    assert!(
+        catalog_api::editable_metadata_fields(EntityType::Track).contains(&"title".to_string())
+    );
+    assert!(
+        catalog_api::editable_metadata_fields(EntityType::Album).contains(&"title".to_string())
+    );
+    assert!(
+        catalog_api::editable_metadata_fields(EntityType::Artist).contains(&"name".to_string())
+    );
     assert!(catalog_api::editable_metadata_fields(EntityType::Playlist).is_empty());
 }
 
@@ -863,6 +928,8 @@ async fn sync_now_and_snapshots_fail_fast_when_not_ready() {
 async fn other_versions_offline_gives_an_empty_list_not_an_error() {
     let _l = LOCK.lock().await;
     fresh();
-    let v = versions_api::other_versions(data::TRACK_01.into(), 5).await.unwrap();
+    let v = versions_api::other_versions(data::TRACK_01.into(), 5)
+        .await
+        .unwrap();
     assert!(v.len() <= 5);
 }

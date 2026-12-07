@@ -234,7 +234,11 @@ async fn synced_lyrics_that_fit_are_kept_and_unknown_duration_unchanged() {
         .unwrap();
     assert!(l.is_synced());
     let b2 = FakeBundle::sample();
-    let l = service(&b2).lyrics(&live_track(None)).await.unwrap().unwrap();
+    let l = service(&b2)
+        .lyrics(&live_track(None))
+        .await
+        .unwrap()
+        .unwrap();
     assert!(l.is_synced());
 }
 

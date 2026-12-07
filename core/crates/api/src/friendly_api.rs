@@ -61,10 +61,7 @@ const KNOWN: &[(&[&str], &str)] = &[
         &["rate limit"],
         "Too many tries. Wait a minute and try again.",
     ),
-    (
-        &["sync is not set up"],
-        "Sign in to sync your library.",
-    ),
+    (&["sync is not set up"], "Sign in to sync your library."),
     (&["not signed in"], "Sign in to sync your library."),
     (&["sign in first"], "Sign in to sync your library."),
     (
@@ -189,10 +186,9 @@ fn is_noise(t: &str) -> bool {
         }
     }
     // a bare file path with a line number
-    let looks_like_path = (t.contains(".rs:") || t.contains(".dart:"))
+    (t.contains(".rs:") || t.contains(".dart:"))
         && (t.contains('/') || t.contains('\\'))
-        && !t.contains(' ');
-    looks_like_path
+        && !t.contains(' ')
 }
 
 #[cfg(test)]
@@ -201,13 +197,20 @@ mod tests {
 
     #[test]
     fn known_problems_get_plain_sentences() {
-        assert_eq!(friendly("sync is not set up"), "Sign in to sync your library.");
         assert_eq!(
-            friendly("AnyhowException(not signed in: sign in first\n\nStack backtrace:\n   0: serene::x)"),
+            friendly("sync is not set up"),
             "Sign in to sync your library."
         );
         assert_eq!(
-            friendly("network error: error sending request for url (https://x.supabase.co/auth/v1/token)"),
+            friendly(
+                "AnyhowException(not signed in: sign in first\n\nStack backtrace:\n   0: serene::x)"
+            ),
+            "Sign in to sync your library."
+        );
+        assert_eq!(
+            friendly(
+                "network error: error sending request for url (https://x.supabase.co/auth/v1/token)"
+            ),
             "Can't reach the internet right now."
         );
         assert_eq!(
@@ -240,10 +243,7 @@ mod tests {
     fn unknown_errors_keep_the_first_clean_line() {
         let raw = "AnyhowException(invalid input: a playlist needs a name)\n\nStack backtrace:\n   0: <unknown>\n   1: <unknown>\n             at C:\\a\\b\\lib.rs:10";
         assert_eq!(friendly(raw), "A playlist needs a name.");
-        assert_eq!(
-            friendly("storage error: disk is full"),
-            "Disk is full."
-        );
+        assert_eq!(friendly("storage error: disk is full"), "Disk is full.");
         assert_eq!(friendly("<unknown>"), "Something went wrong. Try again.");
         assert_eq!(friendly(""), "Something went wrong. Try again.");
         assert_eq!(

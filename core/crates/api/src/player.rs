@@ -470,7 +470,11 @@ async fn begin_current(
         track.id.clone(),
         track.artwork_url.is_some(),
         track.album_id.clone(),
-        track.artists.iter().map(|c| c.artist_id.clone()).collect::<Vec<_>>(),
+        track
+            .artists
+            .iter()
+            .map(|c| c.artist_id.clone())
+            .collect::<Vec<_>>(),
     );
     core.emit(PlaybackUpdate {
         track: Some(track.into()),
@@ -501,13 +505,15 @@ fn fill_artwork_in_background(
         let s = &core.services;
         let limit = |secs| Duration::from_secs(secs);
         if let Some(aid) = album_id {
-            let missing = matches!(s.library.album(&aid).await, Ok(Some(a)) if a.artwork_url.is_none());
+            let missing =
+                matches!(s.library.album(&aid).await, Ok(Some(a)) if a.artwork_url.is_none());
             if missing {
                 let _ = tokio::time::timeout(limit(8), s.catalog.album(&aid)).await;
             }
         }
         for id in artist_ids.iter().take(2) {
-            let missing = matches!(s.library.artist(id).await, Ok(Some(a)) if a.artwork_url.is_none());
+            let missing =
+                matches!(s.library.artist(id).await, Ok(Some(a)) if a.artwork_url.is_none());
             if missing {
                 let _ = tokio::time::timeout(limit(8), s.catalog.artist(id)).await;
             }
@@ -827,7 +833,10 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     };
     tracing::warn!(track = %track.id, failed = failed.len(), "stream failed to play, trying another");
     if failures > MAX_STREAM_RETRIES {
-        emit_error(core, format!("Couldn't play \"{}\". Skipping it.", track.title));
+        emit_error(
+            core,
+            format!("Couldn't play \"{}\". Skipping it.", track.title),
+        );
         return skip_after_failure(core, autoplay).await;
     }
     let started = std::time::Instant::now();

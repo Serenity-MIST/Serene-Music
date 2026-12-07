@@ -84,11 +84,7 @@ pub async fn ensure_sync_config(url: String, anon_key: String) -> anyhow::Result
     if s.sync.config().await?.is_some() {
         return Ok(false);
     }
-    match s
-        .sync
-        .configure(st::SupabaseConfig { url, anon_key })
-        .await
-    {
+    match s.sync.configure(st::SupabaseConfig { url, anon_key }).await {
         Ok(()) => Ok(true),
         Err(e) => {
             tracing::warn!(error = %e, "built-in sync config was not accepted");
@@ -99,7 +95,9 @@ pub async fn ensure_sync_config(url: String, anon_key: String) -> anyhow::Result
 
 /// The real sync engine behind the services (for the sign-in extras the
 /// `SyncEngine` trait doesn't have).
-fn engine(s: &serene_types::traits::Services) -> anyhow::Result<std::sync::Arc<serene_sync::SupabaseSync>> {
+fn engine(
+    s: &serene_types::traits::Services,
+) -> anyhow::Result<std::sync::Arc<serene_sync::SupabaseSync>> {
     serene_sync::engine_for_library(&s.library)
         .ok_or_else(|| anyhow::Error::from(st::SereneError::SyncNotConfigured))
 }
@@ -111,7 +109,9 @@ pub async fn send_password_reset(email: String) -> anyhow::Result<()> {
     if email.is_empty() || !email.contains('@') {
         anyhow::bail!("invalid input: type your email address first");
     }
-    Ok(engine(&state::services()?)?.send_password_reset(email).await?)
+    Ok(engine(&state::services()?)?
+        .send_password_reset(email)
+        .await?)
 }
 
 /// Email a sign-in link plus a 6-digit code (creates the account if the
@@ -122,7 +122,9 @@ pub async fn send_sign_in_link(email: String) -> anyhow::Result<()> {
     if email.is_empty() || !email.contains('@') {
         anyhow::bail!("invalid input: type your email address first");
     }
-    Ok(engine(&state::services()?)?.send_sign_in_link(email).await?)
+    Ok(engine(&state::services()?)?
+        .send_sign_in_link(email)
+        .await?)
 }
 
 /// Sign in with the 6-digit code from the email, then start syncing.

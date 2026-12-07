@@ -117,7 +117,10 @@ async fn import_unmatched_song_asks_each_fast_provider_once_per_query() {
     // after the fast path missed. Now only MusicBrainz is asked on a miss.
     let (b, m) = setup();
     let report = m
-        .import_playlist("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", None)
+        .import_playlist(
+            "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(report.not_found.len(), 1);

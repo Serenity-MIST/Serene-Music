@@ -11,13 +11,7 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Words added to "<artist> <title>" (the empty one finds covers and plain copies).
 const VARIANT_WORDS: &[&str] = &[
-    "",
-    "remix",
-    "live",
-    "slowed",
-    "sped up",
-    "cover",
-    "acoustic",
+    "", "remix", "live", "slowed", "sped up", "cover", "acoustic",
 ];
 
 /// Other versions of a song: remixes, live takes, slowed and sped-up edits,
@@ -338,7 +332,6 @@ pub(crate) fn credits_of(track: st::Track) -> Vec<Credit> {
         .collect()
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,13 +380,13 @@ mod tests {
     fn picks_only_other_versions() {
         let orig = track("o", "Neon Rain", "Nova");
         let found = vec![
-            track("o", "Neon Rain", "Nova"),                       // itself
-            track("1", "Neon Rain (Club Remix)", "DJ Wave"),       // remix
-            track("2", "Neon Rain - Live", "Nova"),                // live
-            track("3", "Neon Rain", "Nova"),                       // same recording, other copy
-            track("4", "Neon Rain", "Someone Else"),               // cover by title+artist
-            track("5", "Totally Different Song", "Nova"),          // unrelated
-            track("6", "Neon Rain (2011 Remaster)", "Nova"),       // other
+            track("o", "Neon Rain", "Nova"),                 // itself
+            track("1", "Neon Rain (Club Remix)", "DJ Wave"), // remix
+            track("2", "Neon Rain - Live", "Nova"),          // live
+            track("3", "Neon Rain", "Nova"),                 // same recording, other copy
+            track("4", "Neon Rain", "Someone Else"),         // cover by title+artist
+            track("5", "Totally Different Song", "Nova"),    // unrelated
+            track("6", "Neon Rain (2011 Remaster)", "Nova"), // other
         ];
         let got = pick_versions(&orig, found);
         let kinds: Vec<(String, VersionKind)> =

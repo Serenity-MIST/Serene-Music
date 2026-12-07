@@ -788,7 +788,10 @@ async fn password_reset_and_sign_in_link_post_the_email() {
     e.send_password_reset("a@b.c").await.unwrap();
     e.send_sign_in_link("a@b.c").await.unwrap();
     let reqs = server.received_requests().await.unwrap();
-    let otp = reqs.iter().find(|r| r.url.path() == "/auth/v1/otp").unwrap();
+    let otp = reqs
+        .iter()
+        .find(|r| r.url.path() == "/auth/v1/otp")
+        .unwrap();
     assert_eq!(
         body_json(otp),
         json!({"email": "a@b.c", "create_user": true})
@@ -876,7 +879,9 @@ async fn deep_link_completes_sign_in() {
     let b = bundle(false, "dev-a");
     let e = configured(&b, &server.uri()).await;
     let s = e
-        .complete_sign_in_link("serene://auth#access_token=aa&refresh_token=rr&expires_in=3600&type=magiclink")
+        .complete_sign_in_link(
+            "serene://auth#access_token=aa&refresh_token=rr&expires_in=3600&type=magiclink",
+        )
         .await
         .unwrap();
     assert_eq!(s.user_id, "user-7");

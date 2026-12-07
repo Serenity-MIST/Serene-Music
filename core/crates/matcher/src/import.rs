@@ -4,9 +4,9 @@ use crate::StreamMatcher;
 use crate::normalise::{clean_title, normalise_isrc};
 use crate::score::{MIN_AUTO_SCORE, UNCERTAIN_BELOW, score};
 use futures::StreamExt;
-use std::sync::atomic::{AtomicU32, Ordering};
 use regex::Regex;
 use serene_types::*;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tracing::{debug, warn};
 
 /// An imported song in the shapes the scorer takes.

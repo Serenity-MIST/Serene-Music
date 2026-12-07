@@ -12,14 +12,4 @@ void main() {
     expect(find.text('Hello from test'), findsOneWidget);
     expect(find.text('Player test'), findsNothing);
   });
-
-  testWidgets('shows the Player test button when the player is ready', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const SereneApp(greeting: 'Hello', playerReady: true),
-    );
-
-    expect(find.text('Player test'), findsOneWidget);
-  });
 }

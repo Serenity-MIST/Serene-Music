@@ -27,8 +27,8 @@
 //! created and are not re-merged. Track `album_title` follows the album row.
 
 use crate::normalise::{
-    best_artwork, clean_genres, is_video_thumbnail, non_empty, normalise_isrc, normalise_mbid, normalise_upc,
-    valid_date,
+    best_artwork, clean_genres, is_video_thumbnail, non_empty, normalise_isrc, normalise_mbid,
+    normalise_upc, valid_date,
 };
 use serene_types::{
     Album, Artist, PluginId, ProviderAlbum, ProviderArtist, ProviderPriority, ProviderTrack, Track,
@@ -135,8 +135,10 @@ fn pick_art<X>(
     data: &[(PluginId, X)],
     get: impl Fn(&X) -> Option<String>,
 ) -> Option<String> {
-    r.pick("artwork", data, |p| get(p).filter(|u| !is_video_thumbnail(u)))
-        .or_else(|| r.pick("artwork", data, &get))
+    r.pick("artwork", data, |p| {
+        get(p).filter(|u| !is_video_thumbnail(u))
+    })
+    .or_else(|| r.pick("artwork", data, &get))
 }
 
 fn some_u64(v: Option<u64>) -> Option<u64> {

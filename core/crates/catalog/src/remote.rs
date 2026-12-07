@@ -474,8 +474,7 @@ impl CatalogService {
             let rt = rt.clone();
             async move {
                 let started = Instant::now();
-                let res = match tokio::time::timeout(RELATED_TIMEOUT, rt.related(plugin, q)).await
-                {
+                let res = match tokio::time::timeout(RELATED_TIMEOUT, rt.related(plugin, q)).await {
                     Ok(r) => r,
                     Err(_) => Err(SereneError::Plugin {
                         plugin_id: plugin.clone(),
@@ -681,7 +680,7 @@ pub(crate) fn interleave_tracks(seed: &Track, lists: Vec<Vec<Track>>, lim: usize
     while out.len() < lim {
         let mut any = false;
         for it in iters.iter_mut() {
-            while let Some(tr) = it.next() {
+            for tr in it.by_ref() {
                 any = true;
                 if seen_ids.contains(&tr.id) {
                     continue;
@@ -729,9 +728,9 @@ mod related_tests {
             tr("a3", "Three", "X", None),
         ];
         let b = vec![
-            tr("b0", "Seed", "Me", None),               // the seed itself
-            tr("b1", "ONE!", "x", Some("isrc1")),       // same ISRC as a1
-            tr("b2", "Two", "X", None),                 // same title and artist as a2
+            tr("b0", "Seed", "Me", None),         // the seed itself
+            tr("b1", "ONE!", "x", Some("isrc1")), // same ISRC as a1
+            tr("b2", "Two", "X", None),           // same title and artist as a2
             tr("b3", "Four", "Y", None),
             tr("b4", "Five", "Y", None),
         ];
