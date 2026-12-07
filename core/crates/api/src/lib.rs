@@ -1,0 +1,48 @@
+//! # serene-api: everything the Flutter app calls
+//!
+//! flutter_rust_bridge v2 (2.13.0) turns every `pub fn` in the public modules
+//! below into a Dart function (doc comments are copied over) and every type
+//! in [`models`] into a Dart class/enum. Run codegen after changing anything
+//! here: `cd app && flutter_rust_bridge_codegen generate`.
+//!
+//! - Call `init_core` once at start-up; anything else before that fails with
+//!   "The Serene core is not started yet".
+//! - Errors are thrown in Dart as exceptions carrying the core's plain-English
+//!   message (e.g. "not found: album 123", "secrets are locked").
+//! - Live updates are Dart streams: `playback_events`, `download_events`,
+//!   `sync_events`, `import_playlist`.
+//!
+//! The api is a thin layer over `serene_types::traits::Services`; the
+//! real modules are built in [`wiring::build_services`].
+
+mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be accurate, and you can change it according to your needs. */
+
+pub mod simple;
+
+pub mod models;
+
+pub mod catalog_api;
+pub mod changes_api;
+pub mod core_api;
+pub mod downloads_api;
+pub mod friendly_api;
+pub mod library_api;
+pub mod lyrics_api;
+pub mod mixes_api;
+pub mod player;
+pub mod search;
+pub mod secrets_api;
+pub mod settings_api;
+pub mod share_api;
+pub mod sources_api;
+pub mod stats_api;
+pub mod sync_api;
+pub mod versions_api;
+
+mod convert;
+mod logging;
+mod state;
+pub mod wiring;
+
+#[cfg(test)]
+mod tests;

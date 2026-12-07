@@ -1,0 +1,5 @@
+{"similartracks":{"track":[
+ {"name":"Save Your Tears","playcount":12345678,"mbid":"","match":1.0,"url":"https://www.last.fm/music/The+Weeknd/_/Save+Your+Tears","streamable":{"#text":"0","fulltrack":"0"},"duration":215,"artist":{"name":"The Weeknd","mbid":"c8b03190-306c-4120-bb0b-6f2ebfc06ea9","url":"https://www.last.fm/music/The+Weeknd"},"image":[{"#text":"https://lastfm.freetls.fastly.net/i/u/34s/2a96cbd8b46e442fc41c2b86b821562f.png","size":"small"}]},
+ {"name":"Levitating","playcount":9876543,"mbid":"957df7c5-9c3a-4dbc-b139-f339f2378986","match":0.83,"url":"https://www.last.fm/music/Dua+Lipa/_/Levitating","streamable":{"#text":"0","fulltrack":"0"},"duration":"0","artist":{"name":"Dua Lipa","mbid":"6f1a58bf-9b1b-49cf-a44a-6cefad7ae04f","url":"https://www.last.fm/music/Dua+Lipa"},"image":[]},
+ {"name":"","match":0.5,"url":"https://www.last.fm/music/Nobody/_/","artist":{"name":"Nobody"}}
+],"@attr":{"artist":"The Weeknd"}}}

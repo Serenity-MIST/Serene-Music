@@ -1,0 +1,227 @@
+//! Downloads (manual and smart), device conditions, storage and local music
+//! folders. Used by the Downloads screen, download buttons and Settings > Storage.
+//!
+//! Mobile-data flow: `download_tracks/album/playlist(.., allow_mobile: false)`
+//! returns `needs_mobile_confirmation = true` when rules say Wi-Fi only and
+//! the phone is on mobile data. The app asks "Download over mobile data?"
+//! and, if yes, calls again with `allow_mobile: true`.
+
+use crate::convert;
+use crate::frb_generated::StreamSink;
+use crate::models::{
+    DeviceConditions, DownloadEvent, DownloadItem, DownloadRequestOutcome, DownloadRules,
+    DownloadStatus, LocalFolder, ScanReport, SmartPassReport, StorageUsage,
+};
+use crate::state::{self, Core};
+use futures::StreamExt;
+use serene_types as st;
+use std::sync::Arc;
+
+fn id(s: &str) -> st::SereneId {
+    st::SereneId::from(s)
+}
+
+/// Work through the download queue in the background (safe to call often).
+fn kick_queue(core: &Arc<Core>) {
+    let downloads = core.services.downloads.clone();
+    state::runtime().spawn(async move {
+        if let Err(e) = downloads.process_queue().await {
+            tracing::warn!(error = %e, "download queue stopped");
+        }
+    });
+}
+
+/// Download songs (manual downloads are never removed automatically). See
+/// the module note for `allow_mobile`. Used by: song menu "Download".
+pub async fn download_tracks(
+    track_ids: Vec<String>,
+    allow_mobile: bool,
+) -> anyhow::Result<DownloadRequestOutcome> {
+    let core = state::core()?;
+    let outcome = core
+        .services
+        .downloads
+        .download_tracks(&convert::ids(track_ids), allow_mobile)
+        .await?;
+    if outcome.queued > 0 {
+        kick_queue(&core);
+    }
+    Ok(outcome.into())
+}
+
+/// Download every song of an album. Used by: Album screen download toggle.
+pub async fn download_album(
+    album_id: String,
+    allow_mobile: bool,
+) -> anyhow::Result<DownloadRequestOutcome> {
+    let core = state::core()?;
+    let outcome = core
+        .services
+        .downloads
+        .download_album(&id(&album_id), allow_mobile)
+        .await?;
+    if outcome.queued > 0 {
+        kick_queue(&core);
+    }
+    Ok(outcome.into())
+}
+
+/// Download every song of a playlist. Used by: Playlist screen download toggle.
+pub async fn download_playlist(
+    playlist_id: String,
+    allow_mobile: bool,
+) -> anyhow::Result<DownloadRequestOutcome> {
+    let core = state::core()?;
+    let outcome = core
+        .services
+        .downloads
+        .download_playlist(&id(&playlist_id), allow_mobile)
+        .await?;
+    if outcome.queued > 0 {
+        kick_queue(&core);
+    }
+    Ok(outcome.into())
+}
+
+/// Delete a downloaded song's file. Used by: song menu "Remove download", Downloads screen.
+pub async fn remove_download(track_id: String) -> anyhow::Result<()> {
+    Ok(state::services()?.downloads.remove(&id(&track_id)).await?)
+}
+
+/// Cancel a queued or running download. Used by: Downloads screen.
+pub async fn cancel_download(track_id: String) -> anyhow::Result<()> {
+    Ok(state::services()?.downloads.cancel(&id(&track_id)).await?)
+}
+
+/// Pause every download. Used by: Downloads screen.
+pub async fn pause_downloads() -> anyhow::Result<()> {
+    Ok(state::services()?.downloads.pause_all().await?)
+}
+
+/// Resume downloads. Used by: Downloads screen.
+pub async fn resume_downloads() -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.services.downloads.resume_all().await?;
+    kick_queue(&core);
+    Ok(())
+}
+
+/// Every download, or only those with `status`. Used by: Downloads screen.
+pub async fn list_downloads(status: Option<DownloadStatus>) -> anyhow::Result<Vec<DownloadItem>> {
+    Ok(convert::vec(
+        state::services()?
+            .downloads
+            .list(status.map(Into::into))
+            .await?,
+    ))
+}
+
+/// true if the song has a finished download on this device. Used by: download badge on song rows.
+pub async fn is_downloaded(track_id: String) -> anyhow::Result<bool> {
+    Ok(state::services()?
+        .downloads
+        .local_path(&id(&track_id))
+        .await?
+        .is_some())
+}
+
+/// Smart-download and network rules. Used by: Settings > Downloads.
+pub async fn download_rules() -> anyhow::Result<DownloadRules> {
+    Ok(state::services()?.downloads.rules().await?.into())
+}
+
+/// Save the rules (then a smart pass runs in the background).
+/// Used by: Settings > Downloads.
+pub async fn set_download_rules(rules: DownloadRules) -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.services.downloads.set_rules(rules.into()).await?;
+    let downloads = core.services.downloads.clone();
+    state::runtime().spawn(async move {
+        if let Err(e) = downloads.run_smart_pass().await {
+            tracing::warn!(error = %e, "smart pass failed");
+        } else if let Err(e) = downloads.process_queue().await {
+            tracing::warn!(error = %e, "download queue stopped");
+        }
+    });
+    Ok(())
+}
+
+/// Report network, charging and free space whenever they change (also sets
+/// the streaming quality: Wi-Fi vs mobile). Downloads start or wait to match.
+/// Used by: the app's connectivity/battery listeners.
+pub async fn set_device_conditions(conditions: DeviceConditions) -> anyhow::Result<()> {
+    let core = state::core()?;
+    *core.network.write() = conditions.network.into();
+    core.services
+        .downloads
+        .set_conditions(conditions.into())
+        .await?;
+    kick_queue(&core);
+    Ok(())
+}
+
+/// Decide what smart downloads should exist now, queue missing ones and
+/// remove old ones over the limit. Used by: Settings > Downloads "Update now", background task.
+pub async fn run_smart_downloads() -> anyhow::Result<SmartPassReport> {
+    let core = state::core()?;
+    let report = core.services.downloads.run_smart_pass().await?;
+    kick_queue(&core);
+    Ok(report.into())
+}
+
+/// Space used by downloads and mobile data used this month. Used by: Settings > Storage.
+pub async fn storage_usage() -> anyhow::Result<StorageUsage> {
+    Ok(state::services()?.downloads.storage().await?.into())
+}
+
+/// Live download progress (queued, progress, done, failed, waiting, storage).
+/// Subscribe once; the stream stays open. Used by: Downloads screen, download badges.
+pub fn download_events(sink: StreamSink<DownloadEvent>) -> anyhow::Result<()> {
+    let mut events = state::services()?.downloads.events();
+    state::runtime().spawn(async move {
+        while let Some(e) = events.next().await {
+            if sink.add(e.into()).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+// --- local music folders ----------------------------------------------------
+
+/// Add a music folder on this device and scan it. Used by: Settings > Local files.
+pub async fn add_local_folder(path: String) -> anyhow::Result<LocalFolder> {
+    let s = state::services()?;
+    let folder = s.local_files.add_folder(&path).await?;
+    let local = s.local_files.clone();
+    state::runtime().spawn(async move {
+        if let Err(e) = local.scan(Some(&path)).await {
+            tracing::warn!(error = %e, "local folder scan failed");
+        }
+    });
+    Ok(folder.into())
+}
+
+/// Remove a music folder (its songs stop playing from this device).
+/// Used by: Settings > Local files.
+pub async fn remove_local_folder(path: String) -> anyhow::Result<()> {
+    Ok(state::services()?.local_files.remove_folder(&path).await?)
+}
+
+/// Music folders added on this device. Used by: Settings > Local files.
+pub async fn local_folders() -> anyhow::Result<Vec<LocalFolder>> {
+    Ok(convert::vec(
+        state::services()?.local_files.folders().await?,
+    ))
+}
+
+/// Scan one folder (or all when None) for new, changed and deleted files.
+/// Used by: Settings > Local files "Scan now".
+pub async fn scan_local_folders(path: Option<String>) -> anyhow::Result<ScanReport> {
+    Ok(state::services()?
+        .local_files
+        .scan(path.as_deref())
+        .await?
+        .into())
+}

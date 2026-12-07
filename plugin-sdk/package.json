@@ -1,0 +1,16 @@
+{
+  "name": "@serene/plugin-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Serene plugin contract, built-in providers and a Node test runner. No dependencies.",
+  "type": "module",
+  "types": "types/serene-plugin.d.ts",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "validate": "node runner/build-repo.mjs --check && node --experimental-vm-modules --no-warnings runner/validate.mjs",
+    "build-repo": "node runner/build-repo.mjs",
+    "test": "node --experimental-vm-modules --no-warnings runner/test-plugins.mjs",
+    "test:all": "node --experimental-vm-modules --no-warnings runner/test-plugins.mjs --with-youtube --with-examples",
+    "call": "node --experimental-vm-modules --no-warnings runner/cli.mjs"
+  }
+}

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serene final check</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm test report in Serene's own look
+   IDEA: a contact sheet of phone shots beside their mockups
+   PICTURE: the side-by-side pairs themselves
+   COLOUR and TYPE: Serene ground, ink, amber for "pass"; Inter
+   LAYOUT: verdict and counts first, then pairs, motion, problems by chat */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#0b0d10);--ink:light-dark(#14110f,#f4f1ea);--ink2:light-dark(#5a554e,#a7a39c);--card:light-dark(#fff,#15181d);--line:light-dark(#ddd8cf,#262a31);--ok:light-dark(#1f7a44,#6fcf8e);--warn:light-dark(#9a6a00,#f2c14e);--bad:light-dark(#b3261e,#ef5b5b);--amber:#f2a541}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 12px;font-weight:900;text-wrap:balance}
+h2{font-size:26px;margin:40px 0 12px}
+p{max-width:70ch;color:var(--ink2)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:24px 0}
+.k{background:var(--card);border-radius:28px;padding:18px 22px}
+.k b{display:block;font-size:clamp(28px,4vw,40px);font-weight:900;line-height:1.1}
+.k span{color:var(--ink2);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:18px}
+figure{margin:0;background:var(--card);border-radius:28px;overflow:hidden}
+figure img{width:100%;display:block}
+figcaption{padding:12px 18px 16px;font-size:15px}
+.tag{display:inline-block;border-radius:99px;padding:2px 12px;font-size:13px;font-weight:700;margin-right:8px}
+.pass{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.diff{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.bug{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.small{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.wide img{width:100%;border-radius:20px;display:block}
+ul{padding-left:20px}li{margin:4px 0}
+.owner{background:var(--card);border-radius:28px;padding:6px 24px 14px;margin:12px 0}
+.owner h3{margin:14px 0 4px}
+code{font-size:14px;overflow-wrap:anywhere}
+</style></head><body>
+<div class="band">
+<h1>The six chats' work holds together, with half the phone checks still to do</h1>
+<p>7 Dec 2026, 13:00–13:55. The app builds, all tests pass, and nothing crashed on the phone in 49 minutes. Every screen I reached matches its mockup in shape, colour and type. At 13:52 your Spotify was in front on the phone, so I stopped tapping it.</p>
+<div class="kpis">
+<div class="k"><b>224 / 224</b><span>app tests pass</span></div>
+<div class="k"><b>0</b><span>analyze issues</span></div>
+<div class="k"><b>0</b><span>crashes in logcat, 13:05–13:54</span></div>
+<div class="k"><b>17</b><span>screens compared on the phone</span></div>
+<div class="k"><b>~10 s</b><span>song start (Internet Archive)</span></div>
+<div class="k"><b>~11 s</b><span>search results</span></div>
+</div>
+<p>Left is the mockup, right is the phone. The phone shows your real library and the mockups show made-up songs, so judge the shapes, colours, type and spacing rather than the content. Leftover scan: 0 Material icons, Cards, ListTiles, RoundedRectangleBorders, BloomMarks or broken characters. About 50 hard-coded colours remain, most of them repeating a token by value.</p>
+
+<h2>Screens</h2>
+<div class="grid" id="pairs"></div>
+
+<h2>Sheets and extras</h2>
+<div class="small" id="extras"></div>
+
+<h2>Motion</h2>
+<p>Frames at 10 a second, read left to right. Both flights work: the cover lifts and grows into place in about half a second, then the rows and controls fade in. The nav pill slide and the tint fades were not recorded.</p>
+<div class="wide"><img src="album-flight-sheet.jpg" alt="Album cover flying from search into the album page"></div>
+<p></p>
+<div class="wide"><img src="np-flight-sheet.jpg" alt="Mini player cover flying into Now Playing"></div>
+
+<h2>Problems, by the chat that owns them</h2>
+<div class="owner"><h3>Settings and you</h3><ul>
+<li><span class="tag bug">bug</span>Sync and restore: Weekly backups loads for minutes when sync isn't set up, and there's no "No backups yet" line.</li>
+<li>Music sources: with 2 sources, the badges spread to the far edges.</li>
+<li>Provider priority: keyless Last.fm, ListenBrainz and Spotify aren't dimmed; LRCLIB is listed under Covers.</li>
+<li>Bundled "Built in" plugins can't be reached from any list.</li></ul></div>
+<div class="owner"><h3>Browse</h3><ul>
+<li><span class="tag diff">diff</span>The block-artist sheet opens under the mini player and nav, which stay bright on top of the backdrop.</li>
+<li>Artist and album stand-in covers change on every visit.</li>
+<li>Home "This week" shows no bars when there's little data.</li></ul></div>
+<div class="owner"><h3>Playing</h3><ul>
+<li>The track changed by itself while paused (Terrapin Station (Live) → Dancin' in the Streets).</li>
+<li>Sleep timer compare test: 9.86%, the highest of the 39.</li></ul></div>
+<div class="owner"><h3>Design system</h3><ul><li>Add tokens for the colours the screens still hard-code (mix tints, recap plum, ink alphas).</li></ul></div>
+<div class="owner"><h3>Sources</h3><ul><li>Search ~11 s and an artist page ~7 s; worth finding the slow provider. The YouTube audio start time wasn't measured cleanly.</li></ul></div>
+
+<h2>Fixed here (not committed, not on the phone yet)</h2>
+<ul><li>The crash-log entry <code>setState() called after dispose(): _PressDipState</code>, fixed in <code>you/stats_widgets.dart</code>.</li>
+<li>"1 plays" → "1 play" on Stats, Recap and Artist.</li></ul>
+
+<h2>Still to check on the phone</h2>
+<p>Offline Home/Search/Playlist and greying, Edit playlist, Queue, Sleep timer, Alarm, Car mode, Switch source, Calm, Lyrics, Import report, Share sheet, the Downloads list, the nav pill and tint motion, the lock-screen controls, and a clean YouTube audio timing. One more build is needed to carry the two fixes.</p>
+</div>
+<script>{
+const P=[["home-online","Home online","diff","No Made for you mixes yet; This week has no bars or phone/PC line."],["search-online","Search","pass","Matches. Results take about 11 s."],["library","Library","pass","Pinned and Downloaded rows hidden because there's no data. Liked Songs padding fixed."],["profile","Profile","pass","Matches."],["settings","Settings","pass","Search and the 4 category pills."],["playback","Playback","pass","Matches."],["downloads","Downloads","pass","The data cap is hidden while Wi-Fi only is chosen."],["sources","Music sources","diff","Counts sources only (1 working · 1 slow). The two badges spread to the far edges."],["sources-plugins","Sources and plugins","pass","Matches."],["priority","Provider priority","diff","Keyless providers aren't dimmed; LRCLIB is under Covers."],["yourdata","Your data","pass","Matches."],["sync","Sync and restore","bug","Weekly backups stuck loading."],["hidden","Hidden","pass","Empty state."],["stats","Stats","pass","\"1 plays\" fixed in code."],["recap","Recap 2026","pass","\"1 plays\" fixed in code."],["album","Album (vs playlist board)","pass","Matches the concept-video album; the mockup on the left is the nearest board."],["artist","Artist","diff","Stand-in covers change per visit; 10 popular songs."]];
+const L={pass:"pass",diff:"differences",bug:"bug"};
+document.getElementById('pairs').innerHTML=P.map(([f,t,s,n])=>`<figure><img loading="lazy" src="p-${f}.jpg" alt="${t}: mockup and phone"><figcaption><span class="tag ${s}">${L[s]}</span><b>${t}</b> ${n}</figcaption></figure>`).join('');
+const X=[["nowplaying","Now Playing","pass"],["signin","Sign in sheet","pass"],["create","Create account sheet","pass"],["block","Block artist","diff"],["crashlog","Crash log (old entry)","pass"]];
+document.getElementById('extras').innerHTML=X.map(([f,t,s])=>`<figure><img loading="lazy" src="p-${f}.jpg" alt="${t}"><figcaption><span class="tag ${s}">${L[s]}</span>${t}</figcaption></figure>`).join('');
+}</script>
+</body></html>

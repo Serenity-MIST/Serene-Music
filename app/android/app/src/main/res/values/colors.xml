@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SereneColors.ground and the launch disc (SereneColors.calmBase). -->
+    <color name="serene_ground">#0B0D10</color>
+    <color name="serene_disc">#0A3540</color>
+</resources>

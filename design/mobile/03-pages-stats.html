@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Serene phone: Artist, Playlist, Queue, Stats</title>
+<link rel="stylesheet" href="tokens.css" />
+<style>
+  /* only what tokens.css lacks */
+  .topbtns { position: absolute; left: 60px; right: 60px; top: 30px; display: flex; justify-content: space-between; z-index: 5; }
+  .center { text-align: center; }
+  .rank { width: 44px; font: 400 30px "Inter"; color: var(--ink3); text-align: center; flex: none; }
+  .count { font: var(--t-meta); color: var(--ink2); flex: none; }
+  .row.compact { min-height: 108px; }
+  .row.compact .cover { width: 88px; height: 88px; }
+  .tag { height: 56px; border-radius: 28px; padding: 0 22px; display: inline-flex; align-items: center; font: 700 28px "Inter"; background: rgba(244, 241, 234, 0.1); color: var(--ink2); flex: none; }
+  .chip.amber-on { background: var(--amber); color: var(--ground); font-weight: 700; }
+  .menu-pill { height: 104px; border-radius: 52px; background: #232830; display: flex; align-items: center; gap: 20px; padding: 0 44px 0 36px; font: 400 32px "Inter"; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); white-space: nowrap; }
+  .field { height: 110px; border-radius: 55px; background: var(--surface); display: flex; align-items: center; padding: 0 44px; font: var(--t-row); gap: 20px; }
+  .label { font: var(--t-meta); color: var(--ink2); margin: 26px 0 10px 44px; }
+  .circ { display: flex; flex-direction: column; align-items: center; width: 210px; flex: none; }
+  .circ .n { font: 400 28px/1.3 "Inter"; margin-top: 10px; width: 210px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .caps { display: flex; align-items: center; gap: 28px; height: 150px; border-radius: 75px; padding: 0 50px 0 15px; background: rgba(244, 241, 234, 0.08); }
+</style>
+</head>
+<body>
+<div class="board-head">
+  <h1>Artist, Playlist, Queue, Stats</h1>
+  <p>Content pages open from Home, Search or Library and keep the mini player and nav. Each one is tinted at the top by its cover. Queue rises as a full-screen sheet over Now Playing. Stats and Recap open from Profile.</p>
+</div>
+<nav class="board-nav">
+  <a href="01-library-profile.html">Library · Profile · Settings</a>
+  <a href="02-settings.html">Settings pages</a>
+  <a class="on" href="03-pages-stats.html">Artist · Playlist · Queue · Stats</a>
+  <a href="04-tools-states.html">Car · Timer · Import · States</a>
+  <a href="05-home-offline.html">Home · Search · Offline</a>
+</nav>
+
+<div class="board">
+
+<!-- ============ ARTIST ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="tint-top" style="background:linear-gradient(180deg,#1a5e69 0%,rgba(11,13,16,0) 40%)"></div>
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen with-chrome">
+      <div class="topbtns">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M15 6l-6 6 6 6"/></svg></div>
+        <div class="round-btn" style="background:rgba(244,241,234,0.2);color:var(--ink)"><svg width="44" height="44" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></div>
+      </div>
+      <!-- open "more" menu: a stack of pills -->
+      <div style="position:absolute;right:60px;top:132px;z-index:6;display:flex;flex-direction:column;align-items:flex-end;gap:14px">
+        <div class="menu-pill"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Don't play this artist</div>
+      </div>
+
+      <div class="cover cv-artist" style="width:260px;height:260px;margin:0 auto;box-shadow:0 30px 70px rgba(0,0,0,0.45)"></div>
+      <div class="center" style="font:900 80px/1.05 Inter;letter-spacing:-0.03em;margin-top:20px">Mara Ellis</div>
+      <div class="t-meta center" style="margin-top:8px">You've played 212 times</div>
+
+      <div style="display:flex;justify-content:center;gap:18px;margin-top:24px">
+        <div class="pill-btn primary" style="padding:0 40px"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#0B0D10"/></svg>Play</div>
+        <div class="pill-btn outline" style="padding:0 40px"><svg class="icon" width="38" height="38" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Shuffle</div>
+        <div class="pill-btn outline" style="padding:0 40px"><svg class="icon" width="38" height="38" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 3.5-6 7-6s6 2 7 6M19 8v6M16 11h6"/></svg>Follow</div>
+      </div>
+
+      <div class="t-section" style="margin-top:24px">Popular</div>
+      <div style="margin-top:6px">
+        <div class="row compact" style="min-height:100px"><div class="rank">1</div><div class="cover cv-lowtide"></div><div class="txt"><div class="a">First Light</div><div class="b">Low Tide</div></div><div class="count">48 plays</div></div>
+        <div class="row compact" style="min-height:100px"><div class="rank amber">2</div><div class="cover cv-lowtide"></div><div class="txt"><div class="a amber">Drift Line</div><div class="b">Low Tide</div></div><svg class="amber" width="40" height="40" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20V10M20 20V15" stroke="#F2A541" stroke-width="3" stroke-linecap="round"/></svg></div>
+        <div class="row compact" style="min-height:100px"><div class="rank">3</div><div class="cover cv-mist"></div><div class="txt"><div class="a">Paper Boats</div><div class="b">Paper Boats</div></div><div class="count">33 plays</div></div>
+      </div>
+
+      <div class="t-section" style="margin-top:18px">Albums</div>
+      <div style="display:flex;gap:40px;margin-top:12px">
+        <div class="circ"><div class="cover cv-lowtide" style="width:100px;height:100px"></div><div class="n">Low Tide</div></div>
+        <div class="circ"><div class="cover cv-mist" style="width:100px;height:100px"></div><div class="n">Paper Boats</div></div>
+        <div class="circ"><div class="cover cv-north" style="width:100px;height:100px"></div><div class="n">North Window</div></div>
+        <div class="circ"><div class="cover cv-dust" style="width:100px;height:100px"></div><div class="n">Dust Songs</div></div>
+      </div>
+
+      <div class="t-section" style="margin-top:18px">Related artists</div>
+      <div style="display:flex;gap:40px;margin-top:12px">
+        <div class="circ"><div class="cover cv-bloom" style="width:100px;height:100px"></div><div class="n">Juno Vale</div></div>
+        <div class="circ"><div class="cover cv-lantern" style="width:100px;height:100px"></div><div class="n">Ossie Reed</div></div>
+        <div class="circ"><div class="cover cv-ember" style="width:100px;height:100px"></div><div class="n">The Quiet Hours</div></div>
+        <div class="circ"><div class="cover cv-dust" style="width:100px;height:100px"></div><div class="n">Linnea Park</div></div>
+      </div>
+    </div>
+
+    <div class="mini"><div class="cover cv-lowtide"></div><svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)"/></svg><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div></div>
+    <div class="nav">
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</div>
+      <div class="it on"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14"/></svg>Library</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div></div>
+  <h2>Artist</h2>
+  <p>Big round portrait, centred name, and your own play count instead of followers. Play, Shuffle and Follow pills. The round more button opens its options as pills; shown open on Don't play this artist (Edit artist info sits under it). Popular songs show your plays; the playing one is amber.</p>
+</section>
+
+<!-- ============ PLAYLIST ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="tint-top"></div>
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen with-chrome">
+      <div class="topbtns">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M15 6l-6 6 6 6"/></svg></div>
+        <div class="round-btn"><svg width="44" height="44" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></div>
+      </div>
+      <div style="position:relative;width:300px;height:300px;margin:0 auto">
+        <div class="cover cv-lowtide" style="width:300px;height:300px;box-shadow:0 30px 70px rgba(0,0,0,0.45)"></div>
+        <div style="position:absolute;right:0;bottom:6px;width:84px;height:84px;border-radius:50%;background:var(--ink);color:var(--ground);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 8px var(--ground)"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></div>
+      </div>
+      <div class="t-title center" style="margin-top:24px">Low tide mornings</div>
+      <div class="t-meta center" style="margin-top:6px;color:var(--ink)">Slow songs for the first coffee</div>
+      <div class="t-meta center" style="margin-top:4px">by you · 38 songs · 2 h 14 min</div>
+
+      <div style="display:flex;justify-content:center;align-items:center;gap:18px;margin-top:28px">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+        <div class="pill-btn primary"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#0B0D10"/></svg>Play</div>
+        <div class="pill-btn outline"><svg class="icon" width="38" height="38" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Shuffle</div>
+        <div class="round-btn" style="background:var(--amber);color:var(--ground)"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg></div>
+      </div>
+
+      <!-- download state capsule -->
+      <div class="pill" style="margin-top:26px;height:110px;display:flex;align-items:center;gap:22px;padding:0 30px 0 40px">
+        <svg class="icon amber" width="44" height="44" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>
+        <div style="flex:1"><div class="t-strong" style="font-size:32px">Downloaded · 38 of 38</div><div class="t-meta" style="font-size:28px">Kept by Smart downloads</div></div>
+        <span class="switch on"></span>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">First Light</div><div class="b">Mara Ellis</div></div><div class="count">3:48</div></div>
+        <div class="row compact"><div class="cover cv-lowtide" style="box-shadow:0 0 0 4px var(--amber)"></div><div class="txt"><div class="a amber">Drift Line</div><div class="b">Mara Ellis</div></div><svg width="40" height="40" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20V10M20 20V15" stroke="#F2A541" stroke-width="3" stroke-linecap="round"/></svg></div>
+        <div class="row compact"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b">Juno Vale</div></div><div class="count">4:20</div></div>
+        <div class="row compact" style="opacity:0.42"><div class="cover cv-dust" style="filter:grayscale(1)"></div><div class="txt"><div class="a">Long Way Round</div><div class="b">Linnea Park</div></div><span class="tag"><svg class="icon" width="30" height="30" viewBox="0 0 24 24" style="margin-right:10px"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 20L20 4"/></svg>Hidden</span></div>
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Harbour Lights</div><div class="b">Mara Ellis</div></div><div class="count">3:31</div></div>
+      </div>
+    </div>
+
+    <div class="mini"><div class="cover cv-lowtide"></div><svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)"/></svg><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div></div>
+    <div class="nav">
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</div>
+      <div class="it on"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14"/></svg>Library</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div></div>
+  <h2>Playlist</h2>
+  <p>Round cover with a pencil disc to edit. Description, then "by you · songs · length". Add, Play, Shuffle, and an amber download disc when offline. The capsule says how it is kept (by hand or by Smart downloads). Playing row amber; a hidden song stays in place, greyed and tagged.</p>
+</section>
+
+<!-- ============ EDIT PLAYLIST ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="tint-top"></div>
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen">
+      <div style="display:flex;align-items:center;gap:24px">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+        <div class="t-title" style="flex:1;font-size:56px">Edit playlist</div>
+        <div class="pill-btn amber" style="padding:0 48px">Save</div>
+      </div>
+
+      <div style="position:relative;width:260px;height:260px;margin:34px auto 0">
+        <div class="cover cv-lowtide" style="width:260px;height:260px"></div>
+        <div style="position:absolute;inset:0;border-radius:50%;background:rgba(11,13,16,0.5);display:flex;align-items:center;justify-content:center"><svg class="icon" width="72" height="72" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/></svg></div>
+      </div>
+      <div class="t-meta center" style="margin-top:14px">Change cover</div>
+
+      <div class="label">Name</div>
+      <div class="field">Low tide mornings<span style="width:3px;height:46px;background:var(--amber);border-radius:2px"></span></div>
+      <div class="label">Description</div>
+      <div class="field" style="color:var(--ink2)">Slow songs for the first coffee</div>
+
+      <div class="pill" style="margin-top:24px;height:110px;display:flex;align-items:center;gap:22px;padding:0 40px">
+        <svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <div class="t-row" style="flex:1">Move to folder</div>
+        <div class="t-meta">Mornings</div>
+        <svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+      </div>
+
+      <div style="display:flex;align-items:baseline;margin-top:34px"><div class="t-section" style="flex:1">Songs</div><div class="t-meta">Drag to reorder</div></div>
+      <div style="margin-top:8px">
+        <div class="row compact"><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg><div class="cover cv-lowtide"></div><div class="txt"><div class="a">First Light</div><div class="b">Mara Ellis</div></div><div class="round-btn" style="width:80px;height:80px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></div></div>
+        <div class="row pilled compact" style="background:var(--surface-2);box-shadow:0 18px 40px rgba(0,0,0,0.55);margin:4px -20px;padding-left:20px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24" style="color:var(--amber)"><path d="M5 9h14M5 15h14"/></svg><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b">Juno Vale · moving</div></div><div class="round-btn" style="width:80px;height:80px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></div></div>
+        <div class="row compact"><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="round-btn" style="width:80px;height:80px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></div></div>
+        <div class="row compact"><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg><div class="cover cv-mist"></div><div class="txt"><div class="a">Paper Boats</div><div class="b">Mara Ellis</div></div><div class="round-btn" style="width:80px;height:80px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></div></div>
+        <div class="row compact"><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Harbour Lights</div><div class="b">Mara Ellis</div></div><div class="round-btn" style="width:80px;height:80px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></div></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Edit playlist</h2>
+  <p>Opened from the pencil disc; a focused task, so no nav. Cover is a circle with a camera. Name and description are capsule fields (amber caret). Move to folder is a pill. Songs have drag handles and round remove buttons; the lifted row floats as a pill. Save is the one amber pill.</p>
+</section>
+
+<!-- ============ QUEUE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone tinted">
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <!-- now playing behind -->
+    <div class="cover cv-lowtide" style="position:absolute;left:260px;top:120px;width:560px;height:560px"></div>
+    <div class="scrim"></div>
+    <div class="sheet" style="top:150px;padding-top:30px">
+      <div class="grab"></div>
+      <div style="display:flex;align-items:center;gap:20px">
+        <div class="t-title" style="flex:1">Queue</div>
+        <div class="pill-btn outline" style="height:96px;padding:0 40px;font-size:32px">Clear</div>
+      </div>
+
+      <div class="t-meta" style="margin-top:26px">Now playing</div>
+      <div class="row" style="margin-top:8px">
+        <div class="cover cv-lowtide" style="width:110px;height:110px;box-shadow:0 0 0 5px #14171c,0 0 0 10px var(--amber)"></div>
+        <div class="txt"><div class="a amber" style="font-weight:700">Drift Line</div><div class="b">Mara Ellis · 1:52 / 4:12</div></div>
+        <svg width="44" height="44" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20V10M20 20V15" stroke="#F2A541" stroke-width="3" stroke-linecap="round"/></svg>
+      </div>
+
+      <div class="chips" style="margin-top:24px">
+        <span class="chip"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Shuffle</span>
+        <span class="chip amber-on"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>Repeat all</span>
+        <span class="chip"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/><path d="M11 10l1.5-1v6"/></svg>Repeat one</span>
+      </div>
+
+      <div style="display:flex;align-items:baseline;margin-top:34px"><div class="t-section" style="flex:1">Next up</div><div class="t-meta">Added by you</div></div>
+      <div style="margin-top:4px">
+        <div class="row compact"><div class="cover cv-mist"></div><div class="txt"><div class="a">Salt Air</div><div class="b">Mara Ellis</div></div><svg class="icon dim" width="44" height="44" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></div>
+        <div class="row compact"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b">Juno Vale</div></div><svg class="icon dim" width="44" height="44" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></div>
+      </div>
+
+      <div style="display:flex;align-items:baseline;margin-top:28px"><div class="t-section" style="flex:1">Playing from Daily Mix 1</div></div>
+      <div style="margin-top:4px">
+        <div class="row compact"><div class="cover cv-lantern"></div><div class="txt"><div class="a">Paper Lanterns</div><div class="b">Ossie Reed</div></div><svg class="icon dim" width="44" height="44" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></div>
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Harbour Lights</div><div class="b">Mara Ellis</div></div><svg class="icon dim" width="44" height="44" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></div>
+        <div class="row compact"><div class="cover cv-north"></div><div class="txt"><div class="a">Window Seat</div><div class="b">The Quiet Hours</div></div><svg class="icon dim" width="44" height="44" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></div>
+        <div class="row compact"><div class="cover cv-dust"></div><div class="txt"><div class="a">Long Way Round</div><div class="b">Linnea Park</div></div><svg class="icon dim" width="44" height="44" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></div>
+      </div>
+    </div>
+    <!-- confirmation after "Play next" from a song's menu -->
+    <div style="position:absolute;left:120px;right:120px;top:1720px;height:110px;border-radius:55px;background:var(--ink);color:var(--ground);z-index:40;display:flex;align-items:center;gap:20px;padding:0 44px;font:700 32px Inter;box-shadow:0 20px 50px rgba(0,0,0,0.5)">
+      <svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M4 6h11M4 12h11M4 18h7M17 14l4 3-4 3z"/></svg><span style="flex:1">Salt Air will play next</span><span style="color:#8a5a14">Undo</span>
+    </div>
+  </div></div>
+  <h2>Queue</h2>
+  <p>A full-screen sheet over Now Playing (one big top curve, no nav). Now playing in amber with a ring. Shuffle and repeat as chips; amber means on. Next up holds what you added, then the rest of the source. Handles reorder. Play next / Add to queue come from any song's menu; the pill confirms it.</p>
+</section>
+
+<!-- ============ STATS ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="tint-top"></div>
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen with-chrome">
+      <div style="display:flex;align-items:center;gap:24px">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M15 6l-6 6 6 6"/></svg></div>
+        <div class="t-title">Stats</div>
+      </div>
+      <div class="seg" style="margin-top:28px"><span>Today</span><span class="on">Week</span><span>Month</span><span>Year</span></div>
+
+      <div style="position:relative;margin-top:34px;height:250px">
+        <div class="t-meta">This week</div>
+        <div class="t-hero" style="margin-top:4px">14 h 32 min</div>
+        <!-- phone / PC split: two rounded-cap strokes -->
+        <svg width="700" height="20" viewBox="0 0 700 20" style="display:block;margin-top:24px"><path d="M10 10H430" stroke="#F2A541" stroke-width="16" stroke-linecap="round"/><path d="M458 10H690" stroke="rgba(244,241,234,0.4)" stroke-width="16" stroke-linecap="round"/></svg>
+        <div style="display:flex;gap:40px;margin-top:14px" class="t-meta">
+          <span><span class="amber">●</span> Phone 9 h 10 min</span><span><span style="color:rgba(244,241,234,0.4)">●</span> PC 5 h 22 min</span>
+        </div>
+        <div style="position:absolute;right:0;top:0;width:170px;height:170px;border-radius:50%;background:var(--amber);color:var(--ground);display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font:900 60px/1 Inter">12</div><div style="font:700 28px Inter;margin-top:4px">day streak</div></div>
+      </div>
+
+      <div style="display:flex;align-items:baseline;margin-top:30px"><div class="t-section" style="flex:1">When you listen</div><div class="t-meta">Hour by day</div></div>
+      <svg id="heat" width="960" height="300" viewBox="0 0 960 300" style="display:block;margin-top:14px"></svg>
+
+      <div class="t-section" style="margin-top:26px">Top this week</div>
+      <div class="chips" style="margin-top:18px">
+        <span class="chip on">Songs</span><span class="chip">Artists</span><span class="chip">Albums</span><span class="chip">Genres</span>
+      </div>
+      <div style="margin-top:6px">
+        <div class="row compact"><div class="rank">1</div><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="count">23 plays</div></div>
+        <div class="row compact"><div class="rank">2</div><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b">Juno Vale</div></div><div class="count">17 plays</div></div>
+        <div class="row compact"><div class="rank">3</div><div class="cover cv-lantern"></div><div class="txt"><div class="a">Paper Lanterns</div><div class="b">Ossie Reed</div></div><div class="count">12 plays</div></div>
+      </div>
+    </div>
+
+    <div class="mini"><div class="cover cv-lowtide"></div><svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)"/></svg><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div></div>
+    <div class="nav">
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14"/></svg>Library</div>
+      <div class="it on"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div></div>
+  <h2>Stats</h2>
+  <p>Period as a segmented pill. Total time scales its own format (45 min, 3 h 20 min, 2 d 4 h); tap it for exact minutes. Phone/PC split as two round-capped strokes. Streak is the amber disc. Heatmap is a grid of dots, brighter amber = more listening. Top list switches between songs, artists, albums and genres.</p>
+</section>
+
+<!-- ============ RECAP 2026 ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" style="background:radial-gradient(circle at 50% 18%, #5b1220 0%, #2a0a12 38%, #0b0d10 75%)">
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <!-- story progress: round-capped strokes -->
+    <svg style="position:absolute;left:60px;top:100px" width="960" height="12" viewBox="0 0 960 12"><g stroke-width="10" stroke-linecap="round"><path d="M6 6H180" stroke="#F4F1EA"/><path d="M200 6H374" stroke="#F4F1EA"/><path d="M394 6H568" stroke="rgba(244,241,234,0.25)"/><path d="M394 6H480" stroke="#F2A541"/><path d="M588 6H762" stroke="rgba(244,241,234,0.25)"/><path d="M782 6H954" stroke="rgba(244,241,234,0.25)"/></g></svg>
+    <div class="round-btn" style="position:absolute;right:60px;top:140px;color:var(--ink)"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+
+    <img src="../concept-video/assets/serene-logo.svg" alt="" style="position:absolute;left:450px;top:170px;width:180px;height:180px" />
+    <div class="t-hero center" style="position:absolute;left:0;width:1080px;top:380px">Recap 2026</div>
+    <div class="t-meta center" style="position:absolute;left:0;width:1080px;top:490px">Your year in music</div>
+
+    <div class="t-meta center" style="position:absolute;left:0;width:1080px;top:600px;color:var(--ink)">You listened for</div>
+    <div class="center" style="position:absolute;left:0;width:1080px;top:640px;font:900 190px/1 Inter;letter-spacing:-0.04em;color:var(--amber)">18 d 6 h</div>
+    <div class="t-meta center" style="position:absolute;left:0;width:1080px;top:850px">Phone 11 d 2 h · PC 7 d 4 h · 64-day best streak</div>
+
+    <!-- top artist -->
+    <div style="position:absolute;left:60px;top:960px;width:960px;display:flex;align-items:center;gap:44px">
+      <div style="width:300px;height:300px;border-radius:50%;padding:10px;background:conic-gradient(#d71a20,#f2a541,#d71a20);flex:none"><div class="cover cv-artist" style="width:280px;height:280px;box-shadow:0 0 0 8px #2a0a12"></div></div>
+      <div>
+        <div class="t-meta">Top artist</div>
+        <div style="font:900 80px/1.05 Inter;letter-spacing:-0.03em;margin-top:6px">Mara Ellis</div>
+        <div class="t-meta" style="margin-top:10px;color:var(--ink)">212 plays · 31 h</div>
+      </div>
+    </div>
+
+    <div style="position:absolute;left:60px;right:60px;top:1320px;display:flex;flex-direction:column;gap:24px">
+      <div class="caps"><div class="cover cv-lowtide" style="width:120px;height:120px"></div><div style="flex:1"><div class="t-meta">Top song</div><div class="t-strong" style="font-size:40px">Drift Line</div></div><div class="t-strong amber">96 plays</div></div>
+      <div class="caps"><div style="width:120px;height:120px;border-radius:50%;background:rgba(242,165,65,0.18);display:flex;align-items:center;justify-content:center;flex:none"><svg class="icon amber" width="56" height="56" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div><div style="flex:1"><div class="t-meta">Top genre</div><div class="t-strong" style="font-size:40px">Ambient folk</div></div><div class="t-strong amber">38%</div></div>
+    </div>
+
+    <div class="pill-btn primary" style="position:absolute;left:240px;width:600px;top:1700px;height:120px;font-size:36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/></svg>Share as image</div>
+  </div></div>
+  <h2>Recap 2026</h2>
+  <p>A story card for the year: the one place the logo's red leads, as a warm bloom behind the plum-blossom mark. The total is the hero, in amber. Top artist in a red-to-amber ring (as on Profile), top song and genre as capsules. Round-capped progress strokes on top; Share as image at the bottom.</p>
+</section>
+
+</div>
+
+<script>
+  // Heatmap: 7 days x 24 hours of dots. Deterministic made-up data.
+  (function () {
+    var svg = document.getElementById("heat");
+    var days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    var x0 = 92, step = (960 - x0) / 24, out = "";
+    for (var d = 0; d < 7; d++) {
+      var cy = 22 + d * 36;
+      out += '<text x="0" y="' + (cy + 10) + '" fill="rgba(244,241,234,0.62)" font-family="Inter" font-size="28">' + days[d] + "</text>";
+      var weekend = d >= 5;
+      for (var h = 0; h < 24; h++) {
+        var v = 0;
+        if (!weekend && (h === 7 || h === 8)) v = 0.7 + ((d * 3 + h) % 3) * 0.1;
+        if (!weekend && h >= 9 && h <= 16) v = ((d + h) % 4) * 0.12;
+        if (weekend && h >= 10 && h <= 16) v = 0.4 + ((d + h) % 3) * 0.15;
+        if (h >= 19 && h <= 23) v = 0.55 + ((d * 5 + h) % 4) * 0.13;
+        if (h === 21) v = 1;
+        if (h < 6 && h > 0) v = 0;
+        if (h === 0) v = weekend ? 0.5 : 0.2;
+        var cx = x0 + step * h + step / 2;
+        var fill = v === 0 ? "rgba(244,241,234,0.08)" : "rgba(242,165,65," + Math.min(1, v).toFixed(2) + ")";
+        var r = v === 0 ? 9 : 10 + Math.round(v * 5);
+        out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy + '" r="' + r + '" fill="' + fill + '"/>';
+      }
+    }
+    var labels = [[0, "0"], [6, "6"], [12, "12"], [18, "18"], [23, "23"]];
+    labels.forEach(function (l) {
+      out += '<text x="' + (x0 + step * l[0] + step / 2).toFixed(1) + '" y="292" text-anchor="middle" fill="rgba(244,241,234,0.38)" font-family="Inter" font-size="28">' + l[1] + "</text>";
+    });
+    svg.innerHTML = out;
+  })();
+</script>
+</body>
+</html>

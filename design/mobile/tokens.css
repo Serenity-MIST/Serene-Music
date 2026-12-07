@@ -1,0 +1,153 @@
+/* Serene Music: phone design tokens and shared parts.
+   Every screen is a 1080 x 1920 phone, drawn at full size and scaled down on the board.
+   Shape rule: no rounded rectangles. Covers are circles, everything you press is a full pill. */
+
+@font-face { font-family: "Inter"; src: url("fonts/Inter-400.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-700.woff2") format("woff2"); font-weight: 700 900; }
+
+:root {
+  /* colour */
+  --ground: #0b0d10;
+  --surface: #15181d;        /* pills, rows, sheets */
+  --surface-2: #1d2128;      /* pill inside a pill, pressed */
+  --ink: #f4f1ea;
+  --ink2: rgba(244, 241, 234, 0.62);
+  --ink3: rgba(244, 241, 234, 0.38);
+  --line: rgba(244, 241, 234, 0.1);
+  --amber: #f2a541;          /* accent: playing, progress, "on" */
+  --bloom: #d71a20;          /* logo red: brand moments only, never UI state */
+  --ok: #6fcf8e;             /* source healthy */
+  --warn: #f2c14e;           /* source slow */
+  --bad: #ef5b5b;            /* source down, errors */
+  /* current-cover tint (Low Tide); swaps with the playing song */
+  --tint: #0f4a55;
+  --tint-bg: linear-gradient(180deg, #145561 0%, #0d3139 42%, #0b0d10 78%);
+  --tint-top: linear-gradient(180deg, #0f3a43 0%, rgba(11, 13, 16, 0) 42%);
+
+  /* type (Inter) */
+  --t-hero: 900 96px/1.02 "Inter", sans-serif;
+  --t-title: 700 64px/1.1 "Inter", sans-serif;
+  --t-section: 700 40px/1.2 "Inter", sans-serif;
+  --t-row: 400 36px/1.25 "Inter", sans-serif;
+  --t-row-strong: 700 34px/1.25 "Inter", sans-serif;
+  --t-meta: 400 29px/1.3 "Inter", sans-serif;
+
+  /* space */
+  --gutter: 60px;
+  --gap: 24px;
+  --pill-h: 110px;   /* rows and buttons */
+  --chip-h: 96px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #050607; color: var(--ink); font-family: "Inter", system-ui, sans-serif; }
+
+/* ---------- board ---------- */
+.board-head { padding: 48px 56px 8px; }
+.board-head h1 { font: 700 34px/1.2 "Inter", sans-serif; }
+.board-head p { font: 400 18px/1.5 "Inter", sans-serif; color: var(--ink2); max-width: 900px; margin-top: 8px; }
+.board-nav { padding: 12px 56px 0; display: flex; gap: 12px; flex-wrap: wrap; }
+.board-nav a { color: var(--ink); text-decoration: none; font: 400 16px "Inter"; padding: 8px 18px; border-radius: 999px; background: var(--surface); }
+.board-nav a.on { background: var(--ink); color: var(--ground); }
+.board { display: flex; flex-wrap: wrap; gap: 40px; padding: 32px 56px 80px; }
+.slot { width: 389px; }                       /* 1080 x 0.36 */
+.slot .frame { width: 389px; height: 691px; overflow: hidden; border-radius: 44px; box-shadow: 0 0 0 2px #23272e; }
+.slot .phone { transform: scale(0.36); transform-origin: 0 0; }
+.slot h2 { font: 700 18px/1.3 "Inter"; margin-top: 14px; }
+.slot p { font: 400 15px/1.45 "Inter"; color: var(--ink2); margin-top: 4px; }
+
+/* ---------- phone ---------- */
+.phone { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--ground); color: var(--ink); font-family: "Inter", sans-serif; }
+.phone.tinted { background: var(--tint-bg); }
+.phone .tint-top { position: absolute; inset: 0; background: var(--tint-top); pointer-events: none; }
+.screen { position: absolute; inset: 80px 0 0 0; padding: 30px var(--gutter) 0; overflow: hidden; }
+.screen.with-chrome { bottom: 220px; }        /* room for mini player + nav */
+
+.status { position: absolute; left: 0; top: 0; width: 1080px; height: 80px; z-index: 20; }
+.status .time { position: absolute; left: 60px; top: 22px; font: 700 30px "Inter"; }
+.status svg { position: absolute; left: 890px; top: 24px; }
+
+/* ---------- text ---------- */
+.t-hero { font: var(--t-hero); letter-spacing: -0.03em; }
+.t-title { font: var(--t-title); letter-spacing: -0.02em; }
+.t-section { font: var(--t-section); letter-spacing: -0.01em; }
+.t-row { font: var(--t-row); }
+.t-strong { font: var(--t-row-strong); }
+.t-meta { font: var(--t-meta); color: var(--ink2); }
+.amber { color: var(--amber); }
+.dim { color: var(--ink3); }
+
+/* ---------- icons: inline SVG, 24-unit grid, stroke 2.2 ---------- */
+.icon { stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- shapes ---------- */
+.cover { border-radius: 50%; flex: none; }
+.pill { border-radius: 999px; background: var(--surface); }
+.pill-btn { height: var(--pill-h); border-radius: 999px; padding: 0 44px; display: inline-flex; align-items: center; justify-content: center; gap: 16px; font: 700 34px "Inter"; background: var(--surface); color: var(--ink); }
+.pill-btn.primary { background: var(--ink); color: var(--ground); }
+.pill-btn.outline { background: none; box-shadow: inset 0 0 0 3px rgba(244, 241, 234, 0.3); }
+.pill-btn.amber { background: var(--amber); color: var(--ground); }
+.round-btn { width: 96px; height: 96px; border-radius: 50%; background: rgba(244, 241, 234, 0.08); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--ink2); }
+.chip { height: var(--chip-h); border-radius: 999px; padding: 0 36px; display: inline-flex; align-items: center; gap: 14px; font: 400 30px "Inter"; background: rgba(244, 241, 234, 0.08); color: rgba(244, 241, 234, 0.8); flex: none; }
+.chip.on { background: var(--ink); color: var(--ground); font-weight: 700; }
+.chips { display: flex; gap: 18px; flex-wrap: nowrap; overflow: hidden; }
+
+/* a list row: round cover / icon, two lines, trailing thing */
+.row { display: flex; align-items: center; gap: 28px; min-height: 120px; }
+.row .cover { width: 96px; height: 96px; }
+.row .txt { flex: 1; min-width: 0; }
+.row .txt .a { font: var(--t-row); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .txt .b { font: var(--t-meta); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.row.pilled { background: var(--surface); border-radius: 999px; padding: 12px 40px 12px 12px; min-height: 120px; }
+
+/* settings row inside a group pill */
+.group { background: var(--surface); border-radius: 60px; padding: 10px 0; }
+.group .item { display: flex; align-items: center; gap: 28px; padding: 22px 44px; min-height: 110px; }
+.group .item + .item { box-shadow: inset 0 2px 0 var(--line); }
+.group .item .txt { flex: 1; }
+.group .item .txt .a { font: var(--t-row); }
+.group .item .txt .b { font: var(--t-meta); color: var(--ink2); margin-top: 2px; }
+
+/* switch: a pill with a knob */
+.switch { width: 104px; height: 60px; border-radius: 30px; background: rgba(244, 241, 234, 0.18); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; left: 6px; top: 6px; width: 48px; height: 48px; border-radius: 50%; background: var(--ink); }
+.switch.on { background: var(--amber); }
+.switch.on::after { left: 50px; background: var(--ground); }
+
+/* segmented choice: a pill track with a pill thumb */
+.seg { display: flex; background: var(--surface); border-radius: 999px; padding: 8px; gap: 4px; }
+.seg span { flex: 1; text-align: center; height: 84px; border-radius: 999px; font: 400 30px "Inter"; line-height: 84px; color: var(--ink2); }
+.seg span.on { background: var(--ink); color: var(--ground); font-weight: 700; }
+
+/* slider: thick pill track */
+.slider { height: 14px; border-radius: 7px; background: rgba(244, 241, 234, 0.16); position: relative; }
+.slider .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px; background: var(--amber); }
+.slider .knob { position: absolute; top: -17px; width: 48px; height: 48px; border-radius: 50%; background: var(--ink); margin-left: -24px; }
+
+/* bottom sheet: rises from the bottom, top is one big curve */
+.scrim { position: absolute; inset: 0; background: rgba(5, 6, 7, 0.6); z-index: 30; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #14171c; border-radius: 80px 80px 0 0; padding: 30px 60px 80px; z-index: 31; }
+.sheet .grab { width: 120px; height: 12px; border-radius: 6px; background: rgba(244, 241, 234, 0.25); margin: 0 auto 40px; }
+
+/* ---------- chrome: mini player + floating nav ---------- */
+.mini { position: absolute; left: 40px; top: 1560px; width: 1000px; height: 120px; border-radius: 60px; background: #123a42; z-index: 10; }
+.mini .cover { position: absolute; left: 20px; top: 20px; width: 80px; height: 80px; }
+.mini .ring { position: absolute; left: 10px; top: 10px; }
+.mini .txt { position: absolute; left: 136px; top: 18px; }
+.mini .txt .a { font: 700 34px "Inter"; }
+.mini .txt .b { font: var(--t-meta); color: var(--ink2); }
+.mini .pp { position: absolute; left: 888px; top: 14px; width: 92px; height: 92px; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center; }
+.nav { position: absolute; left: 40px; top: 1720px; width: 1000px; height: 150px; border-radius: 75px; background: var(--surface); z-index: 10; display: flex; padding: 15px 25px; }
+.nav .it { width: 237px; height: 120px; border-radius: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--ink3); font: 400 28px "Inter"; }
+.nav .it.on { background: rgba(244, 241, 234, 0.12); color: var(--ink); }
+
+/* ---------- made-up covers (no real albums) ---------- */
+.cv-lowtide { background: repeating-linear-gradient(180deg, transparent 0 7%, rgba(246, 176, 77, 0.42) 7% 8.2%) bottom / 100% 34% no-repeat, linear-gradient(180deg, #0a3b45, #06262d) bottom / 100% 34% no-repeat, radial-gradient(circle at 50% 66%, #f6b04d 0 21%, rgba(246, 176, 77, 0) 21.4%), radial-gradient(circle at 50% 66%, rgba(246, 176, 77, 0.28) 0 30%, rgba(246, 176, 77, 0) 52%), linear-gradient(180deg, #0e4552 0%, #1a6470 66%); }
+.cv-lantern { background: radial-gradient(circle at 34% 40%, #ff9f5a 0 12%, transparent 12.5%), radial-gradient(circle at 67% 60%, #ffc48a 0 8.5%, transparent 9%), radial-gradient(circle at 34% 40%, rgba(255, 159, 90, 0.32) 0 20%, transparent 40%), linear-gradient(160deg, #6b2333, #2a0d17); }
+.cv-north { background: linear-gradient(90deg, transparent 48%, #1b2747 48% 52%, transparent 52%) 50% 38% / 42% 50% no-repeat, linear-gradient(180deg, transparent 48%, #1b2747 48% 52%, transparent 52%) 50% 38% / 42% 50% no-repeat, linear-gradient(180deg, #f1e7d2, #d9c7a2) 50% 38% / 42% 50% no-repeat, linear-gradient(180deg, #22325a, #0f172c); }
+.cv-bloom { background: radial-gradient(circle at 50% 50%, #d7f26a 0 9%, transparent 9.5%), radial-gradient(circle at 50% 50%, transparent 0 34%, #12301f 34.5%), repeating-conic-gradient(from 0deg at 50% 50%, #2f7a4b 0 20deg, #4aa86a 20deg 40deg); }
+.cv-dust { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0 6%, transparent 6% 12%), linear-gradient(135deg, #d0a77c, #7c4f33); }
+.cv-liked { background: linear-gradient(135deg, #f2a541, #b5562f); }
+.cv-ember { background: radial-gradient(circle at 60% 40%, #ffd27a 0 10%, transparent 10.5%), linear-gradient(200deg, #e0603a, #5a1a12); }
+.cv-mist { background: radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.35) 0 18%, transparent 40%), linear-gradient(160deg, #8aa3b8, #2f3e4f); }
+.cv-artist { background: radial-gradient(circle at 50% 36%, #f6c27a 0 20%, transparent 20.5%), radial-gradient(ellipse at 50% 100%, #f6c27a 0 34%, transparent 34.5%), linear-gradient(180deg, #1a6470, #0d3139); }

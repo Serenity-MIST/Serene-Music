@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="assets/gsap.min.js"></script>
+    <style>
+      :root {
+        --ground: #0b0d10;
+        --ink: #f4f1ea;
+        --ink2: rgba(244, 241, 234, 0.62);
+        --ink3: rgba(244, 241, 234, 0.38);
+        --line: rgba(244, 241, 234, 0.1);
+        --card: #15181d;
+        --amber: #f2a541;
+        --np-bg: linear-gradient(180deg, #145561 0%, #0d3139 42%, #0b0d10 78%);
+        --font-display: "Inter", sans-serif;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: var(--ground);
+      }
+      #root {
+        width: 100%;
+        height: 100%;
+        font-family: var(--font-display);
+        color: var(--ink);
+      }
+      .abs {
+        position: absolute;
+      }
+      .t-title {
+        font-size: 64px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .t-section {
+        font-size: 40px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .t-row {
+        font-size: 36px;
+        font-weight: 400;
+      }
+      .t-meta {
+        font-size: 29px;
+        color: var(--ink2);
+      }
+      .icon {
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Made-up album covers, drawn in CSS */
+      .cover {
+        position: absolute;
+        overflow: hidden;
+      }
+      .cover-lowtide {
+        background:
+          repeating-linear-gradient(180deg, transparent 0 7%, rgba(246, 176, 77, 0.42) 7% 8.2%) bottom / 100% 34% no-repeat,
+          linear-gradient(180deg, #0a3b45, #06262d) bottom / 100% 34% no-repeat,
+          radial-gradient(circle at 50% 66%, #f6b04d 0 21%, rgba(246, 176, 77, 0) 21.4%),
+          radial-gradient(circle at 50% 66%, rgba(246, 176, 77, 0.28) 0 30%, rgba(246, 176, 77, 0) 52%),
+          linear-gradient(180deg, #0e4552 0%, #1a6470 66%);
+      }
+      .cover-lantern {
+        background:
+          radial-gradient(circle at 34% 40%, #ff9f5a 0 12%, transparent 12.5%),
+          radial-gradient(circle at 67% 60%, #ffc48a 0 8.5%, transparent 9%),
+          radial-gradient(circle at 34% 40%, rgba(255, 159, 90, 0.32) 0 20%, transparent 40%),
+          linear-gradient(160deg, #6b2333, #2a0d17);
+      }
+      .cover-north {
+        background:
+          linear-gradient(90deg, transparent 48%, #1b2747 48% 52%, transparent 52%) 50% 38% / 42% 50% no-repeat,
+          linear-gradient(180deg, transparent 48%, #1b2747 48% 52%, transparent 52%) 50% 38% / 42% 50% no-repeat,
+          linear-gradient(180deg, #f1e7d2, #d9c7a2) 50% 38% / 42% 50% no-repeat,
+          linear-gradient(180deg, #22325a, #0f172c);
+      }
+      .cover-bloom {
+        background:
+          radial-gradient(circle at 50% 50%, #d7f26a 0 9%, transparent 9.5%),
+          radial-gradient(circle at 50% 50%, transparent 0 34%, #12301f 34.5%),
+          repeating-conic-gradient(from 0deg at 50% 50%, #2f7a4b 0 20deg, #4aa86a 20deg 40deg);
+      }
+      .cover-dust {
+        background:
+          repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0 6%, transparent 6% 12%),
+          linear-gradient(135deg, #d0a77c, #7c4f33);
+      }
+      .cover-liked {
+        background: linear-gradient(135deg, #f2a541, #b5562f);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="33"
+      data-width="1080"
+      data-height="1920"
+    >
+      <!-- Scenes -->
+      <div
+        id="open"
+        data-composition-id="open"
+        data-composition-src="compositions/open.html"
+        data-start="0"
+        data-duration="7.6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 3"
+      ></div>
+      <div
+        id="home"
+        data-composition-id="home"
+        data-composition-src="compositions/home.html"
+        data-start="6.4"
+        data-duration="5.6"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+      <div
+        id="search"
+        data-composition-id="search"
+        data-composition-src="compositions/search.html"
+        data-start="12"
+        data-duration="4.8"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+      <div
+        id="album"
+        data-composition-id="album"
+        data-composition-src="compositions/album.html"
+        data-start="16.8"
+        data-duration="4.4"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+      <div
+        id="finale"
+        data-composition-id="finale"
+        data-composition-src="compositions/finale.html"
+        data-start="21"
+        data-duration="12"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+
+      <!-- App chrome shared by Home, Search and Album: mini player and bottom nav -->
+      <div
+        id="chrome"
+        class="clip"
+        data-start="6.8"
+        data-duration="14.4"
+        data-track-index="3"
+        data-track-kind="graphics"
+        style="position: absolute; inset: 0; z-index: 5; pointer-events: none"
+        data-layout-allow-overlap
+      >
+        <div id="chrome-in" class="abs" style="inset: 0">
+          <div
+            id="mini-panel"
+            class="abs"
+            style="inset: 0; background: #123a42; clip-path: inset(1560px 40px 240px 40px round 60px)"
+          >
+            <div id="mini-np" class="abs" style="inset: 0; background: var(--np-bg); opacity: 0"></div>
+            <div id="mini-content" class="abs" style="inset: 0">
+              <div class="cover cover-lowtide" style="left: 60px; top: 1580px; width: 80px; height: 80px; border-radius: 50%"></div>
+              <svg class="abs" style="left: 50px; top: 1570px" width="100" height="100" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4" />
+                <circle id="mini-ring" cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="190" transform="rotate(-90 50 50)" />
+              </svg>
+              <div id="mini-a" class="abs" style="left: 176px; top: 1578px">
+                <div style="font-size: 34px; font-weight: 700">Drift Line</div>
+                <div class="t-meta" style="margin-top: 2px">Mara Ellis</div>
+              </div>
+              <div id="mini-b" class="abs" style="left: 176px; top: 1578px; opacity: 0">
+                <div style="font-size: 34px; font-weight: 700">First Light</div>
+                <div class="t-meta" style="margin-top: 2px">Mara Ellis</div>
+              </div>
+              <div class="abs" style="left: 900px; top: 1574px; width: 92px; height: 92px; border-radius: 50%; background: var(--ink)">
+                <svg class="abs" style="left: 26px; top: 26px" width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10" /></svg>
+              </div>
+            </div>
+          </div>
+
+          <div id="nav" class="abs" style="left: 40px; top: 1720px; width: 1000px; height: 150px; border-radius: 75px; background: #15181d">
+            <div id="nav-pill" class="abs" style="left: 25px; top: 15px; width: 200px; height: 120px; border-radius: 60px; background: rgba(244, 241, 234, 0.12)"></div>
+            <div id="nav-home" class="abs" style="left: 25px; top: 26px; width: 200px; text-align: center; color: var(--ink)">
+              <svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /></svg>
+              <div style="font-size: 28px">Home</div>
+            </div>
+            <div id="nav-search" class="abs" style="left: 275px; top: 26px; width: 200px; text-align: center; color: var(--ink3)">
+              <svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+              <div style="font-size: 28px">Search</div>
+            </div>
+            <div class="abs" style="left: 525px; top: 26px; width: 200px; text-align: center; color: var(--ink3)">
+              <svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14" /></svg>
+              <div style="font-size: 28px">Library</div>
+            </div>
+            <div class="abs" style="left: 775px; top: 26px; width: 200px; text-align: center; color: var(--ink3)">
+              <svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
+              <div style="font-size: 28px">Profile</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Android status bar -->
+      <div
+        id="status"
+        class="clip"
+        data-start="0"
+        data-duration="33"
+        data-track-index="4"
+        style="position: absolute; left: 0; top: 0; width: 1080px; height: 80px; z-index: 10"
+      >
+        <div id="status-in" class="abs" style="inset: 0; opacity: 0">
+          <div class="abs" style="left: 60px; top: 22px; font-size: 30px; font-weight: 700">21:14</div>
+          <svg class="abs" style="left: 890px; top: 24px" width="130" height="34" viewBox="0 0 130 34">
+            <path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA" />
+            <path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round" />
+            <rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none" />
+            <rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA" />
+            <rect x="123" y="15" width="3" height="6" rx="1" fill="#F4F1EA" />
+          </svg>
+        </div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // Status bar: hidden in Calm mode, shown on regular screens
+      tl.fromTo("#status-in", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, 3.5);
+      tl.to("#status-in", { opacity: 0, duration: 0.5, ease: "power2.inOut" }, 27.2);
+
+      // Chrome arrives as Now Playing is swiped away
+      tl.fromTo("#chrome-in", { opacity: 0 }, { opacity: 1, duration: 0.35, ease: "power2.out" }, 7.0);
+      tl.fromTo("#mini-ring", { strokeDashoffset: 190 }, { strokeDashoffset: 172, duration: 12.4, ease: "none" }, 7);
+
+      // Tap Search
+      tl.to("#nav-home", { color: "rgba(244,241,234,0.38)", duration: 0.15 }, 11.45);
+      tl.to("#nav-pill", { x: 250, duration: 0.45, ease: "expo.out" }, 11.4);
+      tl.to("#nav-search", { color: "#F4F1EA", duration: 0.2 }, 11.5);
+
+      // Album: Play swaps the song in the mini player
+      tl.to("#mini-a", { opacity: 0, filter: "blur(6px)", duration: 0.15 }, 19.35);
+      tl.fromTo("#mini-b", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "expo.out" }, 19.45);
+      tl.set("#mini-ring", { strokeDashoffset: 286 }, 19.45);
+      tl.to("#mini-ring", { strokeDashoffset: 280, duration: 0.8, ease: "none" }, 19.45);
+
+      // Mini player expands into Now Playing
+      tl.to("#nav", { y: 240, duration: 0.35, ease: "power3.in" }, 20.2);
+      tl.to("#mini-content", { opacity: 0, duration: 0.2 }, 20.25);
+      tl.fromTo(
+        "#mini-panel",
+        { clipPath: "inset(1560px 40px 240px 40px round 60px)" },
+        { clipPath: "inset(0px 0px 0px 0px round 0px)", duration: 0.75, ease: "power2.inOut" },
+        20.2,
+      );
+      tl.to("#mini-np", { opacity: 1, duration: 0.6, ease: "power2.inOut" }, 20.3);
+
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

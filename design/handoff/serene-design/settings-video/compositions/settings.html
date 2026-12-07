@@ -1,0 +1,114 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+    .st-cat {
+      height: 150px;
+      display: flex;
+      align-items: center;
+      gap: 30px;
+      padding: 0 40px 0 24px;
+      margin-top: 22px;
+    }
+    .st-ic {
+      width: 104px;
+      height: 104px;
+      border-radius: 50%;
+      background: var(--surface-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+    .st-a {
+      font: 400 38px Inter;
+      color: var(--ink);
+    }
+    .st-b {
+      font: 400 29px Inter;
+      color: var(--ink2);
+      margin-top: 6px;
+    }
+  </style>
+  <div id="root" data-composition-id="settings" data-width="1080" data-height="1920">
+    <!-- Settings (01-library-profile.html, third phone) -->
+    <div id="st-page" class="page">
+      <div class="screen">
+        <div class="hdr">
+          <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Settings</div>
+        </div>
+        <div id="st-search" class="pill" style="margin-top: 36px; height: 110px; display: flex; align-items: center; gap: 20px; padding: 0 40px; color: var(--ink3)"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><span style="font: 400 34px Inter">Search settings</span></div>
+
+        <div style="margin-top: 20px">
+          <div id="st-playback" class="pill st-cat">
+            <div class="st-ic"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></div>
+            <div style="flex: 1"><div class="st-a">Playback</div><div class="st-b">Wi-Fi Very high · Mobile High · similar songs on</div></div>
+            <svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+          </div>
+          <div id="st-downloads" class="pill st-cat">
+            <div class="st-ic"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14" /></svg></div>
+            <div style="flex: 1"><div class="st-a">Downloads</div><div class="st-b">Wi-Fi and mobile · smart on · 1.9 GB</div></div>
+            <svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+          </div>
+          <div id="st-sources" class="pill st-cat">
+            <div class="st-ic"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M12 2v6M12 16v6M2 12h6M16 12h6" /><circle cx="12" cy="12" r="4" /></svg></div>
+            <div style="flex: 1"><div class="st-a">Music sources</div><div class="st-b"><span style="color: var(--ok)">●</span> 3 working · <span style="color: var(--warn)">●</span> 1 slow · <span style="color: var(--bad)">●</span> 1 down</div></div>
+            <svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+          </div>
+          <div id="st-data" class="pill st-cat">
+            <div class="st-ic"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4" /></svg></div>
+            <div style="flex: 1"><div class="st-a">Your data</div><div class="st-b"><span style="color: var(--ok)">●</span> Live · synced now · 6 hidden</div></div>
+            <svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+          </div>
+        </div>
+      </div>
+      <div id="st-shade" class="shade"></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Slides in from the right over Profile; the four categories stagger in
+    tl.fromTo("#st-page", { x: 1080 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0);
+    tl.fromTo("#st-search", { opacity: 0, x: 80 }, { opacity: 1, x: 0, duration: 0.6, ease: "expo.out" }, 0.25);
+    tl.fromTo(".st-cat", { opacity: 0, x: 120 }, { opacity: 1, x: 0, duration: 0.6, stagger: 0.06, ease: "expo.out" }, 0.35);
+
+    // Tap a category, then it slides away left under its page; back brings it home
+    function tap(sel, t) {
+      tl.to(sel, { scale: 0.97, backgroundColor: "#1d2128", duration: 0.12, ease: "power2.out" }, t);
+      tl.to(sel, { scale: 1, backgroundColor: "#15181d", duration: 0.3, ease: "expo.out" }, t + 0.15);
+    }
+    function away(t) {
+      tl.to("#st-page", { x: -200, duration: 0.7, ease: "expo.out" }, t);
+      tl.to("#st-shade", { opacity: 0.5, duration: 0.7, ease: "expo.out" }, t);
+      tl.set("#st-page", { visibility: "hidden" }, t + 0.75);
+    }
+    function home(t) {
+      tl.set("#st-page", { visibility: "visible" }, t - 0.1);
+      tl.to("#st-page", { x: 0, duration: 0.6, ease: "expo.out" }, t);
+      tl.to("#st-shade", { opacity: 0, duration: 0.6, ease: "expo.out" }, t);
+    }
+
+    tap("#st-playback", 2.4);
+    away(2.7);
+    home(11.9);
+
+    tap("#st-downloads", 12.6);
+    away(12.9);
+    home(24.7);
+
+    tap("#st-sources", 25.4);
+    away(25.7);
+    home(38.1);
+
+    tap("#st-data", 38.8);
+    away(39.1);
+
+    window.__timelines["settings"] = tl;
+  </script>
+</template>

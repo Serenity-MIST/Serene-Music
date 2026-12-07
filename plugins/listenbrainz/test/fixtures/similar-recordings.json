@@ -1,0 +1,74 @@
+[
+ {
+  "recording_mbid": "6090c671-606f-4704-85c6-8a0c33763a3d",
+  "recording_name": "Don’t Start Now",
+  "artist_credit_name": "Dua Lipa",
+  "artist_credit_mbids": null,
+  "release_name": "Future Nostalgia",
+  "release_mbid": "eb694f4e-ecaa-4a71-8fb6-aa5db59a6291",
+  "caa_id": 25777832070,
+  "caa_release_mbid": "57bc5762-baa9-48d8-93ec-7858d8350880",
+  "score": 1543,
+  "reference_mbid": "1a67e215-a19e-40c9-9b12-732de134bf5f"
+ },
+ {
+  "recording_mbid": "957df7c5-9c3a-4dbc-b139-f339f2378986",
+  "recording_name": "Levitating",
+  "artist_credit_name": "Dua Lipa",
+  "artist_credit_mbids": null,
+  "release_name": "Future Nostalgia",
+  "release_mbid": "eb694f4e-ecaa-4a71-8fb6-aa5db59a6291",
+  "caa_id": 25777832070,
+  "caa_release_mbid": "57bc5762-baa9-48d8-93ec-7858d8350880",
+  "score": 1201,
+  "reference_mbid": "1a67e215-a19e-40c9-9b12-732de134bf5f"
+ },
+ {
+  "recording_mbid": "1ab009f2-d713-4f85-b4a3-c383c344e24a",
+  "recording_name": "Watermelon Sugar",
+  "artist_credit_name": "Harry Styles",
+  "artist_credit_mbids": null,
+  "release_name": "Fine Line",
+  "release_mbid": "6ba429db-6b41-470c-b33e-25909b97850f",
+  "caa_id": 24909263406,
+  "caa_release_mbid": "61210065-4118-43f9-866f-4038cfae5df4",
+  "score": 1028,
+  "reference_mbid": "1a67e215-a19e-40c9-9b12-732de134bf5f"
+ },
+ {
+  "recording_mbid": "19ddd84f-0353-4d6e-99a1-f00c0aa22cd1",
+  "recording_name": "Physical",
+  "artist_credit_name": "Dua Lipa",
+  "artist_credit_mbids": null,
+  "release_name": "Future Nostalgia",
+  "release_mbid": "eb694f4e-ecaa-4a71-8fb6-aa5db59a6291",
+  "caa_id": 25777832070,
+  "caa_release_mbid": "57bc5762-baa9-48d8-93ec-7858d8350880",
+  "score": 946,
+  "reference_mbid": "1a67e215-a19e-40c9-9b12-732de134bf5f"
+ },
+ {
+  "recording_mbid": "9d0a9e5c-a765-40ab-837e-99b0bb197f6c",
+  "recording_name": "Circles",
+  "artist_credit_name": "Post Malone",
+  "artist_credit_mbids": null,
+  "release_name": "Hollywood’s Bleeding",
+  "release_mbid": "fe2c8953-e3d5-40fe-a855-cdb5eb8357a0",
+  "caa_id": 24593316652,
+  "caa_release_mbid": "0b751b1b-f420-46e9-b2b5-108615b8427f",
+  "score": 938,
+  "reference_mbid": "1a67e215-a19e-40c9-9b12-732de134bf5f"
+ },
+ {
+  "recording_mbid": "c0f89d6a-d740-4f91-b6e1-d5e8572268c1",
+  "recording_name": "Dance Monkey",
+  "artist_credit_name": "Tones and I",
+  "artist_credit_mbids": null,
+  "release_name": "Welcome to the Madhouse",
+  "release_mbid": "e1607e51-377a-47b4-8064-553f21dfd684",
+  "caa_id": 36968332405,
+  "caa_release_mbid": "093790d4-22dd-4994-bf2e-cd339c50ceb6",
+  "score": 841,
+  "reference_mbid": "1a67e215-a19e-40c9-9b12-732de134bf5f"
+ }
+]

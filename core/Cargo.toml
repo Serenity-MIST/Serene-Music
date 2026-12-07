@@ -1,0 +1,126 @@
+# Serene core workspace.
+#
+# FROZEN after Wave 0 (see CLAUDE.md "Contracts are frozen"). Wave 1 chats never
+# edit this file or Cargo.lock. If a crate needs another dependency, write it in
+# CONTRACT-CHANGES.md for the Join chat.
+#
+# Every third-party dependency is declared once here; crates use `x.workspace = true`.
+# Each crate's own Cargo.toml already lists everything it is expected to need, so
+# Cargo.lock is complete and no chat has to download anything.
+
+[workspace]
+resolver = "3"
+exclude = ["vendor"]
+members = [
+  "crates/types",
+  "crates/plugin-host",
+  "crates/sources",
+  "crates/catalog",
+  "crates/matcher",
+  "crates/library",
+  "crates/queue",
+  "crates/downloads",
+  "crates/stats",
+  "crates/mixes",
+  "crates/lyrics",
+  "crates/sync",
+  "crates/secrets",
+  "crates/presence",
+  "crates/api",
+  "cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# --- our own crates ---------------------------------------------------------
+serene-types = { path = "crates/types" }
+serene-plugin-host = { path = "crates/plugin-host" }
+serene-sources = { path = "crates/sources" }
+serene-catalog = { path = "crates/catalog" }
+serene-matcher = { path = "crates/matcher" }
+serene-library = { path = "crates/library" }
+serene-queue = { path = "crates/queue" }
+serene-downloads = { path = "crates/downloads" }
+serene-stats = { path = "crates/stats" }
+serene-mixes = { path = "crates/mixes" }
+serene-lyrics = { path = "crates/lyrics" }
+serene-sync = { path = "crates/sync" }
+serene-secrets = { path = "crates/secrets" }
+serene-presence = { path = "crates/presence" }
+serene-api = { path = "crates/api" }
+
+# --- async runtime and plumbing ---------------------------------------------
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+futures = "0.3"
+async-trait = "0.1"
+bytes = "1"
+parking_lot = "0.12"
+
+# --- serialisation, errors, logging -----------------------------------------
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# --- ids, time, text --------------------------------------------------------
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+regex = "1"
+url = { version = "2", features = ["serde"] }
+semver = { version = "1", features = ["serde"] }
+strsim = "0.11"
+unicode-normalization = "0.1"
+html-escape = "0.2"
+rand = "0.9"
+
+# --- network ----------------------------------------------------------------
+# rustls with bundled webpki roots: works the same on Android, Windows and CI.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "http2", "charset"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+postgrest = "1"
+
+# --- storage, files, tags ---------------------------------------------------
+# `bundled` compiles SQLite with FTS5 enabled, so Android needs no system SQLite.
+rusqlite = { version = "0.32", features = ["bundled", "serde_json"] }
+lofty = "0.22"
+walkdir = "2"
+flate2 = "1"
+
+# --- plugins ----------------------------------------------------------------
+rquickjs = { version = "0.15", features = ["futures", "macro", "loader", "parallel"] }
+
+# --- crypto -----------------------------------------------------------------
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+zeroize = { version = "1", features = ["derive"] }
+
+# --- bridge and CLI ---------------------------------------------------------
+# Must match flutter_rust_bridge_codegen (2.13.0) and the Dart package exactly.
+flutter_rust_bridge = "=2.13.0"
+clap = { version = "4", features = ["derive"] }
+dotenvy = "0.15"
+
+# --- tests only -------------------------------------------------------------
+tempfile = "3"
+wiremock = "0.6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+# rquickjs-sys ships no Android bindings; this copy adds them (see vendor/rquickjs-sys/SERENE-PATCH.md).
+[patch.crates-io]
+rquickjs-sys = { path = "vendor/rquickjs-sys" }

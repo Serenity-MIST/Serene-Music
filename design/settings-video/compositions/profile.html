@@ -1,0 +1,80 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+  </style>
+  <div id="root" data-composition-id="profile" data-width="1080" data-height="1920">
+    <!-- Profile (01-library-profile.html), the gear opens Settings -->
+    <div id="pf-page" class="page">
+      <div class="tint-top"></div>
+      <div class="screen" style="bottom: 220px">
+        <div style="display: flex; align-items: center; gap: 36px; margin-top: 10px">
+          <div style="width: 200px; height: 200px; border-radius: 50%; padding: 8px; background: conic-gradient(#d71a20, #f2a541, #d71a20); flex: none">
+            <div style="width: 184px; height: 184px; border-radius: 50%; background: #1d2128; display: flex; align-items: center; justify-content: center; font: 900 80px Inter">S</div>
+          </div>
+          <div style="flex: 1">
+            <div class="t-title">Your name</div>
+            <div class="t-meta" style="margin-top: 8px">Listening since March 2026</div>
+          </div>
+          <div id="pf-gear" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></svg></div>
+        </div>
+
+        <div class="pf-in" style="display: flex; gap: 20px; margin-top: 44px">
+          <div class="pill" style="flex: 1; height: 120px; display: flex; align-items: center; gap: 20px; padding: 0 36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3" /></svg><div><div class="t-strong" style="font-size: 30px">This phone</div><div class="t-meta" style="font-size: 28px"><span style="color: var(--ok)">●</span> Synced now</div></div></div>
+          <div class="pill" style="flex: 1; height: 120px; display: flex; align-items: center; gap: 20px; padding: 0 36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg><div><div class="t-strong" style="font-size: 30px">PC</div><div class="t-meta" style="font-size: 28px"><span style="color: var(--ok)">●</span> 2 min ago</div></div></div>
+        </div>
+
+        <div class="pf-in" style="margin-top: 28px; height: 300px; border-radius: 150px; background: linear-gradient(120deg, #123f48, #15181d 70%); padding: 46px 80px; position: relative">
+          <div class="t-meta">All time</div>
+          <div class="t-hero" style="margin-top: 6px">18 d 6 h</div>
+          <div class="t-meta" style="margin-top: 10px">Phone 11 d 2 h · PC 7 d 4 h</div>
+          <div style="position: absolute; right: 70px; top: 70px; width: 160px; height: 160px; border-radius: 50%; background: var(--amber); color: var(--ground); display: flex; flex-direction: column; align-items: center; justify-content: center">
+            <div style="font: 900 56px Inter">12</div>
+            <div style="font: 700 28px/1.05 Inter; margin-top: -2px; text-align: center">day<br />streak</div>
+          </div>
+        </div>
+
+        <div class="group pf-in" style="margin-top: 32px">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6" /></svg><div class="txt"><div class="a">Stats</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 2l3 6 6 .9-4.5 4.3 1 6.3L12 16.6 6.5 19.5l1-6.3L3 8.9 9 8z" /></svg><div class="txt"><div class="a">Recap 2026</div><div class="b">Your year in music</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+        </div>
+      </div>
+
+      <div class="mini">
+        <div class="cover cv-lowtide"></div>
+        <svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4" /><circle id="pf-ring" cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)" /></svg>
+        <div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div>
+        <div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10" /></svg></div>
+      </div>
+      <div class="nav">
+        <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /></svg>Home</div>
+        <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>Search</div>
+        <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14" /></svg>Library</div>
+        <div class="it on"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>Profile</div>
+      </div>
+      <div id="pf-shade" class="shade"></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Profile settles in, list staggered by 60 ms
+    tl.fromTo(".pf-in", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.6, stagger: 0.06, ease: "expo.out" }, 0.05);
+    tl.fromTo("#pf-ring", { strokeDashoffset: 182 }, { strokeDashoffset: 176, duration: 3, ease: "none" }, 0);
+
+    // Tap the gear: it dims and dips
+    tl.to("#pf-gear", { scale: 0.9, backgroundColor: "rgba(244,241,234,0.2)", duration: 0.12, ease: "power2.out" }, 1.7);
+    tl.to("#pf-gear", { scale: 1, backgroundColor: "rgba(244,241,234,0.08)", duration: 0.25, ease: "expo.out" }, 1.85);
+
+    // Settings slides in over it; Profile eases left and darkens
+    tl.to("#pf-page", { x: -200, duration: 0.7, ease: "expo.out" }, 2.0);
+    tl.to("#pf-shade", { opacity: 0.5, duration: 0.7, ease: "expo.out" }, 2.0);
+    tl.set("#pf-page", { visibility: "hidden" }, 2.75);
+
+    window.__timelines["profile"] = tl;
+  </script>
+</template>

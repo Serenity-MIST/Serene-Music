@@ -1,0 +1,293 @@
+//! `host.fetch`: HTTPS only, manifest domain allow-list re-checked on every
+//! redirect hop, rate limit, retries on 429/503, per-request timeouts.
+
+use crate::shared::Shared;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::{Method, StatusCode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::time::Duration;
+use url::Url;
+
+const MAX_REDIRECTS: u32 = 5;
+const MAX_RETRIES: u32 = 2;
+const DEFAULT_TIMEOUT_MS: f64 = 10_000.0;
+
+pub(crate) struct HostErr {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl HostErr {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        HostErr {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct FetchInit {
+    method: Option<String>,
+    headers: Option<BTreeMap<String, Value>>,
+    body: Option<Value>,
+    timeout_ms: Option<f64>,
+}
+
+/// true if `host` is allowed by the manifest `domains` list: an exact host, or
+/// `*.example.com` (any subdomain, never the bare `example.com`).
+pub(crate) fn domain_allowed(host: &str, domains: &[String]) -> bool {
+    let h = host.to_ascii_lowercase();
+    domains.iter().any(|d| {
+        let d = d.to_ascii_lowercase();
+        if let Some(suffix) = d.strip_prefix('*') {
+            // suffix is ".example.com"
+            suffix.starts_with('.')
+                && suffix.len() > 1
+                && h.len() > suffix.len()
+                && h.ends_with(suffix)
+        } else {
+            h == d
+        }
+    })
+}
+
+fn value_to_string(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Run one `host.fetch`; returns the JSON string handed back to the prelude.
+pub(crate) async fn run(
+    sh: &Shared,
+    client: &reqwest::Client,
+    url: &str,
+    init_json: &str,
+) -> String {
+    let out = match serde_json::from_str::<FetchInit>(init_json) {
+        Ok(init) => fetch(sh, client, url, init).await,
+        Err(e) => Err(HostErr::new(
+            "bad_request",
+            format!("invalid fetch options: {e}"),
+        )),
+    };
+    match out {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({"error": {"code": e.code, "message": e.message}}).to_string(),
+    }
+}
+
+async fn fetch(
+    sh: &Shared,
+    client: &reqwest::Client,
+    url: &str,
+    init: FetchInit,
+) -> Result<Value, HostErr> {
+    let mut method = match init.method.as_deref() {
+        None => Method::GET,
+        Some(m) => Method::from_bytes(m.to_ascii_uppercase().as_bytes())
+            .map_err(|_| HostErr::new("bad_request", format!("bad method: {m}")))?,
+    };
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        reqwest::header::USER_AGENT,
+        HeaderValue::from_str(&sh.config.user_agent)
+            .unwrap_or_else(|_| HeaderValue::from_static("SereneMusic")),
+    );
+    headers.insert(reqwest::header::ACCEPT, HeaderValue::from_static("*/*"));
+    for (k, v) in init.headers.iter().flatten() {
+        let name = HeaderName::from_bytes(k.to_ascii_lowercase().as_bytes())
+            .map_err(|_| HostErr::new("bad_request", format!("bad header name: {k}")))?;
+        let value = HeaderValue::from_str(&value_to_string(v))
+            .map_err(|_| HostErr::new("bad_request", format!("bad value for header {k}")))?;
+        headers.insert(name, value);
+    }
+    let mut body: Option<String> = match init.body {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(value_to_string(&v)),
+    };
+    let req_timeout_ms = init
+        .timeout_ms
+        .filter(|t| t.is_finite())
+        .unwrap_or(DEFAULT_TIMEOUT_MS)
+        .clamp(1.0, 600_000.0);
+    let req_timeout = Duration::from_millis(req_timeout_ms as u64);
+
+    let mut current = url.to_string();
+    let mut redirects = 0u32;
+    let mut retries = 0u32;
+
+    loop {
+        let parsed = Url::parse(&current)
+            .map_err(|_| HostErr::new("bad_request", format!("Not a valid URL: {current}")))?;
+        if parsed.scheme() != "https" {
+            return Err(HostErr::new(
+                "blocked_domain",
+                format!("Only https is allowed: {current}"),
+            ));
+        }
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| HostErr::new("blocked_domain", format!("No host in URL: {current}")))?
+            .to_string();
+        if !domain_allowed(&host, &sh.manifest.domains) {
+            return Err(HostErr::new(
+                "blocked_domain",
+                format!("{host} is not in this plugin's domains"),
+            ));
+        }
+
+        sh.limiter.acquire().await;
+
+        let remaining = sh.deadline.remaining();
+        if remaining == Some(Duration::ZERO) {
+            return Err(HostErr::new("timeout", "the call ran out of time"));
+        }
+        let timeout = remaining.map_or(req_timeout, |r| r.min(req_timeout));
+
+        let target = rewrite(sh, &parsed)?;
+        let mut rb = client
+            .request(method.clone(), target)
+            .headers(headers.clone())
+            .timeout(timeout);
+        if let Some(b) = &body {
+            rb = rb.body(b.clone());
+        }
+        let resp = rb.send().await.map_err(|e| map_err(e, &host, timeout))?;
+        let status = resp.status();
+
+        if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+            if let Some(loc) = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+            {
+                redirects += 1;
+                if redirects > MAX_REDIRECTS {
+                    return Err(HostErr::new("network", "Too many redirects"));
+                }
+                // The location is resolved against the ORIGINAL url, so the
+                // allow-list check at the top of the loop sees what the
+                // plugin would reach, not a test override.
+                let next = parsed.join(loc).map_err(|_| {
+                    HostErr::new("bad_request", format!("Bad redirect location: {loc}"))
+                })?;
+                if next.host_str() != parsed.host_str() {
+                    headers.remove(reqwest::header::AUTHORIZATION);
+                    headers.remove(reqwest::header::COOKIE);
+                }
+                if status == StatusCode::SEE_OTHER
+                    || (matches!(status.as_u16(), 301 | 302) && method == Method::POST)
+                {
+                    if method != Method::HEAD {
+                        method = Method::GET;
+                    }
+                    body = None;
+                }
+                current = next.to_string();
+                continue;
+            }
+        }
+
+        if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE)
+            && retries < MAX_RETRIES
+        {
+            retries += 1;
+            let asked = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .map(Duration::from_secs_f64)
+                .unwrap_or_else(|| Duration::from_millis(1500 * retries as u64));
+            let wait = asked.min(sh.config.max_retry_wait.min(Duration::from_secs(5)));
+            drop(resp);
+            tokio::time::sleep(wait).await;
+            continue;
+        }
+
+        let mut out_headers: BTreeMap<String, String> = BTreeMap::new();
+        for (k, v) in resp.headers() {
+            let v = String::from_utf8_lossy(v.as_bytes()).into_owned();
+            out_headers
+                .entry(k.as_str().to_ascii_lowercase())
+                .and_modify(|e| {
+                    e.push_str(", ");
+                    e.push_str(&v);
+                })
+                .or_insert(v);
+        }
+        let text = resp.text().await.map_err(|e| map_err(e, &host, timeout))?;
+        return Ok(json!({
+            "status": status.as_u16(),
+            "ok": status.is_success(),
+            "url": current,
+            "headers": out_headers,
+            "text": text,
+        }));
+    }
+}
+
+fn map_err(e: reqwest::Error, host: &str, timeout: Duration) -> HostErr {
+    if e.is_timeout() {
+        HostErr::new(
+            "timeout",
+            format!("Request timed out after {} ms: {host}", timeout.as_millis()),
+        )
+    } else {
+        // Don't leak the (possibly rewritten) URL; keep the cause short.
+        HostErr::new(
+            "network",
+            format!("Network error talking to {host}: {}", e.without_url()),
+        )
+    }
+}
+
+/// Apply `HostConfig::host_overrides` (test seam) after the allow-list check.
+fn rewrite(sh: &Shared, u: &Url) -> Result<Url, HostErr> {
+    let overrides = &sh.config.host_overrides;
+    if overrides.is_empty() {
+        return Ok(u.clone());
+    }
+    let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+    match overrides
+        .iter()
+        .find(|(k, _)| k.to_ascii_lowercase() == host)
+    {
+        None => Ok(u.clone()),
+        Some((_, base)) => {
+            let mut t = Url::parse(base)
+                .map_err(|_| HostErr::new("network", format!("bad host override for {host}")))?;
+            t.set_path(u.path());
+            t.set_query(u.query());
+            Ok(t)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::domain_allowed;
+
+    fn d(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn exact_and_wildcard() {
+        let doms = d(&["api.deezer.com", "*.dzcdn.net"]);
+        assert!(domain_allowed("api.deezer.com", &doms));
+        assert!(domain_allowed("API.Deezer.com", &doms));
+        assert!(!domain_allowed("deezer.com", &doms));
+        assert!(!domain_allowed("api.deezer.com.evil.example", &doms));
+        assert!(domain_allowed("cdn-e.dzcdn.net", &doms));
+        assert!(!domain_allowed("dzcdn.net", &doms));
+        assert!(!domain_allowed("evildzcdn.net", &doms));
+    }
+}

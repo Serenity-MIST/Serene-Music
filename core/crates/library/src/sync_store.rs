@@ -1,0 +1,821 @@
+//! `SyncStore` on SQLite: the outbox, sync state, applying remote rows with
+//! last-write-wins, and full export/import.
+
+use crate::db::{SqlResultExt, SqliteStore, not_found};
+use crate::wire::{self, SYNCED_TABLES};
+use async_trait::async_trait;
+use rusqlite::types::Value as Sql;
+use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
+use serde_json::Value;
+use serene_types::traits::SyncStore;
+use serene_types::*;
+use std::collections::BTreeMap;
+
+fn op_from(s: &str) -> Result<OutboxOp> {
+    match s {
+        "upsert" => Ok(OutboxOp::Upsert),
+        "delete" => Ok(OutboxOp::Delete),
+        "insert" => Ok(OutboxOp::Insert),
+        other => Err(SereneError::Storage(format!("bad outbox op {other}"))),
+    }
+}
+
+fn parse_json(s: &str) -> Result<Value> {
+    serde_json::from_str(s).map_err(|e| SereneError::Storage(format!("bad stored json: {e}")))
+}
+
+/// Local column names of a synced table (without the local-only `pk`).
+fn local_columns(tx: &Transaction, table: &str) -> Result<Vec<String>> {
+    // `table` comes from SYNCED_TABLES, never from the caller.
+    let mut stmt = tx.prepare(&format!("PRAGMA table_info({table})")).db()?;
+    let cols = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .db()?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .db()?;
+    Ok(cols.into_iter().filter(|c| c != "pk").collect())
+}
+
+/// A wire value as the SQL value for `column` of `table`.
+fn wire_to_sql(table: &str, column: &str, v: &Value) -> Sql {
+    if v.is_null() {
+        return Sql::Null;
+    }
+    if wire::is_json_column(column) {
+        return Sql::Text(v.to_string());
+    }
+    if wire::is_bool_column(table, column) {
+        return match v {
+            Value::Bool(b) => Sql::Integer(i64::from(*b)),
+            Value::Number(n) => Sql::Integer(i64::from(n.as_i64().unwrap_or(0) != 0)),
+            Value::String(s) => Sql::Integer(i64::from(s == "true" || s == "1")),
+            _ => Sql::Null,
+        };
+    }
+    wire::json_to_sql(v)
+}
+
+/// `(updated_at, updated_by)` of a stored row, if there is one.
+fn stored_stamp(
+    tx: &Transaction,
+    table: &str,
+    key_cols: &[&str],
+    key_vals: &[Sql],
+) -> Result<Option<(i64, String)>> {
+    let where_sql: Vec<String> = key_cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("{c} = ?{}", i + 1))
+        .collect();
+    let sql = format!(
+        "SELECT updated_at, updated_by FROM {table} WHERE {}",
+        where_sql.join(" AND ")
+    );
+    tx.query_row(&sql, params_from_iter(key_vals.iter()), |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })
+    .optional()
+    .db()
+}
+
+fn row_exists(tx: &Transaction, table: &str, key_cols: &[&str], key_vals: &[Sql]) -> Result<bool> {
+    let where_sql: Vec<String> = key_cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("{c} = ?{}", i + 1))
+        .collect();
+    let sql = format!("SELECT 1 FROM {table} WHERE {}", where_sql.join(" AND "));
+    Ok(tx
+        .query_row(&sql, params_from_iter(key_vals.iter()), |_| Ok(()))
+        .optional()
+        .db()?
+        .is_some())
+}
+
+/// Replace `track_artists` from the wire `artists_json` (`[{"artist_id","role"}]`).
+fn rewrite_track_artists(tx: &Transaction, track_id: &str, list: &[Value]) -> Result<()> {
+    tx.execute("DELETE FROM track_artists WHERE track_id = ?1", [track_id])
+        .db()?;
+    let mut position = 0i64;
+    for entry in list {
+        let Some(artist_id) = entry.get("artist_id").and_then(Value::as_str) else {
+            tracing::warn!(track = track_id, "track artist entry without artist_id");
+            continue;
+        };
+        if !artist_exists(tx, artist_id)? {
+            tracing::warn!(
+                track = track_id,
+                artist = artist_id,
+                "unknown artist skipped"
+            );
+            continue;
+        }
+        let role = match entry.get("role").and_then(Value::as_str) {
+            Some("featured") => "featured",
+            _ => "main",
+        };
+        tx.execute(
+            "INSERT INTO track_artists (track_id, position, artist_id, role) VALUES (?1, ?2, ?3, ?4)",
+            params![track_id, position, artist_id, role],
+        )
+        .db()?;
+        position += 1;
+    }
+    Ok(())
+}
+
+/// Replace `album_artists` from the wire `artists_json` (`["artist id", ...]`).
+fn rewrite_album_artists(tx: &Transaction, album_id: &str, list: &[Value]) -> Result<()> {
+    tx.execute("DELETE FROM album_artists WHERE album_id = ?1", [album_id])
+        .db()?;
+    let mut position = 0i64;
+    for entry in list {
+        let id = entry
+            .as_str()
+            .or_else(|| entry.get("artist_id").and_then(Value::as_str));
+        let Some(artist_id) = id else {
+            tracing::warn!(album = album_id, "album artist entry is not an id");
+            continue;
+        };
+        if !artist_exists(tx, artist_id)? {
+            tracing::warn!(
+                album = album_id,
+                artist = artist_id,
+                "unknown artist skipped"
+            );
+            continue;
+        }
+        tx.execute(
+            "INSERT INTO album_artists (album_id, position, artist_id) VALUES (?1, ?2, ?3)",
+            params![album_id, position, artist_id],
+        )
+        .db()?;
+        position += 1;
+    }
+    Ok(())
+}
+
+fn artist_exists(tx: &Transaction, id: &str) -> Result<bool> {
+    Ok(tx
+        .query_row("SELECT 1 FROM artists WHERE id = ?1", [id], |_| Ok(()))
+        .optional()
+        .db()?
+        .is_some())
+}
+
+/// Apply wire rows to one table inside `tx`. Returns (applied, skipped).
+/// Never writes to the outbox.
+fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32)> {
+    let key_cols = wire::key_columns(table)
+        .ok_or_else(|| SereneError::InvalidInput(format!("unknown synced table {table}")))?;
+    let columns = local_columns(tx, table)?;
+    let (mut applied, mut skipped) = (0u32, 0u32);
+    for row in rows {
+        let obj = row
+            .as_object()
+            .ok_or_else(|| SereneError::InvalidInput(format!("{table} row is not an object")))?;
+        let key = wire::key_of(table, row)?;
+        let key_vals: Vec<Sql> = key_cols
+            .iter()
+            .map(|c| wire::json_to_sql(&key[*c]))
+            .collect();
+        if table == "play_events" {
+            if row_exists(tx, table, key_cols, &key_vals)? {
+                skipped += 1;
+                continue;
+            }
+        } else {
+            let incoming_at = obj
+                .get("updated_at")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| {
+                    SereneError::InvalidInput(format!("{table} row without updated_at"))
+                })?;
+            let incoming_by = obj.get("updated_by").and_then(Value::as_str).unwrap_or("");
+            if let Some((at, by)) = stored_stamp(tx, table, key_cols, &key_vals)? {
+                if (incoming_at, incoming_by) <= (at, by.as_str()) {
+                    skipped += 1;
+                    continue;
+                }
+            }
+        }
+
+        let present: Vec<&String> = columns
+            .iter()
+            .filter(|c| obj.contains_key(c.as_str()))
+            .collect();
+        let values: Vec<Sql> = present
+            .iter()
+            .map(|c| wire_to_sql(table, c, &obj[c.as_str()]))
+            .collect();
+        let placeholders: Vec<String> = (1..=present.len()).map(|i| format!("?{i}")).collect();
+        let updates: Vec<String> = present
+            .iter()
+            .filter(|c| !key_cols.contains(&c.as_str()))
+            .map(|c| format!("{c} = excluded.{c}"))
+            .collect();
+        let conflict = if updates.is_empty() {
+            "DO NOTHING".to_string()
+        } else {
+            format!("DO UPDATE SET {}", updates.join(", "))
+        };
+        let sql = format!(
+            "INSERT INTO {table} ({}) VALUES ({}) ON CONFLICT({}) {conflict}",
+            present
+                .iter()
+                .map(|c| c.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            placeholders.join(", "),
+            key_cols.join(", "),
+        );
+        tx.execute(&sql, params_from_iter(values.iter())).db()?;
+
+        if let Some(list) = obj.get("artists_json").and_then(Value::as_array) {
+            let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
+            match table {
+                "tracks" => rewrite_track_artists(tx, id, list)?,
+                "albums" => rewrite_album_artists(tx, id, list)?,
+                _ => {}
+            }
+        }
+        applied += 1;
+    }
+    Ok((applied, skipped))
+}
+
+#[async_trait]
+impl SyncStore for SqliteStore {
+    async fn outbox(&self, limit: u32) -> Result<Vec<OutboxEntry>> {
+        self.read(|c| {
+            let mut stmt = c
+                .prepare(
+                    "SELECT seq, table_name, row_key_json, op, payload_json, created_at, attempts, last_error \
+                     FROM sync_outbox ORDER BY seq LIMIT ?1",
+                )
+                .db()?;
+            let raws = stmt
+                .query_map([i64::from(limit)], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, i64>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, Option<String>>(7)?,
+                    ))
+                })
+                .db()?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .db()?;
+            raws.into_iter()
+                .map(|(seq, table_name, key, op, payload, created_at, attempts, last_error)| {
+                    Ok(OutboxEntry {
+                        seq,
+                        table_name,
+                        row_key: parse_json(&key)?,
+                        op: op_from(&op)?,
+                        payload: parse_json(&payload)?,
+                        created_at,
+                        attempts: attempts as u32,
+                        last_error,
+                    })
+                })
+                .collect()
+        })
+    }
+
+    async fn outbox_len(&self) -> Result<u32> {
+        self.read(|c| {
+            let n: i64 = c
+                .query_row("SELECT count(*) FROM sync_outbox", [], |r| r.get(0))
+                .db()?;
+            Ok(n as u32)
+        })
+    }
+
+    async fn ack_outbox(&self, seqs: &[i64]) -> Result<()> {
+        self.write(|ctx| {
+            let mut stmt = ctx
+                .tx
+                .prepare("DELETE FROM sync_outbox WHERE seq = ?1")
+                .db()?;
+            for s in seqs {
+                stmt.execute([s]).db()?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn fail_outbox(&self, seq: i64, error: &str) -> Result<()> {
+        self.write(|ctx| {
+            let n = ctx
+                .tx
+                .execute(
+                    "UPDATE sync_outbox SET attempts = attempts + 1, last_error = ?2 WHERE seq = ?1",
+                    params![seq, error],
+                )
+                .db()?;
+            if n == 0 {
+                return Err(not_found(format!("outbox entry {seq}")));
+            }
+            Ok(())
+        })
+    }
+
+    async fn sync_state(&self, key: &str) -> Result<Option<Value>> {
+        self.read(|c| {
+            let v: Option<String> = c
+                .query_row(
+                    "SELECT value_json FROM sync_state WHERE key = ?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .optional()
+                .db()?;
+            v.as_deref().map(parse_json).transpose()
+        })
+    }
+
+    async fn set_sync_state(&self, key: &str, value: &Value) -> Result<()> {
+        self.write(|ctx| {
+            ctx.tx
+                .execute(
+                    "INSERT INTO sync_state (key, value_json) VALUES (?1, ?2) \
+                     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                    params![key, value.to_string()],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
+    async fn apply_remote(&self, table: &str, rows: &[Value]) -> Result<(u32, u32)> {
+        if wire::key_columns(table).is_none() {
+            return Err(SereneError::InvalidInput(format!(
+                "unknown synced table {table}"
+            )));
+        }
+        self.write(|ctx| {
+            ctx.tx
+                .execute_batch("PRAGMA defer_foreign_keys = ON")
+                .db()?;
+            apply_rows(ctx.tx, table, rows)
+        })
+    }
+
+    async fn export_all(&self) -> Result<BackupData> {
+        let device_id = self.device().0.clone();
+        self.read(|c| {
+            let mut tables = BTreeMap::new();
+            for (t, _) in SYNCED_TABLES {
+                let mut rows = wire::table_to_wire(c, t)?;
+                if *t == "play_events" {
+                    // Private plays never leave the device.
+                    rows.retain(|r| r.get("private") != Some(&Value::Bool(true)));
+                }
+                tables.insert((*t).to_string(), rows);
+            }
+            Ok(BackupData {
+                version: 1,
+                created_at: now_ms(),
+                device_id,
+                tables,
+            })
+        })
+    }
+
+    async fn import_all(&self, data: &BackupData) -> Result<RestoreReport> {
+        if data.version != 1 {
+            return Err(SereneError::InvalidInput(format!(
+                "unsupported backup version {}",
+                data.version
+            )));
+        }
+        for t in data.tables.keys() {
+            if wire::key_columns(t).is_none() {
+                return Err(SereneError::InvalidInput(format!(
+                    "unknown synced table {t}"
+                )));
+            }
+        }
+        self.write(|ctx| {
+            ctx.tx
+                .execute_batch("PRAGMA defer_foreign_keys = ON")
+                .db()?;
+            let mut report = RestoreReport::default();
+            for (t, _) in SYNCED_TABLES {
+                if let Some(rows) = data.tables.get(*t) {
+                    let (applied, _) = apply_rows(ctx.tx, t, rows)?;
+                    report.tables.push(((*t).to_string(), applied));
+                }
+            }
+            report.finished_at = now_ms();
+            Ok(report)
+        })
+    }
+
+    fn synced_tables(&self) -> Vec<String> {
+        SYNCED_TABLES
+            .iter()
+            .map(|(t, _)| (*t).to_string())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests_common::store;
+    use serde_json::json;
+    use serene_types::traits::PluginStore;
+
+    fn count(s: &SqliteStore, sql: &str) -> i64 {
+        s.read(|c| c.query_row(sql, [], |r| r.get(0)).db()).unwrap()
+    }
+
+    fn wire_track(id: &str, at: i64, by: &str, title: &str) -> Value {
+        json!({
+            "id": id, "title": title, "artist_display": "Daft Punk",
+            "album_id": null, "album_display": null, "duration_ms": 200000, "isrc": null,
+            "mbid": null, "track_number": 1, "disc_number": null, "explicit": true,
+            "release_date": null, "bpm": null, "genres_json": ["electronic"],
+            "credits_json": null, "artwork_url": null, "loudness_lufs": null,
+            "merged_into": null, "created_at": 10, "updated_at": at, "updated_by": by,
+            "deleted": false,
+            "artists_json": [{"artist_id": "ar1", "role": "main"}, {"artist_id": "ghost", "role": "featured"}],
+            "user_id": "u1", "server_updated_at": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    fn wire_artist(id: &str, at: i64) -> Value {
+        json!({"id": id, "name": "Daft Punk", "created_at": 5, "updated_at": at, "updated_by": "dev",
+               "deleted": false, "extra_server_column": 1})
+    }
+
+    #[tokio::test]
+    async fn outbox_order_ack_fail_and_state() {
+        let s = store();
+        s.add_repo("https://a", None).await.unwrap();
+        s.add_repo("https://b", None).await.unwrap();
+        s.remove_repo("https://a").await.unwrap();
+        // The delete of "a" replaced its pending upsert and moved to the end.
+        assert_eq!(s.outbox_len().await.unwrap(), 2);
+        let all = s.outbox(10).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.windows(2).all(|w| w[0].seq < w[1].seq));
+        assert_eq!(all[0].table_name, "repos");
+        assert_eq!(all[0].row_key, json!({"url": "https://b"}));
+        assert_eq!(all[0].op, OutboxOp::Upsert);
+        assert_eq!(all[0].payload["enabled"], json!(true));
+        assert_eq!(all[1].row_key, json!({"url": "https://a"}));
+        assert_eq!(all[1].op, OutboxOp::Delete);
+        assert_eq!(all[1].payload["deleted"], json!(true));
+        assert_eq!(s.outbox(1).await.unwrap().len(), 1);
+        s.fail_outbox(all[0].seq, "offline").await.unwrap();
+        s.fail_outbox(all[0].seq, "offline again").await.unwrap();
+        let first = &s.outbox(1).await.unwrap()[0];
+        assert_eq!(
+            (first.attempts, first.last_error.as_deref()),
+            (2, Some("offline again"))
+        );
+        assert!(matches!(
+            s.fail_outbox(9999, "x").await,
+            Err(SereneError::NotFound(_))
+        ));
+        s.ack_outbox(&[all[0].seq]).await.unwrap();
+        assert_eq!(s.outbox_len().await.unwrap(), 1);
+        assert_eq!(s.outbox(10).await.unwrap()[0].seq, all[1].seq);
+        // Acking an entry that a newer change already replaced is harmless.
+        s.add_repo("https://c", None).await.unwrap();
+        let c_seq = s.outbox(10).await.unwrap()[1].seq;
+        s.remove_repo("https://c").await.unwrap();
+        s.ack_outbox(&[c_seq]).await.unwrap();
+        let left = s.outbox(10).await.unwrap();
+        assert_eq!(left.len(), 2);
+        assert_eq!(left[1].row_key, json!({"url": "https://c"}));
+        assert_eq!(left[1].op, OutboxOp::Delete);
+
+        assert_eq!(s.sync_state("cursor").await.unwrap(), None);
+        s.set_sync_state("cursor", &json!({"a": "2026"}))
+            .await
+            .unwrap();
+        s.set_sync_state("cursor", &json!({"a": "2027"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            s.sync_state("cursor").await.unwrap(),
+            Some(json!({"a": "2027"}))
+        );
+    }
+
+    #[tokio::test]
+    async fn synced_tables_in_order() {
+        let s = store();
+        let t = s.synced_tables();
+        assert_eq!(t.len(), SYNCED_TABLES.len());
+        assert_eq!(t[0], "devices");
+        assert_eq!(t.last().unwrap(), "settings");
+    }
+
+    #[tokio::test]
+    async fn apply_remote_lww_and_ignored_columns() {
+        let s = store();
+        assert!(matches!(
+            s.apply_remote("nope", &[]).await,
+            Err(SereneError::InvalidInput(_))
+        ));
+        let (a, k) = s
+            .apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        assert_eq!((a, k), (1, 0));
+        // Older and equal are skipped; newer applies.
+        let mut older = wire_artist("ar1", 50);
+        older["name"] = json!("Old");
+        let mut newer = wire_artist("ar1", 200);
+        newer["name"] = json!("New");
+        assert_eq!(
+            s.apply_remote("artists", &[older.clone()]).await.unwrap(),
+            (0, 1)
+        );
+        assert_eq!(
+            s.apply_remote("artists", &[wire_artist("ar1", 100)])
+                .await
+                .unwrap(),
+            (0, 1)
+        );
+        assert_eq!(s.apply_remote("artists", &[newer]).await.unwrap(), (1, 0));
+        let name: String = s
+            .read(|c| {
+                c.query_row("SELECT name FROM artists WHERE id = 'ar1'", [], |r| {
+                    r.get(0)
+                })
+                .db()
+            })
+            .unwrap();
+        assert_eq!(name, "New");
+        // Same time: the larger updated_by wins.
+        let mut tie = wire_artist("ar1", 200);
+        tie["updated_by"] = json!("zzz");
+        tie["name"] = json!("Tie");
+        assert_eq!(s.apply_remote("artists", &[tie]).await.unwrap(), (1, 0));
+        assert_eq!(s.outbox_len().await.unwrap(), 0);
+        // Missing updated_at is invalid.
+        assert!(
+            s.apply_remote("artists", &[json!({"id": "x", "name": "n"})])
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_remote_tombstone_and_bool_json_conversion() {
+        let s = store();
+        s.apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        s.apply_remote("tracks", &[wire_track("t1", 100, "dev", "One")])
+            .await
+            .unwrap();
+        let (explicit, genres): (i64, String) = s
+            .read(|c| {
+                c.query_row(
+                    "SELECT explicit, genres_json FROM tracks WHERE id = 't1'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .db()
+            })
+            .unwrap();
+        assert_eq!(explicit, 1);
+        assert_eq!(genres, "[\"electronic\"]");
+        let mut dead = wire_track("t1", 300, "dev", "One");
+        dead["deleted"] = json!(true);
+        assert_eq!(s.apply_remote("tracks", &[dead]).await.unwrap(), (1, 0));
+        assert_eq!(count(&s, "SELECT deleted FROM tracks WHERE id = 't1'"), 1);
+        // The pk stays the same through upserts.
+        assert_eq!(count(&s, "SELECT count(*) FROM tracks"), 1);
+    }
+
+    #[tokio::test]
+    async fn apply_remote_tracks_artists_and_fts() {
+        let s = store();
+        s.apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        s.apply_remote("tracks", &[wire_track("t1", 100, "dev", "Harder Better")])
+            .await
+            .unwrap();
+        // The unknown artist "ghost" is skipped.
+        assert_eq!(
+            count(
+                &s,
+                "SELECT count(*) FROM track_artists WHERE track_id = 't1'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &s,
+                "SELECT count(*) FROM tracks_fts WHERE tracks_fts MATCH 'harder'"
+            ),
+            1
+        );
+        // A rename updates FTS, and the artist list is rewritten.
+        let mut t = wire_track("t1", 200, "dev", "Around the World");
+        t["artists_json"] = json!([]);
+        s.apply_remote("tracks", &[t]).await.unwrap();
+        assert_eq!(
+            count(
+                &s,
+                "SELECT count(*) FROM track_artists WHERE track_id = 't1'"
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &s,
+                "SELECT count(*) FROM tracks_fts WHERE tracks_fts MATCH 'harder'"
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &s,
+                "SELECT count(*) FROM tracks_fts WHERE tracks_fts MATCH 'around'"
+            ),
+            1
+        );
+        // Albums.
+        let album = json!({
+            "id": "al1", "title": "Discovery", "artist_display": "Daft Punk", "album_type": "album",
+            "created_at": 1, "updated_at": 100, "updated_by": "dev", "deleted": false,
+            "artists_json": ["ar1", "ghost"]
+        });
+        s.apply_remote("albums", &[album]).await.unwrap();
+        assert_eq!(
+            count(
+                &s,
+                "SELECT count(*) FROM album_artists WHERE album_id = 'al1'"
+            ),
+            1
+        );
+        assert_eq!(s.outbox_len().await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn apply_remote_play_events_insert_only() {
+        let s = store();
+        s.apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        s.apply_remote("tracks", &[wire_track("t1", 100, "dev", "One")])
+            .await
+            .unwrap();
+        let ev = json!({"id": "e1", "track_id": "t1", "device_id": "d", "started_at": 5,
+            "seconds_played": 30, "track_duration_ms": null, "completed": true, "skipped": false,
+            "private": false, "context_type": null, "context_id": null, "plugin_id": "p",
+            "tz_offset_min": 60, "user_id": "u"});
+        assert_eq!(
+            s.apply_remote("play_events", std::slice::from_ref(&ev))
+                .await
+                .unwrap(),
+            (1, 0)
+        );
+        let mut changed = ev.clone();
+        changed["seconds_played"] = json!(99);
+        assert_eq!(
+            s.apply_remote("play_events", &[ev, changed]).await.unwrap(),
+            (0, 2)
+        );
+        assert_eq!(
+            count(&s, "SELECT seconds_played FROM play_events WHERE id = 'e1'"),
+            30
+        );
+        assert_eq!(
+            count(&s, "SELECT completed FROM play_events WHERE id = 'e1'"),
+            1
+        );
+        assert_eq!(s.outbox_len().await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn outbox_payload_applies_to_other_store() {
+        let a = store();
+        let b = store();
+        a.add_repo("https://r", Some("R")).await.unwrap();
+        a.save_plugin(&plugin_for_test("demo"), &[]).await.unwrap();
+        a.set_plugin_setting("demo", "k", &json!({"x": [1, 2]}), true)
+            .await
+            .unwrap();
+        a.set_plugin_enabled("demo", false).await.unwrap();
+        // Replay like a pull: table by table in foreign-key order.
+        let entries = a.outbox(100).await.unwrap();
+        for t in a.synced_tables() {
+            let rows: Vec<Value> = entries
+                .iter()
+                .filter(|e| e.table_name == t)
+                .map(|e| e.payload.clone())
+                .collect();
+            if !rows.is_empty() {
+                b.apply_remote(&t, &rows).await.unwrap();
+            }
+        }
+        assert_eq!(b.outbox_len().await.unwrap(), 0);
+        for t in ["repos", "plugins", "plugin_settings"] {
+            let ra = a.read(|c| wire::table_to_wire(c, t)).unwrap();
+            let rb = b.read(|c| wire::table_to_wire(c, t)).unwrap();
+            assert_eq!(ra, rb, "table {t}");
+        }
+        assert!(!b.plugin("demo").await.unwrap().unwrap().enabled);
+    }
+
+    fn plugin_for_test(id: &str) -> InstalledPlugin {
+        InstalledPlugin {
+            manifest: serde_json::from_value(json!({
+                "sdk": 1, "id": id, "name": id, "version": "1.0.0",
+                "kinds": ["source"], "provides": ["search"],
+                "rateLimit": {"requests": 5, "perSeconds": 1.0}, "domains": []
+            }))
+            .unwrap(),
+            repo_url: Some("https://r".into()),
+            enabled: true,
+            source_rank: Some(2),
+            installed_at: 5,
+            updated_at: 5,
+        }
+    }
+
+    fn strip(mut d: BackupData) -> BTreeMap<String, Vec<Value>> {
+        d.created_at = 0;
+        d.tables
+    }
+
+    #[tokio::test]
+    async fn export_import_round_trip() {
+        let a = store();
+        a.apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        a.apply_remote("tracks", &[wire_track("t1", 100, "dev", "One")])
+            .await
+            .unwrap();
+        a.add_repo("https://r", Some("R")).await.unwrap();
+        a.save_plugin(&plugin_for_test("demo"), &[]).await.unwrap();
+        a.set_plugin_setting("demo", "k", &json!("v"), false)
+            .await
+            .unwrap();
+        a.set_plugin_setting("demo", "gone", &json!(1), false)
+            .await
+            .unwrap();
+        a.remove_plugin("demo").await.unwrap();
+        a.save_plugin(&plugin_for_test("keep"), &[]).await.unwrap();
+        a.apply_remote(
+            "play_events",
+            &[
+                json!({"id": "e1", "track_id": "t1", "device_id": "d", "started_at": 5,
+                "seconds_played": 30, "completed": false, "skipped": false, "private": false,
+                "tz_offset_min": 0}),
+                json!({"id": "e2", "track_id": "t1", "device_id": "d", "started_at": 6,
+                "seconds_played": 30, "completed": false, "skipped": false, "private": true,
+                "tz_offset_min": 0}),
+            ],
+        )
+        .await
+        .unwrap();
+
+        let data = a.export_all().await.unwrap();
+        assert_eq!(data.version, 1);
+        assert_eq!(data.device_id, a.device().0);
+        assert_eq!(data.tables.len(), SYNCED_TABLES.len());
+        // Tombstones are included; private plays are not.
+        assert!(
+            data.tables["plugins"]
+                .iter()
+                .any(|r| r["deleted"] == json!(true))
+        );
+        assert_eq!(data.tables["play_events"].len(), 1);
+
+        let b = store();
+        let report = b.import_all(&data).await.unwrap();
+        assert_eq!(report.plugins_reinstalled, 0);
+        assert_eq!(report.tables.len(), SYNCED_TABLES.len());
+        let applied = |t: &str| report.tables.iter().find(|(n, _)| n == t).unwrap().1;
+        assert_eq!(applied("tracks"), 1);
+        assert_eq!(applied("plugins"), 2);
+        assert_eq!(b.outbox_len().await.unwrap(), 0);
+        assert_eq!(strip(b.export_all().await.unwrap()), strip(data.clone()));
+        // Importing again changes nothing.
+        let again = b.import_all(&data).await.unwrap();
+        assert!(again.tables.iter().all(|(_, n)| *n == 0));
+        assert!(b.plugin("keep").await.unwrap().is_some());
+        assert!(b.plugin("demo").await.unwrap().is_none());
+
+        let mut bad = data;
+        bad.version = 2;
+        assert!(b.import_all(&bad).await.is_err());
+    }
+}

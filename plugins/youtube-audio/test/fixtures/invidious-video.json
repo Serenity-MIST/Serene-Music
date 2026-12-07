@@ -1,0 +1,48 @@
+{
+ "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+ "videoId": "4D7u5KF7SP8",
+ "lengthSeconds": 370,
+ "adaptiveFormats": [
+  {
+   "type": "audio/mp4; codecs=\"mp4a.40.5\"",
+   "bitrate": "50682",
+   "itag": "139",
+   "audioQuality": "AUDIO_QUALITY_LOW",
+   "url": "https://yt.chocolatemoo53.com/videoplayback?expire=1796661906&itag=139&source=youtube"
+  },
+  {
+   "type": "audio/mp4; codecs=\"mp4a.40.2\"",
+   "bitrate": "137064",
+   "itag": "140",
+   "audioQuality": "AUDIO_QUALITY_MEDIUM",
+   "url": "https://yt.chocolatemoo53.com/videoplayback?expire=1796661906&itag=140&source=youtube"
+  },
+  {
+   "type": "audio/webm; codecs=\"opus\"",
+   "bitrate": "54852",
+   "itag": "249",
+   "audioQuality": "AUDIO_QUALITY_LOW",
+   "url": "https://yt.chocolatemoo53.com/videoplayback?expire=1796661906&itag=249&source=youtube"
+  },
+  {
+   "type": "audio/webm; codecs=\"opus\"",
+   "bitrate": "73196",
+   "itag": "250",
+   "audioQuality": "AUDIO_QUALITY_LOW",
+   "url": "https://yt.chocolatemoo53.com/videoplayback?expire=1796661906&itag=250&source=youtube"
+  },
+  {
+   "type": "audio/webm; codecs=\"opus\"",
+   "bitrate": "146460",
+   "itag": "251",
+   "audioQuality": "AUDIO_QUALITY_MEDIUM",
+   "url": "https://yt.chocolatemoo53.com/videoplayback?expire=1796661906&itag=251&source=youtube"
+  },
+  {
+   "type": "video/mp4; codecs=\"avc1.4d401f\"",
+   "bitrate": "900000",
+   "itag": "135",
+   "url": "https://yt.chocolatemoo53.com/videoplayback?expire=1796661906&itag=135"
+  }
+ ]
+}

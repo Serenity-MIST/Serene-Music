@@ -1,0 +1,11 @@
+[package]
+name = "serene-presence"
+description = "Discord presence for PC. Empty stub until the PC app is back in scope."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serene-types.workspace = true

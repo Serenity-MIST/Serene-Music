@@ -1,0 +1,206 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+      background: var(--np-bg);
+    }
+    .fn-line {
+      position: absolute;
+      left: 0;
+      width: 920px;
+      height: 180px;
+      font-size: 60px;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: rgba(244, 241, 234, 0.52);
+      transform-origin: left center;
+    }
+    #fn-calm {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0a3540;
+      clip-path: circle(0px at 140px 260px);
+    }
+    .fn-blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(140px);
+    }
+    .fn-clyric {
+      font-size: 76px;
+      font-weight: 700;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      margin-bottom: 44px;
+      text-shadow: 0 2px 30px rgba(4, 30, 36, 0.35);
+    }
+    .fn-l {
+      display: inline-block;
+    }
+    .fn-chip {
+      position: absolute;
+      top: 0;
+      height: 96px;
+      border-radius: 48px;
+      background: rgba(244, 241, 234, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      font-size: 30px;
+      color: rgba(244, 241, 234, 0.8);
+    }
+  </style>
+  <div id="root" data-composition-id="finale" data-width="1080" data-height="1920">
+    <!-- Now Playing, lyrics view -->
+    <div id="fn-np" class="abs" style="inset: 0">
+      <div id="fn-head" class="abs" style="left: 0; top: 0; width: 1080px; height: 340px">
+        <svg class="abs icon" style="left: 64px; top: 112px" width="56" height="56" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
+        <div class="abs t-meta" style="left: 0; width: 1080px; top: 122px; text-align: center; font-size: 30px">Playing from Low Tide</div>
+        <div class="cover cover-lowtide" style="left: 80px; top: 200px; width: 120px; height: 120px; border-radius: 50%"></div>
+        <div class="abs" style="left: 228px; top: 214px; font-size: 40px; font-weight: 700">First Light</div>
+        <div class="abs t-meta" style="left: 228px; top: 266px; font-size: 30px">Mara Ellis</div>
+      </div>
+
+      <div class="abs" style="left: 80px; top: 380px; width: 920px; height: 1060px; overflow: hidden" data-layout-allow-overflow>
+        <div id="fn-lines" class="abs" style="left: 0; top: 0; width: 920px; height: 1080px">
+          <div id="fn-l0" class="fn-line" style="top: 0px">Morning comes in slow</div>
+          <div id="fn-l1" class="fn-line" style="top: 180px">Through the window, soft and gold</div>
+          <div id="fn-l2" class="fn-line" style="top: 360px">I don't need to know</div>
+          <div id="fn-l3" class="fn-line" style="top: 540px">Where the quiet roads will go</div>
+          <div id="fn-l4" class="fn-line" style="top: 720px">Just stay a little while</div>
+          <div id="fn-l5" class="fn-line" style="top: 900px">Let the morning take its time</div>
+        </div>
+      </div>
+
+      <div id="fn-prog" class="abs" style="left: 80px; top: 1460px; width: 920px; height: 80px">
+        <div class="abs" style="left: 0; top: 0; width: 920px; height: 12px; border-radius: 6px; background: rgba(244, 241, 234, 0.16)"></div>
+        <div id="fn-fill" class="abs" style="left: 0; top: 0; width: 920px; height: 12px; border-radius: 6px; background: var(--amber); transform-origin: left center"></div>
+        <div id="fn-time-a" class="abs t-meta" style="left: 0; top: 30px; font-size: 28px">0:12</div>
+        <div id="fn-time-b" class="abs t-meta" style="left: 0; top: 30px; font-size: 28px; opacity: 0">1:51</div>
+        <div class="abs t-meta" style="right: 0; top: 30px; font-size: 28px">3:48</div>
+      </div>
+
+      <div id="fn-controls" class="abs" style="left: 80px; top: 1560px; width: 920px; height: 170px; border-radius: 85px; background: rgba(244, 241, 234, 0.07)">
+        <svg class="abs icon" style="left: 62px; top: 57px; color: var(--ink2)" width="56" height="56" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
+        <svg class="abs icon" style="left: 214px; top: 53px" width="64" height="64" viewBox="0 0 24 24"><path d="M19 20L9 12l10-8z" fill="#F4F1EA" /><path d="M5 19V5" stroke-width="2.6" /></svg>
+        <div class="abs" style="left: 350px; top: 20px; width: 220px; height: 130px; border-radius: 65px; background: var(--ink)">
+          <svg class="abs" style="left: 80px; top: 35px" width="60" height="60" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10" /></svg>
+        </div>
+        <svg class="abs icon" style="left: 642px; top: 53px" width="64" height="64" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z" fill="#F4F1EA" /><path d="M19 5v14" stroke-width="2.6" /></svg>
+        <svg class="abs icon" style="left: 802px; top: 57px; color: var(--ink2)" width="56" height="56" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg>
+      </div>
+
+      <div id="fn-bottom" class="abs" style="left: 0; top: 1770px; width: 1080px; height: 96px">
+        <div class="fn-chip" style="left: 131px; width: 220px; background: rgba(244, 241, 234, 0.2); color: var(--ink)"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13" /></svg>Lyrics</div>
+        <div id="fn-calm-btn" class="fn-chip" style="left: 375px; width: 210px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M2 12c2.5-4 5-4 7.5 0s5 4 7.5 0 3.5-3 5-1" /></svg>Calm</div>
+        <div class="fn-chip" style="left: 609px; width: 96px"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z" fill="#F2A541" /></svg></div>
+        <div class="fn-chip" style="left: 729px; width: 220px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h9M19 14v7M16 18h6" /></svg>Queue</div>
+      </div>
+    </div>
+
+    <!-- Plain ground for the end card -->
+    <div id="fn-endground" class="abs" style="inset: 0; background: #0b0d10; opacity: 0"></div>
+
+    <!-- Calm mode: floods out of the cover, then condenses into the mark -->
+    <div id="fn-calm">
+      <div id="fn-b1" class="fn-blob" style="left: -300px; top: -200px; width: 1100px; height: 1100px; background: #1a8a96"></div>
+      <div id="fn-b5" class="fn-blob" style="left: 500px; top: -120px; width: 800px; height: 800px; background: #0e6b78"></div>
+      <div id="fn-b3" class="fn-blob" style="left: -220px; top: 1000px; width: 1200px; height: 1200px; background: #08323b"></div>
+      <div id="fn-b2" class="fn-blob" style="left: 420px; top: 1040px; width: 760px; height: 760px; background: #f2a541"></div>
+      <div id="fn-b4" class="fn-blob" style="left: -100px; top: 1420px; width: 520px; height: 520px; background: #f6c27a"></div>
+      <div id="fn-clyrics" class="abs" style="left: 90px; top: 560px; width: 900px">
+        <div class="fn-clyric" style="opacity: 0.5">Where the quiet roads will go</div>
+        <div class="fn-clyric">Just stay a little while</div>
+        <div class="fn-clyric" style="opacity: 0.5">Let the morning take its time</div>
+      </div>
+    </div>
+
+    <!-- The Serene flower -->
+    <svg id="fn-flower" class="abs" style="left: 340px; top: 600px; opacity: 0" width="400" height="400" viewBox="-100 -100 200 200">
+      <defs><radialGradient id="fn-core" cx="0" cy="0" r="70" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F26A4F" /><stop offset="0.6" stop-color="#E24A3B" /><stop offset="1" stop-color="#D23A30" /></radialGradient></defs>
+      <g transform="rotate(-10)">
+        <g fill="#C8262A" stroke="#8C1218" stroke-width="2" stroke-linejoin="round"><g class="fn-pet"><path d="M0,-10 C-26,-14 -44,-50 -33,-77 C-25,-93 -8,-93 0,-80 C8,-93 25,-93 33,-77 C44,-50 26,-14 0,-10 Z" transform="rotate(0)" /></g><g class="fn-pet"><path d="M0,-10 C-26,-14 -44,-50 -33,-77 C-25,-93 -8,-93 0,-80 C8,-93 25,-93 33,-77 C44,-50 26,-14 0,-10 Z" transform="rotate(72)" /></g><g class="fn-pet"><path d="M0,-10 C-26,-14 -44,-50 -33,-77 C-25,-93 -8,-93 0,-80 C8,-93 25,-93 33,-77 C44,-50 26,-14 0,-10 Z" transform="rotate(144)" /></g><g class="fn-pet"><path d="M0,-10 C-26,-14 -44,-50 -33,-77 C-25,-93 -8,-93 0,-80 C8,-93 25,-93 33,-77 C44,-50 26,-14 0,-10 Z" transform="rotate(216)" /></g><g class="fn-pet"><path d="M0,-10 C-26,-14 -44,-50 -33,-77 C-25,-93 -8,-93 0,-80 C8,-93 25,-93 33,-77 C44,-50 26,-14 0,-10 Z" transform="rotate(288)" /></g></g>
+        <g id="fn-inner" fill="url(#fn-core)" stroke="#A3171D" stroke-width="3" stroke-linejoin="round"><path d="M0,-10 C-17,-14 -29,-38 -22,-56 C-16,-67 -6,-67 0,-59 C6,-67 16,-67 22,-56 C29,-38 17,-14 0,-10 Z" transform="rotate(0)" /><path d="M0,-10 C-17,-14 -29,-38 -22,-56 C-16,-67 -6,-67 0,-59 C6,-67 16,-67 22,-56 C29,-38 17,-14 0,-10 Z" transform="rotate(72)" /><path d="M0,-10 C-17,-14 -29,-38 -22,-56 C-16,-67 -6,-67 0,-59 C6,-67 16,-67 22,-56 C29,-38 17,-14 0,-10 Z" transform="rotate(144)" /><path d="M0,-10 C-17,-14 -29,-38 -22,-56 C-16,-67 -6,-67 0,-59 C6,-67 16,-67 22,-56 C29,-38 17,-14 0,-10 Z" transform="rotate(216)" /><path d="M0,-10 C-17,-14 -29,-38 -22,-56 C-16,-67 -6,-67 0,-59 C6,-67 16,-67 22,-56 C29,-38 17,-14 0,-10 Z" transform="rotate(288)" /><circle r="16" stroke="none" /></g>
+        <g stroke="#F3D9A4" stroke-width="3.2" stroke-linecap="round" fill="#F3D9A4"><g class="fn-st" transform="rotate(0)"><path d="M0,0 Q5,-22 2,-46" fill="none" /><circle cx="2" cy="-46" r="4.5" stroke="none" /></g><g class="fn-st" transform="rotate(72)"><path d="M0,0 Q5,-22 2,-46" fill="none" /><circle cx="2" cy="-46" r="4.5" stroke="none" /></g><g class="fn-st" transform="rotate(144)"><path d="M0,0 Q5,-22 2,-46" fill="none" /><circle cx="2" cy="-46" r="4.5" stroke="none" /></g><g class="fn-st" transform="rotate(216)"><path d="M0,0 Q5,-22 2,-46" fill="none" /><circle cx="2" cy="-46" r="4.5" stroke="none" /></g><g class="fn-st" transform="rotate(288)"><path d="M0,0 Q5,-22 2,-46" fill="none" /><circle cx="2" cy="-46" r="4.5" stroke="none" /></g><circle r="4" stroke="none" /></g>
+      </g>
+    </svg>
+
+    <!-- End card -->
+    <div id="fn-word" class="abs" style="left: 0; top: 1050px; width: 1080px; text-align: center; font-size: 150px; font-weight: 900; letter-spacing: -0.04em; line-height: 1">
+      <span class="fn-l">S</span><span class="fn-l">e</span><span class="fn-l">r</span><span class="fn-l">e</span><span class="fn-l">n</span><span class="fn-l">e</span>
+    </div>
+    <div id="fn-music" class="abs" style="left: 0; top: 1210px; width: 1080px; text-align: center; font-size: 64px; font-weight: 400; color: var(--ink2); letter-spacing: 0.02em">Music</div>
+    <div id="fn-claim" class="abs" style="left: 0; top: 1350px; width: 1080px; text-align: center; font-size: 38px; color: var(--ink)">Coloured by every cover</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const lines = ["#fn-l0", "#fn-l1", "#fn-l2", "#fn-l3", "#fn-l4", "#fn-l5"];
+    const dim = "rgba(244,241,234,0.52)";
+    const amber = "#F2A541";
+
+    // Lyrics view builds inside the expanded player
+    tl.set(lines[0], { color: amber }, 0);
+    tl.fromTo("#fn-lines", { y: 180 }, { y: 180, duration: 0.01 }, 0);
+    tl.fromTo("#fn-head", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, 0.1);
+    tl.fromTo(".fn-line", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.3, stagger: 0.06, ease: "power2.out" }, 0.2);
+    tl.fromTo(["#fn-prog", "#fn-controls", "#fn-bottom"], { opacity: 0 }, { opacity: 1, duration: 0.4, stagger: 0.08 }, 0.3);
+    tl.fromTo("#fn-fill", { scaleX: 0.04 }, { scaleX: 0.06, duration: 3.4, ease: "none" }, 0);
+
+    // Synced lyrics move with the song
+    function step(k, at) {
+      tl.to("#fn-lines", { y: 180 - k * 180, duration: 0.5, ease: "power2.inOut" }, at);
+      tl.to(lines[k - 1], { color: dim, duration: 0.3 }, at);
+      tl.to(lines[k], { color: amber, duration: 0.3 }, at + 0.1);
+    }
+    step(1, 1.3);
+    step(2, 2.4);
+
+    // Tap a line: the song jumps there
+    tl.to("#fn-l4", { scale: 0.97, duration: 0.1, ease: "power2.out" }, 3.3);
+    tl.to("#fn-l4", { scale: 1, duration: 0.25, ease: "expo.out" }, 3.4);
+    tl.to("#fn-lines", { y: 180 - 4 * 180, duration: 0.6, ease: "power2.inOut" }, 3.45);
+    tl.to(lines[2], { color: dim, duration: 0.3 }, 3.45);
+    tl.to(lines[4], { color: amber, duration: 0.3 }, 3.55);
+    tl.to("#fn-fill", { scaleX: 0.49, duration: 0.45, ease: "power3.out" }, 3.45);
+    tl.to("#fn-fill", { scaleX: 0.5, duration: 1.6, ease: "none" }, 3.9);
+    tl.to("#fn-time-a", { opacity: 0, duration: 0.1 }, 3.5);
+    tl.to("#fn-time-b", { opacity: 1, duration: 0.1 }, 3.55);
+
+    // Tap Calm: the cover's colours flood the screen
+    tl.to("#fn-calm-btn", { scale: 0.92, duration: 0.1, ease: "power2.out" }, 5.2);
+    tl.to("#fn-calm-btn", { scale: 1, backgroundColor: "#F2A541", color: "#0B0D10", duration: 0.25, ease: "expo.out" }, 5.3);
+    tl.fromTo("#fn-calm", { clipPath: "circle(0px at 140px 260px)" }, { clipPath: "circle(2300px at 140px 260px)", duration: 0.9, ease: "power2.inOut" }, 5.55);
+    tl.fromTo("#fn-clyrics", { opacity: 0, y: 0 }, { opacity: 1, y: -70, duration: 2.5, ease: "none" }, 6.0);
+    tl.set("#fn-np", { opacity: 0 }, 6.5);
+    tl.fromTo("#fn-b1", { x: 0, y: 0 }, { x: 140, y: 90, duration: 6.4, ease: "sine.inOut" }, 5.6);
+    tl.fromTo("#fn-b5", { x: 0, y: 0 }, { x: -120, y: 140, duration: 6.4, ease: "sine.inOut" }, 5.6);
+    tl.fromTo("#fn-b2", { x: 0, y: 0 }, { x: -260, y: -360, duration: 6.4, ease: "sine.inOut" }, 5.6);
+    tl.fromTo("#fn-b3", { x: 0, y: 0 }, { x: 100, y: -260, duration: 6.4, ease: "sine.inOut" }, 5.6);
+    tl.fromTo("#fn-b4", { x: 0, y: 0 }, { x: 320, y: -560, duration: 6.4, ease: "sine.inOut" }, 5.6);
+
+    // The wash condenses into the mark
+    tl.to("#fn-clyrics", { opacity: 0, filter: "blur(10px)", duration: 0.3, ease: "power2.in" }, 8.6);
+    tl.set("#fn-endground", { opacity: 1 }, 8.6);
+    tl.to("#fn-calm", { clipPath: "circle(150px at 540px 800px)", duration: 0.9, ease: "power2.inOut" }, 8.65);
+
+    // The flower blooms out of the wash
+    tl.set("#fn-flower", { opacity: 1 }, 9.1);
+    tl.fromTo(".fn-pet", { scale: 0, rotation: -50, svgOrigin: "0 0" }, { scale: 1, rotation: 0, svgOrigin: "0 0", duration: 0.7, stagger: 0.06, ease: "expo.out" }, 9.15);
+    tl.fromTo("#fn-inner", { scale: 0, svgOrigin: "0 0" }, { scale: 1, svgOrigin: "0 0", duration: 0.6, ease: "expo.out" }, 9.3);
+    tl.fromTo(".fn-st", { opacity: 0 }, { opacity: 1, duration: 0.3, stagger: 0.05 }, 9.5);
+    tl.to("#fn-calm", { opacity: 0, duration: 0.4, ease: "power2.in" }, 9.5);
+
+    // Name and claim land, then hold
+    tl.fromTo(".fn-l", { opacity: 0.0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, stagger: 0.08, ease: "power2.out" }, 9.55);
+    tl.fromTo("#fn-music", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 9.9);
+    tl.fromTo("#fn-claim", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power2.out" }, 9.95);
+
+    window.__timelines["finale"] = tl;
+  </script>
+</template>

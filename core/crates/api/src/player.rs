@@ -1,0 +1,1291 @@
+//! Playback: the core owns the queue, the Flutter player is the clock.
+//!
+//! How it fits together:
+//! 1. The app subscribes once to `playback_events`.
+//! 2. It starts playback with `play_tracks` / `play_context` / `start_radio`.
+//!    The core sends `NowPlaying` (song + stream to load) and `Preload` (the
+//!    next song, for gapless playback).
+//! 3. While playing, the app calls `report_player_state` every few seconds
+//!    (about every 5 s) and on every state change. When a song ends it
+//!    reports `Ended`; the core records the listen, moves on and sends the
+//!    next `NowPlaying`. Expiring stream links are refreshed (`StreamRefreshed`).
+//! 4. Listens are recorded by the core: `completed` if played to (nearly) the
+//!    end, `skipped` if less than 30 s was heard. Private-session listens are
+//!    marked private (kept out of stats, mixes and history).
+//! 5. The queue is saved after every change and about every 15 s of playback,
+//!    and restored at start ("continue where you left off": `resume_playback`).
+
+use crate::convert::{self, u};
+use crate::frb_generated::StreamSink;
+use crate::models::{
+    ContextType, PlayContext, PlaybackUpdate, PlaybackUpdateKind, PlayerStatus, QueueEntry,
+    QueueState, QueueView, RadioSeedKind, RepeatMode, ResolvedStream, StreamCandidate, Track,
+};
+use crate::state::{self, Core, Listen, SleepState, update};
+use serene_types as st;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use tokio::sync::broadcast;
+
+/// Under this much listening a play counts as skipped.
+const SKIP_THRESHOLD_MS: u64 = 30_000;
+/// Within this much of the end a play counts as completed.
+const COMPLETE_MARGIN_MS: u64 = 5_000;
+/// Position jumps bigger than this between reports are seeks, not listening.
+const MAX_REPORT_GAP_MS: u64 = 10_000;
+/// Save the playback position at least this often while playing.
+const SAVE_EVERY_MS: u64 = 15_000;
+/// Refresh a stream link that expires within this time.
+const EXPIRY_MARGIN_MS: i64 = 60_000;
+/// Smart radio: fetch more songs when fewer than this are left.
+const RADIO_LOW_WATER: usize = 5;
+const RADIO_BATCH: u32 = 25;
+/// How many hidden songs in a row we skip before giving up.
+const MAX_HIDDEN_SKIPS: usize = 50;
+/// How many unplayable songs in a row we skip (reporting each) before stopping.
+const MAX_UNPLAYABLE_SKIPS: usize = 10;
+
+static SLEEP_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn id(s: &str) -> st::SereneId {
+    st::SereneId::from(s)
+}
+
+// ===========================================================================
+// Events
+// ===========================================================================
+
+/// Live playback updates: queue changes, the song to play now, the next song
+/// to preload, refreshed links, sleep timer and errors. Subscribe once at app
+/// start; the stream stays open. Used by: the player service, mini player,
+/// Now Playing and Queue screens.
+pub fn playback_events(sink: StreamSink<PlaybackUpdate>) -> anyhow::Result<()> {
+    let mut rx = subscribe()?;
+    state::runtime().spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(update) => {
+                    if sink.add(update).is_err() {
+                        break; // Dart closed the stream.
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(n)) => {
+                    tracing::warn!(missed = n, "playback events subscriber lagged");
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+/// A raw subscriber to playback updates (the Dart stream and tests use this).
+pub(crate) fn subscribe() -> anyhow::Result<broadcast::Receiver<PlaybackUpdate>> {
+    Ok(state::core()?.events.subscribe())
+}
+
+fn emit_queue(core: &Core) {
+    core.emit(PlaybackUpdate {
+        queue: Some(core.services.queue.state().into()),
+        ..update(PlaybackUpdateKind::QueueChanged)
+    });
+}
+
+fn emit_error(core: &Core, message: String) {
+    core.emit(PlaybackUpdate {
+        message: Some(message),
+        ..update(PlaybackUpdateKind::Error)
+    });
+}
+
+// ===========================================================================
+// Starting playback
+// ===========================================================================
+
+/// Replace the queue with these songs and play from `start_index`. With
+/// `shuffle`, the start song plays first and the rest are shuffled.
+/// `context` says where they came from ("Playing from ..."). Returns the new queue.
+/// Used by: any song list (tap a song), search results.
+pub async fn play_tracks(
+    track_ids: Vec<String>,
+    start_index: u32,
+    context: Option<PlayContext>,
+    shuffle: bool,
+) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    play_ids(
+        &core,
+        convert::ids(track_ids),
+        start_index as usize,
+        context.map(Into::into),
+        shuffle,
+    )
+    .await
+}
+
+async fn play_ids(
+    core: &Arc<Core>,
+    ids: Vec<st::SereneId>,
+    start_index: usize,
+    context: Option<st::PlayContext>,
+    shuffle: bool,
+) -> anyhow::Result<QueueState> {
+    if ids.is_empty() {
+        anyhow::bail!("invalid input: nothing to play");
+    }
+    if start_index >= ids.len() {
+        anyhow::bail!(
+            "invalid input: start index {start_index} is past the end of {} songs",
+            ids.len()
+        );
+    }
+    finish_listen(core, false).await;
+    core.services
+        .queue
+        .set_queue(ids, start_index, context, shuffle);
+    emit_queue(core);
+    begin_current(core, None, true).await?;
+    Ok(core.services.queue.state().into())
+}
+
+/// Play an album, playlist, artist (top songs), Liked Songs (`context_id`
+/// ignored) or mix. `start_track_id` picks the first song (None = the
+/// first, or a random one with `shuffle`). Returns the new queue.
+/// Used by: Play / Shuffle buttons on Album, Playlist, Artist, Liked and Mix screens.
+pub async fn play_context(
+    context_type: ContextType,
+    context_id: String,
+    start_track_id: Option<String>,
+    shuffle: bool,
+) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let s = &core.services;
+    let (title, tracks): (Option<String>, Vec<st::SereneId>) = match context_type {
+        ContextType::Album => {
+            let d = s
+                .catalog
+                .album(&id(&context_id))
+                .await?
+                .ok_or_else(|| not_found("album", &context_id))?;
+            (
+                Some(d.album.title),
+                d.tracks.into_iter().map(|t| t.id).collect(),
+            )
+        }
+        ContextType::Playlist => {
+            let p = s
+                .library
+                .playlist(&id(&context_id))
+                .await?
+                .ok_or_else(|| not_found("playlist", &context_id))?;
+            let items = s.library.playlist_items(&p.id).await?;
+            (
+                Some(p.name),
+                items.into_iter().map(|i| i.track.id).collect(),
+            )
+        }
+        ContextType::Artist => {
+            let d = s
+                .catalog
+                .artist(&id(&context_id))
+                .await?
+                .ok_or_else(|| not_found("artist", &context_id))?;
+            (
+                Some(d.artist.name),
+                d.top_tracks.into_iter().map(|t| t.id).collect(),
+            )
+        }
+        ContextType::Liked => {
+            let liked = s
+                .library
+                .liked_tracks(st::Page {
+                    limit: 10_000,
+                    offset: 0,
+                })
+                .await?;
+            (
+                Some("Liked Songs".to_string()),
+                liked.into_iter().map(|l| l.track.id).collect(),
+            )
+        }
+        ContextType::Mix => {
+            let mix = s
+                .mixes
+                .all()
+                .await?
+                .into_iter()
+                .find(|m| m.id == context_id);
+            let mix = mix.ok_or_else(|| not_found("mix", &context_id))?;
+            (
+                Some(mix.title),
+                mix.tracks.into_iter().map(|t| t.id).collect(),
+            )
+        }
+        ContextType::Radio => anyhow::bail!("invalid input: use start_radio to play radio"),
+        ContextType::Search | ContextType::Local | ContextType::Other => {
+            anyhow::bail!("invalid input: use play_tracks for this kind of list")
+        }
+    };
+    let start = match start_track_id {
+        Some(t) => tracks
+            .iter()
+            .position(|x| x.as_str() == t)
+            .ok_or_else(|| not_found("song in this list", &t))?,
+        None if shuffle && !tracks.is_empty() => random_index(tracks.len()),
+        None => 0,
+    };
+    let context = st::PlayContext {
+        context_type: context_type.into(),
+        context_id: Some(context_id),
+        title,
+    };
+    let _guard = core.player_lock.lock().await;
+    play_ids(&core, tracks, start, Some(context), shuffle).await
+}
+
+fn not_found(what: &str, id: &str) -> anyhow::Error {
+    anyhow::anyhow!("{}", st::SereneError::NotFound(format!("{what} {id}")))
+}
+
+/// A cheap pseudo-random index (the queue does the real shuffling).
+fn random_index(len: usize) -> usize {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    nanos as usize % len
+}
+
+/// Start smart radio from a song, artist, album or playlist: a new queue
+/// (the seed song first, for song radio) that keeps topping itself up with
+/// related songs and your history. Returns the new queue.
+/// Used by: song/artist/album/playlist menu "Go to radio".
+pub async fn start_radio(seed_kind: RadioSeedKind, seed_id: String) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let s = &core.services;
+    let seed = radio_seed(seed_kind, &seed_id);
+    let title = match seed_kind {
+        RadioSeedKind::Track => s.catalog.track(&id(&seed_id)).await?.map(|t| t.title),
+        RadioSeedKind::Artist => s.library.artist(&id(&seed_id)).await?.map(|a| a.name),
+        RadioSeedKind::Album => s.library.album(&id(&seed_id)).await?.map(|a| a.title),
+        RadioSeedKind::Playlist => s.library.playlist(&id(&seed_id)).await?.map(|p| p.name),
+    };
+    let exclude = if seed_kind == RadioSeedKind::Track {
+        vec![id(&seed_id)]
+    } else {
+        Vec::new()
+    };
+    let radio = s.mixes.radio(&seed, &exclude, 50).await?;
+    let mut ids: Vec<st::SereneId> = exclude;
+    ids.extend(
+        radio
+            .into_iter()
+            .map(|t| t.id)
+            .filter(|t| t.as_str() != seed_id),
+    );
+    if ids.is_empty() {
+        anyhow::bail!(
+            "{}",
+            st::SereneError::NotFound("no radio songs for this seed".into())
+        );
+    }
+    let context = st::PlayContext {
+        context_type: st::ContextType::Radio,
+        context_id: Some(radio_context_id(seed_kind, &seed_id)),
+        title: Some(match title {
+            Some(t) => format!("{t} Radio"),
+            None => "Radio".to_string(),
+        }),
+    };
+    let _guard = core.player_lock.lock().await;
+    play_ids(&core, ids, 0, Some(context), false).await
+}
+
+fn radio_seed(kind: RadioSeedKind, seed_id: &str) -> st::RadioSeed {
+    let sid = id(seed_id);
+    match kind {
+        RadioSeedKind::Track => st::RadioSeed::Track(sid),
+        RadioSeedKind::Artist => st::RadioSeed::Artist(sid),
+        RadioSeedKind::Album => st::RadioSeed::Album(sid),
+        RadioSeedKind::Playlist => st::RadioSeed::Playlist(sid),
+    }
+}
+
+/// Radio context ids look like "track:<id>" so the seed can be read back.
+fn radio_context_id(kind: RadioSeedKind, seed_id: &str) -> String {
+    let k = match kind {
+        RadioSeedKind::Track => "track",
+        RadioSeedKind::Artist => "artist",
+        RadioSeedKind::Album => "album",
+        RadioSeedKind::Playlist => "playlist",
+    };
+    format!("{k}:{seed_id}")
+}
+
+fn parse_radio_context(context_id: &str) -> Option<st::RadioSeed> {
+    let (k, v) = context_id.split_once(':')?;
+    let kind = match k {
+        "track" => RadioSeedKind::Track,
+        "artist" => RadioSeedKind::Artist,
+        "album" => RadioSeedKind::Album,
+        "playlist" => RadioSeedKind::Playlist,
+        _ => return None,
+    };
+    Some(radio_seed(kind, v))
+}
+
+/// Load the saved current song after app start ("continue where you left
+/// off"): sends `NowPlaying` with the saved position. `autoplay` false loads
+/// it paused. Returns the song, or None when the queue is empty.
+/// Used by: app start (mini player), media "play" with nothing loaded.
+pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    let st_state = core.services.queue.state();
+    let Some(item) = st_state.current().cloned() else {
+        return Ok(None);
+    };
+    emit_queue(&core);
+    begin_current(&core, Some(st_state.position_ms), autoplay).await?;
+    Ok(core
+        .services
+        .catalog
+        .track(&item.track_id)
+        .await?
+        .map(Into::into))
+}
+
+/// Restore the saved queue at start (no network; the stream is resolved on `resume_playback`).
+pub(crate) async fn restore_saved_queue(core: &Core) {
+    match core.services.library.playback_state().await {
+        Ok(Some(mut saved)) => {
+            // The context title isn't stored; rebuild it from the name.
+            if let Some(ctx) = saved.context.as_mut().filter(|c| c.title.is_none()) {
+                ctx.title = context_title(core, ctx).await;
+            }
+            core.services.queue.restore(saved)
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "could not read the saved queue"),
+    }
+}
+
+/// "Playing from ..." text for a restored context (looked up by id).
+async fn context_title(core: &Core, ctx: &st::PlayContext) -> Option<String> {
+    let lib = &core.services.library;
+    let id = ctx.context_id.as_deref();
+    match ctx.context_type {
+        st::ContextType::Liked => Some("Liked Songs".into()),
+        st::ContextType::Album => Some(lib.album(&id?.into()).await.ok()??.title),
+        st::ContextType::Playlist => Some(lib.playlist(&id?.into()).await.ok()??.name),
+        st::ContextType::Artist => Some(lib.artist(&id?.into()).await.ok()??.name),
+        st::ContextType::Mix => {
+            let id = id?;
+            let mixes = lib.mixes().await.ok()?;
+            mixes.into_iter().find(|m| m.id == id).map(|m| m.title)
+        }
+        _ => None,
+    }
+}
+
+/// Resolve and announce the current song; preload the next; save the queue.
+/// Hidden songs are skipped.
+async fn begin_current(
+    core: &Arc<Core>,
+    position_ms: Option<u64>,
+    autoplay: bool,
+) -> anyhow::Result<()> {
+    let s = &core.services;
+    let started = std::time::Instant::now();
+    let mut skipped_hidden = 0;
+    let mut skipped_unplayable = 0;
+    let (track, stream) = loop {
+        let item = loop {
+            let Some(item) = s.queue.current() else {
+                end_of_queue(core);
+                return Ok(());
+            };
+            if skipped_hidden < MAX_HIDDEN_SKIPS
+                && s.library
+                    .is_track_hidden(&item.track_id)
+                    .await
+                    .unwrap_or(false)
+            {
+                skipped_hidden += 1;
+                if s.queue.skip_next().is_none() {
+                    end_of_queue(core);
+                    return Ok(());
+                }
+                continue;
+            }
+            break item;
+        };
+        if skipped_hidden > 0 {
+            emit_queue(core);
+            skipped_hidden = 0;
+        }
+        // A song that can't be played is reported, then skipped (up to a
+        // cap), so one bad song doesn't stop the whole queue.
+        let failure = match s.catalog.track(&item.track_id).await? {
+            Some(track) => match s.matcher.resolve(&track, core.stream_quality()).await {
+                Ok(stream) => break (track, stream),
+                Err(e) => anyhow::anyhow!("Couldn't play \"{}\": {e}", track.title),
+            },
+            None => anyhow::anyhow!("Song {} is not in the library.", item.track_id),
+        };
+        core.player.lock().current_stream = None;
+        emit_error(core, failure.to_string());
+        if skipped_unplayable >= MAX_UNPLAYABLE_SKIPS || s.queue.skip_next().is_none() {
+            return Err(failure);
+        }
+        skipped_unplayable += 1;
+        emit_queue(core);
+    };
+    tracing::info!(
+        ms = started.elapsed().as_millis() as u64,
+        track = %track.id,
+        plugin = %stream.plugin_id,
+        "song ready to play"
+    );
+    {
+        let mut p = core.player.lock();
+        p.current_stream = Some(stream.clone());
+        p.failed_streams.clear();
+        p.stream_failures = 0;
+        p.playing = autoplay;
+        p.listen = Some(Listen {
+            track_id: track.id.clone(),
+            started_at: st::now_ms(),
+            duration_ms: track.duration_ms,
+            plugin_id: Some(stream.plugin_id.clone()),
+            context: s.queue.state().context,
+            listened_ms: 0,
+            last_position_ms: position_ms.unwrap_or(0),
+        });
+    }
+    // artwork fill (background, never blocks playback)
+    let art_probe = (
+        track.id.clone(),
+        track.artwork_url.is_some(),
+        track.album_id.clone(),
+        track
+            .artists
+            .iter()
+            .map(|c| c.artist_id.clone())
+            .collect::<Vec<_>>(),
+    );
+    core.emit(PlaybackUpdate {
+        track: Some(track.into()),
+        stream: Some(stream.into()),
+        position_ms: position_ms.map(convert::i),
+        autoplay,
+        ..update(PlaybackUpdateKind::NowPlaying)
+    });
+    fill_artwork_in_background(core, art_probe);
+    preload(core).await;
+    save_state(core).await;
+    maybe_extend_radio(core);
+    Ok(())
+}
+
+// --- artwork fill (background) ---------------------------------------------
+
+/// Covers missing on the song, its album or its first artists are looked up
+/// in the background with short time limits. Never delays playback; the
+/// stored result shows the next time the screen loads.
+fn fill_artwork_in_background(
+    core: &Arc<Core>,
+    probe: (st::SereneId, bool, Option<st::SereneId>, Vec<st::SereneId>),
+) {
+    let (track_id, has_art, album_id, artist_ids) = probe;
+    let core = core.clone();
+    state::runtime().spawn(async move {
+        let s = &core.services;
+        let limit = |secs| Duration::from_secs(secs);
+        if let Some(aid) = album_id {
+            let missing =
+                matches!(s.library.album(&aid).await, Ok(Some(a)) if a.artwork_url.is_none());
+            if missing {
+                let _ = tokio::time::timeout(limit(8), s.catalog.album(&aid)).await;
+            }
+        }
+        for id in artist_ids.iter().take(2) {
+            let missing =
+                matches!(s.library.artist(id).await, Ok(Some(a)) if a.artwork_url.is_none());
+            if missing {
+                let _ = tokio::time::timeout(limit(8), s.catalog.artist(id)).await;
+            }
+        }
+        if !has_art {
+            let _ = tokio::time::timeout(limit(6), s.catalog.enrich_track(&track_id)).await;
+        }
+    });
+}
+
+fn end_of_queue(core: &Core) {
+    core.player.lock().current_stream = None;
+    core.emit(update(PlaybackUpdateKind::QueueEnded));
+}
+
+/// Resolve the next song and send `Preload` (errors only log: the next
+/// `NowPlaying` resolves again).
+async fn preload(core: &Core) {
+    let s = &core.services;
+    let Some(next) = s.queue.peek_next() else {
+        return;
+    };
+    let Ok(Some(track)) = s.catalog.track(&next.track_id).await else {
+        return;
+    };
+    match s.matcher.resolve(&track, core.stream_quality()).await {
+        Ok(stream) => core.emit(PlaybackUpdate {
+            track: Some(track.into()),
+            stream: Some(stream.into()),
+            ..update(PlaybackUpdateKind::Preload)
+        }),
+        Err(e) => tracing::debug!(error = %e, "preload failed"),
+    }
+}
+
+async fn save_state(core: &Core) {
+    let q = core.services.queue.state();
+    let pos = q.position_ms;
+    match core.services.library.save_playback_state(&q).await {
+        Ok(()) => {
+            core.player.lock().last_saved_position_ms = pos;
+            core.changed();
+        }
+        Err(e) => tracing::warn!(error = %e, "could not save the queue"),
+    }
+}
+
+/// When playing radio and the queue runs low, fetch more songs in the background.
+fn maybe_extend_radio(core: &Arc<Core>) {
+    let q = core.services.queue.state();
+    let Some(ctx) = q.context.as_ref() else {
+        return;
+    };
+    if ctx.context_type != st::ContextType::Radio
+        || core.services.queue.upcoming(RADIO_LOW_WATER).len() >= RADIO_LOW_WATER
+    {
+        return;
+    }
+    let Some(seed) = ctx.context_id.as_deref().and_then(parse_radio_context) else {
+        return;
+    };
+    let core = core.clone();
+    state::runtime().spawn(async move {
+        let q = core.services.queue.state();
+        let mut exclude: Vec<st::SereneId> = q.items.iter().map(|i| i.track_id.clone()).collect();
+        exclude.extend(q.history.iter().cloned());
+        match core
+            .services
+            .mixes
+            .radio(&seed, &exclude, RADIO_BATCH)
+            .await
+        {
+            Ok(tracks) if !tracks.is_empty() => {
+                let _guard = core.player_lock.lock().await;
+                core.services
+                    .queue
+                    .append_radio(tracks.into_iter().map(|t| t.id).collect());
+                emit_queue(&core);
+                save_state(&core).await;
+            }
+            Ok(_) => {}
+            Err(e) => tracing::debug!(error = %e, "radio top-up failed"),
+        }
+    });
+}
+
+// ===========================================================================
+// Recording listens
+// ===========================================================================
+
+/// Finish the current listen and record it as a play event. `ended` = the
+/// player reported the song played to the end.
+async fn finish_listen(core: &Arc<Core>, ended: bool) {
+    let (listen, private) = {
+        let mut p = core.player.lock();
+        (p.listen.take(), p.private_session)
+    };
+    let Some(l) = listen else { return };
+    if let Some(event) = play_event_for(&l, ended, private, core.services.library.device_id()) {
+        let s = &core.services;
+        match s.library.record_play(&event).await {
+            Ok(()) => {
+                core.changed();
+                tracing::info!(
+                    track = %l.track_id,
+                    seconds = event.seconds_played,
+                    completed = event.completed,
+                    skipped = event.skipped,
+                    private,
+                    "play saved"
+                );
+                if !private {
+                    crate::changes_api::play_saved(core, l.track_id.as_str());
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "could not record a play"),
+        }
+        if let Err(e) = s.downloads.mark_played(&l.track_id).await {
+            tracing::debug!(error = %e, "downloads.mark_played failed");
+        }
+    }
+}
+
+/// The play event for a finished listen, or None if nothing was heard.
+/// `completed`: ended, or stopped within 5 s of the end. `skipped`: not
+/// completed and under 30 s heard.
+pub(crate) fn play_event_for(
+    l: &Listen,
+    ended: bool,
+    private: bool,
+    device: st::DeviceId,
+) -> Option<st::PlayEvent> {
+    // Nothing heard: no play. (An "ended" with nothing heard is a stream
+    // that failed to open, not a finished song.)
+    if l.listened_ms == 0 {
+        return None;
+    }
+    let near_end = l
+        .duration_ms
+        .is_some_and(|d| d > 0 && l.last_position_ms + COMPLETE_MARGIN_MS >= d);
+    let completed = ended || near_end;
+    let skipped = !completed && l.listened_ms < SKIP_THRESHOLD_MS;
+    let tz_offset_min = chrono::Local::now().offset().local_minus_utc() / 60;
+    Some(st::PlayEvent {
+        id: st::SereneId::new(),
+        track_id: l.track_id.clone(),
+        device_id: device,
+        started_at: l.started_at,
+        seconds_played: u32::try_from(l.listened_ms / 1000).unwrap_or(u32::MAX),
+        track_duration_ms: l.duration_ms,
+        completed,
+        skipped,
+        private,
+        context_type: l.context.as_ref().map(|c| c.context_type),
+        context_id: l.context.as_ref().and_then(|c| c.context_id.clone()),
+        plugin_id: l.plugin_id.clone(),
+        tz_offset_min,
+    })
+}
+
+// ===========================================================================
+// Reports from the Flutter player
+// ===========================================================================
+
+/// The Flutter player reports its state and position: call about every 5 s
+/// while playing and on every change (play, pause, seek, ended, error).
+/// `Ended` moves to the next song (or stops at the end / for the sleep
+/// timer); `Error` tries another stream. Used by: the player service.
+pub async fn report_player_state(
+    status: PlayerStatus,
+    position_ms: i64,
+    duration_ms: Option<i64>,
+) -> anyhow::Result<()> {
+    let core = state::core()?;
+    let pos = u(position_ms);
+    let playing = status == PlayerStatus::Playing;
+    {
+        let mut p = core.player.lock();
+        if let Some(l) = p.listen.as_mut() {
+            if (playing || status == PlayerStatus::Ended) && pos > l.last_position_ms {
+                let delta = pos - l.last_position_ms;
+                if delta <= MAX_REPORT_GAP_MS {
+                    l.listened_ms += delta;
+                }
+            }
+            l.last_position_ms = pos;
+            if l.duration_ms.is_none() {
+                l.duration_ms = duration_ms.map(u).filter(|d| *d > 0);
+            }
+        }
+        // What the user wants: playing, or paused part-way. (A pause at 0
+        // while a stream fails to open is not the user's pause.)
+        if playing {
+            p.playing = true;
+        } else if status == PlayerStatus::Paused && pos > 0 {
+            p.playing = false;
+        }
+    }
+    core.services.queue.set_position(pos);
+    match status {
+        PlayerStatus::Ended => {
+            let _guard = core.player_lock.lock().await;
+            on_track_ended(&core).await
+        }
+        PlayerStatus::Error => {
+            let _guard = core.player_lock.lock().await;
+            retry_stream(&core).await
+        }
+        _ => {
+            let last_saved = core.player.lock().last_saved_position_ms;
+            if status == PlayerStatus::Paused || pos.abs_diff(last_saved) >= SAVE_EVERY_MS {
+                save_state(&core).await;
+            }
+            if playing {
+                refresh_if_expiring(&core).await;
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn on_track_ended(core: &Arc<Core>) -> anyhow::Result<()> {
+    finish_listen(core, true).await;
+    let stop_here = {
+        let mut p = core.player.lock();
+        let stop = p.sleep.as_ref().is_some_and(|s| s.end_of_track);
+        if stop {
+            p.sleep = None;
+        }
+        stop
+    };
+    let mut next = core.services.queue.next();
+    if next.is_none() && continue_with_similar(core).await {
+        next = core.services.queue.next();
+    }
+    emit_queue(core);
+    if stop_here {
+        core.emit(update(PlaybackUpdateKind::Pause));
+        core.emit(update(PlaybackUpdateKind::SleepTimer));
+    }
+    match next {
+        Some(_) => begin_current(core, None, !stop_here).await,
+        None => {
+            end_of_queue(core);
+            save_state(core).await;
+            Ok(())
+        }
+    }
+}
+
+/// Device setting (written by Settings > Playback): keep playing similar
+/// songs when the queue ends. On unless set to false.
+pub(crate) const KEEP_SIMILAR_KEY: &str = "keep_playing_similar";
+
+/// The queue ran out: if "keep playing similar songs" is on, add smart
+/// radio songs based on the last song. Returns true if songs were added.
+async fn continue_with_similar(core: &Arc<Core>) -> bool {
+    let s = &core.services;
+    let on = match s.library.device_setting(KEEP_SIMILAR_KEY).await {
+        Ok(Some(v)) => v != serde_json::Value::Bool(false) && v.as_str() != Some("false"),
+        _ => true,
+    };
+    if !on {
+        return false;
+    }
+    let q = s.queue.state();
+    let Some(seed) = q.items.last().map(|i| i.track_id.clone()) else {
+        return false;
+    };
+    let mut exclude: Vec<st::SereneId> = q.items.iter().map(|i| i.track_id.clone()).collect();
+    exclude.extend(q.history.iter().cloned());
+    match s
+        .mixes
+        .radio(&st::RadioSeed::Track(seed), &exclude, RADIO_BATCH)
+        .await
+    {
+        Ok(tracks) if !tracks.is_empty() => {
+            tracing::info!(n = tracks.len(), "queue ended: keep playing similar songs");
+            s.queue
+                .append_radio(tracks.into_iter().map(|t| t.id).collect());
+            true
+        }
+        Ok(_) => false,
+        Err(e) => {
+            tracing::debug!(error = %e, "keep playing similar failed");
+            false
+        }
+    }
+}
+
+/// Other streams tried for one song after the player fails to open one.
+const MAX_STREAM_RETRIES: usize = 3;
+
+/// The player couldn't open or play the stream: ask the matcher for another
+/// one (never the ones that failed, other sources first) and send
+/// `StreamRefreshed` with the position to resume at. When nothing else
+/// works, report it and move on to the next song instead of stopping.
+async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
+    let s = &core.services;
+    let Some(item) = s.queue.current() else {
+        return Ok(());
+    };
+    let Some(track) = s.catalog.track(&item.track_id).await? else {
+        return Ok(());
+    };
+    let (failed, failures, autoplay, position) = {
+        let mut p = core.player.lock();
+        if let Some(cur) = p.current_stream.as_ref().filter(|c| c.track_id == track.id) {
+            let pair = (cur.plugin_id.clone(), cur.source_ref.clone());
+            if !p.failed_streams.contains(&pair) {
+                p.failed_streams.push(pair);
+            }
+        }
+        p.stream_failures += 1;
+        let pos = p.listen.as_ref().map(|l| l.last_position_ms).unwrap_or(0);
+        (p.failed_streams.clone(), p.stream_failures, p.playing, pos)
+    };
+    tracing::warn!(track = %track.id, failed = failed.len(), "stream failed to play, trying another");
+    if failures > MAX_STREAM_RETRIES {
+        emit_error(
+            core,
+            format!("Couldn't play \"{}\". Skipping it.", track.title),
+        );
+        return skip_after_failure(core, autoplay).await;
+    }
+    let started = std::time::Instant::now();
+    match s
+        .matcher
+        .resolve_excluding(&track, core.stream_quality(), &failed)
+        .await
+    {
+        Ok(stream) => {
+            tracing::info!(
+                ms = started.elapsed().as_millis() as u64,
+                plugin = %stream.plugin_id,
+                "fallback stream ready"
+            );
+            {
+                let mut p = core.player.lock();
+                if let Some(l) = p.listen.as_mut() {
+                    l.plugin_id = Some(stream.plugin_id.clone());
+                }
+                p.current_stream = Some(stream.clone());
+            }
+            core.emit(PlaybackUpdate {
+                stream: Some(stream.into()),
+                position_ms: Some(convert::i(position)),
+                autoplay,
+                ..update(PlaybackUpdateKind::StreamRefreshed)
+            });
+            Ok(())
+        }
+        Err(e) => {
+            emit_error(core, format!("Couldn't play \"{}\": {e}", track.title));
+            skip_after_failure(core, autoplay).await
+        }
+    }
+}
+
+/// The current song can't be played by any source: go to the next one.
+async fn skip_after_failure(core: &Arc<Core>, autoplay: bool) -> anyhow::Result<()> {
+    finish_listen(core, false).await;
+    if core.services.queue.skip_next().is_none() {
+        end_of_queue(core);
+        save_state(core).await;
+        return Ok(());
+    }
+    emit_queue(core);
+    begin_current(core, None, autoplay).await
+}
+
+fn swap_stream(core: &Core, stream: st::ResolvedStream) {
+    {
+        let mut p = core.player.lock();
+        if let Some(l) = p.listen.as_mut() {
+            l.plugin_id = Some(stream.plugin_id.clone());
+        }
+        p.current_stream = Some(stream.clone());
+    }
+    core.emit(PlaybackUpdate {
+        stream: Some(stream.into()),
+        ..update(PlaybackUpdateKind::StreamRefreshed)
+    });
+}
+
+async fn refresh_if_expiring(core: &Core) {
+    let current = core.player.lock().current_stream.clone();
+    let Some(stream) = current else { return };
+    if !stream.expires_within(st::now_ms(), EXPIRY_MARGIN_MS) {
+        return;
+    }
+    match core
+        .services
+        .matcher
+        .refresh_if_expiring(&stream, EXPIRY_MARGIN_MS)
+        .await
+    {
+        Ok(fresh) if fresh.url != stream.url || fresh.expires_at != stream.expires_at => {
+            swap_stream(core, fresh)
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "stream refresh failed"),
+    }
+}
+
+// ===========================================================================
+// Queue control
+// ===========================================================================
+
+/// The user pressed next. Returns the queue. Used by: player controls, media buttons.
+pub async fn skip_next() -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    finish_listen(&core, false).await;
+    let mut moved = core.services.queue.skip_next();
+    if moved.is_none() && continue_with_similar(&core).await {
+        moved = core.services.queue.skip_next();
+    }
+    emit_queue(&core);
+    match moved {
+        Some(_) => begin_current(&core, None, true).await?,
+        None => {
+            end_of_queue(&core);
+            save_state(&core).await;
+        }
+    }
+    Ok(core.services.queue.state().into())
+}
+
+/// The user pressed previous: restarts the song if more than 3 s in
+/// (`position_ms`), otherwise goes to the previous song. Returns the queue.
+/// Used by: player controls, media buttons.
+pub async fn skip_previous(position_ms: i64) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    finish_listen(&core, false).await;
+    let moved = core.services.queue.previous(u(position_ms));
+    emit_queue(&core);
+    if moved.is_some() {
+        begin_current(&core, None, true).await?;
+    }
+    Ok(core.services.queue.state().into())
+}
+
+/// Jump to a song in the queue by its index in `QueueState.items`. Returns
+/// the queue. Used by: Queue screen (tap a song).
+pub async fn skip_to(index: u32) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    let len = core.services.queue.state().items.len();
+    if index as usize >= len {
+        anyhow::bail!("invalid input: queue index {index} is past the end of {len} songs");
+    }
+    finish_listen(&core, false).await;
+    core.services.queue.skip_to(index as usize);
+    emit_queue(&core);
+    begin_current(&core, None, true).await?;
+    Ok(core.services.queue.state().into())
+}
+
+/// Run a queue edit that doesn't change the current song: send the new
+/// queue, re-preload (the next song may have changed) and save.
+async fn after_queue_edit(core: &Arc<Core>) -> QueueState {
+    emit_queue(core);
+    preload(core).await;
+    save_state(core).await;
+    core.services.queue.state().into()
+}
+
+/// Play these songs right after the current one (after earlier "play next"
+/// songs). If nothing is playing, starts playing them. Used by: song menu "Play next".
+pub async fn play_next(track_ids: Vec<String>) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    if core.services.queue.current().is_none() {
+        return play_ids(&core, convert::ids(track_ids), 0, None, false).await;
+    }
+    core.services.queue.play_next(convert::ids(track_ids));
+    Ok(after_queue_edit(&core).await)
+}
+
+/// Add songs to the end of your queue (before the rest of the album/playlist).
+/// If nothing is playing, starts playing them. Used by: song menu "Add to queue".
+pub async fn add_to_queue(track_ids: Vec<String>) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    if core.services.queue.current().is_none() {
+        return play_ids(&core, convert::ids(track_ids), 0, None, false).await;
+    }
+    core.services.queue.add_to_queue(convert::ids(track_ids));
+    Ok(after_queue_edit(&core).await)
+}
+
+/// Remove one queue entry by `uid` (not the current song). Used by: Queue screen (swipe).
+pub async fn remove_from_queue(uid: String) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    if core.services.queue.current().is_some_and(|c| c.uid == uid) {
+        anyhow::bail!("invalid input: can't remove the song that is playing; skip it instead");
+    }
+    core.services.queue.remove(&uid);
+    Ok(after_queue_edit(&core).await)
+}
+
+/// Move one queue entry to `to_index` in `QueueState.items`. Used by: Queue screen (drag).
+pub async fn move_in_queue(uid: String, to_index: u32) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    core.services.queue.move_item(&uid, to_index as usize);
+    Ok(after_queue_edit(&core).await)
+}
+
+/// Remove everything after the current song. Used by: Queue screen "Clear".
+pub async fn clear_upcoming() -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    core.services.queue.clear_upcoming();
+    Ok(after_queue_edit(&core).await)
+}
+
+/// Shuffle on/off (the current song keeps playing). Used by: shuffle button.
+pub async fn set_shuffle(on: bool) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    core.services.queue.set_shuffle(on);
+    Ok(after_queue_edit(&core).await)
+}
+
+/// Repeat off / all / one. Used by: repeat button.
+pub async fn set_repeat(mode: RepeatMode) -> anyhow::Result<QueueState> {
+    let core = state::core()?;
+    let _guard = core.player_lock.lock().await;
+    core.services.queue.set_repeat(mode.into());
+    Ok(after_queue_edit(&core).await)
+}
+
+/// The queue as it is now. Used by: mini player, Now Playing.
+pub async fn queue_state() -> anyhow::Result<QueueState> {
+    Ok(state::services()?.queue.state().into())
+}
+
+/// The queue with song details: current song and up to `limit` upcoming
+/// (0 = 100). Used by: Queue screen.
+pub async fn queue_view(limit: u32) -> anyhow::Result<QueueView> {
+    let s = state::services()?;
+    let limit = if limit == 0 { 100 } else { limit as usize };
+    let q = s.queue.state();
+    let current = s.queue.current();
+    let upcoming = s.queue.upcoming(limit);
+    let mut ids: Vec<st::SereneId> = upcoming.iter().map(|i| i.track_id.clone()).collect();
+    if let Some(c) = &current {
+        ids.push(c.track_id.clone());
+    }
+    let tracks = s.library.tracks(&ids).await?;
+    let find = |item: &st::QueueItem| {
+        tracks
+            .iter()
+            .find(|t| t.id == item.track_id)
+            .map(|t| QueueEntry {
+                uid: item.uid.clone(),
+                origin: item.origin.into(),
+                track: t.clone().into(),
+            })
+    };
+    Ok(QueueView {
+        state: q.into(),
+        current: current.as_ref().and_then(find),
+        upcoming: upcoming.iter().filter_map(find).collect(),
+    })
+}
+
+// ===========================================================================
+// Streams and "switch source"
+// ===========================================================================
+
+/// The stream of the current song (resolving it if needed). None when the
+/// queue is empty. Used by: the player service after a restart.
+pub async fn current_stream() -> anyhow::Result<Option<ResolvedStream>> {
+    let core = state::core()?;
+    if let Some(stream) = core.player.lock().current_stream.clone() {
+        return Ok(Some(stream.into()));
+    }
+    let s = &core.services;
+    let Some(item) = s.queue.current() else {
+        return Ok(None);
+    };
+    let Some(track) = s.catalog.track(&item.track_id).await? else {
+        return Ok(None);
+    };
+    let stream = s.matcher.resolve(&track, core.stream_quality()).await?;
+    core.player.lock().current_stream = Some(stream.clone());
+    Ok(Some(stream.into()))
+}
+
+/// The stream of the next song, for preloading. None at the end of the queue.
+/// Used by: the player service (gapless).
+pub async fn next_stream() -> anyhow::Result<Option<ResolvedStream>> {
+    let core = state::core()?;
+    let s = &core.services;
+    let Some(item) = s.queue.peek_next() else {
+        return Ok(None);
+    };
+    let Some(track) = s.catalog.track(&item.track_id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        s.matcher
+            .resolve(&track, core.stream_quality())
+            .await?
+            .into(),
+    ))
+}
+
+/// Every version of a song the sources can play, best match first; the
+/// saved pick has `picked = true`. Used by: "Switch source" sheet.
+pub async fn stream_candidates(track_id: String) -> anyhow::Result<Vec<StreamCandidate>> {
+    let s = state::services()?;
+    let track = s
+        .catalog
+        .track(&id(&track_id))
+        .await?
+        .ok_or_else(|| not_found("song", &track_id))?;
+    Ok(convert::vec(s.matcher.candidates(&track).await?))
+}
+
+/// Always play this version of the song (saved and synced). If the song is
+/// playing, the player gets `StreamRefreshed` to switch at the same position.
+/// Used by: "Switch source" sheet.
+pub async fn pick_stream(
+    track_id: String,
+    plugin_id: String,
+    source_ref: String,
+) -> anyhow::Result<()> {
+    let core = state::core()?;
+    let s = &core.services;
+    let track = s
+        .catalog
+        .track(&id(&track_id))
+        .await?
+        .ok_or_else(|| not_found("song", &track_id))?;
+    let candidates = s.matcher.candidates(&track).await?;
+    let candidate = candidates
+        .into_iter()
+        .find(|c| c.plugin_id == plugin_id && c.source_ref == source_ref)
+        .ok_or_else(|| not_found("source for this song", &format!("{plugin_id}/{source_ref}")))?;
+    s.matcher.pick(&candidate).await?;
+    core.changed();
+    switch_if_current(&core, &track).await
+}
+
+/// Forget the saved version; the best match is used again. Used by: "Switch source" sheet.
+pub async fn clear_stream_pick(track_id: String) -> anyhow::Result<()> {
+    let core = state::core()?;
+    let s = &core.services;
+    s.matcher.clear_pick(&id(&track_id)).await?;
+    core.changed();
+    let Some(track) = s.catalog.track(&id(&track_id)).await? else {
+        return Ok(());
+    };
+    switch_if_current(&core, &track).await
+}
+
+async fn switch_if_current(core: &Core, track: &st::Track) -> anyhow::Result<()> {
+    let _guard = core.player_lock.lock().await;
+    if core
+        .services
+        .queue
+        .current()
+        .is_some_and(|c| c.track_id == track.id)
+    {
+        let stream = core
+            .services
+            .matcher
+            .resolve(track, core.stream_quality())
+            .await?;
+        swap_stream(core, stream);
+    }
+    Ok(())
+}
+
+// ===========================================================================
+// Private session and sleep timer
+// ===========================================================================
+
+/// Private session on/off: while on, listens don't count toward history,
+/// stats or mixes. Lasts until turned off or the app is closed.
+/// Used by: Settings / Now Playing menu "Private session".
+pub async fn set_private_session(on: bool) -> anyhow::Result<()> {
+    state::core()?.player.lock().private_session = on;
+    Ok(())
+}
+
+/// true while a private session is on. Used by: private-session badge.
+pub async fn is_private_session() -> anyhow::Result<bool> {
+    Ok(state::core()?.player.lock().private_session)
+}
+
+fn cancel_sleep(core: &Core) {
+    if let Some(old) = core.player.lock().sleep.take() {
+        if let Some(task) = old.task {
+            task.abort();
+        }
+    }
+}
+
+/// Stop playback after `minutes`, fading out over the last `fade_seconds`
+/// (sends `SleepTimer` every second, `sleep_fading` during the fade, then
+/// `Pause`). Replaces any running timer. Used by: Sleep timer sheet.
+pub async fn set_sleep_timer(minutes: u32, fade_seconds: u32) -> anyhow::Result<()> {
+    let core = state::core()?;
+    if minutes == 0 {
+        anyhow::bail!("invalid input: the sleep timer needs at least 1 minute");
+    }
+    cancel_sleep(&core);
+    let total = Duration::from_secs(u64::from(minutes) * 60);
+    let fade = Duration::from_secs(u64::from(fade_seconds)).min(total);
+    let generation = SLEEP_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let ticker_core = core.clone();
+    let task = state::runtime().spawn(async move {
+        let end = tokio::time::Instant::now() + total;
+        loop {
+            let remaining = end.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            ticker_core.emit(PlaybackUpdate {
+                sleep_remaining_ms: Some(i64::try_from(remaining.as_millis()).unwrap_or(i64::MAX)),
+                sleep_fading: remaining <= fade,
+                ..update(PlaybackUpdateKind::SleepTimer)
+            });
+            tokio::time::sleep(remaining.min(Duration::from_secs(1))).await;
+        }
+        {
+            let mut p = ticker_core.player.lock();
+            if p.sleep.as_ref().is_some_and(|s| s.generation == generation) {
+                p.sleep = None;
+            }
+        }
+        ticker_core.emit(update(PlaybackUpdateKind::Pause));
+        ticker_core.emit(update(PlaybackUpdateKind::SleepTimer));
+    });
+    core.player.lock().sleep = Some(SleepState {
+        generation,
+        end_of_track: false,
+        task: Some(task),
+    });
+    Ok(())
+}
+
+/// Stop playback when the current song ends (the next song is loaded paused).
+/// Replaces any running timer. Used by: Sleep timer sheet "End of song".
+pub async fn set_sleep_timer_end_of_track() -> anyhow::Result<()> {
+    let core = state::core()?;
+    cancel_sleep(&core);
+    let generation = SLEEP_GENERATION.fetch_add(1, Ordering::Relaxed);
+    core.player.lock().sleep = Some(SleepState {
+        generation,
+        end_of_track: true,
+        task: None,
+    });
+    core.emit(PlaybackUpdate {
+        sleep_end_of_track: true,
+        ..update(PlaybackUpdateKind::SleepTimer)
+    });
+    Ok(())
+}
+
+/// Cancel the sleep timer (sends `SleepTimer` with everything off; restore
+/// the volume if it was fading). Used by: Sleep timer sheet.
+pub async fn cancel_sleep_timer() -> anyhow::Result<()> {
+    let core = state::core()?;
+    cancel_sleep(&core);
+    core.emit(update(PlaybackUpdateKind::SleepTimer));
+    Ok(())
+}

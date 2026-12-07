@@ -1,0 +1,150 @@
+# Builds the Windows installer and the Android APK when a version tag is
+# pushed (git tag v0.1.0 && git push origin v0.1.0), then publishes them as a
+# GitHub release. The app checks these releases for updates.
+#
+# Assumes (plan steps A1/B5, not created yet):
+# - app/ is a Flutter project whose Rust core is built by flutter_rust_bridge's
+#   cargokit integration during `flutter build` (it calls cargo / cargo-ndk itself).
+# - app/windows/installer.iss is an Inno Setup script that packages
+#   app/build/windows/x64/runner/Release into dist/SereneMusic-Setup.exe.
+# - Repository secrets for APK signing:
+#     ANDROID_KEYSTORE_BASE64   base64 of the .jks keystore
+#     ANDROID_KEYSTORE_PASSWORD
+#     ANDROID_KEY_ALIAS
+#     ANDROID_KEY_PASSWORD
+#   and app/android/app/build.gradle(.kts) reading app/android/key.properties.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Version from tag
+        shell: bash
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release --build-name ${{ env.VERSION }} --build-number ${{ github.run_number }}
+      - name: Installer (Inno Setup, preinstalled on GitHub's Windows runners)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path app/windows/installer.iss)) { throw "app/windows/installer.iss is missing (plan step B5)" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" app/windows/installer.iss
+          Get-FileHash dist/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii dist/SereneMusic-Windows-SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Version from tag
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/serene.jks"
+          cat > app/android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/serene.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+      - name: Build APKs (one per CPU type, plus a universal one)
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi --build-name "$VERSION" --build-number "${{ github.run_number }}"
+          flutter build apk --release --build-name "$VERSION" --build-number "${{ github.run_number }}"
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../dist/SereneMusic-$VERSION-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "../dist/SereneMusic-$VERSION-armv7.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/SereneMusic-$VERSION-universal.apk"
+          cd ../dist && sha256sum *.apk > SereneMusic-Android-SHA256.txt
+      - name: Remove signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/serene.jks" app/android/key.properties
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: GitHub release
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Serene Music ${{ env.TAG }}
+          generate_release_notes: true
+          # Tags like v0.2.0-beta.1 are marked as pre-releases.
+          prerelease: ${{ contains(env.TAG, '-') }}
+          files: dist/*

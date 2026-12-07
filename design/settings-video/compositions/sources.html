@@ -1,0 +1,219 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+    .ms-num {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+  <div id="root" data-composition-id="sources" data-width="1080" data-height="1920">
+    <!-- Music sources (02-settings.html, 3) -->
+    <div id="ms-page" class="page">
+      <div class="screen">
+        <div class="hdr">
+          <div id="ms-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Music sources</div>
+        </div>
+        <div class="t-meta" style="margin: 16px 0 0 4px">Every source is a plugin. Serene ships with none.</div>
+
+        <div class="lbl" style="margin-top: 30px">Installed · 5</div>
+        <div class="group" style="padding: 0">
+          <div class="srcs">
+            <div class="src"><div id="ms-harbor" class="pi">H<i style="background: var(--ok)"></i></div><div class="n">Harbor</div></div>
+            <div class="src"><div class="pi">T<i style="background: var(--ok)"></i></div><div class="n">Tidewell</div></div>
+            <div class="src"><div class="pi">F<i style="background: var(--warn)"></i></div><div class="n">Fernmark</div></div>
+            <div class="src"><div class="pi">O<i style="background: var(--bad)"></i></div><div class="n">Oakline</div></div>
+            <div class="src"><div class="pi">L<i style="background: var(--ok)"></i></div><div class="n">Local files</div></div>
+          </div>
+          <div class="srcs-note"><span style="color: var(--warn)">Fernmark slow</span> · <span style="color: var(--bad)">Oakline down</span>, using Harbor</div>
+        </div>
+
+        <div class="pill" style="margin-top: 16px; height: 110px; display: flex; align-items: center; gap: 22px; padding: 0 12px 0 40px">
+          <svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink2)"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
+          <span style="flex: 1; font: 400 34px Inter; color: var(--ink3)">Add from repo URL</span>
+          <div style="width: 86px; height: 86px; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center"><svg class="icon" width="40" height="40" viewBox="0 0 24 24" style="color: var(--ground)"><path d="M12 5v14M5 12h14" /></svg></div>
+        </div>
+
+        <div class="lbl">Provider priority</div>
+        <div class="group">
+          <div class="item">
+            <svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></svg>
+            <div class="txt">
+              <div class="a one swap"><span id="ms-sum-a">Covers: Deezer first</span><span id="ms-sum-b" class="alt" style="opacity: 0">Covers: iTunes first</span></div>
+              <div class="b one">Names · Lyrics set too</div>
+            </div>
+            <span id="ms-edit" class="tag">Edit</span>
+          </div>
+        </div>
+
+        <div class="lbl">Better picks</div>
+        <div class="group">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><circle cx="6" cy="12" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.7 10.7l6.6-3.4M8.7 13.3l6.6 3.4" /></svg><div class="txt"><div class="a">Last.fm</div><div class="b one">Similar artists and genre tags</div></div><span class="tag amber">Connected</span></div>
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" /><circle cx="12" cy="12" r="9" /></svg><div class="txt"><div class="a">ListenBrainz</div><div class="b one">Open picks · no key needed</div></div><span class="tag amber">Connected</span></div>
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg><div class="txt"><div class="a">Spotify</div><div class="b one">Optional</div></div><span class="tag ghost"><svg class="icon" width="28" height="28" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>Add key</span></div>
+        </div>
+
+        <div class="group" style="margin-top: 24px">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 15v5h16v-5" /></svg><div class="txt"><div class="a">Import playlists</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+        </div>
+      </div>
+      <div id="ms-shade" class="shade"></div>
+    </div>
+
+    <!-- Sources and plugins (02-settings.html, 5) -->
+    <div id="pl-page" class="page" style="visibility: hidden">
+      <div class="screen">
+        <div class="hdr">
+          <div id="pl-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Sources</div>
+        </div>
+        <div class="t-meta" style="margin: 18px 0 0 4px">Every source is a plugin. Serene ships with none.</div>
+
+        <div class="pill" style="margin-top: 36px; height: 120px; display: flex; align-items: center; gap: 22px; padding: 0 16px 0 40px">
+          <svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink2)"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
+          <span style="flex: 1; font: 400 34px Inter; color: var(--ink3)">Add from repo URL</span>
+          <div style="width: 88px; height: 88px; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center"><svg class="icon" width="40" height="40" viewBox="0 0 24 24" style="color: var(--ground)"><path d="M12 5v14M5 12h14" /></svg></div>
+        </div>
+
+        <div class="lbl">Installed · 5</div>
+        <div class="group">
+          <div class="item pl-row"><div class="pi">H<i style="background: var(--ok)"></i></div><div class="txt"><div class="a">Harbor</div><div class="b one">Working · v2.3.1</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          <div class="item pl-row"><div class="pi">T<i style="background: var(--ok)"></i></div><div class="txt"><div class="a">Tidewell</div><div class="b one">Working · v1.8.0</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          <div class="item pl-row"><div class="pi">F<i style="background: var(--warn)"></i></div><div class="txt"><div class="a">Fernmark</div><div class="b one"><span style="color: var(--warn)">Slow</span> · v1.4.0 · update ready</div></div><span class="tag ink">Update</span></div>
+          <div class="item pl-row"><div class="pi">O<i style="background: var(--bad)"></i></div><div class="txt"><div class="a">Oakline</div><div class="b one"><span style="color: var(--bad)">Down</span> · falling back to Harbor</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          <div class="item pl-row"><div class="pi">L<i style="background: var(--ok)"></i></div><div class="txt"><div class="a">Local files</div><div class="b one">Working · this phone's music</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+        </div>
+
+        <div class="lbl">Catalog</div>
+        <div class="group">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></svg><div class="txt"><div class="a">Provider priority</div><div class="b">Which provider wins for covers, names, lyrics</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+        </div>
+
+        <div class="note" style="margin-top: 32px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4" /></svg><span>When a source is down, songs play from the next working one by themselves.</span></div>
+      </div>
+    </div>
+
+    <!-- Provider priority sheet (02-settings.html, 6) -->
+    <div id="pp-scrim" class="scrim" style="opacity: 0; visibility: hidden" data-layout-allow-occlusion></div>
+    <div id="pp-sheet" class="sheet" style="visibility: hidden" data-layout-allow-occlusion data-layout-allow-overlap>
+      <div class="grab"></div>
+      <div class="t-section">Provider priority</div>
+      <div class="t-meta" style="margin-top: 8px">Drag to choose who wins. Top goes first.</div>
+      <div class="seg" style="margin-top: 30px; background: var(--surface-2)"><span class="on">Covers</span><span>Names</span><span>Lyrics</span></div>
+
+      <div style="margin-top: 30px">
+        <div id="pp-deezer" class="drag">
+          <div class="n"><span id="pp-dz-1" class="ms-num">1</span><span id="pp-dz-2" class="ms-num" style="opacity: 0">2</span></div>
+          <div class="txt"><div class="a">Deezer</div><div class="b swap"><span id="pp-dz-a">Wins for covers</span><span id="pp-dz-b" class="alt" style="opacity: 0">Next if the ones above have none</span></div></div>
+          <svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink2)"><path d="M5 8h14M5 12h14M5 16h14" /></svg>
+        </div>
+        <div id="pp-itunes" class="drag" style="position: relative; z-index: 2">
+          <div id="pp-it-n" class="n"><span id="pp-it-2" class="ms-num">2</span><span id="pp-it-1" class="ms-num" style="opacity: 0">1</span></div>
+          <div class="txt"><div class="a">iTunes</div><div class="b swap"><span id="pp-it-a">Next if the ones above have none</span><span id="pp-it-m" class="alt" style="opacity: 0">Moving…</span><span id="pp-it-b" class="alt" style="opacity: 0">Wins for covers</span></div></div>
+          <svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M5 8h14M5 12h14M5 16h14" /></svg>
+        </div>
+        <div class="drag"><div class="n">3</div><div class="txt"><div class="a">MusicBrainz</div><div class="b">Next if the ones above have none</div></div><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink2)"><path d="M5 8h14M5 12h14M5 16h14" /></svg></div>
+        <div class="drag"><div class="n">4</div><div class="txt"><div class="a">YouTube Music</div><div class="b">Next if the ones above have none</div></div><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink2)"><path d="M5 8h14M5 12h14M5 16h14" /></svg></div>
+        <div class="drag" style="opacity: 0.5"><div class="n">5</div><div class="txt"><div class="a">Spotify</div><div class="b">Optional · no key added</div></div><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink2)"><path d="M5 8h14M5 12h14M5 16h14" /></svg></div>
+      </div>
+
+      <div class="note" style="margin-top: 28px; padding: 0 20px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg><span>Your own edits to a song always win over every provider.</span></div>
+      <div id="pp-done" class="pill-btn primary" style="width: 100%; margin-top: 30px">Done</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const STEP = 134; // one drag row plus its gap
+
+    function press(sel, t) {
+      tl.to(sel, { scale: 0.9, backgroundColor: "rgba(244,241,234,0.2)", duration: 0.12 }, t);
+      tl.to(sel, { scale: 1, backgroundColor: "rgba(244,241,234,0.08)", duration: 0.2 }, t + 0.12);
+    }
+    function away(page, shade, t) {
+      tl.to(page, { x: -200, duration: 0.7, ease: "expo.out" }, t);
+      tl.to(shade, { opacity: 0.5, duration: 0.7, ease: "expo.out" }, t);
+    }
+    function home(page, shade, t) {
+      tl.to(page, { x: 0, duration: 0.6, ease: "expo.out" }, t);
+      tl.to(shade, { opacity: 0, duration: 0.6, ease: "expo.out" }, t);
+    }
+
+    // Music sources arrives
+    tl.fromTo("#ms-page", { x: 1080 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0);
+    tl.fromTo("#pl-page", { x: 1080 }, { x: 1080, duration: 0.01 }, 0);
+    tl.fromTo("#pp-sheet", { yPercent: 100 }, { yPercent: 100, duration: 0.01 }, 0);
+
+    // Tap the Harbor circle: Sources and plugins slides in
+    tl.to("#ms-harbor", { scale: 0.9, backgroundColor: "#2a2f38", duration: 0.12, ease: "power2.out" }, 2.0);
+    tl.to("#ms-harbor", { scale: 1, backgroundColor: "#1d2128", duration: 0.3, ease: "expo.out" }, 2.15);
+    tl.set("#pl-page", { visibility: "visible" }, 2.15);
+    tl.to("#pl-page", { x: 0, duration: 0.7, ease: "expo.out" }, 2.2);
+    tl.set("#ms-page", { visibility: "hidden" }, 2.95);
+    away("#ms-page", "#ms-shade", 2.2);
+    tl.fromTo(".pl-row", { opacity: 0, x: 60 }, { opacity: 1, x: 0, duration: 0.6, stagger: 0.06, ease: "expo.out" }, 2.45);
+
+    // Back
+    press("#pl-back", 5.0);
+    tl.set("#ms-page", { visibility: "visible" }, 5.1);
+    tl.to("#pl-page", { x: 1080, duration: 0.4, ease: "power3.in" }, 5.15);
+    tl.set("#pl-page", { visibility: "hidden" }, 5.6);
+    home("#ms-page", "#ms-shade", 5.2);
+
+    // Edit on provider priority: the sheet rises over a dimmed page
+    tl.to("#ms-edit", { scale: 0.92, opacity: 0.6, duration: 0.12, ease: "power2.out" }, 6.4);
+    tl.to("#ms-edit", { scale: 1, opacity: 1, duration: 0.3, ease: "expo.out" }, 6.55);
+    tl.set(["#pp-scrim", "#pp-sheet"], { visibility: "visible" }, 6.55);
+    tl.to("#pp-scrim", { opacity: 1, duration: 0.6, ease: "power2.inOut" }, 6.6);
+    tl.to("#pp-sheet", { yPercent: 0, duration: 0.7, ease: "expo.out" }, 6.6);
+
+    // Hold iTunes: it lifts with an amber ring
+    tl.fromTo(
+      "#pp-itunes",
+      { y: 0, backgroundColor: "#1d2128", boxShadow: "0px 0px 0px rgba(0,0,0,0), inset 0 0 0 0px rgba(242,165,65,0)" },
+      { y: -6, backgroundColor: "#272c35", boxShadow: "0px 24px 50px rgba(0,0,0,0.55), inset 0 0 0 3px rgba(242,165,65,1)", duration: 0.3, ease: "power2.out" },
+      8.0,
+    );
+    tl.fromTo("#pp-it-n", { backgroundColor: "rgba(244,241,234,0.08)", color: "#f4f1ea" }, { backgroundColor: "#f2a541", color: "#0b0d10", duration: 0.3 }, 8.0);
+    tl.to("#pp-it-a", { opacity: 0, duration: 0.15 }, 8.05);
+    tl.to("#pp-it-m", { opacity: 1, duration: 0.15 }, 8.15);
+
+    // Drag it up one place; Deezer steps down
+    tl.to("#pp-itunes", { y: -STEP - 6, duration: 0.9, ease: "power2.inOut" }, 8.4);
+    tl.fromTo("#pp-deezer", { y: 0 }, { y: STEP, duration: 0.8, ease: "power2.inOut" }, 8.55);
+    tl.to("#pp-dz-1", { opacity: 0, duration: 0.15 }, 9.0);
+    tl.to("#pp-dz-2", { opacity: 1, duration: 0.15 }, 9.05);
+    tl.to("#pp-it-2", { opacity: 0, duration: 0.15 }, 9.0);
+    tl.to("#pp-it-1", { opacity: 1, duration: 0.15 }, 9.05);
+    tl.to("#pp-dz-a", { opacity: 0, duration: 0.15 }, 9.0);
+    tl.to("#pp-dz-b", { opacity: 1, duration: 0.2 }, 9.1);
+
+    // Drop: it settles into first place
+    tl.to("#pp-itunes", { y: -STEP, backgroundColor: "#1d2128", boxShadow: "0px 0px 0px rgba(0,0,0,0), inset 0 0 0 0px rgba(242,165,65,0)", duration: 0.5, ease: "expo.out" }, 9.5);
+    tl.to("#pp-it-n", { backgroundColor: "rgba(244,241,234,0.08)", color: "#f4f1ea", duration: 0.4 }, 9.5);
+    tl.to("#pp-it-m", { opacity: 0, duration: 0.15 }, 9.5);
+    tl.to("#pp-it-b", { opacity: 1, duration: 0.2 }, 9.6);
+
+    // Done closes the sheet; the summary now reads iTunes first
+    tl.to("#pp-done", { scale: 0.96, opacity: 0.7, duration: 0.12, ease: "power2.out" }, 10.6);
+    tl.to("#pp-done", { scale: 1, opacity: 1, duration: 0.2 }, 10.72);
+    tl.to("#pp-sheet", { yPercent: 100, duration: 0.4, ease: "power3.in" }, 10.8);
+    tl.to("#pp-scrim", { opacity: 0, duration: 0.4, ease: "power3.in" }, 10.8);
+    tl.set(["#pp-scrim", "#pp-sheet"], { visibility: "hidden" }, 11.25);
+    tl.to("#ms-sum-a", { opacity: 0, duration: 0.2 }, 11.25);
+    tl.fromTo("#ms-sum-b", { opacity: 0, x: 16 }, { opacity: 1, x: 0, duration: 0.6, ease: "expo.out" }, 11.35);
+
+    // Back to Settings
+    press("#ms-back", 12.2);
+    tl.to("#ms-page", { x: 1080, duration: 0.4, ease: "power3.in" }, 12.35);
+
+    window.__timelines["sources"] = tl;
+  </script>
+</template>

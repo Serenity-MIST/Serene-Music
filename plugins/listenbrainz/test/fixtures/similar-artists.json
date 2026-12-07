@@ -1,0 +1,56 @@
+[
+ {
+  "artist_mbid": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+  "name": "Daft Punk",
+  "comment": "French electronic duo",
+  "type": "Group",
+  "gender": null,
+  "score": 7493,
+  "reference_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9"
+ },
+ {
+  "artist_mbid": "381086ea-f511-4aba-bdf9-71c753dc5077",
+  "name": "Kendrick Lamar",
+  "comment": "",
+  "type": "Person",
+  "gender": "Male",
+  "score": 7361,
+  "reference_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9"
+ },
+ {
+  "artist_mbid": "b7539c32-53e7-4908-bda3-81449c367da6",
+  "name": "Lana Del Rey",
+  "comment": "",
+  "type": "Person",
+  "gender": "Female",
+  "score": 6784,
+  "reference_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9"
+ },
+ {
+  "artist_mbid": "9fff2f8a-21e6-47de-a2b8-7f449929d43f",
+  "name": "Drake",
+  "comment": "Canadian rapper",
+  "type": "Person",
+  "gender": "Male",
+  "score": 6681,
+  "reference_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9"
+ },
+ {
+  "artist_mbid": "b8a7c51f-362c-4dcb-a259-bc6e0095f0a6",
+  "name": "Ed Sheeran",
+  "comment": "UK singer‐songwriter",
+  "type": "Person",
+  "gender": "Male",
+  "score": 5567,
+  "reference_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9"
+ },
+ {
+  "artist_mbid": "f4fdbb4c-e4b7-47a0-b83b-d91bbfcfa387",
+  "name": "Ariana Grande",
+  "comment": "",
+  "type": "Person",
+  "gender": "Female",
+  "score": 5562,
+  "reference_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9"
+ }
+]

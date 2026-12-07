@@ -1,0 +1,149 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+    #op-np {
+      position: absolute;
+      inset: 0;
+      background: var(--np-bg);
+    }
+    #op-calm {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0a3540;
+      clip-path: circle(1400px at 540px 700px);
+    }
+    .op-blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(140px);
+    }
+    .op-lyric {
+      font-size: 76px;
+      font-weight: 700;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      margin-bottom: 44px;
+      text-shadow: 0 2px 30px rgba(4, 30, 36, 0.35);
+    }
+    .op-dim {
+      opacity: 0.5;
+    }
+    .op-chip {
+      position: absolute;
+      top: 1650px;
+      height: 96px;
+      border-radius: 48px;
+      background: rgba(244, 241, 234, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      font-size: 30px;
+      color: rgba(244, 241, 234, 0.8);
+    }
+  </style>
+  <div id="root" data-composition-id="open" data-width="1080" data-height="1920">
+    <!-- Now Playing -->
+    <div id="op-np">
+      <svg class="abs icon" style="left: 64px; top: 112px" width="56" height="56" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
+      <div class="abs t-meta" style="left: 0; width: 1080px; top: 122px; text-align: center; font-size: 30px">Playing from Daily Mix 1</div>
+      <svg class="abs icon" style="left: 962px; top: 112px" width="56" height="56" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></svg>
+
+      <!-- Progress is a ring around the cover -->
+      <svg id="op-ring" class="abs" style="left: 118px; top: 278px" width="844" height="844" viewBox="0 0 844 844">
+        <circle cx="422" cy="422" r="412" fill="none" stroke="rgba(244,241,234,0.14)" stroke-width="10" />
+        <circle id="op-arc" cx="422" cy="422" r="412" fill="none" stroke="#F2A541" stroke-width="10" stroke-linecap="round" stroke-dasharray="2589" stroke-dashoffset="1812" transform="rotate(-90 422 422)" />
+      </svg>
+
+      <div id="op-ui">
+        <div id="op-title" class="abs" style="left: 0; width: 1080px; top: 1170px; text-align: center; font-size: 64px; font-weight: 700; letter-spacing: -0.02em">
+          <span class="op-w">Drift</span> <span class="op-w">Line</span>
+        </div>
+        <div id="op-artist" class="abs" style="left: 0; width: 1080px; top: 1256px; text-align: center; font-size: 36px; color: var(--ink2)">Mara Ellis</div>
+        <div id="op-times" class="abs t-meta" style="left: 0; width: 1080px; top: 1324px; text-align: center; font-size: 30px">1:16 / 4:12</div>
+
+        <div id="op-controls" class="abs" style="left: 80px; top: 1420px; width: 920px; height: 170px; border-radius: 85px; background: rgba(244, 241, 234, 0.07)">
+          <svg class="abs icon" style="left: 62px; top: 57px; color: var(--ink2)" width="56" height="56" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
+          <svg class="abs icon" style="left: 214px; top: 53px" width="64" height="64" viewBox="0 0 24 24"><path d="M19 20L9 12l10-8z" fill="#F4F1EA" /><path d="M5 19V5" stroke-width="2.6" /></svg>
+          <div class="abs" style="left: 350px; top: 20px; width: 220px; height: 130px; border-radius: 65px; background: var(--ink)">
+            <svg class="abs" style="left: 80px; top: 35px" width="60" height="60" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10" /></svg>
+          </div>
+          <svg class="abs icon" style="left: 642px; top: 53px" width="64" height="64" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z" fill="#F4F1EA" /><path d="M19 5v14" stroke-width="2.6" /></svg>
+          <svg class="abs icon" style="left: 802px; top: 57px; color: var(--ink2)" width="56" height="56" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg>
+        </div>
+
+        <div id="op-chips">
+          <div class="op-chip" style="left: 131px; width: 220px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13" /></svg>Lyrics</div>
+          <div class="op-chip" style="left: 375px; width: 210px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M2 12c2.5-4 5-4 7.5 0s5 4 7.5 0 3.5-3 5-1" /></svg>Calm</div>
+          <div class="op-chip" style="left: 609px; width: 96px"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z" fill="#F2A541" /></svg></div>
+          <div class="op-chip" style="left: 729px; width: 220px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h9M19 14v7M16 18h6" /></svg>Queue</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Round cover: becomes the Daily Mix 1 cover on Home -->
+    <div
+      id="op-cover"
+      class="cover cover-lowtide"
+      style="left: 160px; top: 320px; width: 760px; height: 760px; border-radius: 50%; box-shadow: 0 40px 80px rgba(0, 0, 0, 0.45); transform-origin: 0 0; opacity: 0"
+    ></div>
+
+    <!-- Calm mode -->
+    <div id="op-calm">
+      <div id="op-b1" class="op-blob" style="left: -300px; top: -200px; width: 1100px; height: 1100px; background: #1a8a96"></div>
+      <div id="op-b5" class="op-blob" style="left: 500px; top: -120px; width: 800px; height: 800px; background: #0e6b78"></div>
+      <div id="op-b3" class="op-blob" style="left: -220px; top: 1000px; width: 1200px; height: 1200px; background: #08323b"></div>
+      <div id="op-b2" class="op-blob" style="left: 420px; top: 1040px; width: 760px; height: 760px; background: #f2a541"></div>
+      <div id="op-b4" class="op-blob" style="left: -100px; top: 1420px; width: 520px; height: 520px; background: #f6c27a"></div>
+      <div id="op-lyrics" class="abs" style="left: 90px; top: 520px; width: 900px">
+        <div class="op-lyric op-dim">Hold the light a little longer</div>
+        <div class="op-lyric" id="op-current">Let the water find its way</div>
+        <div class="op-lyric op-dim">Every wave goes back to calm</div>
+        <div class="op-lyric op-dim">I'll be here when it's grey</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Calm mode: the colour fields drift; the lyrics move with the song
+    tl.fromTo("#op-b1", { x: 0, y: 0 }, { x: 140, y: 90, duration: 4.2, ease: "sine.inOut" }, 0);
+    tl.fromTo("#op-b5", { x: 0, y: 0 }, { x: -120, y: 140, duration: 4.2, ease: "sine.inOut" }, 0);
+    tl.fromTo("#op-b2", { x: 0, y: 0 }, { x: -160, y: -110, duration: 4.2, ease: "sine.inOut" }, 0);
+    tl.fromTo("#op-b3", { x: 0, y: 0 }, { x: 100, y: -60, duration: 4.2, ease: "sine.inOut" }, 0);
+    tl.fromTo("#op-b4", { x: 0, y: 0 }, { x: 120, y: -80, duration: 4.2, ease: "sine.inOut" }, 0);
+    tl.fromTo("#op-lyrics", { y: 0 }, { y: -60, duration: 2.9, ease: "none" }, 0);
+
+    // The wash gathers into the round cover
+    tl.to("#op-lyrics", { opacity: 0, filter: "blur(10px)", duration: 0.3, ease: "power2.in" }, 2.9);
+    tl.fromTo(
+      "#op-calm",
+      { clipPath: "circle(1400px at 540px 700px)" },
+      { clipPath: "circle(380px at 540px 700px)", duration: 1.0, ease: "power2.inOut" },
+      3.0,
+    );
+    tl.fromTo("#op-cover", { opacity: 0 }, { opacity: 1, duration: 0.45, ease: "power2.inOut" }, 3.6);
+    tl.set("#op-calm", { opacity: 0 }, 4.1);
+
+    // Now Playing builds around the cover; the ring draws in
+    tl.fromTo("#op-ring", { opacity: 0, scale: 0.94, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, duration: 0.7, ease: "expo.out" }, 3.7);
+    tl.fromTo(".op-w", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, stagger: 0.07, ease: "power2.out" }, 3.8);
+    tl.fromTo(["#op-artist", "#op-times"], { opacity: 0 }, { opacity: 1, duration: 0.3, stagger: 0.08 }, 3.95);
+    tl.fromTo("#op-controls", { opacity: 0, scaleX: 0.6, transformOrigin: "50% 50%" }, { opacity: 1, scaleX: 1, duration: 0.6, ease: "expo.out" }, 4.05);
+    tl.fromTo(".op-chip", { opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1, duration: 0.45, stagger: 0.06, ease: "expo.out" }, 4.2);
+    tl.fromTo("#op-arc", { strokeDashoffset: 1812 }, { strokeDashoffset: 1709, duration: 2.6, ease: "none" }, 3.9);
+
+    // Swipe down: Now Playing drops away, the cover lands in its Daily Mix capsule
+    tl.to("#op-np", { y: 1500, duration: 0.75, ease: "power3.in" }, 6.5);
+    tl.to("#op-np", { opacity: 0, duration: 0.35, ease: "power2.in" }, 6.6);
+    tl.to("#op-cover", { x: -80, y: 20, scale: 260 / 760, boxShadow: "0 10px 20px rgba(0,0,0,0)", duration: 1.0, ease: "power3.inOut" }, 6.5);
+
+    window.__timelines["open"] = tl;
+  </script>
+</template>

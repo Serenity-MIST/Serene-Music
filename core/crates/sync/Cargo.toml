@@ -1,0 +1,30 @@
+[package]
+name = "serene-sync"
+description = "Serene core: sync module."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serene-types.workspace = true
+reqwest.workspace = true
+postgrest.workspace = true
+tokio-tungstenite.workspace = true
+tokio.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+url.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
+tempfile.workspace = true

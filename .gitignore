@@ -1,0 +1,36 @@
+# Local toolchain copies (Flutter SDK, JDK) - never commit
+/tools/
+
+# Rust
+/core/target/
+
+# Flutter
+/app/build/
+/app/.dart_tool/
+/app/.flutter-plugins
+/app/.flutter-plugins-dependencies
+
+# Node (plugin runner, design tooling)
+node_modules/
+
+# Design tool caches and rendered video
+design/**/.hyperframes/
+design/**/renders/
+design/**/.thumbnails/
+
+# Secrets and local config
+.env
+*.keystore
+*.jks
+key.properties
+
+# graphify knowledge graph (rebuilt locally; Wave chats query it from disk)
+graphify-out/
+
+# Rust build folders made in the wrong place by a relative CARGO_TARGET_DIR
+/core/**/target/
+
+# Chat coordination locks and local agent state
+.build-lock
+.phone-lock
+.claude/*.lock

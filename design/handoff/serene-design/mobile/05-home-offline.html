@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Serene phone: Home, Search, Offline</title>
+<link rel="stylesheet" href="tokens.css" />
+<style>
+  /* only what tokens.css lacks */
+  .topbtns { position: absolute; left: 60px; right: 60px; top: 30px; display: flex; justify-content: space-between; z-index: 5; }
+  .center { text-align: center; }
+  .count { font: var(--t-meta); color: var(--ink2); flex: none; }
+  .row.compact { min-height: 108px; }
+  .row.compact .cover { width: 88px; height: 88px; }
+  .hello { display: flex; align-items: center; gap: 16px; }
+  .hello img { width: 84px; height: 84px; margin-left: -8px; }
+
+  /* the downloaded mark: one 34px amber disc with a down arrow, always just before the subtitle */
+  .dl { display: inline-block; width: 34px; height: 34px; border-radius: 50%; flex: none; vertical-align: middle;
+        background: rgba(242, 165, 65, 0.18) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5v12M6.5 11.5L12 17l5.5-5.5' fill='none' stroke='%23F2A541' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 22px no-repeat; }
+  .sub { display: flex !important; align-items: center; gap: 12px; min-width: 0; }
+  .sub > span:not(.dl) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  /* not on this phone, while offline: greyed and skipped */
+  .gone { opacity: 0.35; }
+  .gone .cover { filter: grayscale(1); }
+
+  /* calm offline signal */
+  .offline { display: inline-flex; align-items: center; gap: 16px; height: 80px; border-radius: 40px; padding: 0 34px 0 26px; background: rgba(244, 241, 234, 0.08); font: 400 30px "Inter"; color: var(--ink); white-space: nowrap; }
+  .offline .icon { color: var(--ink2); }
+
+  /* Daily Mix capsule: 300 x 470, radius 150, 260 cover */
+  .caps-row { display: flex; gap: 30px; }
+  .cap { position: relative; width: 300px; height: 470px; border-radius: 150px; flex: none; }
+  .cap .cover { position: absolute; left: 20px; top: 20px; width: 260px; height: 260px; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45); }
+  .cap .nm { position: absolute; left: 0; width: 300px; top: 304px; text-align: center; font: 700 32px/1.2 "Inter"; }
+  .cap .sb { position: absolute; left: 20px; width: 260px; top: 356px; font: 400 28px/1.25 "Inter"; color: rgba(244, 241, 234, 0.7); display: flex; align-items: center; justify-content: center; gap: 10px; white-space: nowrap; }
+
+  /* round tiles: circle + name (+ mark) */
+  .circs { display: flex; gap: 40px; }
+  .circ { display: flex; flex-direction: column; align-items: center; width: 210px; flex: none; }
+  .circ .n { font: 400 28px/1.3 "Inter"; margin-top: 12px; max-width: 210px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .circ .n > span:not(.dl) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* two-up pills (Jump back in style) */
+  .pills2 { display: grid; grid-template-columns: 465px 465px; gap: 20px 30px; }
+  .tile { height: 110px; border-radius: 55px; background: var(--surface); display: flex; align-items: center; gap: 20px; padding: 0 30px 0 10px; min-width: 0; }
+  .tile .cover { width: 90px; height: 90px; }
+  .tile .tx { min-width: 0; flex: 1; }
+  .tile .tx .a { font: 700 30px/1.2 "Inter"; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .tx .b { font: 400 28px/1.25 "Inter"; color: var(--ink2); margin-top: 2px; }
+
+  /* listening-time pill */
+  .listen { position: relative; height: 200px; border-radius: 100px; background: var(--surface); padding: 26px 0 0 80px; }
+  .listen .bars { position: absolute; right: 90px; top: 40px; display: flex; align-items: flex-end; gap: 12px; height: 120px; }
+  .listen .bars i { display: block; width: 24px; border-radius: 12px; background: rgba(244, 241, 234, 0.2); }
+
+  /* search */
+  .field { height: 110px; border-radius: 55px; background: #1a1e24; display: flex; align-items: center; padding: 0 30px 0 40px; gap: 22px; font: 400 40px "Inter"; }
+  .caret { width: 3px; height: 48px; background: var(--amber); border-radius: 2px; margin-left: -18px; }
+  .top-card { height: 200px; border-radius: 100px; background: var(--surface); display: flex; align-items: center; gap: 30px; padding: 0 30px 0 20px; }
+  .top-card .cover { width: 160px; height: 160px; }
+  .play-disc { width: 96px; height: 96px; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center; flex: none; }
+  .eq { flex: none; }
+</style>
+</head>
+<body>
+<div class="board-head">
+  <h1>Home, Search, Offline</h1>
+  <p>Downloads are not a separate place to listen: the app looks and works the same offline. Every downloaded song, mix, playlist or album carries the same small amber arrow disc, always just before its second line. Offline, Home leads with what is on the phone, songs that are not downloaded grey out and are skipped, and search only shows what can play. Songs downloaded on their own live in one "Downloaded songs" item in Library.</p>
+</div>
+<nav class="board-nav">
+  <a href="01-library-profile.html">Library · Profile · Settings</a>
+  <a href="02-settings.html">Settings pages</a>
+  <a href="03-pages-stats.html">Artist · Playlist · Queue · Stats</a>
+  <a href="04-tools-states.html">Car · Timer · Import · States</a>
+  <a class="on" href="05-home-offline.html">Home · Search · Offline</a>
+</nav>
+
+<div class="board">
+
+<!-- ============ HOME ONLINE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" data-nav="home">
+    <div class="tint-top"></div>
+    <div class="screen with-chrome">
+      <div class="hello"><img src="../concept-video/assets/serene-logo.svg" alt="" /><div class="t-title">Good evening</div></div>
+      <div class="chips" style="margin-top:28px"><span class="chip on">All</span><span class="chip">Mixes</span><span class="chip">Playlists</span><span class="chip">Albums</span><span class="chip">Artists</span></div>
+
+      <div class="t-section" style="margin-top:36px">Made for you</div>
+      <div class="caps-row" style="margin-top:20px">
+        <div class="cap" style="background:#123f48"><div class="cover cv-lowtide"></div><div class="nm">Daily Mix 1</div><div class="sb"><span class="dl"></span><span>Mara Ellis +4</span></div></div>
+        <div class="cap" style="background:#45182a"><div class="cover cv-lantern"></div><div class="nm">Daily Mix 2</div><div class="sb"><span>Ossie Reed +5</span></div></div>
+        <div class="cap" style="background:#1c2848"><div class="cover cv-north"></div><div class="nm">Daily Mix 3</div><div class="sb"><span class="dl"></span><span>Quiet Hours +3</span></div></div>
+        <div class="cap" style="background:#18361f"><div class="cover cv-bloom"></div><div class="nm">Daily Mix 4</div><div class="sb"><span>Juno Vale +4</span></div></div>
+      </div>
+
+      <div class="t-section" style="margin-top:36px">Recently played</div>
+      <div class="circs" style="margin-top:18px">
+        <div class="circ"><div class="cover cv-lowtide" style="width:170px;height:170px"></div><div class="n"><span class="dl"></span><span>Low Tide</span></div></div>
+        <div class="circ"><div class="cover cv-liked" style="width:170px;height:170px;display:flex;align-items:center;justify-content:center"><svg width="60" height="56" viewBox="0 0 24 22"><path d="M12 21s-8-5-10-10a5.5 5.5 0 0 1 10-3.5A5.5 5.5 0 0 1 22 11c-2 5-10 10-10 10z" fill="#F4F1EA"/></svg></div><div class="n"><span>Liked Songs</span></div></div>
+        <div class="circ"><div class="cover cv-artist" style="width:170px;height:170px"></div><div class="n"><span>Mara Ellis</span></div></div>
+        <div class="circ"><div class="cover cv-dust" style="width:170px;height:170px"></div><div class="n"><span class="dl"></span><span>Dust Songs</span></div></div>
+      </div>
+
+      <div class="listen" style="margin-top:36px">
+        <div class="t-meta">This week</div>
+        <div style="font:900 72px/1.1 Inter;letter-spacing:-0.03em;margin-top:2px">6 h 40 min</div>
+        <div class="t-meta" style="font-size:28px;margin-top:2px">Phone 4 h 55 min · PC 1 h 45 min</div>
+        <div class="bars"><i style="height:54px"></i><i style="height:82px"></i><i style="height:40px"></i><i style="height:100px"></i><i style="height:64px"></i><i style="height:90px"></i><i style="height:116px;background:#f4f1ea"></i></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Home, online</h2>
+  <p>Greeting with the blossom mark, filter chips, Daily Mix capsules, Recently played circles and the week's listening time. Anything kept on the phone (Daily Mix 1 and 3, Low Tide, Dust Songs) carries the amber arrow disc; nothing else changes.</p>
+</section>
+
+<!-- ============ HOME OFFLINE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" data-nav="home" data-offline>
+    <div class="tint-top"></div>
+    <div class="screen with-chrome">
+      <div class="hello"><img src="../concept-video/assets/serene-logo.svg" alt="" /><div class="t-title">Good evening</div></div>
+      <div class="offline" style="margin-top:24px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 8.6A5 5 0 0 0 6 13a4 4 0 0 0 0 8h11M20.5 18.5A4 4 0 0 0 17.5 12a6 6 0 0 0-6.6-4.7"/></svg>Offline · showing what's on this phone</div>
+
+      <div style="display:flex;align-items:baseline;margin-top:36px"><div class="t-section" style="flex:1">Ready offline</div><div class="t-meta">21 items</div></div>
+      <div class="caps-row" style="margin-top:20px">
+        <div class="cap" style="background:#123f48"><div class="cover cv-lowtide"></div><div class="nm">Daily Mix 1</div><div class="sb"><span class="dl"></span><span>Mara Ellis +4</span></div></div>
+        <div class="cap" style="background:#1c2848"><div class="cover cv-north"></div><div class="nm">Daily Mix 3</div><div class="sb"><span class="dl"></span><span>Quiet Hours +3</span></div></div>
+        <div class="cap" style="background:#4a2a1c"><div class="cover cv-ember"></div><div class="nm">On Repeat</div><div class="sb"><span class="dl"></span><span>Your top 30</span></div></div>
+        <div class="cap" style="background:#18361f"><div class="cover cv-bloom"></div><div class="nm">Calm Mix</div><div class="sb"><span class="dl"></span><span>Juno Vale +2</span></div></div>
+      </div>
+      <div class="pills2" style="margin-top:30px">
+        <div class="tile"><div class="cover cv-lowtide"></div><div class="tx"><div class="a">Low tide mornings</div><div class="b sub"><span class="dl"></span><span>21 of 38</span></div></div></div>
+        <div class="tile"><div class="cover cv-lowtide"></div><div class="tx"><div class="a">Low Tide</div><div class="b sub"><span class="dl"></span><span>Album · 12</span></div></div></div>
+        <div class="tile"><div class="cover cv-liked"></div><div class="tx"><div class="a">Liked Songs</div><div class="b sub"><span class="dl"></span><span>64 of 210</span></div></div></div>
+        <div class="tile"><div class="cover cv-dust"></div><div class="tx"><div class="a">Dust Songs</div><div class="b sub"><span class="dl"></span><span>Album · 9</span></div></div></div>
+      </div>
+
+      <div style="display:flex;align-items:baseline;margin-top:36px"><div class="t-section dim" style="flex:1">Needs a connection</div></div>
+      <div class="circs gone" style="margin-top:18px">
+        <div class="circ"><div class="cover cv-lantern" style="width:130px;height:130px"></div><div class="n"><span>Daily Mix 2</span></div></div>
+        <div class="circ"><div class="cover cv-mist" style="width:130px;height:130px"></div><div class="n"><span>Release Radar</span></div></div>
+        <div class="circ"><div class="cover cv-artist" style="width:130px;height:130px"></div><div class="n"><span>Mara Ellis</span></div></div>
+        <div class="circ"><div class="cover cv-north" style="width:130px;height:130px"></div><div class="n"><span>North Window</span></div></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Home, offline</h2>
+  <p>Same Home, re-ordered. A quiet pill says you're offline; no error. "Ready offline" leads with downloaded mixes, then playlists and albums with what's on the phone (21 of 38). Everything else drops to a dimmed "Needs a connection" row at the bottom. Single downloaded songs are in Library under Downloaded songs.</p>
+</section>
+
+<!-- ============ PLAYLIST ONLINE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" data-nav="library">
+    <div class="tint-top"></div>
+    <div class="screen with-chrome">
+      <div class="topbtns">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M15 6l-6 6 6 6"/></svg></div>
+        <div class="round-btn"><svg width="44" height="44" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></div>
+      </div>
+      <div class="cover cv-lowtide" style="width:260px;height:260px;margin:0 auto;box-shadow:0 30px 70px rgba(0,0,0,0.45)"></div>
+      <div class="t-title center" style="margin-top:22px">Low tide mornings</div>
+      <div class="t-meta center" style="margin-top:6px">by you · 38 songs · 2 h 14 min</div>
+
+      <div style="display:flex;justify-content:center;align-items:center;gap:18px;margin-top:26px">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+        <div class="pill-btn primary"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#0B0D10"/></svg>Play</div>
+        <div class="pill-btn outline"><svg class="icon" width="38" height="38" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Shuffle</div>
+      </div>
+
+      <div class="pill" style="margin-top:26px;height:110px;display:flex;align-items:center;gap:22px;padding:0 13px 0 30px">
+        <span class="dl" style="width:56px;height:56px;background-size:34px"></span>
+        <div style="flex:1;min-width:0"><div class="t-strong" style="font-size:32px">Downloaded · 21 of 38</div><div class="t-meta" style="font-size:28px">Plays offline as is</div></div>
+        <div class="pill-btn" style="height:84px;padding:0 32px;font-size:30px;background:var(--surface-2)">Get all 38</div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">First Light</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><div class="count">3:48</div></div>
+        <div class="row compact"><div class="cover cv-lowtide" style="box-shadow:0 0 0 4px var(--amber)"></div><div class="txt"><div class="a amber">Drift Line</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><svg class="eq" width="40" height="40" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20V10M20 20V15" stroke="#F2A541" stroke-width="3" stroke-linecap="round"/></svg></div>
+        <div class="row compact"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b sub"><span>Juno Vale</span></div></div><div class="count">4:20</div></div>
+        <div class="row compact"><div class="cover cv-mist"></div><div class="txt"><div class="a">Salt Air</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><div class="count">3:12</div></div>
+        <div class="row compact"><div class="cover cv-lantern"></div><div class="txt"><div class="a">Paper Lanterns</div><div class="b sub"><span>Ossie Reed</span></div></div><div class="count">5:02</div></div>
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Harbour Lights</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><div class="count">3:31</div></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Playlist, online</h2>
+  <p>A playlist always keeps all its songs. Downloaded rows get the arrow disc before the artist; the rest stream as normal and look the same otherwise. The capsule says how much is on the phone (21 of 38) and offers to get the rest. Playing row amber.</p>
+</section>
+
+<!-- ============ PLAYLIST OFFLINE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" data-nav="library" data-offline>
+    <div class="tint-top"></div>
+    <div class="screen with-chrome">
+      <div class="topbtns">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M15 6l-6 6 6 6"/></svg></div>
+        <div class="round-btn"><svg width="44" height="44" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></div>
+      </div>
+      <div class="cover cv-lowtide" style="width:260px;height:260px;margin:0 auto;box-shadow:0 30px 70px rgba(0,0,0,0.45)"></div>
+      <div class="t-title center" style="margin-top:22px">Low tide mornings</div>
+      <div class="t-meta center" style="margin-top:6px">by you · 38 songs · 2 h 14 min</div>
+
+      <div style="display:flex;justify-content:center;align-items:center;gap:18px;margin-top:26px">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+        <div class="pill-btn primary"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#0B0D10"/></svg>Play</div>
+        <div class="pill-btn outline"><svg class="icon" width="38" height="38" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Shuffle</div>
+      </div>
+
+      <div class="pill" style="margin-top:26px;height:110px;display:flex;align-items:center;gap:22px;padding:0 40px 0 30px">
+        <span class="dl" style="width:56px;height:56px;background-size:34px"></span>
+        <div style="flex:1;min-width:0"><div class="t-strong" style="font-size:32px">Downloaded · 21 of 38</div><div class="t-meta" style="font-size:28px">Offline · the other 17 are skipped</div></div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">First Light</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><div class="count">3:48</div></div>
+        <div class="row compact"><div class="cover cv-lowtide" style="box-shadow:0 0 0 4px var(--amber)"></div><div class="txt"><div class="a amber">Drift Line</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><svg class="eq" width="40" height="40" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20V10M20 20V15" stroke="#F2A541" stroke-width="3" stroke-linecap="round"/></svg></div>
+        <div class="row compact gone"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b sub"><span>Juno Vale</span></div></div><div class="count">4:20</div></div>
+        <div class="row compact"><div class="cover cv-mist"></div><div class="txt"><div class="a">Salt Air</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><div class="count">3:12</div></div>
+        <div class="row compact gone"><div class="cover cv-lantern"></div><div class="txt"><div class="a">Paper Lanterns</div><div class="b sub"><span>Ossie Reed</span></div></div><div class="count">5:02</div></div>
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Harbour Lights</div><div class="b sub"><span class="dl"></span><span>Mara Ellis</span></div></div><div class="count">3:31</div></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Playlist, offline</h2>
+  <p>The same page and the same order. Songs not on the phone stay in place, greyed to 35%, and playback skips past them; downloaded rows look and play as normal. The capsule says how many will play. Back online, the grey lifts and nothing else moves.</p>
+</section>
+
+<!-- ============ SEARCH ONLINE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" data-nav="search">
+    <div class="tint-top"></div>
+    <div class="screen with-chrome">
+      <div class="t-title">Search</div>
+      <div class="field" style="margin-top:24px"><svg class="icon" width="52" height="52" viewBox="0 0 24 24" style="color:var(--ink2)"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>drift</span><span class="caret"></span><span style="flex:1"></span><div class="round-btn" style="width:72px;height:72px"><svg class="icon" width="34" height="34" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div></div>
+      <div class="chips" style="margin-top:24px"><span class="chip on">All</span><span class="chip">Songs</span><span class="chip">Albums</span><span class="chip">Artists</span><span class="chip">Playlists</span></div>
+
+      <div class="t-section" style="margin-top:34px">Top result</div>
+      <div class="top-card" style="margin-top:16px">
+        <div class="cover cv-lowtide" style="box-shadow:0 0 0 4px var(--amber)"></div>
+        <div style="flex:1;min-width:0"><div class="amber" style="font:700 48px/1.15 Inter;letter-spacing:-0.01em">Drift Line</div><div class="t-meta sub" style="margin-top:6px"><span class="dl"></span><span>Song · Mara Ellis</span></div></div>
+        <div class="play-disc"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div>
+      </div>
+
+      <div class="t-section" style="margin-top:34px">Songs</div>
+      <div style="margin-top:6px">
+        <div class="row compact"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Drift Line (Live)</div><div class="b sub"><span>Song · Mara Ellis</span></div></div><div class="count">4:51</div></div>
+        <div class="row compact"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Driftwood</div><div class="b sub"><span class="dl"></span><span>Song · Juno Vale</span></div></div><div class="count">3:26</div></div>
+        <div class="row compact"><div class="cover cv-lantern"></div><div class="txt"><div class="a">Drifting Home</div><div class="b sub"><span>Song · Ossie Reed</span></div></div><div class="count">4:05</div></div>
+        <div class="row compact"><div class="cover cv-dust"></div><div class="txt"><div class="a">Slow Drift</div><div class="b sub"><span class="dl"></span><span>Song · Linnea Park</span></div></div><div class="count">3:58</div></div>
+      </div>
+
+      <div class="t-section" style="margin-top:30px">Albums and playlists</div>
+      <div class="circs" style="margin-top:16px">
+        <div class="circ"><div class="cover cv-lowtide" style="width:120px;height:120px"></div><div class="n"><span class="dl"></span><span>Low Tide</span></div></div>
+        <div class="circ"><div class="cover cv-ember" style="width:120px;height:120px"></div><div class="n"><span>Driftwood Days</span></div></div>
+        <div class="circ"><div class="cover cv-mist" style="width:120px;height:120px"></div><div class="n"><span class="dl"></span><span>Night Drift</span></div></div>
+        <div class="circ"><div class="cover cv-north" style="width:120px;height:120px"></div><div class="n"><span>Drift Radio</span></div></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Search, online</h2>
+  <p>One search box looks through your sources and the songs on the phone at once. Results come back in one list, ranked together; the ones already downloaded carry the arrow disc. The playing song (top result here) is amber with a pause disc.</p>
+</section>
+
+<!-- ============ SEARCH OFFLINE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone" data-nav="search" data-offline>
+    <div class="tint-top"></div>
+    <div class="screen with-chrome">
+      <div class="t-title">Search</div>
+      <div class="field" style="margin-top:24px"><svg class="icon" width="52" height="52" viewBox="0 0 24 24" style="color:var(--ink2)"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>drift</span><span class="caret"></span><span style="flex:1"></span><div class="round-btn" style="width:72px;height:72px"><svg class="icon" width="34" height="34" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div></div>
+      <div class="offline" style="margin-top:24px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 8.6A5 5 0 0 0 6 13a4 4 0 0 0 0 8h11M20.5 18.5A4 4 0 0 0 17.5 12a6 6 0 0 0-6.6-4.7"/></svg>Offline · only songs on this phone</div>
+
+      <div class="t-section" style="margin-top:34px">Top result</div>
+      <div class="top-card" style="margin-top:16px">
+        <div class="cover cv-lowtide" style="box-shadow:0 0 0 4px var(--amber)"></div>
+        <div style="flex:1;min-width:0"><div class="amber" style="font:700 48px/1.15 Inter;letter-spacing:-0.01em">Drift Line</div><div class="t-meta sub" style="margin-top:6px"><span class="dl"></span><span>Song · Mara Ellis</span></div></div>
+        <div class="play-disc"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div>
+      </div>
+
+      <div class="t-section" style="margin-top:34px">Songs</div>
+      <div style="margin-top:6px">
+        <div class="row compact"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Driftwood</div><div class="b sub"><span class="dl"></span><span>Song · Juno Vale</span></div></div><div class="count">3:26</div></div>
+        <div class="row compact"><div class="cover cv-dust"></div><div class="txt"><div class="a">Slow Drift</div><div class="b sub"><span class="dl"></span><span>Song · Linnea Park</span></div></div><div class="count">3:58</div></div>
+      </div>
+
+      <div class="t-section" style="margin-top:30px">Albums and playlists</div>
+      <div class="circs" style="margin-top:16px">
+        <div class="circ"><div class="cover cv-lowtide" style="width:120px;height:120px"></div><div class="n"><span class="dl"></span><span>Low Tide</span></div></div>
+        <div class="circ"><div class="cover cv-mist" style="width:120px;height:120px"></div><div class="n"><span class="dl"></span><span>Night Drift</span></div></div>
+      </div>
+
+      <div class="t-meta dim center" style="margin-top:44px">5 more results when you're back online</div>
+    </div>
+  </div></div>
+  <h2>Search, offline</h2>
+  <p>The same box and the same query. A quiet pill notes it's only searching the phone, and only results that can play are shown, still marked. One grey line says how many more will appear back online; no empty or error screen.</p>
+</section>
+
+</div>
+
+<script>
+  // Shared chrome for every phone: status bar, mini player (Drift Line, downloaded) and nav.
+  (function () {
+    var wifiOn = '<path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/>';
+    var wifiOff = '<path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="rgba(244,241,234,0.38)" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M50 6l24 24" stroke="#F4F1EA" stroke-width="3" stroke-linecap="round"/>';
+    function status(off) {
+      return '<div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="' + (off ? "rgba(244,241,234,0.38)" : "#F4F1EA") + '"/>' + (off ? wifiOff : wifiOn) + '<rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>';
+    }
+    var mini = '<div class="mini"><div class="cover cv-lowtide"></div><svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)"/></svg><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div></div>';
+    var tabs = [
+      ["home", "Home", '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'],
+      ["search", "Search", '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'],
+      ["library", "Library", '<path d="M4 4v16M9 4v16M14 5l5 14"/>'],
+      ["profile", "Profile", '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>']
+    ];
+    document.querySelectorAll(".phone[data-nav]").forEach(function (ph) {
+      var on = ph.getAttribute("data-nav");
+      var nav = '<div class="nav">' + tabs.map(function (t) {
+        return '<div class="it' + (t[0] === on ? " on" : "") + '"><svg class="icon" width="50" height="50" viewBox="0 0 24 24">' + t[2] + "</svg>" + t[1] + "</div>";
+      }).join("") + "</div>";
+      ph.insertAdjacentHTML("beforeend", status(ph.hasAttribute("data-offline")) + mini + nav);
+    });
+  })();
+</script>
+</body>
+</html>

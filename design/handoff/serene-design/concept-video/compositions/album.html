@@ -1,0 +1,91 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+      background: var(--np-bg);
+    }
+    .al-track {
+      position: absolute;
+      left: 60px;
+      width: 960px;
+      height: 100px;
+    }
+    .al-n {
+      position: absolute;
+      left: 0;
+      top: 26px;
+      width: 40px;
+      font-size: 30px;
+      color: rgba(244, 241, 234, 0.38);
+    }
+    .al-t {
+      position: absolute;
+      left: 70px;
+      top: 10px;
+      font-size: 36px;
+    }
+    .al-a {
+      position: absolute;
+      left: 70px;
+      top: 58px;
+      font-size: 28px;
+      color: rgba(244, 241, 234, 0.62);
+    }
+    .al-d {
+      position: absolute;
+      right: 0;
+      top: 26px;
+      font-size: 30px;
+      color: rgba(244, 241, 234, 0.62);
+    }
+  </style>
+  <div id="root" data-composition-id="album" data-width="1080" data-height="1920">
+    <svg id="al-back" class="abs icon" style="left: 56px; top: 112px" width="56" height="56" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+    <div class="cover cover-lowtide" style="left: 260px; top: 210px; width: 560px; height: 560px; border-radius: 50%; box-shadow: 0 40px 80px rgba(0, 0, 0, 0.45)"></div>
+
+    <div id="al-title" class="abs" style="left: 0; width: 1080px; top: 820px; text-align: center; font-size: 80px; font-weight: 900; letter-spacing: -0.03em"><span class="al-w">Low</span> <span class="al-w">Tide</span></div>
+    <div id="al-meta" class="abs t-meta" style="left: 0; width: 1080px; top: 922px; text-align: center">Mara Ellis · Album · 2026 · 10 songs</div>
+
+    <div id="al-actions" class="abs" style="left: 0; top: 990px; width: 1080px; height: 110px">
+      <div class="abs" style="left: 105px; top: 7px; width: 96px; height: 96px; border-radius: 50%; background: rgba(244, 241, 234, 0.08)"><svg class="abs icon" style="left: 26px; top: 26px; color: var(--ink2)" width="44" height="44" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z" /></svg></div>
+      <div id="al-play" class="abs" style="left: 225px; top: 0; width: 290px; height: 110px; border-radius: 55px; background: var(--ink); color: #0b0d10; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 34px; font-weight: 700">
+        <span style="position: relative; width: 44px; height: 44px; display: inline-block">
+          <svg id="al-play-icon" class="abs" style="left: 0; top: 0" width="44" height="44" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#0B0D10" /></svg>
+          <svg id="al-pause-icon" class="abs" style="left: 0; top: 0; opacity: 0" width="44" height="44" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10" /></svg>
+        </span>Play
+      </div>
+      <div class="abs" style="left: 539px; top: 0; width: 320px; height: 110px; border-radius: 55px; border: 3px solid rgba(244, 241, 234, 0.3); display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 34px; font-weight: 700">
+        <svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>Shuffle
+      </div>
+      <div class="abs" style="left: 883px; top: 7px; width: 96px; height: 96px; border-radius: 50%; background: rgba(244, 241, 234, 0.08)"><svg class="abs icon" style="left: 26px; top: 26px; color: var(--ink2)" width="44" height="44" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></svg></div>
+    </div>
+
+    <div class="al-track al-row" style="top: 1130px"><div class="al-n">1</div><div id="al-t1" class="al-t">First Light</div><div class="al-a">Mara Ellis</div><div class="al-d">3:48</div></div>
+    <div class="al-track al-row" style="top: 1230px"><div class="al-n">2</div><div class="al-t">Salt Air</div><div class="al-a">Mara Ellis</div><div class="al-d">4:05</div></div>
+    <div class="al-track al-row" style="top: 1330px"><div class="al-n">3</div><div id="al-t3" class="al-t" style="color: var(--amber)">Drift Line</div><div class="al-a">Mara Ellis</div><div class="al-d">4:12</div></div>
+    <div class="al-track al-row" style="top: 1430px"><div class="al-n">4</div><div class="al-t">Harbour Lights</div><div class="al-a">Mara Ellis</div><div class="al-d">3:31</div></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // The album page builds around its cover
+    tl.fromTo("#al-back", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0.0);
+    tl.fromTo(".al-w", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, stagger: 0.07, ease: "power2.out" }, 0.05);
+    tl.fromTo("#al-meta", { opacity: 0, color: "rgba(244,241,234,0)" }, { opacity: 1, color: "rgba(244,241,234,0.62)", duration: 0.3 }, 0.2);
+    tl.fromTo("#al-actions", { opacity: 0, scale: 0.85, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, duration: 0.6, ease: "expo.out" }, 0.25);
+    tl.fromTo(".al-row", { opacity: 0 }, { opacity: 1, duration: 0.3, stagger: 0.06, ease: "power2.out" }, 0.35);
+
+    // Tap Play: the first song starts
+    tl.to("#al-play", { scale: 0.94, duration: 0.1, ease: "power2.out" }, 2.45);
+    tl.to("#al-play", { scale: 1, duration: 0.3, ease: "expo.out" }, 2.55);
+    tl.to("#al-play-icon", { opacity: 0, duration: 0.08 }, 2.55);
+    tl.to("#al-pause-icon", { opacity: 1, duration: 0.08 }, 2.6);
+    tl.to("#al-t3", { color: "#F4F1EA", duration: 0.2 }, 2.6);
+    tl.to("#al-t1", { color: "#F2A541", duration: 0.2 }, 2.6);
+
+    window.__timelines["album"] = tl;
+  </script>
+</template>

@@ -1,0 +1,181 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+    .yd-n {
+      font-style: normal;
+    }
+    .yd-n.alt {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      opacity: 0;
+    }
+  </style>
+  <div id="root" data-composition-id="yourdata" data-width="1080" data-height="1920">
+    <!-- Your data (02-settings.html, 4) -->
+    <div id="yd-page" class="page">
+      <div class="screen">
+        <div class="hdr">
+          <div id="yd-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Your data</div>
+        </div>
+
+        <div class="lbl" style="margin-top: 40px">Sync</div>
+        <div id="yd-sync" style="height: 200px; border-radius: 100px; background: linear-gradient(110deg, #123524, #15181d 68%); display: flex; align-items: center; gap: 32px; padding: 0 44px 0 32px">
+          <div style="width: 136px; height: 136px; border-radius: 50%; background: rgba(111, 207, 142, 0.12); display: flex; align-items: center; justify-content: center; flex: none"><div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(111, 207, 142, 0.22); display: flex; align-items: center; justify-content: center"><div style="width: 38px; height: 38px; border-radius: 50%; background: var(--ok)"></div></div></div>
+          <div style="flex: 1; min-width: 0">
+            <div style="font: 700 42px/1.2 Inter">Live · <span style="color: var(--ok)">synced now</span></div>
+            <div class="t-meta" style="margin-top: 8px">Sync and restore · backups</div>
+          </div>
+          <svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+        </div>
+
+        <div class="lbl">Privacy</div>
+        <div class="group">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><circle cx="12" cy="12" r="2.5" /><path d="M4 4l16 16" /></svg><div class="txt"><div class="a">Private session</div><div class="b">What you play now stays out of history, stats and mixes</div></div><span class="switch"><i class="k"></i></span></div>
+          <div id="yd-hidden" class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg><div class="txt"><div class="a">Hidden songs and artists</div></div><span class="count">6</span><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+        </div>
+
+        <div class="lbl">This app</div>
+        <div class="group">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M14 3H7v18h10V6z" /><path d="M10 11h4M10 15h4" /></svg><div class="txt"><div class="a">Crash log</div><div class="b">Stays on this phone</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5h.01" /></svg><div class="txt"><div class="a">About Serene</div><div class="b">Version 1.0.0</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+        </div>
+
+        <div class="note" style="margin-top: 36px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><span>Your library lives in your own Supabase project. Serene has no account and no server of its own.</span></div>
+      </div>
+      <div id="yd-shade" class="shade"></div>
+    </div>
+
+    <!-- Sync and restore (02-settings.html, 7) -->
+    <div id="sy-page" class="page" style="visibility: hidden">
+      <div class="screen" data-layout-allow-overflow>
+        <div class="hdr">
+          <div id="sy-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Sync and restore</div>
+        </div>
+
+        <div style="margin-top: 36px; height: 220px; border-radius: 110px; background: linear-gradient(110deg, #123524, #15181d 68%); display: flex; align-items: center; gap: 36px; padding: 0 56px 0 40px">
+          <div style="width: 140px; height: 140px; border-radius: 50%; background: rgba(111, 207, 142, 0.12); display: flex; align-items: center; justify-content: center; flex: none"><div style="width: 84px; height: 84px; border-radius: 50%; background: rgba(111, 207, 142, 0.22); display: flex; align-items: center; justify-content: center"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--ok)"></div></div></div>
+          <div style="flex: 1; min-width: 0">
+            <div style="font: 700 44px/1.2 Inter">Live · <span style="color: var(--ok)">synced now</span></div>
+            <div class="t-meta" style="margin-top: 8px">Last change 21:13 on PC</div>
+          </div>
+        </div>
+
+        <div class="lbl">What syncs</div>
+        <div class="group sy-in">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4" /></svg><div class="txt"><div class="a">Everywhere</div><div class="b">Library, playlists, history, sources, provider priority, edits, settings, where you left off</div></div></div>
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3" /></svg><div class="txt"><div class="a">Only this phone</div><div class="b">Downloads, smart download rules, music folders, alarms</div></div></div>
+        </div>
+
+        <div class="group sy-in" style="margin-top: 24px">
+          <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg><div class="txt"><div class="a">Supabase project</div><div class="b one">https://••••••••••.supabase.co · key saved</div></div><span class="tag ghost">Change</span></div>
+        </div>
+
+        <div class="lbl">Weekly backups</div>
+        <div style="display: flex; flex-direction: column; gap: 14px">
+          <div class="pill sy-in" style="height: 110px; display: flex; align-items: center; gap: 24px; padding: 0 24px 0 40px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24" style="color: var(--ink2)"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg><span class="t-row" style="flex: 1">Sun 6 Dec 2026</span><span class="tag">Latest</span><span class="tag ghost">Roll back</span></div>
+          <div class="pill sy-in" style="height: 110px; display: flex; align-items: center; gap: 24px; padding: 0 24px 0 40px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24" style="color: var(--ink2)"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg><span class="t-row" style="flex: 1">Sun 29 Nov 2026</span><span class="tag ghost">Roll back</span></div>
+          <div class="pill sy-in" style="height: 110px; display: flex; align-items: center; gap: 24px; padding: 0 24px 0 40px"><svg class="icon" width="40" height="40" viewBox="0 0 24 24" style="color: var(--ink2)"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg><span class="t-row" style="flex: 1">Sun 22 Nov 2026</span><span class="tag ghost">Roll back</span></div>
+        </div>
+
+        <div class="pill-btn sy-in" style="width: 100%; margin-top: 36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 14v6h14v-6" /></svg>Export backup file</div>
+        <div class="pill-btn primary sy-in" style="width: 100%; margin-top: 20px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" stroke-dasharray="3 3" /><circle cx="12" cy="12" r="1.5" /></svg>Show QR for a new device</div>
+      </div>
+    </div>
+
+    <!-- Hidden songs and artists (02-settings.html, 9) -->
+    <div id="hd-page" class="page" style="visibility: hidden" data-layout-allow-occlusion data-layout-allow-overlap>
+      <div class="screen">
+        <div class="hdr">
+          <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Hidden</div>
+        </div>
+        <div class="t-meta" style="margin: 16px 0 0 4px">Songs and artists you chose not to hear.</div>
+
+        <div class="seg" style="margin-top: 36px">
+          <span class="on" style="position: relative"><i id="hd-c4" class="yd-n">Songs · 4</i><i id="hd-c3" class="yd-n alt">Songs · 3</i></span><span>Artists · 2</span>
+        </div>
+
+        <div id="hd-group" class="group" style="margin-top: 30px">
+          <div class="item hd-row"><div class="cover cv-ember"></div><div class="txt"><div class="a one">Paper Harbour</div><div class="b one">Velvet Moth</div></div><span class="tag out">Unhide</span></div>
+          <div id="hd-gone" class="item hd-row"><div class="cover cv-mist"></div><div class="txt"><div class="a one">Slow Engines</div><div class="b one">Cinder Lake</div></div><span id="hd-unhide" class="tag out">Unhide</span></div>
+          <div class="item hd-row hd-up"><div class="cover cv-dust"></div><div class="txt"><div class="a one">Glass Orchard</div><div class="b one">Mira Vale</div></div><span class="tag out">Unhide</span></div>
+          <div class="item hd-row hd-up"><div class="cover cv-north"></div><div class="txt"><div class="a one">Late Ferry</div><div class="b one">The Quiet Hours</div></div><span class="tag out">Unhide</span></div>
+        </div>
+
+        <div class="hd-up">
+          <div class="lbl" style="margin-top: 44px">In a playlist, a hidden song looks like this</div>
+          <div class="row pilled" style="opacity: 0.35">
+            <div class="cover cv-ember"></div>
+            <div class="txt"><div class="a">Paper Harbour</div><div class="b">Velvet Moth · hidden</div></div>
+            <svg class="icon" width="40" height="40" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg>
+          </div>
+          <div class="note" style="margin-top: 36px"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5h.01" /></svg><span>Hidden songs stay in their playlists, greyed out, and are skipped. Hidden artists never come up in mixes or radio.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const ROW = 140; // one hidden-song row
+
+    function press(sel, t) {
+      tl.to(sel, { scale: 0.9, backgroundColor: "rgba(244,241,234,0.2)", duration: 0.12 }, t);
+      tl.to(sel, { scale: 1, backgroundColor: "rgba(244,241,234,0.08)", duration: 0.2 }, t + 0.12);
+    }
+
+    // Your data arrives
+    tl.fromTo("#yd-page", { x: 1080 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0);
+    tl.fromTo("#sy-page", { x: 1080 }, { x: 1080, duration: 0.01 }, 0);
+    tl.fromTo("#hd-page", { x: 1080 }, { x: 1080, duration: 0.01 }, 0);
+
+    // Tap the sync capsule: Sync and restore slides in
+    tl.to("#yd-sync", { scale: 0.97, opacity: 0.7, duration: 0.12, ease: "power2.out" }, 2.0);
+    tl.to("#yd-sync", { scale: 1, opacity: 1, duration: 0.3, ease: "expo.out" }, 2.15);
+    tl.set("#sy-page", { visibility: "visible" }, 2.15);
+    tl.to("#sy-page", { x: 0, duration: 0.7, ease: "expo.out" }, 2.2);
+    tl.set("#yd-page", { visibility: "hidden" }, 2.95);
+    tl.to("#yd-page", { x: -200, duration: 0.7, ease: "expo.out" }, 2.2);
+    tl.to("#yd-shade", { opacity: 0.5, duration: 0.7, ease: "expo.out" }, 2.2);
+    tl.fromTo(".sy-in", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.6, stagger: 0.06, ease: "expo.out" }, 2.4);
+
+    // Back
+    press("#sy-back", 5.4);
+    tl.set("#yd-page", { visibility: "visible" }, 5.5);
+    tl.to("#sy-page", { x: 1080, duration: 0.4, ease: "power3.in" }, 5.55);
+    tl.set("#sy-page", { visibility: "hidden" }, 6.0);
+    tl.to("#yd-page", { x: 0, duration: 0.6, ease: "expo.out" }, 5.6);
+    tl.to("#yd-shade", { opacity: 0, duration: 0.6, ease: "expo.out" }, 5.6);
+
+    // Tap Hidden songs and artists
+    tl.to("#yd-hidden", { opacity: 0.45, duration: 0.12, ease: "power2.out" }, 6.8);
+    tl.to("#yd-hidden", { opacity: 1, duration: 0.3 }, 7.15);
+    tl.set("#hd-page", { visibility: "visible" }, 6.95);
+    tl.to("#hd-page", { x: 0, duration: 0.7, ease: "expo.out" }, 7.0);
+    tl.set("#yd-page", { visibility: "hidden" }, 7.75);
+    tl.to("#yd-page", { x: -200, duration: 0.7, ease: "expo.out" }, 7.0);
+    tl.to("#yd-shade", { opacity: 0.5, duration: 0.7, ease: "expo.out" }, 7.0);
+    tl.fromTo(".hd-row", { opacity: 0, x: 60 }, { opacity: 1, x: 0, duration: 0.6, stagger: 0.06, ease: "expo.out" }, 7.25);
+
+    // Unhide Slow Engines: the row fades, the rows below close the gap
+    tl.to("#hd-unhide", { scale: 0.92, opacity: 0.6, duration: 0.12, ease: "power2.out" }, 8.8);
+    tl.to("#hd-unhide", { scale: 1, opacity: 1, duration: 0.2 }, 8.92);
+    tl.to("#hd-gone", { opacity: 0, x: 40, duration: 0.35, ease: "power3.in" }, 9.0);
+    tl.to(".hd-up", { y: -ROW, duration: 0.8, ease: "power2.inOut" }, 9.4);
+    tl.fromTo("#hd-group", { clipPath: "inset(0px 0px 1px 0px round 60px 60px 60px 60px)" }, { clipPath: "inset(0px 0px " + ROW + "px 0px round 60px 60px 60px 60px)", duration: 0.8, ease: "power2.inOut", immediateRender: false }, 9.4);
+    tl.to("#hd-c4", { opacity: 0, duration: 0.2 }, 9.4);
+    tl.to("#hd-c3", { opacity: 1, duration: 0.25 }, 9.45);
+    // calm hold to the end (10.2 to 11.9)
+    tl.set({}, {}, 11.9);
+
+    window.__timelines["yourdata"] = tl;
+  </script>
+</template>

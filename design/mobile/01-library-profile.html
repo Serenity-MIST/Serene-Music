@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Serene phone: Library, Profile, Settings</title>
+<link rel="stylesheet" href="tokens.css" />
+</head>
+<body>
+<div class="board-head">
+  <h1>Library, Profile, Settings</h1>
+  <p>Top-level screens keep the mini player and floating nav. Pages opened from them (Settings and its sub-pages) drop the nav and show a back button.</p>
+</div>
+<nav class="board-nav">
+  <a class="on" href="01-library-profile.html">Library · Profile · Settings</a>
+  <a href="02-settings.html">Settings pages</a>
+  <a href="03-pages-stats.html">Artist · Playlist · Queue · Stats</a>
+  <a href="04-tools-states.html">Car · Timer · Import · States</a>
+  <a href="05-home-offline.html">Home · Search · Offline</a>
+</nav>
+
+<div class="board">
+
+<!-- ============ LIBRARY ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="tint-top"></div>
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen with-chrome">
+      <div style="display:flex;align-items:center;gap:20px">
+        <div class="t-title" style="flex:1">Library</div>
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
+        <div class="round-btn" style="background:var(--ink);color:var(--ground)"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+      </div>
+
+      <div class="chips" style="margin-top:36px">
+        <span class="chip on">Playlists</span><span class="chip">Albums</span><span class="chip">Artists</span><span class="chip">Folders</span>
+      </div>
+
+      <!-- pinned: big circles -->
+      <div class="t-section" style="margin-top:44px">Pinned</div>
+      <div style="display:flex;gap:36px;margin-top:24px">
+        <div style="width:200px;text-align:center"><div class="cover cv-liked" style="width:200px;height:200px;display:flex;align-items:center;justify-content:center"><svg width="80" height="72" viewBox="0 0 24 22"><path d="M12 21s-8-5-10-10a5.5 5.5 0 0 1 10-3.5A5.5 5.5 0 0 1 22 11c-2 5-10 10-10 10z" fill="#F4F1EA"/></svg></div><div class="t-meta" style="color:var(--ink);margin-top:14px">Liked Songs</div></div>
+        <div style="width:200px;text-align:center"><div class="cover cv-bloom" style="width:200px;height:200px"></div><div class="t-meta" style="color:var(--ink);margin-top:14px">On Repeat</div></div>
+        <div style="width:200px;text-align:center"><div class="cover" style="width:200px;height:200px;background:var(--surface-2);position:relative;overflow:hidden"><div class="cover cv-lowtide" style="position:absolute;left:24px;top:40px;width:96px;height:96px"></div><div class="cover cv-north" style="position:absolute;left:80px;top:70px;width:96px;height:96px;box-shadow:0 0 0 6px var(--surface-2)"></div></div><div class="t-meta" style="color:var(--ink);margin-top:14px">Evening ▸</div></div>
+        <div style="width:200px;text-align:center"><div class="cover cv-artist" style="width:200px;height:200px"></div><div class="t-meta" style="color:var(--ink);margin-top:14px">Mara Ellis</div></div>
+      </div>
+
+      <div style="display:flex;align-items:center;margin-top:48px">
+        <div style="display:flex;align-items:center;gap:12px;flex:1" class="t-meta"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg><span style="color:var(--ink)">Recent</span></div>
+        <div class="seg" style="width:220px;padding:6px"><span class="on" style="height:64px;line-height:64px"><svg class="icon" width="32" height="32" viewBox="0 0 24 24" style="vertical-align:-6px"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span><span style="height:64px;line-height:64px"><svg class="icon" width="32" height="32" viewBox="0 0 24 24" style="vertical-align:-6px"><circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/></svg></span></div>
+      </div>
+
+      <div style="margin-top:20px">
+        <div class="row"><div class="cover" style="background:rgba(242,165,65,.14);display:flex;align-items:center;justify-content:center"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#F2A541" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg></div><div class="txt"><div class="a">Downloaded songs</div><div class="b">14 songs saved on their own</div></div></div>
+        <div class="row"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Low tide mornings</div><div class="b">Playlist · 38 songs</div></div><span style="width:34px;height:34px;border-radius:50%;background:rgba(242,165,65,.18);display:inline-flex;align-items:center;justify-content:center;flex:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2A541" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v12M7 12l5 5 5-5"/></svg></span></div>
+        <div class="row"><div class="cover cv-ember"></div><div class="txt"><div class="a">Night drive</div><div class="b">Playlist · 61 songs</div></div></div>
+        <div class="row"><div class="cover" style="background:var(--surface-2);display:flex;align-items:center;justify-content:center"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink2)"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div><div class="txt"><div class="a">Work</div><div class="b">Folder · 4 playlists</div></div></div>
+        <div class="row"><div class="cover cv-mist"></div><div class="txt"><div class="a">Rainy Sunday</div><div class="b">Playlist · 22 songs</div></div></div>
+      </div>
+    </div>
+
+    <div class="mini"><div class="cover cv-lowtide"></div><svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)"/></svg><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div></div>
+    <div class="nav">
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</div>
+      <div class="it on"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14"/></svg>Library</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div></div>
+  <h2>Library</h2>
+  <p>Filter chips on top. Pinned items are big circles; a folder shows its first covers stacked. Sort (Recent, A–Z, Creator) and list/grid toggle above the list. The amber mark means downloaded. Songs you saved on their own, outside a downloaded playlist or album, are gathered in one "Downloaded songs" item, the only downloads list in Library. Offline, Library looks the same; items with nothing on the phone are greyed.</p>
+</section>
+
+<!-- ============ PROFILE ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="tint-top"></div>
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen with-chrome">
+      <div style="display:flex;align-items:center;gap:36px;margin-top:10px">
+        <div style="width:200px;height:200px;border-radius:50%;padding:8px;background:conic-gradient(#d71a20, #f2a541, #d71a20)"><div style="width:184px;height:184px;border-radius:50%;background:#1d2128;display:flex;align-items:center;justify-content:center;font:900 80px Inter">S</div></div>
+        <div style="flex:1">
+          <div class="t-title">Your name</div>
+          <div class="t-meta" style="margin-top:8px">Listening since March 2026</div>
+        </div>
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></div>
+      </div>
+
+      <!-- devices -->
+      <div style="display:flex;gap:20px;margin-top:44px">
+        <div class="pill" style="flex:1;height:120px;display:flex;align-items:center;gap:20px;padding:0 36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/></svg><div><div class="t-strong" style="font-size:30px">This phone</div><div class="t-meta" style="font-size:28px"><span style="color:var(--ok)">●</span> Synced now</div></div></div>
+        <div class="pill" style="flex:1;height:120px;display:flex;align-items:center;gap:20px;padding:0 36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><div><div class="t-strong" style="font-size:30px">PC</div><div class="t-meta" style="font-size:28px"><span style="color:var(--ok)">●</span> 2 min ago</div></div></div>
+      </div>
+
+      <!-- listening time capsule -->
+      <div style="margin-top:28px;height:300px;border-radius:150px;background:linear-gradient(120deg,#123f48,#15181d 70%);padding:46px 80px;position:relative">
+        <div class="t-meta">All time</div>
+        <div class="t-hero" style="margin-top:6px">18 d 6 h</div>
+        <div class="t-meta" style="margin-top:10px">Phone 11 d 2 h · PC 7 d 4 h</div>
+        <div style="position:absolute;right:70px;top:70px;width:160px;height:160px;border-radius:50%;background:var(--amber);color:var(--ground);display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font:900 56px Inter">12</div><div style="font:700 24px Inter;margin-top:-4px">day streak</div></div>
+      </div>
+
+      <div class="group" style="margin-top:32px">
+        <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg><div class="txt"><div class="a">Stats</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+        <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 2l3 6 6 .9-4.5 4.3 1 6.3L12 16.6 6.5 19.5l1-6.3L3 8.9 9 8z"/></svg><div class="txt"><div class="a">Recap 2026</div><div class="b">Your year in music</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+      </div>
+    </div>
+
+    <div class="mini"><div class="cover cv-lowtide"></div><svg class="ring" width="100" height="100" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,241,234,0.18)" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#F2A541" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="180" transform="rotate(-90 50 50)"/></svg><div class="txt"><div class="a">Drift Line</div><div class="b">Mara Ellis</div></div><div class="pp"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="#0B0D10"/></svg></div></div>
+    <div class="nav">
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</div>
+      <div class="it"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14"/></svg>Library</div>
+      <div class="it on"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div></div>
+  <h2>Profile</h2>
+  <p>Avatar ringed in the logo's red to amber. Both devices with their sync state. All-time listening (phone/PC split) with the streak as an amber disc. Shortcuts to Stats and Recap only; nothing that is a setting lives here. Private session and download rules are in Settings, which the gear opens.</p>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="slot">
+  <div class="frame"><div class="phone">
+    <div class="status"><div class="time">21:14</div><svg width="130" height="34" viewBox="0 0 130 34"><path d="M4 26h4v4H4zM12 20h4v10h-4zM20 14h4v16h-4zM28 8h4v22h-4z" fill="#F4F1EA"/><path d="M50 14a18 18 0 0 1 24 0M54 19a11 11 0 0 1 16 0M59 24a4 4 0 0 1 6 0" stroke="#F4F1EA" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="86" y="9" width="36" height="18" rx="4" stroke="#F4F1EA" stroke-width="2.4" fill="none"/><rect x="89" y="12" width="24" height="12" rx="2" fill="#F4F1EA"/></svg></div>
+    <div class="screen">
+      <div style="display:flex;align-items:center;gap:24px">
+        <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color:var(--ink)"><path d="M15 6l-6 6 6 6"/></svg></div>
+        <div class="t-title">Settings</div>
+      </div>
+      <div class="pill" style="margin-top:36px;height:110px;display:flex;align-items:center;gap:20px;padding:0 40px;color:var(--ink3)"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span style="font:400 34px Inter">Search settings</span></div>
+
+      <div style="margin-top:20px">
+        <div class="pill" style="height:150px;display:flex;align-items:center;gap:30px;padding:0 40px 0 24px;margin-top:22px"><div style="width:104px;height:104px;border-radius:50%;background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div><div style="flex:1"><div style="font:400 38px Inter;color:var(--ink)">Playback</div><div style="font:400 29px Inter;color:var(--ink2);margin-top:6px">Wi-Fi Very high · Mobile High · similar songs on</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+        <div class="pill" style="height:150px;display:flex;align-items:center;gap:30px;padding:0 40px 0 24px;margin-top:22px"><div style="width:104px;height:104px;border-radius:50%;background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg></div><div style="flex:1"><div style="font:400 38px Inter;color:var(--ink)">Downloads</div><div style="font:400 29px Inter;color:var(--ink2);margin-top:6px">Wi-Fi and mobile · smart on · 1.9 GB</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+        <div class="pill" style="height:150px;display:flex;align-items:center;gap:30px;padding:0 40px 0 24px;margin-top:22px"><div style="width:104px;height:104px;border-radius:50%;background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/><circle cx="12" cy="12" r="4"/></svg></div><div style="flex:1"><div style="font:400 38px Inter;color:var(--ink)">Music sources</div><div style="font:400 29px Inter;color:var(--ink2);margin-top:6px"><span style="color:var(--ok)">●</span> 3 working · <span style="color:var(--warn)">●</span> 1 slow · <span style="color:var(--bad)">●</span> 1 down</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+        <div class="pill" style="height:150px;display:flex;align-items:center;gap:30px;padding:0 40px 0 24px;margin-top:22px"><div style="width:104px;height:104px;border-radius:50%;background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none"><svg class="icon" width="50" height="50" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg></div><div style="flex:1"><div style="font:400 38px Inter;color:var(--ink)">Your data</div><div style="font:400 29px Inter;color:var(--ink2);margin-top:6px"><span style="color:var(--ok)">●</span> Live · synced now · 6 hidden</div></div><svg class="icon dim" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+      </div>
+    </div>
+  </div></div>
+  <h2>Settings</h2>
+  <p>Opened from Profile's gear. Only four categories live here: Playback, Downloads, Music sources and Your data, plus search. Each pill's second line says the current state. Tapping one opens its page with the settings right there (Settings pages board). Health dots: green working, yellow slow, red down.</p>
+</section>
+
+</div>
+</body>
+</html>

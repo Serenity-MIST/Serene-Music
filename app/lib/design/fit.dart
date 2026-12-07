@@ -1,0 +1,65 @@
+import 'package:flutter/widgets.dart';
+
+/// Fits the whole app to the phone's real width: the mockups are 1080 px wide and
+/// every size in this design system is mockup px / 2.7 (see [dp]), i.e. laid out
+/// for a 400 dp wide screen. [SereneFit] lays the app out at exactly 400 dp wide and
+/// scales it to the real width, so 1080 mockup px always equals the full screen
+/// width (a 360 dp phone shows everything at 0.9x, a 412 dp phone at 1.03x) and
+/// nothing overflows or floats. Text stays sharp because the scale is applied when
+/// painting, not to a bitmap; taps, sheets, dialogs and the keyboard inset all go
+/// through the same scale.
+///
+/// Put it round the navigator once:
+/// `MaterialApp(builder: (context, child) => SereneFit(child: child!), ...)`.
+class SereneFit extends StatelessWidget {
+  const SereneFit({super.key, required this.child, this.designWidth = SereneFit.mockupWidth});
+
+  /// 1080 mockup px / 2.7.
+  static const mockupWidth = 400.0;
+
+  final Widget child;
+  final double designWidth;
+
+  /// The current scale (real width / [mockupWidth]); 1 when there is no [SereneFit].
+  static double scaleOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_FitScale>()?.scale ?? 1;
+
+  /// Smallest height (layout dp) a tappable row may have so it is at least 48 real
+  /// dp on this phone (fix #18): 48 / scale, e.g. 53.3 (144 mockup px) on a 360 dp
+  /// phone, 48 (130 px) at the mockup's own 400 dp.
+  static double minTapOf(BuildContext context) => 48 / scaleOf(context);
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final width = mq.size.width;
+    if (width <= 0 || (width - designWidth).abs() < 0.01) return _FitScale(scale: 1, child: child);
+    final s = width / designWidth;
+    EdgeInsets d(EdgeInsets e) => e / s;
+    final scaled = mq.copyWith(
+      size: mq.size / s,
+      devicePixelRatio: mq.devicePixelRatio * s,
+      padding: d(mq.padding),
+      viewPadding: d(mq.viewPadding),
+      viewInsets: d(mq.viewInsets),
+      systemGestureInsets: d(mq.systemGestureInsets),
+    );
+    return _FitScale(
+      scale: s,
+      child: MediaQuery(
+        data: scaled,
+        child: FittedBox(
+          fit: BoxFit.fill,
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: designWidth, height: mq.size.height / s, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _FitScale extends InheritedWidget {
+  const _FitScale({required this.scale, required super.child});
+  final double scale;
+  @override
+  bool updateShouldNotify(_FitScale old) => old.scale != scale;
+}

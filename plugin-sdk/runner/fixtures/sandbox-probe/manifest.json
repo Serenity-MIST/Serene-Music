@@ -1,0 +1,12 @@
+{
+  "sdk": 1,
+  "id": "test.sandbox-probe",
+  "name": "Sandbox probe",
+  "version": "0.0.1",
+  "description": "Test fixture: checks the sandbox rules. Not a real plugin.",
+  "kinds": ["metadata"],
+  "provides": ["search", "getTrack", "getLyrics"],
+  "domains": ["api.deezer.com"],
+  "rateLimit": { "requests": 5, "perSeconds": 1 },
+  "timeoutMs": 3000
+}

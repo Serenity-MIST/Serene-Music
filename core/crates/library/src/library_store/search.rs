@@ -1,0 +1,103 @@
+//! Offline search (FTS5) and artist lookup by name.
+
+use super::*;
+
+/// The FTS5 MATCH string for `text`: every normalised word as a quoted term
+/// (a prefix term when `prefix`), ANDed. `None` if there are no words.
+fn match_expr(text: &str, prefix: bool) -> Option<String> {
+    let words: Vec<String> = normalise(text)
+        .split(' ')
+        .map(|w| w.replace('"', ""))
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            if prefix {
+                format!("\"{w}\"*")
+            } else {
+                format!("\"{w}\"")
+            }
+        })
+        .collect();
+    if words.is_empty() {
+        None
+    } else {
+        Some(words.join(" AND "))
+    }
+}
+
+impl SqliteStore {
+    pub(super) fn search_sync(&self, text: &str, limit: u32) -> Result<LibrarySearchResults> {
+        let Some(q) = match_expr(text, true) else {
+            return Ok(LibrarySearchResults::default());
+        };
+        let limit = i64::from(limit);
+        self.read(|c| {
+            Ok(LibrarySearchResults {
+                tracks: query_tracks(
+                    c,
+                    "JOIN tracks_fts ON tracks_fts.rowid = t.pk \
+                     WHERE tracks_fts MATCH ?1 AND t.deleted = 0 AND t.merged_into IS NULL \
+                     ORDER BY tracks_fts.rank, t.id LIMIT ?2",
+                    params![q, limit],
+                )?,
+                albums: query_albums(
+                    c,
+                    "JOIN albums_fts ON albums_fts.rowid = al.pk \
+                     WHERE albums_fts MATCH ?1 AND al.deleted = 0 AND al.merged_into IS NULL \
+                     ORDER BY albums_fts.rank, al.id LIMIT ?2",
+                    params![q, limit],
+                )?,
+                artists: query_artists(
+                    c,
+                    "JOIN artists_fts ON artists_fts.rowid = ar.pk \
+                     WHERE artists_fts MATCH ?1 AND ar.deleted = 0 AND ar.merged_into IS NULL \
+                     ORDER BY artists_fts.rank, ar.id LIMIT ?2",
+                    params![q, limit],
+                )?,
+                playlists: query_playlists(
+                    c,
+                    "JOIN playlists_fts ON playlists_fts.rowid = p.pk \
+                     WHERE playlists_fts MATCH ?1 AND p.deleted = 0 \
+                     ORDER BY playlists_fts.rank, p.id LIMIT ?2",
+                    params![q, limit],
+                )?,
+            })
+        })
+    }
+
+    pub(super) fn find_artist_by_name_sync(&self, name: &str) -> Result<Vec<Artist>> {
+        let wanted = normalise(name);
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read(|c| {
+            let mut found = Vec::new();
+            if let Some(q) = match_expr(name, false) {
+                let candidates = query_artists(
+                    c,
+                    "JOIN artists_fts ON artists_fts.rowid = ar.pk \
+                     WHERE artists_fts MATCH ?1 AND ar.deleted = 0 AND ar.merged_into IS NULL \
+                     ORDER BY ar.pk",
+                    [q],
+                )?;
+                found = candidates
+                    .into_iter()
+                    .filter(|a| normalise(&a.name) == wanted)
+                    .collect();
+            }
+            if found.is_empty() {
+                // The FTS tokeniser doesn't fold every letter that `normalise`
+                // does (for example "o with stroke"), so fall back to a scan.
+                let all = query_artists(
+                    c,
+                    "WHERE ar.deleted = 0 AND ar.merged_into IS NULL ORDER BY ar.pk",
+                    [],
+                )?;
+                found = all
+                    .into_iter()
+                    .filter(|a| normalise(&a.name) == wanted)
+                    .collect();
+            }
+            Ok(found)
+        })
+    }
+}

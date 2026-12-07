@@ -1,0 +1,26 @@
+[package]
+name = "serene-cli"
+description = "Command-line tool that exercises every core feature before any UI exists."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "serene"
+path = "src/main.rs"
+
+[dependencies]
+serene-types.workspace = true
+serene-api.workspace = true
+serene-library.workspace = true
+serene-sources.workspace = true
+tokio.workspace = true
+futures.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+dotenvy.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,164 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+    .dw-pct {
+      position: absolute;
+      left: 0;
+      top: 0;
+      opacity: 0;
+    }
+  </style>
+  <div id="root" data-composition-id="downloads" data-width="1080" data-height="1920">
+    <!-- Downloads rules (02-settings.html, 2) at the system's regular spacing, so it scrolls -->
+    <div id="dw-page" class="page">
+      <div class="screen">
+        <div id="dw-scroll" data-layout-allow-overflow>
+          <div style="height: 96px"></div>
+          <div class="t-meta" style="margin: 14px 0 0 4px">What this phone keeps, and when. Rules stay on this phone.</div>
+
+          <div class="lbl" style="margin-top: 30px">Download over</div>
+          <div class="seg"><span>Wi-Fi only</span><span class="on">Wi-Fi and mobile data</span></div>
+
+          <div class="sl-block" style="margin-top: 20px">
+            <div class="sl-head"><div class="a">Monthly mobile data cap</div><div class="v">2 GB</div></div>
+            <div class="slider" style="margin-top: 40px"><div class="cap" style="width: 40%"></div><div class="fill" style="width: 12%"></div><div class="knob" style="left: 40%"></div></div>
+            <div class="sl-foot"><span><span class="amber">0.6 GB</span> used this month</span><span>then waits for Wi-Fi</span></div>
+          </div>
+
+          <div class="group" style="margin-top: 20px">
+            <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z" /></svg><div class="txt"><div class="a">Smart downloads</div><div class="b">Keeps what you play lately on this phone</div></div><span class="switch on"><i class="k"></i></span></div>
+          </div>
+
+          <div class="lbl">What counts</div>
+          <div class="group">
+            <div class="item"><div class="txt"><div class="a">Recent playlists and albums</div></div><span class="switch on"><i class="k"></i></span></div>
+            <div class="item"><div class="txt"><div class="a">Liked songs</div></div><span class="switch on"><i class="k"></i></span></div>
+            <div class="item"><div class="txt"><div class="a">Daily mixes</div></div><span class="switch"><i class="k"></i></span></div>
+          </div>
+
+          <div class="lbl">Recent means the last</div>
+          <div class="seg"><span>7 days</span><span class="on">14 days</span><span>30 days</span></div>
+
+          <div class="sl-block" style="margin-top: 20px">
+            <div class="sl-head"><div class="a">Storage limit</div><div class="v">8 GB</div></div>
+            <div class="slider" style="margin-top: 40px"><div class="cap" style="width: 50%"></div><div class="fill" style="width: 26%"></div><div class="knob" style="left: 50%"></div></div>
+            <div class="sl-foot"><span><span class="amber">4.2 GB</span> of 8 GB used</span><span>oldest smart ones go first</span></div>
+          </div>
+
+          <div class="group" style="margin-top: 20px">
+            <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M13 2L5 13h6l-1 9 8-11h-6z" /></svg><div class="txt"><div class="a">Only while charging</div></div><span class="switch"><i class="k"></i></span></div>
+            <div id="dw-songs" class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14" /></svg><div class="txt"><div class="a">Downloaded songs · 212</div><div class="b">Never removed by the rules above</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          </div>
+          <div style="height: 60px"></div>
+        </div>
+        <div class="hdr pin" data-layout-allow-occlusion data-layout-allow-overlap>
+          <div id="dw-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Downloads</div>
+        </div>
+      </div>
+      <div id="dw-shade" class="shade"></div>
+    </div>
+
+    <!-- Downloaded songs, the managed list (04-tools-states.html, first phone) -->
+    <div id="ml-page" class="page" style="visibility: hidden">
+      <div class="screen" data-layout-allow-overflow>
+        <div class="hdr">
+          <div id="ml-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Downloads</div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 48px; margin-top: 40px">
+          <div style="position: relative; width: 240px; height: 240px; flex: none">
+            <svg width="240" height="240" viewBox="0 0 240 240">
+              <circle cx="120" cy="120" r="102" fill="none" stroke="rgba(244,241,234,0.1)" stroke-width="24" />
+              <circle cx="120" cy="120" r="102" fill="none" stroke="#F2A541" stroke-width="24" stroke-dasharray="110 531" transform="rotate(-90 120 120)" />
+              <circle cx="120" cy="120" r="102" fill="none" stroke="rgba(244,241,234,0.55)" stroke-width="24" stroke-dasharray="148 493" stroke-dashoffset="-118" transform="rotate(-90 120 120)" />
+            </svg>
+            <div class="abs" style="inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center"><div style="font: 900 48px Inter">7.3 GB</div><div class="t-meta">used</div></div>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 20px">
+            <div style="display: flex; align-items: center; gap: 18px"><span class="dot" style="background: var(--amber)"></span><div><div class="t-strong">You downloaded</div><div class="t-meta">3.1 GB · never auto-removed</div></div></div>
+            <div style="display: flex; align-items: center; gap: 18px"><span class="dot" style="background: rgba(244, 241, 234, 0.55)"></span><div><div class="t-strong">Smart downloads</div><div class="t-meta">4.2 GB of 8 GB limit</div></div></div>
+            <div style="display: flex; align-items: center; gap: 18px"><span class="dot" style="background: rgba(244, 241, 234, 0.14)"></span><div><div class="t-strong">Free on phone</div><div class="t-meta">9.4 GB</div></div></div>
+          </div>
+        </div>
+        <div class="pill-btn outline" style="width: 100%; margin-top: 36px"><svg class="icon" width="44" height="44" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>Remove all smart downloads</div>
+
+        <div style="display: flex; align-items: center; gap: 18px; margin-top: 48px">
+          <div class="t-section" style="flex: 1">Downloaded songs · 212</div>
+          <span class="chip"><svg class="icon" width="36" height="36" viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" /></svg>Recent</span>
+          <div class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l3 3 5-6" /></svg></div>
+        </div>
+        <div style="margin-top: 14px">
+          <div class="row ml-row">
+            <div class="ringed"><div class="cover cv-north" style="width: 96px; height: 96px"></div><svg id="ml-ringsvg" width="120" height="120" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="none" stroke="rgba(244,241,234,0.14)" stroke-width="6" /><circle id="ml-ring" cx="60" cy="60" r="56" fill="none" stroke="#F2A541" stroke-width="6" stroke-linecap="round" stroke-dasharray="352" stroke-dashoffset="134" transform="rotate(-90 60 60)" /></svg></div>
+            <div class="txt">
+              <div class="a">Compass Rose</div>
+              <div class="swap" style="height: 40px; margin-top: 2px">
+                <div id="ml-b1" class="b" style="margin-top: 0"><span class="amber">Downloading · <span class="swap" style="display: inline-block; width: 64px; height: 36px; vertical-align: top"><span id="ml-p0" class="dw-pct" style="opacity: 1">62%</span><span id="ml-p1" class="dw-pct">71%</span><span id="ml-p2" class="dw-pct">80%</span><span id="ml-p3" class="dw-pct">89%</span><span id="ml-p4" class="dw-pct">96%</span></span></span> · Ivo Sand</div>
+                <div id="ml-b2" class="b mk alt" style="margin-top: 0; opacity: 0"><span class="dl"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" style="stroke-width: 3"><path d="M12 4v14M6 12l6 6 6-6" /></svg></span><span>Ivo Sand · 7.6 MB</span></div>
+              </div>
+            </div>
+            <div class="rm"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></div>
+          </div>
+          <div class="row ml-row"><div class="cover cv-lowtide"></div><div class="txt"><div class="a">Drift Line</div><div class="b mk"><span class="dl"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" style="stroke-width: 3"><path d="M12 4v14M6 12l6 6 6-6" /></svg></span><span>Mara Ellis · 8.2 MB</span></div></div><div class="rm"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></div></div>
+          <div class="row tall ml-row"><div class="cover cv-bloom"></div><div class="txt"><div class="a">Green Hour</div><div class="b mk"><span class="dl"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" style="stroke-width: 3"><path d="M12 4v14M6 12l6 6 6-6" /></svg></span><span>Pell &amp; Wren · 6.9 MB</span></div><div class="stag">Added by smart downloads</div></div><div class="rm"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></div></div>
+          <div class="row ml-row"><div class="cover cv-ember"></div><div class="txt"><div class="a">Night Ferry</div><div class="b mk"><span class="dl"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" style="stroke-width: 3"><path d="M12 4v14M6 12l6 6 6-6" /></svg></span><span>Halden Rowe · 7.4 MB</span></div></div><div class="rm"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></div></div>
+          <div class="row tall ml-row"><div class="cover cv-lantern"></div><div class="txt"><div class="a">Paper Lanterns</div><div class="b mk"><span class="dl"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" style="stroke-width: 3"><path d="M12 4v14M6 12l6 6 6-6" /></svg></span><span>Odile Varga · 9.1 MB</span></div><div class="stag">Added by smart downloads</div></div><div class="rm"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></div></div>
+          <div class="row ml-row"><div class="cover cv-mist"></div><div class="txt"><div class="a">Slow Weather</div><div class="b mk"><span class="dl"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" style="stroke-width: 3"><path d="M12 4v14M6 12l6 6 6-6" /></svg></span><span>The Larkfield Three · 5.8 MB</span></div></div><div class="rm"><svg class="icon" width="40" height="40" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const SCROLL = -150; // the Downloaded songs row comes into view
+
+    function press(sel, t) {
+      tl.to(sel, { scale: 0.9, backgroundColor: "rgba(244,241,234,0.2)", duration: 0.12 }, t);
+      tl.to(sel, { scale: 1, backgroundColor: "rgba(244,241,234,0.08)", duration: 0.2 }, t + 0.12);
+    }
+
+    // Rules page arrives, then scrolls to the last row
+    tl.fromTo("#dw-page", { x: 1080 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0);
+    tl.fromTo("#dw-scroll", { y: 0 }, { y: SCROLL, duration: 1.0, ease: "power2.inOut" }, 2.6);
+
+    // Tap Downloaded songs · 212: the row darkens, the list slides in
+    tl.to("#dw-songs", { opacity: 0.45, duration: 0.12, ease: "power2.out" }, 4.4);
+    tl.to("#dw-songs", { opacity: 1, duration: 0.3 }, 4.75);
+    tl.set("#ml-page", { visibility: "visible" }, 4.55);
+    tl.fromTo("#ml-page", { x: 1080 }, { x: 0, duration: 0.7, ease: "expo.out" }, 4.6);
+    tl.to("#dw-page", { x: -200, duration: 0.7, ease: "expo.out" }, 4.6);
+    tl.to("#dw-shade", { opacity: 0.5, duration: 0.7, ease: "expo.out" }, 4.6);
+    tl.set("#dw-page", { visibility: "hidden" }, 5.35);
+
+    // Compass Rose finishes downloading: the amber ring fills, the count climbs
+    tl.fromTo("#ml-ring", { strokeDashoffset: 134 }, { strokeDashoffset: 0, duration: 2.8, ease: "none" }, 5.8);
+    ["#ml-p0", "#ml-p1", "#ml-p2", "#ml-p3", "#ml-p4"].forEach((id, i, all) => {
+      if (i > 0) tl.set(all[i - 1], { opacity: 0 }, 5.8 + i * 0.56);
+      if (i > 0) tl.set(id, { opacity: 1 }, 5.8 + i * 0.56);
+    });
+    tl.to("#ml-ringsvg", { opacity: 0, duration: 0.4, ease: "power3.in" }, 8.7);
+    tl.to("#ml-b1", { opacity: 0, duration: 0.2 }, 8.7);
+    tl.fromTo("#ml-b2", { opacity: 0, x: 20 }, { opacity: 1, x: 0, duration: 0.6, ease: "expo.out" }, 8.85);
+
+    // Back to the rules
+    press("#ml-back", 10.2);
+    tl.set("#dw-page", { visibility: "visible" }, 10.3);
+    tl.to("#ml-page", { x: 1080, duration: 0.4, ease: "power3.in" }, 10.35);
+    tl.set("#ml-page", { visibility: "hidden" }, 10.8);
+    tl.to("#dw-page", { x: 0, duration: 0.6, ease: "expo.out" }, 10.4);
+    tl.to("#dw-shade", { opacity: 0, duration: 0.6, ease: "expo.out" }, 10.4);
+
+    // Back again to Settings
+    press("#dw-back", 11.6);
+    tl.to("#dw-page", { x: 1080, duration: 0.4, ease: "power3.in" }, 11.75);
+
+    window.__timelines["downloads"] = tl;
+  </script>
+</template>
