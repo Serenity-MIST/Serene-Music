@@ -1,0 +1,133 @@
+# Tests run here, not on the PC (PLAN.md, Testing).
+#
+# - plugin-sdk and schema: work today.
+# - rust and flutter: skip themselves until core/Cargo.toml and app/pubspec.yaml exist.
+# - live-plugins: calls the real services, so only weekly and on demand. It
+#   catches a provider changing its API before users notice.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.9" # keep in step with tools/flutter on the dev PC
+  NODE_VERSION: "24"
+
+jobs:
+  plugin-sdk:
+    name: Plugin SDK (offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: repo.json hashes are up to date
+        working-directory: plugin-sdk
+        run: node runner/build-repo.mjs --check
+      - name: Manifests, schemas, sandbox load
+        working-directory: plugin-sdk
+        run: node --experimental-vm-modules --no-warnings runner/validate.mjs
+      - name: Sandbox rules (no network needed)
+        working-directory: plugin-sdk
+        run: node --experimental-vm-modules --no-warnings runner/test-plugins.mjs --only sandbox
+
+  schema:
+    name: Library database schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Apply migrations to SQLite and run checks
+        run: node --no-warnings core/crates/library/migrations/check.mjs
+
+  rust:
+    name: Rust core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is there a Rust workspace yet?
+        id: has
+        run: echo "core=$([ -f core/Cargo.toml ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - if: steps.has.outputs.core == 'yes'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - if: steps.has.outputs.core == 'yes'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - if: steps.has.outputs.core == 'yes'
+        name: fmt
+        working-directory: core
+        run: cargo fmt --all --check
+      - if: steps.has.outputs.core == 'yes'
+        name: clippy
+        working-directory: core
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - if: steps.has.outputs.core == 'yes'
+        name: test
+        working-directory: core
+        run: cargo test --workspace
+      - if: steps.has.outputs.core == 'no'
+        run: echo "core/Cargo.toml not created yet (plan step A1); skipping."
+
+  flutter:
+    name: Flutter app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is there a Flutter app yet?
+        id: has
+        run: echo "app=$([ -f app/pubspec.yaml ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - if: steps.has.outputs.app == 'yes'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - if: steps.has.outputs.app == 'yes'
+        working-directory: app
+        run: flutter pub get
+      - if: steps.has.outputs.app == 'yes'
+        name: analyze
+        working-directory: app
+        run: flutter analyze
+      - if: steps.has.outputs.app == 'yes'
+        name: test
+        working-directory: app
+        run: flutter test
+      - if: steps.has.outputs.app == 'no'
+        run: echo "app/pubspec.yaml not created yet (plan step A1); skipping."
+
+  live-plugins:
+    name: Built-in plugins against the real services
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Live tests (light requests)
+        working-directory: plugin-sdk
+        env:
+          # Optional repository secrets. Without them the keyless paths are tested.
+          SERENE_SETTING_SERENE_YOUTUBE_IMPORT_apiKey: ${{ secrets.YOUTUBE_API_KEY }}
+          SERENE_SETTING_SERENE_SPOTIFY_IMPORT_clientId: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SERENE_SETTING_SERENE_SPOTIFY_IMPORT_clientSecret: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        run: node --experimental-vm-modules --no-warnings runner/test-plugins.mjs --with-youtube --with-examples

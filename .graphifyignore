@@ -1,0 +1,13 @@
+# Keep the graph to what build chats query (see core/CONTRACTS.md).
+core/vendor/
+design/
+tools/
+graphify-out/
+**/frb_generated.rs
+**/frb_generated*.dart
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.webp
+*.mp4
