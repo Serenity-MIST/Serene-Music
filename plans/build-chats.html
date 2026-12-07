@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serene Build Chats</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday planning board, calm like the app itself
+   IDEA the Serene app's own look: dark ground, pills, one amber accent for "now"
+   PICTURE the wave route: done, gate (Rust), five waves with every chat as a pill
+   COLOUR ground #0B0D10, surface #15181D, ink #F4F1EA, amber = now, teal tint, ok green = done
+   TYPE Inter 900/700/400, as in DESIGN.md
+   LAYOUT route across the top on laptop, stacked on phone; chat details below in two columns */
+:root{color-scheme:dark;--bg:#0B0D10;--s1:#15181D;--s2:#1D2128;--ink:#F4F1EA;--ink2:rgba(244,241,234,.66);--ink3:rgba(244,241,234,.42);--line:rgba(244,241,234,.1);--amber:#F2A541;--ok:#6FCF8E;--tint:#0F4A55;--teal:#5FB7C2;--haiku:#B9A7E8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.top{background:linear-gradient(180deg,var(--tint) 0%,var(--bg) 100%);padding:clamp(28px,5vw,56px) max(5vw,16px) 24px}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:900;font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.03em;margin:0 0 10px}
+.lede{color:var(--ink2);max-width:62ch;margin:0}
+.state{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--s1);border-radius:999px;padding:8px 16px;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.route{display:grid;grid-template-columns:1fr .7fr 1fr 2.2fr 1fr 1.5fr 1fr;gap:10px;align-items:stretch;margin-top:28px}
+.col{display:flex;flex-direction:column;gap:8px}
+.col h3{font-size:13px;color:var(--ink3);font-weight:700;margin:0 0 2px 14px}
+.pill{background:var(--s1);border-radius:28px;padding:12px 16px;font-size:14px;line-height:1.3}
+.pill b{display:block;font-size:15px}
+.pill span{color:var(--ink3);font-size:13px}
+.pill.done{box-shadow:inset 0 0 0 1.5px var(--ok)}
+.pill.now{box-shadow:inset 0 0 0 1.5px var(--amber)}
+.pill.sug{border:1.5px dashed rgba(244,241,234,.22);background:transparent}
+.gate{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center}
+.ring{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--amber) var(--p),var(--s2) 0);position:relative}
+.ring::after{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--bg)}
+.ring i{position:relative;z-index:1;font-style:normal;font-weight:900;font-size:15px}
+.gate small{font-size:13px;color:var(--ink2)}
+.w1{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.models{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.band{padding:clamp(28px,4vw,48px) max(5vw,16px)}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+.card{background:var(--s1);border-radius:32px;padding:22px 24px}
+.card h4{margin:0;font-size:19px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--s2);color:var(--ink2)}
+.tag.a{background:rgba(242,165,65,.16);color:var(--amber)}
+.tag.g{background:rgba(111,207,142,.14);color:var(--ok)}
+.meta{color:var(--ink3);font-size:13px;margin:6px 0 12px}
+.meta code{font:13px ui-monospace,Consolas,monospace;color:var(--ink2);overflow-wrap:anywhere}
+.subs{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.subs li{display:flex;gap:10px;align-items:baseline;font-size:15px}
+.subs .dot{transform:translateY(1px)}
+.when{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--ink2)}
+.when b{color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.list{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.list li{background:var(--s1);border-radius:24px;padding:14px 20px;font-size:15px}
+.list li b{display:block}
+.list li span{color:var(--ink2);font-size:14px}
+.open li{box-shadow:inset 0 0 0 1.5px rgba(242,165,65,.45)}
+.foot{color:var(--ink3);font-size:13px;padding:0 max(5vw,16px) 40px}
+@media(max-width:1000px){.route{grid-template-columns:1fr 1fr}.route .gate{grid-column:span 2;flex-direction:row}.route .wide{grid-column:span 2}}
+@media(max-width:600px){.route{grid-template-columns:1fr}.route .gate,.route .wide{grid-column:auto}.w1{grid-template-columns:1fr}.grid,.two{grid-template-columns:1fr}.card{border-radius:26px;padding:18px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <h1>Serene build chats</h1>
+  <p class="lede">Android only for now. Each chat owns its own folders and runs 2 or 3 subagents. Opus leads and checks, Sonnet writes code, Haiku looks things up. Wave 0 starts once Rust finishes installing.</p>
+  <div class="state">
+    <span class="chip"><span class="dot" style="background:var(--ok)"></span>Done: offline groundwork, designs</span>
+    <span class="chip"><span class="dot" style="background:var(--amber)"></span>Now: Rust installing</span>
+    <span class="chip"><span class="dot" style="background:var(--ink3)"></span>Next: Wave 0, Contracts</span>
+  </div>
+
+  <div class="route" id="route">
+    <div class="col">
+      <h3>Done</h3>
+      <div class="pill done"><b>Offline groundwork</b><span>Plugin SDK, 4 tested plugins, schemas, CI</span></div>
+      <div class="pill done"><b>Designs</b><span>Concept and settings videos, boards 01 to 05</span></div>
+    </div>
+    <div class="gate">
+      <div class="ring" style="--p:35%"><i>35%</i></div>
+      <small>Rust install</small>
+    </div>
+    <div class="col">
+      <h3>Wave 0</h3>
+      <div class="pill now"><b>Contracts</b><span>A1 plus shared types, interfaces and fakes</span></div>
+    </div>
+    <div class="col wide">
+      <h3>Wave 1, six chats at once</h3>
+      <div class="w1" id="w1"></div>
+    </div>
+    <div class="col">
+      <h3>Wave 2</h3>
+      <div class="pill"><b>Join and check</b><span>Opus wires it up, graphify, first build</span></div>
+    </div>
+    <div class="col">
+      <h3>Wave 3</h3>
+      <div class="pill"><b>Phone UI</b><span>B2, built from the designs</span></div>
+      <div class="pill sug"><b>Or split in three</b><span>Browse · Playing · Settings and you</span></div>
+    </div>
+    <div class="col">
+      <h3>Wave 4</h3>
+      <div class="pill"><b>Extras and release</b><span>Import, sharing, crash log, signed APK</span></div>
+    </div>
+  </div>
+
+  <div class="models">
+    <span class="chip"><span class="dot" style="background:var(--amber)"></span>Opus: main chat, plans, reviews, Contracts, Join</span>
+    <span class="chip"><span class="dot" style="background:var(--teal)"></span>Sonnet: <code style="font-size:13px">serene-builder</code> writes code</span>
+    <span class="chip"><span class="dot" style="background:var(--haiku)"></span>Haiku: <code style="font-size:13px">serene-scout</code> looks things up</span>
+  </div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>What each chat does</h2>
+  <div class="grid" id="cards"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2>Rules for every chat</h2>
+    <ul class="list" id="rules"></ul>
+  </div>
+  <div>
+    <h2>Decided so far</h2>
+    <ul class="list" id="decided"></ul>
+    <h2 style="margin-top:28px">Still open</h2>
+    <ul class="list open" id="open"></ul>
+  </div>
+</div></section>
+
+<p class="foot">From PLAN.md, FEATURES.md, BUILD-WAVES.md and the decisions made on 6 Dec 2026. Percent shown for Rust is a snapshot, not live.</p>
+
+<script>
+{
+const O='var(--amber)',S='var(--teal)',H='var(--haiku)';
+const chats=[
+ {n:'Contracts',w:'Wave 0',tag:'a',owns:'core/Cargo.toml, crates/types, crates/api outline, app/ starter',steps:'A1',subs:[[O,'Workspace, shared types, every dependency fetched once'],[O,'An interface and a fake for every module'],[O,'A1: Rust text showing in the app on your phone']],done:'Whole workspace checks, every interface has a fake, A1 shows on the phone.'},
+ {n:'Plugins',w:'Wave 1',owns:'crates/plugin-host, sources, lyrics',steps:'A2 · A3 · A9',subs:[[S,'Plugin sandbox, host fetch, time limits'],[S,'Repos, install and update, source health'],[S,'Lyrics and LRC parsing']],done:'CLI searches through a plugin, installs from a repo URL, prints synced lyrics.'},
+ {n:'Library',w:'Wave 1',owns:'crates/library, queue, secrets',steps:'A4 · A7',subs:[[S,'Database, migrations, offline search'],[S,'Queue, shuffle, repeat, where you left off'],[S,'Passphrase encryption for API keys']],done:'Likes, playlists and folders work offline; queue and position survive a restart.'},
+ {n:'Catalog',w:'Wave 1',owns:'crates/catalog, matcher',steps:'A5 · A6',subs:[[S,'Merging providers by ISRC, priority, your edits'],[S,'Song to best stream, per-song source pick, link refresh']],done:'One merged entry per song; play-url gives a link that plays.'},
+ {n:'Insights',w:'Wave 1',owns:'crates/stats, mixes',steps:'A8',subs:[[S,'Totals, tops, streaks, heatmap, recap'],[S,'Daily mixes, On Repeat, release radar, smart radio']],done:'CLI prints a stats summary and builds a daily mix from test history.'},
+ {n:'Sync and downloads',w:'Wave 1',owns:'crates/sync, downloads, supabase/',steps:'A10 · A11 · A12',subs:[[S,'Supabase sync, outbox, merging, backups, restore'],[S,'Manual and smart downloads with your rules'],[S,'Local music files']],done:'Two installs see each other’s likes in seconds; smart downloads stay under the storage limit.'},
+ {n:'App bridge and player',w:'Wave 1',owns:'app/lib/core, app/android',steps:'B1',subs:[[S,'media_kit player, gapless, background play'],[S,'Bridge to Rust and the app state'],[S,'Lock screen controls, sleep timer, alarm']],done:'A bare test screen plays a queue on the phone, controlled from the lock screen.'},
+ {n:'Join and check',w:'Wave 2',tag:'a',owns:'crates/api, cli, fixes anywhere',steps:'All A checks',subs:[[O,'Main chat joins every module and swaps out the fakes'],[S,'2 or 3 gap hunters using graphify'],[O,'Opus fixes and checks']],done:'Every A-step check passes and the phone plays a real queue: the first build.'},
+ {n:'Phone UI',w:'Wave 3',owns:'app/lib/design, app/lib/ui/mobile',steps:'B2',subs:[[S,'Home, search, library, album, artist, playlist'],[S,'Now playing, lyrics, calm mode, queue, car mode'],[S,'Settings, profile, stats, recap']],done:'Everything in FEATURES.md for version 1 works on the phone.'},
+ {n:'Extras and release',w:'Wave 4',owns:'app, .github/workflows',steps:'B4 · B5',subs:[[S,'Playlist import with the not-found report, sharing, hiding'],[S,'Crash log, signed APK, update check']],done:'A Spotify or YouTube playlist imports; pushing a tag builds the APK.'}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('w1').innerHTML=chats.filter(c=>c.w==='Wave 1').map(c=>`<div class="pill"><b>${esc(c.n)}</b><span>${esc(c.steps)}</span></div>`).join('');
+document.getElementById('cards').innerHTML=chats.map(c=>`<article class="card"><h4>${esc(c.n)} <span class="tag ${c.tag||''}">${esc(c.w)}</span> <span class="tag">${esc(c.steps)}</span></h4><div class="meta">Owns <code>${esc(c.owns)}</code></div><ul class="subs">${c.subs.map(s=>`<li><span class="dot" style="background:${s[0]}"></span>${esc(s[1])}</li>`).join('')}</ul><div class="when"><b>Done when</b> ${esc(c.done)}</div></article>`).join('');
+const rules=[
+ ['Stay in your folders','Never edit another chat’s folders.'],
+ ['Contracts are frozen','Need a change? Write it in CONTRACT-CHANGES.md; the Join chat applies it.'],
+ ['Graphify first','Every subagent prompt says to use it to find code.'],
+ ['No worktrees','One shared Serene folder; each chat gets its own Rust build folder.'],
+ ['Tests on GitHub','Only your own crate’s unit tests run on the PC.'],
+ ['Nothing committed without your word','No Claude co-author line, no “Generated with Claude Code”.']
+];
+const decided=[
+ ['Android only for now','PC screens, Discord and the Windows installer wait. The engine stays ready for PC.'],
+ ['Downloads aren’t a separate place','Same app offline; downloaded marks; a small “Downloaded songs” item; search includes downloads.'],
+ ['Settings shows four categories','Playback, Downloads, Music sources, Your data, each with its settings right on the page.'],
+ ['YouTube Music info runs anonymous and last','Never signed in, rate limited, lowest priority.'],
+ ['Importers are plugins','Spotify and YouTube playlists import with a not-found report.']
+];
+const open=[
+ ['Storage location and cache size','Not placed yet; would fit under Downloads.'],
+ ['Copy WORKFLOW.md into Serene','So every new chat follows your Zangetsu rules automatically.'],
+ ['License for the public repo','Not picked yet.'],
+ ['Phone UI as one chat or three','Three would build Browse, Playing and Settings at the same time.']
+];
+const li=a=>a.map(r=>`<li><b>${esc(r[0])}</b><span>${esc(r[1])}</span></li>`).join('');
+document.getElementById('rules').innerHTML=li(rules);
+document.getElementById('decided').innerHTML=li(decided);
+document.getElementById('open').innerHTML=li(open);
+}
+</script>
+</body>
+</html>
