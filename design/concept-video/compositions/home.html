@@ -1,0 +1,136 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+      background: #0b0d10;
+    }
+    .hm-cap {
+      position: absolute;
+      top: 0;
+      width: 300px;
+      height: 470px;
+      border-radius: 150px;
+      text-align: center;
+    }
+    .hm-cap .cover {
+      left: 20px;
+      top: 20px;
+      width: 260px;
+      height: 260px;
+      border-radius: 50%;
+    }
+    .hm-cap-name {
+      position: absolute;
+      left: 0;
+      width: 300px;
+      top: 304px;
+      font-size: 32px;
+      font-weight: 700;
+    }
+    .hm-cap-sub {
+      position: absolute;
+      left: 30px;
+      width: 240px;
+      top: 350px;
+      font-size: 28px;
+      line-height: 1.2;
+      color: rgba(244, 241, 234, 0.7);
+    }
+    .hm-pill {
+      position: absolute;
+      width: 465px;
+      height: 110px;
+      border-radius: 55px;
+      background: #15181d;
+    }
+    .hm-pill .cover {
+      left: 10px;
+      top: 10px;
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+    }
+    .hm-pill-name {
+      position: absolute;
+      left: 124px;
+      top: 0;
+      height: 110px;
+      display: flex;
+      align-items: center;
+      font-size: 30px;
+      font-weight: 700;
+    }
+  </style>
+  <div id="root" data-composition-id="home" data-width="1080" data-height="1920">
+    <div id="hm-tint" class="abs" style="inset: 0; background: linear-gradient(180deg, #0f3a43 0%, rgba(11, 13, 16, 0) 42%)"></div>
+    <div id="hm-content" class="abs" style="inset: 0">
+      <img class="abs" src="assets/serene-logo.svg" style="left: 52px; top: 110px; width: 84px; height: 84px" alt="" />
+      <div class="abs t-title" style="left: 150px; top: 116px">Good evening</div>
+
+      <div class="abs t-section" style="left: 60px; top: 240px">Made for you</div>
+      <div id="hm-row" class="abs" style="left: 0; top: 320px; width: 1400px; height: 470px" data-layout-allow-overflow>
+        <div class="hm-cap" style="left: 60px; background: #123f48">
+          <div class="cover cover-lowtide"></div>
+          <div class="hm-cap-name">Daily Mix 1</div>
+          <div class="hm-cap-sub">Mara Ellis, Kio and more</div>
+        </div>
+        <div class="hm-cap" style="left: 390px; background: #45182a">
+          <div class="cover cover-lantern"></div>
+          <div class="hm-cap-name">Daily Mix 2</div>
+          <div class="hm-cap-sub">Kio, Ivo Lane and more</div>
+        </div>
+        <div class="hm-cap" style="left: 720px; background: #1c2848">
+          <div class="cover cover-north"></div>
+          <div class="hm-cap-name">Daily Mix 3</div>
+          <div class="hm-cap-sub">The Quiet Hours and more</div>
+        </div>
+        <div class="hm-cap" style="left: 1050px; background: #18361f">
+          <div class="cover cover-bloom"></div>
+          <div class="hm-cap-name">Daily Mix 4</div>
+          <div class="hm-cap-sub">Ade Okafor and more</div>
+        </div>
+      </div>
+
+      <div class="abs t-section" style="left: 60px; top: 830px">Jump back in</div>
+      <div class="hm-pill" style="left: 60px; top: 900px"><div class="cover cover-liked"><svg class="abs" style="left: 25px; top: 27px" width="40" height="36" viewBox="0 0 24 22"><path d="M12 21s-8-5-10-10a5.5 5.5 0 0 1 10-3.5A5.5 5.5 0 0 1 22 11c-2 5-10 10-10 10z" fill="#F4F1EA" /></svg></div><div class="hm-pill-name">Liked Songs</div></div>
+      <div class="hm-pill" style="left: 555px; top: 900px"><div class="cover cover-lowtide"></div><div class="hm-pill-name">Low Tide</div></div>
+      <div class="hm-pill" style="left: 60px; top: 1030px"><div class="cover cover-bloom"></div><div class="hm-pill-name">On Repeat</div></div>
+      <div class="hm-pill" style="left: 555px; top: 1030px"><div class="cover cover-north"></div><div class="hm-pill-name">North Window</div></div>
+      <div class="hm-pill" style="left: 60px; top: 1160px"><div class="cover cover-dust"></div><div class="hm-pill-name">Release Radar</div></div>
+      <div class="hm-pill" style="left: 555px; top: 1160px"><div class="cover cover-lantern"></div><div class="hm-pill-name">Paper Lanterns</div></div>
+
+      <div class="abs" style="left: 60px; top: 1300px; width: 960px; height: 220px; border-radius: 110px; background: #15181d">
+        <div class="abs t-meta" style="left: 80px; top: 30px">This week</div>
+        <div class="abs" style="left: 80px; top: 68px; font-size: 72px; font-weight: 900; letter-spacing: -0.03em">6 h 40 min</div>
+        <div class="abs t-meta" style="left: 80px; top: 158px; font-size: 28px">Phone 4 h 55 min · PC 1 h 45 min</div>
+        <div class="abs" style="left: 640px; top: 45px; width: 240px; height: 130px">
+          <div class="hm-bar abs" style="left: 0; bottom: 0; width: 24px; height: 60px; border-radius: 12px; background: rgba(244, 241, 234, 0.2)"></div>
+          <div class="hm-bar abs" style="left: 36px; bottom: 0; width: 24px; height: 90px; border-radius: 12px; background: rgba(244, 241, 234, 0.2)"></div>
+          <div class="hm-bar abs" style="left: 72px; bottom: 0; width: 24px; height: 44px; border-radius: 12px; background: rgba(244, 241, 234, 0.2)"></div>
+          <div class="hm-bar abs" style="left: 108px; bottom: 0; width: 24px; height: 110px; border-radius: 12px; background: rgba(244, 241, 234, 0.2)"></div>
+          <div class="hm-bar abs" style="left: 144px; bottom: 0; width: 24px; height: 70px; border-radius: 12px; background: rgba(244, 241, 234, 0.2)"></div>
+          <div class="hm-bar abs" style="left: 180px; bottom: 0; width: 24px; height: 100px; border-radius: 12px; background: rgba(244, 241, 234, 0.2)"></div>
+          <div class="hm-bar abs" style="left: 216px; bottom: 0; width: 24px; height: 126px; border-radius: 12px; background: #f4f1ea"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Stats bars grow as Home is revealed
+    tl.fromTo(".hm-bar", { scaleY: 0, transformOrigin: "bottom center" }, { scaleY: 1, duration: 0.7, stagger: 0.06, ease: "expo.out" }, 1.0);
+
+    // The Made for you row scrolls to show more mixes
+    tl.fromTo("#hm-row", { x: 0 }, { x: -330, duration: 1.1, ease: "power2.inOut" }, 2.2);
+
+    // Search tapped: Home blurs out, the ground stays
+    tl.to("#hm-content", { opacity: 0, filter: "blur(8px)", duration: 0.25, ease: "power2.in" }, 5.1);
+    tl.to("#hm-tint", { opacity: 0, duration: 0.3, ease: "power2.in" }, 5.1);
+
+    window.__timelines["home"] = tl;
+  </script>
+</template>

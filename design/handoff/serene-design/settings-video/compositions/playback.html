@@ -1,0 +1,101 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+    }
+  </style>
+  <div id="root" data-composition-id="playback" data-width="1080" data-height="1920">
+    <!-- Playback (02-settings.html, 1) at the system's regular spacing, so it scrolls -->
+    <div id="pb-page" class="page">
+      <div class="screen">
+        <div id="pb-scroll" data-layout-allow-overflow>
+          <div style="height: 96px"></div>
+
+          <div class="lbl strong" style="margin-top: 36px">Quality</div>
+          <div class="sub"><svg class="icon" width="32" height="32" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg>Wi-Fi</div>
+          <div class="seg"><span>Low</span><span>Normal</span><span>High</span><span class="on">Very high</span></div>
+          <div class="sub"><svg class="icon" width="32" height="32" viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-7M14 20v-11M19 20V5" /></svg>Mobile data</div>
+          <div class="seg"><span>Low</span><span>Normal</span><span class="on">High</span><span>Very high</span></div>
+          <div class="sub"><svg class="icon" width="32" height="32" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14" /></svg>Download quality</div>
+          <div class="seg"><span>Low</span><span>Normal</span><span>High</span><span class="on">Very high</span></div>
+          <div class="group" style="margin-top: 4px">
+            <div class="item"><div class="txt"><div class="a">Data saver</div><div class="b">Use less mobile data</div></div><span class="switch"><i class="k"></i></span></div>
+          </div>
+
+          <div id="pb-vol" class="lbl strong">Volume</div>
+          <div class="group">
+            <div class="item"><div class="txt"><div class="a">Normalise volume</div><div class="b">Loud and quiet songs play at one level</div></div><span class="switch on"><i class="k"></i></span></div>
+            <div class="item"><div class="txt"><div class="a">Mono audio</div></div><span id="pb-mono" class="switch"><i id="pb-mono-k" class="k"></i></span></div>
+          </div>
+          <div class="sl-block" style="margin-top: 14px">
+            <div class="sl-head">
+              <div class="a">Left / right balance</div>
+              <div class="v swap" style="font: var(--t-meta); color: var(--ink2); width: 120px; text-align: right">
+                <span id="pb-bal-a" style="display: block">Centre</span>
+                <span id="pb-bal-b" class="alt" style="left: auto; right: 0; opacity: 0">L 10</span>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 30px; margin-top: 30px">
+              <span style="font: 700 30px Inter; color: var(--ink2)">L</span>
+              <div class="slider" style="flex: 1">
+                <div style="position: absolute; left: 50%; top: -26px; width: 6px; height: 66px; margin-left: -3px; border-radius: 3px; background: rgba(244, 241, 234, 0.4)"></div>
+                <div id="pb-knob" class="knob" style="left: 50%"></div>
+              </div>
+              <span style="font: 700 30px Inter; color: var(--ink2)">R</span>
+            </div>
+          </div>
+
+          <div id="pb-queue" class="lbl strong">When the queue ends</div>
+          <div class="group">
+            <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" /><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" /></svg><div class="txt"><div class="a">Keep playing similar songs</div><div class="b">Smart radio picks up where you left off</div></div><span class="switch on"><i class="k"></i></span></div>
+          </div>
+
+          <div class="group" style="margin-top: 20px">
+            <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg><div class="txt"><div class="a">Sleep timer and alarm</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+            <div class="item"><svg class="icon" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /><path d="M3.5 10h6M14.5 10h6M12 14.5V21" /></svg><div class="txt"><div class="a">Car mode</div></div><svg class="icon chev" width="40" height="40" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></div>
+          </div>
+          <div style="height: 60px"></div>
+        </div>
+        <!-- pinned top bar: the list scrolls under it -->
+        <div class="hdr pin" data-layout-allow-occlusion data-layout-allow-overlap>
+          <div id="pb-back" class="round-btn"><svg class="icon" width="44" height="44" viewBox="0 0 24 24" style="color: var(--ink)"><path d="M15 6l-6 6 6 6" /></svg></div>
+          <div class="t-title">Playback</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const SCROLL_1 = -120; // the page is only a little taller than the screen: scroll to its end
+
+    // Arrives from the right
+    tl.fromTo("#pb-page", { x: 1080 }, { x: 0, duration: 0.7, ease: "expo.out" }, 0);
+
+    // Scroll down to Volume
+    tl.fromTo("#pb-scroll", { y: 0 }, { y: SCROLL_1, duration: 1.0, ease: "power2.inOut" }, 2.6);
+
+    // Tap Mono audio: switch dips, knob slides, track turns amber
+    tl.to("#pb-mono", { scale: 0.92, duration: 0.12, ease: "power2.out" }, 4.2);
+    tl.to("#pb-mono", { scale: 1, duration: 0.3, ease: "expo.out" }, 4.35);
+    tl.fromTo("#pb-mono-k", { x: 0, backgroundColor: "#f4f1ea" }, { x: 44, backgroundColor: "#0b0d10", duration: 0.5, ease: "expo.out" }, 4.3);
+    tl.fromTo("#pb-mono", { backgroundColor: "rgba(244,241,234,0.18)" }, { backgroundColor: "#f2a541", duration: 0.8, ease: "power2.inOut" }, 4.3);
+
+    // Balance: the knob is pressed and moves a little to the left
+    tl.to("#pb-knob", { scale: 1.12, duration: 0.15, ease: "power2.out" }, 5.4);
+    tl.fromTo("#pb-knob", { x: 0 }, { x: -58, duration: 0.8, ease: "power2.inOut" }, 5.5);
+    tl.to("#pb-knob", { scale: 1, duration: 0.3, ease: "expo.out" }, 6.3);
+    tl.to("#pb-bal-a", { opacity: 0, duration: 0.15 }, 5.8);
+    tl.fromTo("#pb-bal-b", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 5.9);
+
+
+    // Back: the round button dims, the page slides out right
+    tl.to("#pb-back", { scale: 0.9, backgroundColor: "rgba(244,241,234,0.2)", duration: 0.12 }, 9.0);
+    tl.to("#pb-back", { scale: 1, backgroundColor: "rgba(244,241,234,0.08)", duration: 0.2 }, 9.12);
+    tl.to("#pb-page", { x: 1080, duration: 0.4, ease: "power3.in" }, 9.15);
+
+    window.__timelines["playback"] = tl;
+  </script>
+</template>

@@ -1,0 +1,128 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "Inter", sans-serif;
+      color: #f4f1ea;
+      background: #0b0d10;
+    }
+    .sr-row {
+      position: absolute;
+      left: 60px;
+      width: 960px;
+      height: 90px;
+    }
+    .sr-row .cover {
+      left: 0;
+      top: 5px;
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+    }
+    .sr-row-t {
+      position: absolute;
+      left: 108px;
+      top: 6px;
+      font-size: 34px;
+    }
+    .sr-row-s {
+      position: absolute;
+      left: 108px;
+      top: 50px;
+      font-size: 28px;
+      color: rgba(244, 241, 234, 0.62);
+    }
+    .sr-ch {
+      opacity: 0;
+    }
+    .sr-in {
+      opacity: 0;
+    }
+  </style>
+  <div id="root" data-composition-id="search" data-width="1080" data-height="1920">
+    <div id="sr-list" class="abs" style="inset: 0">
+      <div id="sr-title" class="abs t-title" style="left: 60px; top: 120px">Search</div>
+      <div id="sr-field" class="abs" style="left: 60px; top: 230px; width: 960px; height: 110px; border-radius: 55px; background: #1a1e24; transform-origin: left center">
+        <svg class="abs icon" style="left: 40px; top: 29px; color: var(--ink2)" width="52" height="52" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+        <div id="sr-placeholder" class="abs" style="left: 110px; top: 30px; font-size: 40px; color: var(--ink3)">Songs, albums, artists</div>
+        <div class="abs" style="left: 110px; top: 30px; font-size: 40px; white-space: pre"><span class="sr-ch">l</span><span class="sr-ch">o</span><span class="sr-ch">w</span><span class="sr-ch"> </span><span class="sr-ch">t</span><span class="sr-ch">i</span><span class="sr-ch">d</span><span class="sr-ch">e</span></div>
+      </div>
+
+      <div class="abs t-section sr-in" style="left: 60px; top: 396px">Top result</div>
+
+      <div class="abs t-section sr-in" style="left: 60px; top: 776px">Songs</div>
+      <div class="sr-row sr-in" style="top: 850px"><div class="cover cover-lowtide"></div><div class="sr-row-t">Drift Line</div><div class="sr-row-s">Song · Mara Ellis</div></div>
+      <div class="sr-row sr-in" style="top: 950px"><div class="cover cover-lowtide"></div><div class="sr-row-t">Low Tide (Live)</div><div class="sr-row-s">Song · Mara Ellis</div></div>
+      <div class="sr-row sr-in" style="top: 1050px"><div class="cover cover-dust"></div><div class="sr-row-t">Tidewater</div><div class="sr-row-s">Song · Ivo Lane</div></div>
+
+      <div class="abs t-section sr-in" style="left: 60px; top: 1170px">Artists</div>
+      <div class="abs sr-in" style="left: 60px; top: 1240px; width: 180px; text-align: center">
+        <div style="width: 160px; height: 160px; margin: 0 10px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #f6c27a 0 22%, #1a6470 23% 100%)"></div>
+        <div style="font-size: 28px; margin-top: 14px">Mara Ellis</div>
+      </div>
+      <div class="abs sr-in" style="left: 280px; top: 1240px; width: 200px; text-align: center">
+        <div class="cover-lantern" style="width: 160px; height: 160px; margin: 0 20px; border-radius: 50%"></div>
+        <div style="font-size: 28px; margin-top: 14px">Low Tide Club</div>
+      </div>
+      <div class="abs t-section sr-in" style="left: 560px; top: 1170px">Playlists</div>
+      <div class="abs sr-in" style="left: 560px; top: 1240px; width: 400px">
+        <div class="cover-bloom" style="width: 160px; height: 160px; border-radius: 50%"></div>
+        <div style="font-size: 28px; margin-top: 14px">Low tide mornings</div>
+      </div>
+    </div>
+
+    <!-- Top result card: grows into the album page -->
+    <div
+      id="sr-panel"
+      class="abs sr-in"
+      style="inset: 0; background: #15181d; clip-path: inset(460px 60px 1200px 60px round 130px); transform-origin: 540px 590px"
+    >
+      <div id="sr-tint" class="abs" style="inset: 0; background: var(--np-bg); opacity: 0"></div>
+      <div id="sr-card-text" class="abs" style="left: 340px; top: 530px">
+        <div style="font-size: 56px; font-weight: 700; letter-spacing: -0.02em">Low Tide</div>
+        <div class="t-meta" style="margin-top: 12px; font-size: 30px">Album · Mara Ellis</div>
+      </div>
+    </div>
+    <div
+      id="sr-cover"
+      class="cover cover-lowtide sr-in"
+      style="left: 260px; top: 210px; width: 560px; height: 560px; border-radius: 50%; transform-origin: 0 0"
+    ></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.set("#sr-cover", { x: -180, y: 270, scale: 220 / 560 }, 0);
+
+    // The search field morphs open
+    tl.fromTo("#sr-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power2.out" }, 0.0);
+    tl.fromTo("#sr-field", { scaleX: 0.25, opacity: 0, filter: "blur(12px)" }, { scaleX: 1, opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "power3.out" }, 0.05);
+
+    // Typing "low tide"
+    tl.to("#sr-placeholder", { opacity: 0, duration: 0.05 }, 0.5);
+    tl.to(".sr-ch", { opacity: 1, duration: 0.01, stagger: 0.12 }, 0.5);
+
+    // Results, grouped
+    tl.fromTo("#sr-panel", { opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1, duration: 0.5, ease: "expo.out" }, 1.55);
+    tl.fromTo("#sr-cover", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 1.6);
+    tl.fromTo("#sr-list .sr-in", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.25, stagger: 0.06, ease: "power2.out" }, 1.6);
+
+    // Tap the album card
+    tl.to("#sr-panel", { scale: 0.97, duration: 0.1, ease: "power2.out" }, 3.45);
+    tl.to("#sr-panel", { scale: 1, duration: 0.2, ease: "power2.out" }, 3.55);
+
+    // The card grows into the album page
+    tl.to("#sr-list", { opacity: 0, filter: "blur(12px)", duration: 0.3, ease: "power2.in" }, 3.7);
+    tl.to("#sr-card-text", { opacity: 0, duration: 0.18 }, 3.7);
+    tl.fromTo(
+      "#sr-panel",
+      { clipPath: "inset(460px 60px 1200px 60px round 130px)" },
+      { clipPath: "inset(0px 0px 0px 0px round 0px)", duration: 0.8, ease: "power2.inOut" },
+      3.7,
+    );
+    tl.to("#sr-tint", { opacity: 1, duration: 0.6, ease: "power2.inOut" }, 3.8);
+    tl.to("#sr-cover", { x: 0, y: 0, scale: 1, boxShadow: "0 40px 80px rgba(0,0,0,0.45)", duration: 0.8, ease: "power2.inOut" }, 3.7);
+
+    window.__timelines["search"] = tl;
+  </script>
+</template>
