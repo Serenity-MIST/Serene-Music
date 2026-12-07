@@ -1,0 +1,18 @@
+[package]
+name = "serene-types"
+description = "Shared models, module traits (contracts) and fake implementations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+tokio.workspace = true
+chrono.workspace = true

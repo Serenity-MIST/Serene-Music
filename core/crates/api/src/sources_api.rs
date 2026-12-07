@@ -1,0 +1,180 @@
+//! Plugin repos, installed plugins, plugin settings, source order, health and
+//! logs. Used by Settings > Sources and the plugin pages.
+
+use crate::models::{
+    AvailablePlugin, InstalledPlugin, PluginLoadFailure, PluginLogLine, PluginSettingValue,
+    RepoInfo, SettingValue, SourceHealth,
+};
+use crate::{convert, state};
+use serene_types as st;
+
+// --- repos --------------------------------------------------------------
+
+/// Add a plugin repo by its `repo.json` URL (HTTPS). Used by: Sources "Add repo".
+pub async fn add_repo(url: String) -> anyhow::Result<RepoInfo> {
+    let core = state::core()?;
+    let repo = core.services.sources.add_repo(url.trim()).await?;
+    core.changed();
+    Ok(repo.into())
+}
+
+/// Remove a repo (its plugins stay installed but stop updating). Used by: Sources.
+pub async fn remove_repo(url: String) -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.services.sources.remove_repo(&url).await?;
+    core.changed();
+    Ok(())
+}
+
+/// Repos you've added. Used by: Sources.
+pub async fn list_repos() -> anyhow::Result<Vec<RepoInfo>> {
+    Ok(convert::vec(state::services()?.sources.list_repos().await?))
+}
+
+/// Fetch every repo again and list all plugins with update flags. Used by: Sources pull to refresh.
+pub async fn refresh_repos() -> anyhow::Result<Vec<AvailablePlugin>> {
+    Ok(convert::vec(
+        state::services()?.sources.refresh_repos().await?,
+    ))
+}
+
+/// Plugins the repos offer, from the last fetch (no network). Used by: Sources "Browse".
+pub async fn available_plugins() -> anyhow::Result<Vec<AvailablePlugin>> {
+    Ok(convert::vec(
+        state::services()?.sources.available_plugins().await?,
+    ))
+}
+
+// --- install / update -----------------------------------------------------
+
+/// Install a plugin from a repo (files are hash-checked). Used by: Sources "Install".
+pub async fn install_plugin(
+    repo_url: String,
+    plugin_id: String,
+) -> anyhow::Result<InstalledPlugin> {
+    let core = state::core()?;
+    let p = core.services.sources.install(&repo_url, &plugin_id).await?;
+    core.changed();
+    Ok(p.into())
+}
+
+/// Install a plugin from a folder on this device (development only; no
+/// hash check). Used by: developer settings.
+pub async fn install_plugin_from_folder(path: String) -> anyhow::Result<InstalledPlugin> {
+    let core = state::core()?;
+    let p = core.services.sources.install_from_dir(&path).await?;
+    core.changed();
+    Ok(p.into())
+}
+
+/// Update one plugin if its repo has a newer version. Used by: plugin page "Update".
+pub async fn update_plugin(plugin_id: String) -> anyhow::Result<InstalledPlugin> {
+    let core = state::core()?;
+    let p = core.services.sources.update(&plugin_id).await?;
+    core.changed();
+    Ok(p.into())
+}
+
+/// Update every plugin that has an update; returns the updated ones. Used by: Sources "Update all".
+pub async fn update_all_plugins() -> anyhow::Result<Vec<InstalledPlugin>> {
+    let core = state::core()?;
+    let updated = core.services.sources.update_all().await?;
+    core.changed();
+    Ok(convert::vec(updated))
+}
+
+/// Uninstall a plugin. Used by: plugin page "Remove".
+pub async fn uninstall_plugin(plugin_id: String) -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.services.sources.uninstall(&plugin_id).await?;
+    core.changed();
+    Ok(())
+}
+
+/// Turn a plugin on or off. Used by: Sources list switch.
+pub async fn set_plugin_enabled(plugin_id: String, enabled: bool) -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.services
+        .sources
+        .set_enabled(&plugin_id, enabled)
+        .await?;
+    core.changed();
+    Ok(())
+}
+
+/// Installed plugins. Used by: Sources list.
+pub async fn installed_plugins() -> anyhow::Result<Vec<InstalledPlugin>> {
+    Ok(convert::vec(state::services()?.sources.installed().await?))
+}
+
+/// Load every enabled plugin again (e.g. after unlocking secrets); returns
+/// the ones that failed and why. Used by: Sources "Reload".
+pub async fn reload_plugins() -> anyhow::Result<Vec<PluginLoadFailure>> {
+    let failed = state::services()?.sources.load_all().await?;
+    Ok(failed
+        .into_iter()
+        .map(|(plugin_id, reason)| PluginLoadFailure { plugin_id, reason })
+        .collect())
+}
+
+// --- settings ---------------------------------------------------------------
+
+/// A plugin's current settings (secret ones come back as "••••"; the
+/// declared settings are in `InstalledPlugin.settings`). Used by: plugin settings page.
+pub async fn plugin_settings(plugin_id: String) -> anyhow::Result<Vec<PluginSettingValue>> {
+    let values = state::services()?.sources.settings(&plugin_id).await?;
+    Ok(values
+        .into_iter()
+        .map(|(key, value)| PluginSettingValue {
+            key,
+            value: value.into(),
+        })
+        .collect())
+}
+
+/// Change one plugin setting (secret ones are encrypted with your
+/// passphrase first; fails with "secrets are locked" until unlocked).
+/// Used by: plugin settings page.
+pub async fn set_plugin_setting(
+    plugin_id: String,
+    key: String,
+    value: SettingValue,
+) -> anyhow::Result<()> {
+    let core = state::core()?;
+    let value: st::SettingValue = value.try_into()?;
+    core.services
+        .sources
+        .set_setting(&plugin_id, &key, value)
+        .await?;
+    core.changed();
+    Ok(())
+}
+
+// --- order, health, logs ----------------------------------------------------
+
+/// Enabled sources in the order they're tried. Used by: Sources "Order".
+pub async fn source_order() -> anyhow::Result<Vec<String>> {
+    Ok(state::services()?.sources.source_order().await?)
+}
+
+/// Save the order sources are tried in (first = tried first). Used by: Sources "Order" (drag).
+pub async fn set_source_order(plugin_ids: Vec<String>) -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.services.sources.set_source_order(plugin_ids).await?;
+    core.changed();
+    Ok(())
+}
+
+/// Health of every installed plugin over the last 7 days. Used by: Sources list (health dots).
+pub async fn source_health() -> anyhow::Result<Vec<SourceHealth>> {
+    Ok(convert::vec(state::services()?.sources.health().await?))
+}
+
+/// The newest `limit` log lines of a plugin (0 = 200), oldest first.
+/// Used by: plugin page "Logs".
+pub async fn plugin_logs(plugin_id: String, limit: u32) -> anyhow::Result<Vec<PluginLogLine>> {
+    let limit = if limit == 0 { 200 } else { limit as usize };
+    Ok(convert::vec(
+        state::services()?.runtime.recent_logs(&plugin_id, limit),
+    ))
+}

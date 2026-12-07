@@ -1,0 +1,57 @@
+//! Serene core: `sync` module. See README.md and core/CONTRACTS.md.
+//!
+//! [`SupabaseSync`] implements [`serene_types::traits::SyncEngine`]: GoTrue
+//! sign-in, PostgREST upload of the outbox, catch-up pulls, Realtime live
+//! updates, snapshots in Storage and backup files.
+
+mod auth;
+mod backup;
+mod engine;
+mod realtime;
+mod rest;
+mod snapshot;
+#[cfg(test)]
+mod tests;
+
+// The `postgrest` dependency is declared for the workspace but this crate talks
+// to PostgREST with plain reqwest calls (bulk upserts need `Prefer` headers).
+use postgrest as _;
+
+pub use engine::SupabaseSync;
+
+static ENGINES: parking_lot::Mutex<Vec<std::sync::Weak<SupabaseSync>>> =
+    parking_lot::Mutex::new(Vec::new());
+
+fn register_engine(engine: &std::sync::Arc<SupabaseSync>) {
+    let mut all = ENGINES.lock();
+    all.retain(|w| w.strong_count() > 0);
+    all.push(std::sync::Arc::downgrade(engine));
+}
+
+/// The real sync engine built on this library store, if there is one (the
+/// api uses it for the sign-in extras the `SyncEngine` trait doesn't have:
+/// password reset and email-code sign-in). None when `Services` holds a fake.
+pub fn engine_for_library(
+    library: &std::sync::Arc<dyn LibraryStore>,
+) -> Option<std::sync::Arc<SupabaseSync>> {
+    let want = std::sync::Arc::as_ptr(library) as *const ();
+    ENGINES
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .find(|e| std::sync::Arc::as_ptr(&e.library) as *const () == want)
+}
+
+pub(crate) use serene_types::traits::{
+    LibraryStore, PluginStore, SourceManager, SyncEngine, SyncStore,
+};
+pub(crate) use serene_types::*;
+
+/// Device-setting key holding the [`SupabaseConfig`] JSON.
+pub const SETTING_CONFIG: &str = "sync.config";
+/// Device-setting key holding the (private) session JSON.
+pub const SETTING_SESSION: &str = "sync.session";
+/// Device-setting key remembering which user the pull cursors belong to.
+pub(crate) const SETTING_LAST_USER: &str = "sync.last_user";
+/// `sync_state` key prefix of the per-table pull cursor (`pull.<table>`).
+pub const PULL_CURSOR_PREFIX: &str = "pull.";

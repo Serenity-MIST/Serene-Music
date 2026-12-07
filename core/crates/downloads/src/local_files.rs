@@ -1,0 +1,341 @@
+//! Local music files: [`LocalScanner`] implements [`LocalFiles`].
+
+use crate::tags::read_tags;
+use crate::util::{file_url, mtime_ms, normalise};
+use async_trait::async_trait;
+use serene_types::traits::{DeviceStore, LibraryStore, LocalFiles};
+use serene_types::*;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const AUDIO_EXT: [&str; 6] = ["mp3", "m4a", "flac", "ogg", "opus", "wav"];
+const LOCAL_PLUGIN: &str = "local";
+
+/// What the blocking walk found in one folder.
+struct Walked {
+    /// (path, size, mtime)
+    files: Vec<(PathBuf, u64, UnixMs)>,
+    errors: Vec<(String, String)>,
+    /// Folder itself or part of it couldn't be listed.
+    incomplete: bool,
+}
+
+fn walk_folder(root: &Path) -> Walked {
+    let mut out = Walked {
+        files: Vec::new(),
+        errors: Vec::new(),
+        incomplete: false,
+    };
+    if !root.is_dir() {
+        out.errors.push((
+            root.to_string_lossy().into_owned(),
+            "folder not found".into(),
+        ));
+        out.incomplete = true;
+        return out;
+    }
+    for entry in walkdir::WalkDir::new(root).follow_links(false) {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => {
+                let p = e
+                    .path()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| root.to_string_lossy().into_owned());
+                out.errors.push((p, e.to_string()));
+                out.incomplete = true;
+                continue;
+            }
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let is_audio = entry
+            .path()
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| AUDIO_EXT.contains(&e.to_ascii_lowercase().as_str()));
+        if !is_audio {
+            continue;
+        }
+        match entry.metadata() {
+            Ok(m) => out
+                .files
+                .push((entry.path().to_path_buf(), m.len(), mtime_ms(&m))),
+            Err(e) => out
+                .errors
+                .push((entry.path().to_string_lossy().into_owned(), e.to_string())),
+        }
+    }
+    out
+}
+
+/// Scans folders of music files into the library. See the crate README.
+pub struct LocalScanner {
+    library: Arc<dyn LibraryStore>,
+    devices: Arc<dyn DeviceStore>,
+}
+
+impl LocalScanner {
+    pub fn new(library: Arc<dyn LibraryStore>, device_store: Arc<dyn DeviceStore>) -> Arc<Self> {
+        Arc::new(LocalScanner {
+            library,
+            devices: device_store,
+        })
+    }
+
+    async fn artist_for(&self, name: &str) -> Result<Artist> {
+        if let Some(a) = self
+            .library
+            .find_artist_by_name(name)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Ok(a);
+        }
+        let now = now_ms();
+        let a = Artist {
+            id: SereneId::new(),
+            name: name.into(),
+            created_at: now,
+            updated_at: now,
+            ..Default::default()
+        };
+        self.library.upsert_artist(&a).await?;
+        Ok(a)
+    }
+
+    async fn album_for(&self, title: &str, artist: &Artist, tags: &LocalTags) -> Result<Album> {
+        let wanted = normalise(title);
+        if let Some(a) = self
+            .library
+            .artist_albums(&artist.id)
+            .await?
+            .into_iter()
+            .find(|a| normalise(&a.title) == wanted)
+        {
+            return Ok(a);
+        }
+        let now = now_ms();
+        let a = Album {
+            id: SereneId::new(),
+            title: title.into(),
+            artists: vec![ArtistCredit {
+                artist_id: artist.id.clone(),
+                name: artist.name.clone(),
+                featured: false,
+            }],
+            artist_display: artist.name.clone(),
+            album_type: Some(AlbumType::Album),
+            release_date: tags.year.clone(),
+            genres: tags.genre.iter().cloned().collect(),
+            created_at: now,
+            updated_at: now,
+            ..Default::default()
+        };
+        self.library.upsert_album(&a).await?;
+        Ok(a)
+    }
+
+    /// Create or update the song for one file; returns its id.
+    async fn save_track(
+        &self,
+        path: &Path,
+        tags: &LocalTags,
+        existing: Option<&SereneId>,
+    ) -> Result<SereneId> {
+        let title = tags.title.clone().unwrap_or_else(|| {
+            path.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Unknown title".into())
+        });
+        let names = if tags.artists.is_empty() {
+            vec!["Unknown artist".to_string()]
+        } else {
+            tags.artists.clone()
+        };
+        let mut credits = Vec::new();
+        let mut main: Option<Artist> = None;
+        for (i, n) in names.iter().enumerate() {
+            let a = self.artist_for(n).await?;
+            credits.push(ArtistCredit {
+                artist_id: a.id.clone(),
+                name: a.name.clone(),
+                featured: i > 0,
+            });
+            if i == 0 {
+                main = Some(a);
+            }
+        }
+        let album = match (&tags.album, main) {
+            (Some(t), Some(main)) => {
+                let owner = match &tags.album_artist {
+                    Some(n) => self.artist_for(n).await?,
+                    None => main,
+                };
+                Some(self.album_for(t, &owner, tags).await?)
+            }
+            _ => None,
+        };
+        let id = existing.cloned().unwrap_or_default();
+        let created_at = match existing {
+            Some(e) => self
+                .library
+                .track(e)
+                .await?
+                .map(|t| t.created_at)
+                .unwrap_or_else(now_ms),
+            None => now_ms(),
+        };
+        let track = Track {
+            id: id.clone(),
+            title,
+            artist_display: names.join(", "),
+            artists: credits,
+            album_id: album.as_ref().map(|a| a.id.clone()),
+            album_title: album.as_ref().map(|a| a.title.clone()),
+            duration_ms: tags.duration_ms,
+            isrc: tags.isrc.clone(),
+            mbid: tags.mbid.clone(),
+            track_number: tags.track_number,
+            disc_number: tags.disc_number,
+            release_date: tags.year.clone(),
+            genres: tags.genre.iter().cloned().collect(),
+            is_local: true,
+            created_at,
+            updated_at: now_ms(),
+            ..Default::default()
+        };
+        self.library.upsert_track(&track).await?;
+        self.library
+            .link_provider(&ProviderLink {
+                entity_type: EntityType::Track,
+                plugin_id: LOCAL_PLUGIN.into(),
+                provider_ref: path.to_string_lossy().into_owned(),
+                entity_id: id.clone(),
+                match_method: MatchMethod::Manual,
+                confidence: 1.0,
+            })
+            .await?;
+        Ok(id)
+    }
+
+    async fn scan_folder(&self, folder: &LocalFolder, report: &mut ScanReport) -> Result<()> {
+        report.folders += 1;
+        let root = PathBuf::from(&folder.path);
+        let walked = {
+            let r = root.clone();
+            tokio::task::spawn_blocking(move || walk_folder(&r))
+                .await
+                .map_err(|e| SereneError::Storage(e.to_string()))?
+        };
+        report.errors.extend(walked.errors);
+        let existing: HashMap<String, LocalFile> = self
+            .devices
+            .local_files(Some(&folder.path))
+            .await?
+            .into_iter()
+            .map(|f| (f.path.clone(), f))
+            .collect();
+        let mut seen: HashSet<String> = HashSet::new();
+        for (path, size, mtime) in walked.files {
+            let path_str = path.to_string_lossy().into_owned();
+            report.files_seen += 1;
+            seen.insert(path_str.clone());
+            let old = existing.get(&path_str);
+            if old.is_some_and(|o| o.size == size && o.mtime == mtime) {
+                continue;
+            }
+            let p = path.clone();
+            let read = tokio::task::spawn_blocking(move || read_tags(&p))
+                .await
+                .map_err(|e| SereneError::Storage(e.to_string()))?;
+            let tags = match read {
+                Ok(t) => t,
+                Err(e) => {
+                    report
+                        .errors
+                        .push((path_str, format!("could not read tags: {e}")));
+                    continue;
+                }
+            };
+            let track_id = self
+                .save_track(&path, &tags, old.and_then(|o| o.track_id.as_ref()))
+                .await?;
+            self.devices
+                .upsert_local_file(&LocalFile {
+                    path: path_str,
+                    folder_path: folder.path.clone(),
+                    track_id: Some(track_id),
+                    size,
+                    mtime,
+                    tags,
+                })
+                .await?;
+            if old.is_some() {
+                report.updated += 1;
+            } else {
+                report.added += 1;
+            }
+        }
+        // Files that vanished. If the folder couldn't be listed fully, don't
+        // guess: keep their rows.
+        if !walked.incomplete {
+            for path in existing.keys().filter(|p| !seen.contains(*p)) {
+                self.devices.remove_local_file(path).await?;
+                report.removed += 1;
+            }
+        }
+        self.devices
+            .set_folder_scanned(&folder.path, now_ms())
+            .await?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl LocalFiles for LocalScanner {
+    async fn add_folder(&self, path: &str) -> Result<LocalFolder> {
+        if !Path::new(path).is_dir() {
+            return Err(SereneError::InvalidInput(format!(
+                "{path} is not a folder that exists"
+            )));
+        }
+        self.devices.add_local_folder(path).await
+    }
+
+    async fn remove_folder(&self, path: &str) -> Result<()> {
+        self.devices.remove_local_folder(path).await
+    }
+
+    async fn folders(&self) -> Result<Vec<LocalFolder>> {
+        self.devices.local_folders().await
+    }
+
+    async fn scan(&self, path: Option<&str>) -> Result<ScanReport> {
+        let all = self.devices.local_folders().await?;
+        let folders: Vec<LocalFolder> = match path {
+            Some(p) => vec![
+                all.into_iter()
+                    .find(|f| f.path == p)
+                    .ok_or_else(|| SereneError::NotFound(format!("folder {p}")))?,
+            ],
+            None => all,
+        };
+        let mut report = ScanReport::default();
+        for folder in &folders {
+            self.scan_folder(folder, &mut report).await?;
+        }
+        Ok(report)
+    }
+
+    async fn local_path(&self, track_id: &SereneId) -> Result<Option<String>> {
+        Ok(self
+            .devices
+            .local_file_for_track(track_id)
+            .await?
+            .map(|f| file_url(Path::new(&f.path))))
+    }
+}

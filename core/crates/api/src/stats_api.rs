@@ -1,0 +1,104 @@
+//! Listening stats. Used by the Stats screen and the yearly recap.
+//! Private-session listens are never counted.
+
+use crate::models::{
+    DurationText, Heatmap, ListeningTotals, StatsPeriod, StatsSummary, Streaks, TopAlbum,
+    TopArtist, TopGenre, TopTrack, YearRecap,
+};
+use crate::{convert, state};
+use serene_types as st;
+
+fn to_period(p: StatsPeriod) -> anyhow::Result<st::StatsPeriod> {
+    p.try_into()
+}
+
+fn lim(limit: u32) -> u32 {
+    if limit == 0 { 10 } else { limit }
+}
+
+/// Everything the Stats screen shows for one period in one call (tops
+/// limited to 10). Used by: Stats screen.
+pub async fn stats_summary(period: StatsPeriod) -> anyhow::Result<StatsSummary> {
+    Ok(state::services()?
+        .stats
+        .summary(to_period(period)?)
+        .await?
+        .into())
+}
+
+/// Total listening time and plays, with the per-device split. Used by: Stats screen header.
+pub async fn listening_totals(period: StatsPeriod) -> anyhow::Result<ListeningTotals> {
+    Ok(state::services()?
+        .stats
+        .totals(to_period(period)?)
+        .await?
+        .into())
+}
+
+/// Most played songs (`limit` 0 = 10). Used by: Stats "Top songs" (see all).
+pub async fn top_tracks(period: StatsPeriod, limit: u32) -> anyhow::Result<Vec<TopTrack>> {
+    Ok(convert::vec(
+        state::services()?
+            .stats
+            .top_tracks(to_period(period)?, lim(limit))
+            .await?,
+    ))
+}
+
+/// Most played artists (`limit` 0 = 10). Used by: Stats "Top artists" (see all).
+pub async fn top_artists(period: StatsPeriod, limit: u32) -> anyhow::Result<Vec<TopArtist>> {
+    Ok(convert::vec(
+        state::services()?
+            .stats
+            .top_artists(to_period(period)?, lim(limit))
+            .await?,
+    ))
+}
+
+/// Most played albums (`limit` 0 = 10). Used by: Stats "Top albums" (see all).
+pub async fn top_albums(period: StatsPeriod, limit: u32) -> anyhow::Result<Vec<TopAlbum>> {
+    Ok(convert::vec(
+        state::services()?
+            .stats
+            .top_albums(to_period(period)?, lim(limit))
+            .await?,
+    ))
+}
+
+/// Most played genres (`limit` 0 = 10). Used by: Stats "Top genres".
+pub async fn top_genres(period: StatsPeriod, limit: u32) -> anyhow::Result<Vec<TopGenre>> {
+    Ok(convert::vec(
+        state::services()?
+            .stats
+            .top_genres(to_period(period)?, lim(limit))
+            .await?,
+    ))
+}
+
+/// Current and longest listening streaks. Used by: Stats screen.
+pub async fn listening_streaks() -> anyhow::Result<Streaks> {
+    Ok(state::services()?.stats.streaks().await?.into())
+}
+
+/// When you listen: minutes per weekday and hour. Used by: Stats heatmap.
+pub async fn listening_heatmap(period: StatsPeriod) -> anyhow::Result<Heatmap> {
+    Ok(state::services()?
+        .stats
+        .heatmap(to_period(period)?)
+        .await?
+        .into())
+}
+
+/// The yearly recap. Used by: Recap screen.
+pub async fn year_recap(year: i32) -> anyhow::Result<YearRecap> {
+    Ok(state::services()?.stats.recap(year).await?.into())
+}
+
+/// Listening time as text: "45 min", "3 h 20 min", "2 d 4 h", "18 d 6 h".
+/// Used by: anywhere a duration total is shown.
+pub async fn format_listening_time(ms: i64) -> anyhow::Result<DurationText> {
+    Ok(state::services()?
+        .stats
+        .format_duration(convert::u(ms))
+        .into())
+}

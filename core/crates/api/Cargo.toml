@@ -1,0 +1,42 @@
+[package]
+name = "serene-api"
+description = "Everything the Flutter app calls, through flutter_rust_bridge v2."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: libserene_api.so for Android (built with cargo-ndk). rlib: tests and the CLI.
+name = "serene_api"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serene-types.workspace = true
+serene-plugin-host.workspace = true
+serene-sources.workspace = true
+serene-catalog.workspace = true
+serene-matcher.workspace = true
+serene-library.workspace = true
+serene-queue.workspace = true
+serene-downloads.workspace = true
+serene-stats.workspace = true
+serene-mixes.workspace = true
+serene-lyrics.workspace = true
+serene-sync.workspace = true
+serene-secrets.workspace = true
+flutter_rust_bridge.workspace = true
+tokio.workspace = true
+futures.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+parking_lot.workspace = true
+
+[lints.rust]
+# flutter_rust_bridge's macros use this cfg.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

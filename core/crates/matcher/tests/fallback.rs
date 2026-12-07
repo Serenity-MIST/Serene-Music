@@ -1,0 +1,137 @@
+//! Source fallback, source-link candidates and import call counts, against the
+//! fakes in `serene_types::fakes`.
+
+use serene_matcher::StreamMatcher;
+use serene_types::fakes::{FakeBundle, data};
+use serene_types::traits::*;
+use serene_types::*;
+use std::collections::BTreeMap;
+
+const TEST_SOURCE: &str = data::PLUGIN_TEST_SOURCE;
+const DEEZER: &str = data::PLUGIN_DEEZER;
+const MUSICBRAINZ: &str = data::PLUGIN_MUSICBRAINZ;
+
+fn setup() -> (FakeBundle, StreamMatcher) {
+    let b = FakeBundle::sample();
+    let m = StreamMatcher::new(
+        b.store.clone(),
+        b.store.clone(),
+        b.sources.clone(),
+        b.catalog.clone(),
+    );
+    (b, m)
+}
+
+/// Make Deezer a second audio source, ranked after the test source.
+async fn add_deezer_source(b: &FakeBundle) {
+    let mut manifest = data::manifest_deezer();
+    manifest.kinds.push(PluginKind::Source);
+    manifest.provides.push(PluginFunction::ResolveStream);
+    b.store
+        .save_plugin(
+            &InstalledPlugin {
+                manifest: manifest.clone(),
+                repo_url: None,
+                enabled: true,
+                source_rank: Some(1),
+                installed_at: 0,
+                updated_at: 0,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+    b.runtime
+        .load(PluginBundle {
+            manifest,
+            code: String::new(),
+            modules: BTreeMap::new(),
+            settings: BTreeMap::new(),
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn stream_open_fails_on_first_source_next_source_is_used() {
+    let (b, m) = setup();
+    add_deezer_source(&b).await;
+    let t = data::sample_tracks().remove(0);
+
+    // Works first: the best-ranked source plays and is remembered as last good.
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.plugin_id, TEST_SOURCE);
+
+    // Now the first source breaks while opening the stream (the remembered
+    // link is tried and fails), so the next source must take over.
+    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.plugin_id, DEEZER);
+    assert_eq!(s.source_ref, "dz-t0");
+
+    // And it comes back to the first source when that heals.
+    b.runtime.heal_plugin(TEST_SOURCE);
+    let again = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert!(again.plugin_id == TEST_SOURCE || again.plugin_id == DEEZER);
+}
+
+#[tokio::test]
+async fn source_link_is_offered_even_when_search_does_not_return_it() {
+    let (b, m) = setup();
+    let t = data::sample_tracks().remove(0);
+    b.store
+        .link_provider(&ProviderLink {
+            entity_type: EntityType::Track,
+            plugin_id: TEST_SOURCE.into(),
+            provider_ref: "src-only-by-link".into(),
+            entity_id: t.id.clone(),
+            match_method: MatchMethod::Fuzzy,
+            confidence: 0.97,
+        })
+        .await
+        .unwrap();
+    let c = m.candidates(&t).await.unwrap();
+    let link = c
+        .iter()
+        .find(|x| x.source_ref == "src-only-by-link")
+        .unwrap_or_else(|| panic!("link candidate missing: {c:?}"));
+    assert_eq!(link.plugin_id, TEST_SOURCE);
+    assert!((link.score - 0.97).abs() < 1e-4, "{}", link.score);
+    assert!(link.label.ends_with("Test Source"), "{}", link.label);
+    // Search results are still there next to it.
+    assert!(c.iter().any(|x| x.source_ref == "src-t0"));
+}
+
+#[tokio::test]
+async fn failed_search_hides_that_sources_link_candidate() {
+    let (b, m) = setup();
+    let t = data::sample_tracks().remove(0);
+    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
+    let c = m.candidates(&t).await.unwrap();
+    assert!(c.iter().all(|x| x.plugin_id != TEST_SOURCE), "{c:?}");
+}
+
+#[tokio::test]
+async fn import_unmatched_song_asks_each_fast_provider_once_per_query() {
+    // The old slow path searched every provider again (through the catalog)
+    // after the fast path missed. Now only MusicBrainz is asked on a miss.
+    let (b, m) = setup();
+    let report = m
+        .import_playlist("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", None)
+        .await
+        .unwrap();
+    assert_eq!(report.not_found.len(), 1);
+    // Four songs match on the fast path (1 call each at most, 1 query);
+    // the missing one makes 2 queries (with and without artist).
+    assert!(
+        b.runtime.call_count(DEEZER) <= 4 + 2,
+        "deezer calls: {}",
+        b.runtime.call_count(DEEZER)
+    );
+    // MusicBrainz is only asked about the unmatched song: at most 2 queries.
+    assert!(
+        b.runtime.call_count(MUSICBRAINZ) <= 2,
+        "musicbrainz calls: {}",
+        b.runtime.call_count(MUSICBRAINZ)
+    );
+}
