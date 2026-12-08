@@ -54,6 +54,11 @@ Nothing here has been started. The user says when to go.
     - The round back button in PageHeader is 32 dp on a 360 dp screen, under 48 dp (design system).
     - Some edge-filling pills (Downloads sort/select, alarm day circles) can't get the extra touch margin without changing the layout.
     - Sign-in with a real account isn't tested. The user has to try it.
+28. **From Final check round 2** (`plans/final-check-2026-12-08.md`):
+    - **Search is slow again:** 28–38 s, down from 11 s last round, although the core search takes only 0.6–1 s, so the wait is in the screen's list. The keyboard also opens again every time you return to the Search tab. Round 2, high priority.
+    - **Switch source:** all 10 versions are called "Serene DLP", and none is ticked as playing.
+    - **Alarm** shows the wrong cover. The cover flight starts from a stand-in disc. The storage limit reads 4.1 GB instead of 4.3 GB.
+    - Not checked: the lock screen and offline greying (they need the power key or Wi-Fi off).
 23. **Speed in general:** make the whole app faster, including song start (4.8 s from tap to sound in round 1), screen opening and search. Measure first, then fix the slowest parts.
 
 ## From the Final check (plans/final-check-2026-12-07.md)
