@@ -1,60 +1,67 @@
 # Release signing: what you need to set up
 
-Every release APK must be signed with the same key, every time. Android only lets an update install over an older version if both were signed with the same key. Until now the release build used the debug key. The build now uses your own release key when it finds one.
+Every release APK must be signed with a key Android trusts as the same owner. Phones that already have Serene installed were signed with the old debug key (the one in `C:\Users\USER1\.android\debug.keystore`). From now on releases are signed with your new release key. The release build also adds a "key rotation" proof, so those phones can update in place with no uninstall, and no data lost.
 
 ## How it works
 
-- `app/android/app/build.gradle.kts` signs the release build with a key from `app/android/key.properties` (a file that is never committed) or from these environment variables: `SERENE_KEYSTORE_FILE`, `SERENE_KEYSTORE_PASSWORD`, `SERENE_KEY_ALIAS`, `SERENE_KEY_PASSWORD`.
-- If none of those are given, release builds on your PC fall back to the debug key, so they still install. Those APKs cannot update a build signed with the real key.
-- On GitHub, the release workflow (`.github/workflows/release.yml`) turns four secrets into that `key.properties` file, builds, then checks the APKs are not signed with the debug key and fails if they are. It deletes the key files at the end.
+- `app/android/app/build.gradle.kts` signs the release build with a key from `app/android/key.properties` (never committed) or from the environment variables `SERENE_KEYSTORE_FILE`, `SERENE_KEYSTORE_PASSWORD`, `SERENE_KEY_ALIAS`, `SERENE_KEY_PASSWORD`. With neither, local release builds fall back to the debug key so they still install.
+- On GitHub, `.github/workflows/release.yml` builds the real app (`music.serene.app`, built with `sereneProd=true`), signs it with the release key, then, if the old keystore secret is set, re-signs every APK with `scripts/sign-with-rotation.sh`. That script makes a lineage file (old key, then new key) and signs with both. Then `scripts/check-apk-signer.sh` checks the release key is the newest signer. The key files are deleted at the end.
+- Android 9 and newer (API 28+) see the new key and follow the proof back to the old one, so they accept the update. Android 7 and 8 (the app's minimum is Android 7, API 24) cannot read the proof, so those phones are shown the old key and also accept the update.
+- You can leave the old-key secret out. Then the APKs carry only the release key, and phones signed with the debug key will refuse the update.
 
-## 1. Make the key (once)
+## a. Make the release key (once)
 
-You need Java installed. Use the one in `tools\jdk17\bin`:
-
-```
-tools\jdk17\bin\keytool -genkeypair -v -keystore serene-release.jks -alias serene -keyalg RSA -keysize 2048 -validity 10000
-```
-
-It asks for a password (use a long one), then your name and so on (any answer is fine). Write down:
-
-- the keystore password
-- the key alias (`serene` above)
-- the key password (you can press Enter to use the same as the keystore password; then it is the same value)
-
-Do not put the file inside the repo folder. Keep it somewhere private, for example `C:\Users\<you>\keys\`. The repo ignores `*.jks`, `*.keystore` and `key.properties`, but do not rely on that.
-
-## 2. Back it up now
-
-**Back up `serene-release.jks` and the passwords straight away: a copy on a USB stick and a copy in your password manager or private cloud storage.** If you lose the key or the passwords you can never publish an update that installs over the old app. Everyone would have to uninstall and lose their local data. Nobody, including Google and GitHub, can recover it for you.
-
-Never email it or post it. Anyone who has the file and passwords can publish fake updates that install as Serene.
-
-## 3. Add the four GitHub secrets
-
-In the GitHub repo: Settings, Secrets and variables, Actions, New repository secret. Add:
-
-| Secret name | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | the keystore file as text (see below) |
-| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
-| `ANDROID_KEY_ALIAS` | the alias (`serene`) |
-| `ANDROID_KEY_PASSWORD` | the key password |
-
-To get the file as text, in PowerShell:
+Use the Java in `tools\jdk17\bin`. Keep the file outside the repo, for example in `C:\Users\USER1\keys\`:
 
 ```
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\serene-release.jks")) | Set-Clipboard
+tools\jdk17\bin\keytool -genkeypair -v -keystore C:\Users\USER1\keys\serene-release.jks -alias serene -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Then paste into the secret. (If the secret is missing, the release workflow stops straight away with a clear error.)
+It asks for a password (a long one), then your name and so on (any answer is fine). Write down the keystore password, the alias (`serene`) and the key password (press Enter to reuse the keystore password).
 
-## 4. Check it worked
+## b. Back it up now
 
-Push a version tag as usual. In the Android job, the step "Check the APKs use the release key, not the debug key" prints the certificate fingerprint for each APK. Write that SHA-256 down. Every later release must show the same one.
+Back up two files straight away, each in two places (a USB stick, plus your password manager or private cloud storage):
+
+- `serene-release.jks`, with its passwords.
+- `C:\Users\USER1\.android\debug.keystore`. Every future release needs this old key for as long as any phone still has an old install. If it is lost, those phones can no longer update in place.
+
+If you lose the release key you can never publish an update that installs over the app. Nobody, including Google and GitHub, can recover it. Never email or post either file: anyone with the file and passwords can publish fake updates.
+
+## c. Set the GitHub secrets
+
+Run these from PowerShell. The two file ones read the file and pipe it in. For the password ones, `gh` asks you to type the value, so it never appears on a command line:
+
+```
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\Users\USER1\keys\serene-release.jks")) | gh secret set ANDROID_KEYSTORE_BASE64 --repo Serenity-MIST/Serene-Music
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo Serenity-MIST/Serene-Music
+gh secret set ANDROID_KEY_ALIAS --repo Serenity-MIST/Serene-Music
+gh secret set ANDROID_KEY_PASSWORD --repo Serenity-MIST/Serene-Music
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\Users\USER1\.android\debug.keystore")) | gh secret set ANDROID_OLD_KEYSTORE_BASE64 --repo Serenity-MIST/Serene-Music
+```
+
+At each prompt type the value and press Enter (the alias is `serene`). The old key's alias and passwords default to the standard debug values (`androiddebugkey` and `android`), so you do not need to set them. Only if you ever use a different old keystore, also set `ANDROID_OLD_KEY_ALIAS` and `ANDROID_OLD_KEYSTORE_PASSWORD` the same way.
+
+If `ANDROID_KEYSTORE_BASE64` is missing, the release workflow stops straight away with a clear error.
+
+## d. Local release builds on another PC
+
+Copy `serene-release.jks` over (by USB, not email) and make `app/android/key.properties` (it is gitignored):
+
+```
+storeFile=C:\\path\\to\\serene-release.jks
+storePassword=the keystore password
+keyAlias=serene
+keyPassword=the key password
+```
+
+Local builds are signed with the release key only (no rotation proof), so a phone that has the debug-signed app will not accept them as an update. Use the GitHub release for those phones.
+
+## Check it worked
+
+Push a version tag as usual. In the Android job, "Check the APKs are signed with the release key" prints the release key's SHA-256 and each APK's signers. Write the release one down. Every later release must show the same one.
 
 ## Good to know
 
-- The first release signed with the new key cannot install over a copy of the app that was signed with the debug key (for example a test build already on the phone). Uninstall that one once, or keep using it separately. After that, updates install over each other.
 - Debug and profile builds are named "Serene Dev" and have an amber band on the icon. They are never signed with the release key.
-- The default release build id is still `music.serene.app.test` ("Serene Test") unless built with `-PsereneProd=true`. The release workflow does not pass that flag, so check which one you want published before the first public release. (Not changed here.)
+- The release workflow now builds the real app id `music.serene.app` ("Serene"). Local release builds still default to `music.serene.app.test` unless built with `sereneProd=true`.
