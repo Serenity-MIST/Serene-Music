@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
 import '../logo.dart';
 import '../tokens.dart';
 import 'buttons.dart';
 
-/// Calm offline signal (`.offline`): 80 px pill, cloud-off icon and a line. Home, Search (offline).
+/// Calm offline signal (`.offline`): 48 dp pill, cloud-off icon and a line. Home, Search (offline).
 /// Not an error: there is no offline screen or switch.
 class OfflinePill extends StatelessWidget {
   const OfflinePill({super.key, this.label = "Offline · showing what's on this phone"});
@@ -14,19 +15,20 @@ class OfflinePill extends StatelessWidget {
   Widget build(BuildContext context) => Align(
         alignment: Alignment.centerLeft,
         child: Container(
-          height: dp(80),
-          padding: EdgeInsets.fromLTRB(dp(26), 0, dp(34), 0),
+          constraints: BoxConstraints(minHeight: SereneFit.realDp(context, 48)),
+          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 14), 0, SereneFit.realDp(context, 18), 0),
           decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            SereneIcon(SereneIcons.cloudOff, size: dp(40), color: SereneColors.ink2),
-            SizedBox(width: dp(16)),
-            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.chip.copyWith(color: SereneColors.ink))),
+            SereneIcon(SereneIcons.cloudOff, size: SereneFit.realDp(context, 22), color: SereneColors.ink2),
+            SizedBox(width: SereneFit.realDp(context, 10)),
+            Flexible(child: SereneFitLabel(label, textAlign: TextAlign.start, style: SereneType.chip.copyWith(color: SereneColors.ink))),
           ]),
         ),
       );
 }
 
-/// One pill of the empty state: ink-filled or outlined, [heightPx] high, [widthPx] wide.
+/// One pill of the empty state: ink-filled or outlined, 56 dp high (round 2; [heightPx] and
+/// [fontPx] are kept for old callers and ignored), [widthPx] wide.
 class _StatePill extends StatelessWidget {
   const _StatePill({required this.label, required this.icon, required this.onTap, required this.widthPx, required this.heightPx, required this.fontPx, required this.primary});
   final String label;
@@ -41,14 +43,16 @@ class _StatePill extends StatelessWidget {
     final fg = primary ? SereneColors.ground : SereneColors.ink;
     return PressableSurface(
       onTap: onTap,
+      button: true,
+      announceWhenDisabled: true,
       color: primary ? SereneColors.ink : SereneColors.transparent,
       pressed: primary ? SereneColors.inkPressed : SereneColors.fill,
       borderColor: primary ? null : SereneColors.outline,
       width: dp(widthPx),
-      height: dp(heightPx),
+      minHeight: SereneFit.realDp(context, SereneSizes.pillButton),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        if (icon != null) ...[sereneGlyph(icon, size: dp(44), color: fg), SizedBox(width: dp(16))],
-        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.button.copyWith(fontSize: dp(fontPx), color: fg))),
+        if (icon != null) ...[sereneGlyph(icon, size: SereneFit.realDp(context, SereneSizes.pillIcon), color: fg), SizedBox(width: SereneFit.realDp(context, 10))],
+        Flexible(child: SereneFitLabel(label, style: SereneType.button.copyWith(color: fg))),
       ]),
     );
   }
@@ -81,7 +85,7 @@ class EmptyState extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(SereneSpace.gutter, topGap ?? dp(200), SereneSpace.gutter, 0),
         child: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            art ?? SereneLogo(size: dp(280)),
+            ExcludeSemantics(child: art ?? SereneLogo(size: dp(280))),
             SizedBox(height: dp(60)),
             Text(title, textAlign: TextAlign.center, style: SereneType.title),
             SizedBox(height: dp(24)),
@@ -184,7 +188,8 @@ class _SkeletonBlockState extends State<SkeletonBlock> with SingleTickerProvider
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: AnimatedBuilder(
         animation: _c,
         builder: (_, _) => Container(
           width: widget.circle ? widget.height : widget.width,
@@ -197,6 +202,7 @@ class _SkeletonBlockState extends State<SkeletonBlock> with SingleTickerProvider
                 ? SereneColors.ink.withValues(alpha: (0.06 + 0.04 * Curves.easeInOut.transform(_c.value)) * widget.opacity)
                 : SereneColors.fill.withValues(alpha: SereneColors.fill.a * widget.opacity),
           ),
+        ),
         ),
       );
 }
@@ -211,15 +217,15 @@ class SkeletonRow extends StatelessWidget {
   final double? subtitleWidth;
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: SereneSpace.rowH,
+        height: SereneFit.realDp(context, SereneSizes.rowH),
         child: Row(children: [
-          SkeletonBlock(circle: true, height: SereneSpace.rowCover, animate: animate, opacity: opacity),
-          SizedBox(width: dp(28)),
+          SkeletonBlock(circle: true, height: SereneFit.realDp(context, SereneSizes.rowCover), animate: animate, opacity: opacity),
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SkeletonBlock(width: titleWidth ?? dp(440), height: dp(34), animate: animate, opacity: opacity),
-              SizedBox(height: dp(16)),
-              SkeletonBlock(width: subtitleWidth ?? dp(280), height: dp(28), animate: animate, opacity: opacity * 0.6),
+              SkeletonBlock(width: titleWidth ?? dp(440), height: SereneFit.realDp(context, 14), animate: animate, opacity: opacity),
+              SizedBox(height: SereneFit.realDp(context, 8)),
+              SkeletonBlock(width: subtitleWidth ?? dp(280), height: SereneFit.realDp(context, 11), animate: animate, opacity: opacity * 0.6),
             ]),
           ),
         ]),
@@ -252,7 +258,7 @@ class LoadingSkeleton extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(height: dp(36)),
         Row(children: [
-          for (final (i, w) in const [200.0, 170.0, 230.0].indexed) ...[if (i > 0) SizedBox(width: dp(18)), bar(w, 96)],
+          for (final (i, w) in const [200.0, 170.0, 230.0].indexed) ...[if (i > 0) SizedBox(width: SereneFit.realDp(context, SereneSizes.chipGap)), SkeletonBlock(width: dp(w), height: SereneFit.realDp(context, SereneSizes.chip), animate: animate)],
         ]),
         SizedBox(height: dp(56)),
         bar(380, 44),

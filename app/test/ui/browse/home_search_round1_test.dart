@@ -30,7 +30,7 @@ void main() {
       expect(find.text('Drift Line (Remix 6)'), findsNothing);
     });
 
-    testWidgets('uses the core versions of the top song, labelled by kind, without duplicates', (tester) async {
+    testWidgets('ignores the core versions (they cost a second plugin round-trip); the title-split ones show', (tester) async {
       final data = FakeData(
         searchResult: SearchView(
           tracks: [track('t1', 'Drift Line')],
@@ -42,9 +42,8 @@ void main() {
         ],
       );
       await pumpBrowse(tester, const SearchPage(initialQuery: 'drift'), data: data);
-      expect(find.text('Remix · Ossie Reed'), findsOneWidget);
-      expect(find.text('Sped up · Mara Ellis'), findsOneWidget);
-      expect(find.text('Slowed · Mara Ellis'), findsNothing);
+      expect(find.text('Remix · Ossie Reed'), findsNothing);
+      expect(find.text('Slowed · Mara Ellis'), findsOneWidget);
       expect(find.text('Live · Mara Ellis'), findsOneWidget);
     });
 

@@ -1767,3 +1767,47 @@ async fn trait_object_is_usable() {
     s.set_setting("k", &json!(1)).await.unwrap();
     assert_eq!(s.setting("k").await.unwrap(), Some(json!(1)));
 }
+
+#[tokio::test]
+async fn removed_plays_are_hidden_from_events_and_recently_played() {
+    let s = store();
+    let a = put_artist(&s, "a1", "A").await;
+    put_track(&s, "t1", "T", &a).await;
+    s.record_play(&event("e1", "t1", 100, false, None))
+        .await
+        .unwrap();
+    s.record_play(&event("e2", "t1", 200, false, None))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.play_events(TimeRange::all(), false).await.unwrap().len(),
+        2
+    );
+    s.set_setting(crate::DELETED_PLAYS_KEY, &json!(["e2", "nope"]))
+        .await
+        .unwrap();
+    let left = s.play_events(TimeRange::all(), true).await.unwrap();
+    assert_eq!(
+        left.iter().map(|e| e.id.0.as_str()).collect::<Vec<_>>(),
+        vec!["e1"]
+    );
+    // The song is still "recently played", from the play that is left.
+    let recent = s.recently_played(5).await.unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].last_played_at, 100);
+    // Removing the last one empties the history; the rows are still stored.
+    s.set_setting(crate::DELETED_PLAYS_KEY, &json!(["e1", "e2"]))
+        .await
+        .unwrap();
+    assert!(s.recently_played(5).await.unwrap().is_empty());
+    assert!(
+        s.play_events(TimeRange::all(), true)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        row_i64(&s, "SELECT COUNT(*) FROM play_events WHERE ?1 = ?1", "x"),
+        2
+    );
+}

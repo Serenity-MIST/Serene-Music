@@ -62,6 +62,21 @@ const BOOL_COLUMNS: &[(&str, &str)] = &[
 /// Local-only columns never sent to the server.
 const LOCAL_ONLY_COLUMNS: &[&str] = &["pk"];
 
+/// Columns that exist locally and on the server but carry nothing across:
+/// the server keeps only links for sources (repo URL, id, version, on/off),
+/// never the manifest. They are left out of every wire row and ignored on
+/// pull. The server columns are NOT NULL, so the sync crate fills them with
+/// empty values on upload (`{}` and `[]`).
+const NEVER_SENT_COLUMNS: &[(&str, &str)] =
+    &[("plugins", "manifest_json"), ("plugins", "kinds_json")];
+
+/// true if `column` of `table` never travels (see `NEVER_SENT_COLUMNS`).
+pub fn is_never_sent(table: &str, column: &str) -> bool {
+    NEVER_SENT_COLUMNS
+        .iter()
+        .any(|(t, c)| *t == table && *c == column)
+}
+
 /// Primary-key columns of a synced table, or `None` if `table` isn't synced.
 pub fn key_columns(table: &str) -> Option<&'static [&'static str]> {
     SYNCED_TABLES
@@ -176,7 +191,7 @@ fn select_wire(
     while let Some(r) = rows.next().db()? {
         let mut m = Map::new();
         for (i, name) in names.iter().enumerate() {
-            if LOCAL_ONLY_COLUMNS.contains(&name.as_str()) {
+            if LOCAL_ONLY_COLUMNS.contains(&name.as_str()) || is_never_sent(table, name) {
                 continue;
             }
             m.insert(name.clone(), cell_to_wire(table, name, r.get_ref(i).db()?));

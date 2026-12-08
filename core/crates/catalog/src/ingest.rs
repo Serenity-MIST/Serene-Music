@@ -252,6 +252,57 @@ impl CatalogService {
         Ok(out)
     }
 
+    /// Device setting: split "(feat. X)" out of titles into artist credits.
+    pub const SPLIT_FEAT_SETTING: &'static str = "split_feat_artists";
+
+    async fn split_feat_enabled(&self) -> bool {
+        match self.library.device_setting(Self::SPLIT_FEAT_SETTING).await {
+            Ok(Some(v)) => v.as_bool().unwrap_or(true),
+            _ => true,
+        }
+    }
+
+    /// "Song (feat. X)" becomes title "Song" with X added as a featured
+    /// artist. Running it again changes nothing (the title no longer has a
+    /// "feat." part and X is already credited). Off with the device setting
+    /// `split_feat_artists` = false.
+    pub(crate) async fn split_feat(&self, m: &mut Track, plugin_id: &str) {
+        let Some((clean, names)) = split_feat_title(&m.title) else {
+            return;
+        };
+        if !self.split_feat_enabled().await {
+            return;
+        }
+        let mut credits = m.artists.clone();
+        let mut known: HashSet<String> = credits.iter().map(|c| normalise(&c.name)).collect();
+        for name in names {
+            if !known.insert(normalise(&name)) {
+                continue;
+            }
+            let r = ProviderArtistRef {
+                id: None,
+                name: name.clone(),
+                mbid: None,
+            };
+            match self.ingest_artist_ref_inner(plugin_id, &r).await {
+                Ok(a) => {
+                    if credits.iter().all(|c| c.artist_id != a.id) {
+                        credits.push(ArtistCredit {
+                            artist_id: a.id,
+                            name: a.name,
+                            featured: true,
+                        });
+                    }
+                }
+                Err(e) => tracing::warn!("featured artist {name} not stored: {e}"),
+            }
+        }
+        m.title = clean;
+        m.artist_display =
+            display_names(&credits.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+        m.artists = credits;
+    }
+
     // --- albums -----------------------------------------------------------
 
     async fn find_album(&self, plugin_id: &str, a: &ProviderAlbum) -> Result<Option<Found<Album>>> {

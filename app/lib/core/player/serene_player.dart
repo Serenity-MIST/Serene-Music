@@ -8,17 +8,35 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:media_kit/media_kit.dart' as mk;
 
 import '../bridge/bridge.dart' as core;
 import '../bridge/bridge.dart' hide Playlist;
+import '../device/device_links.dart' show appLog, networkDropRequests, publishAppMessage;
+import 'network_wait.dart';
 import 'player_math.dart';
+import 'player_prefs.dart';
 import 'player_types.dart';
 
 class SerenePlayer {
-  SerenePlayer._(this._player);
+  SerenePlayer._(this._player) {
+    _recovery = PlaybackRecovery(
+      hasTrack: () => _book.currentId != null,
+      isLocal: () => isLocalUrl(_currentStream?.url),
+      position: () => _lastPosition,
+      wantsToPlay: () => _wantPlay,
+      isOnline: _probeOnline,
+      reportFailure: (why, position) => _reportFailure(why, position: position),
+      retry: _retryPlayback,
+      showMessage: publishAppMessage,
+      log: (line) => appLog('[player] $line'),
+    );
+    _recovery.waiting.addListener(_onWaitingChanged);
+  }
 
   /// Creates the player and subscribes to the core's playback events.
   /// `MediaKit.ensureInitialized()` must already have been called (bootstrap).
@@ -38,6 +56,32 @@ class SerenePlayer {
 
   PlayerSnapshot _snap = const PlayerSnapshot();
 
+  // --- waiting for the connection ------------------------------------------
+  late final PlaybackRecovery _recovery;
+
+  /// True while the song waits for the connection (same song, same position,
+  /// retrying). Playing can show a "waiting for connection" state from this.
+  ValueListenable<bool> get waitingForNetwork => _recovery.waiting;
+
+  /// The stream now loaded (what a retry or a local-file check looks at).
+  ResolvedStream? _currentStream;
+
+  /// What the person wants: playing (true) or paused. Errors don't change it.
+  bool _wantPlay = false;
+
+  /// A retry opened the song again and sound hasn't started yet.
+  bool _openedForRetry = false;
+
+  /// The song was just opened at [_watchFrom]: the position resets that open
+  /// causes (back to 0) are not real.
+  bool _awaitingFirstSound = false;
+
+  // --- debug hook: pretend the network is gone for N seconds ----------------
+  DateTime? _dropUntil;
+  Timer? _dropTimer;
+  bool get _dropping =>
+      !kReleaseMode && _dropUntil != null && DateTime.now().isBefore(_dropUntil!);
+
   /// Replaces the stream's url/headers before it is opened (test tones).
   StreamOverride? streamOverride;
 
@@ -48,6 +92,10 @@ class SerenePlayer {
   double _sleepFade = 1.0;
   int? _sleepWindowMs;
   double _fadeIn = 1.0;
+  /// Device-setting switches (fade, skip silence, pause rules); see player_prefs.dart.
+  PlayerPrefs prefs = const PlayerPrefs();
+  /// Ramp of the play/pause fade (separate from [fadeIn], which the alarm owns).
+  Timer? _softTimer;
   bool _ducked = false;
   Timer? _fadeInTimer;
 
@@ -67,6 +115,13 @@ class SerenePlayer {
 
   /// Fires when a stream that should be playing stays at 0:00.
   Timer? _stuckTimer;
+
+  /// Fires when a song that was playing sits buffering with no progress.
+  Timer? _stallTimer;
+
+  /// Buffering this long with no progress, mid-song, counts as a dead stream
+  /// (it waits and retries with a fresh link, never skips).
+  static const _stallAfter = Duration(seconds: 8);
 
   /// When the current load was opened (start-time measurements).
   DateTime? _openedAt;
@@ -98,7 +153,16 @@ class SerenePlayer {
     final s = _player.stream;
     _subs.add(
       s.position.listen((p) {
+        // Opening a song at 1:20 first reports 0:00: not a real position.
+        if (_awaitingFirstSound && p < _watchFrom) return;
         _lastPosition = p;
+        if (p > _watchFrom + const Duration(milliseconds: 500)) {
+          _awaitingFirstSound = false;
+          if (_openedForRetry && _snap.playing) {
+            _openedForRetry = false;
+            _recovery.recovered();
+          }
+        }
         if (_openedAt != null && p > _watchFrom + const Duration(milliseconds: 500)) {
           final ms = DateTime.now().difference(_openedAt!).inMilliseconds;
           _openedAt = null;
@@ -118,7 +182,10 @@ class SerenePlayer {
       }),
     );
     _subs.add(s.playing.listen(_onPlaying));
-    _subs.add(s.buffering.listen((b) => _emit(_snap.copyWith(buffering: b))));
+    _subs.add(s.buffering.listen((b) {
+        _emit(_snap.copyWith(buffering: b));
+        _watchStall(b);
+      }));
     _subs.add(
       s.completed.listen((c) {
         if (c) _onCompleted();
@@ -130,6 +197,21 @@ class SerenePlayer {
       }),
     );
     _subs.add(s.error.listen(_onPlayerError));
+    // The connection coming back means: retry at once, don't wait out the delay.
+    try {
+      _subs.add(
+        Connectivity().onConnectivityChanged.listen((r) {
+          if (r.any((c) => c != ConnectivityResult.none)) {
+            _recovery.connectivityRestored();
+          }
+        }, onError: (Object _) {}),
+      );
+    } catch (e) {
+      appLog('[player] connectivity watch not available: $e');
+    }
+    if (!kReleaseMode) {
+      _subs.add(networkDropRequests.listen((s) => unawaited(_startNetworkDrop(s))));
+    }
     _subs.add(
       core.playbackEvents().listen(
         (u) => _eventChain = _eventChain
@@ -154,12 +236,15 @@ class SerenePlayer {
     _emit(_snap.copyWith(playing: playing));
     _reportTimer?.cancel();
     if (playing) {
+      _wantPlay = true;
       _reportTimer = Timer.periodic(
         const Duration(seconds: 5),
         (_) => _report(PlayerStatus.playing),
       );
     }
-    if (_book.currentId != null) {
+    // While waiting for the connection the stopped player is not the person's
+    // pause, and its position is not the song's: tell the core nothing.
+    if (_book.currentId != null && !_recovery.isWaiting) {
       _report(playing ? PlayerStatus.playing : PlayerStatus.paused);
     }
   }
@@ -175,7 +260,7 @@ class SerenePlayer {
     // that expired while paused, a server that hung up). Ask the core for
     // another stream instead of skipping the song.
     if (_endedEarly()) {
-      _reportFailure('stream ended early');
+      _onStreamFailed('stream ended early');
       return;
     }
     _endedReported = true;
@@ -188,14 +273,96 @@ class SerenePlayer {
     return _lastPosition < d - _earlyEndMargin;
   }
 
-  /// The loaded stream can't be played: the core tries another source (or
-  /// the next song) and answers with `StreamRefreshed` / `NowPlaying`.
+  /// The loaded stream failed. First decide whose fault it is: the connection
+  /// (wait, never skip) or the song (tell the core, which tries another
+  /// source or moves on). See [PlaybackRecovery].
+  void _onStreamFailed(String why, {String? message, Duration? position}) {
+    if (_disposed || _book.currentId == null) return;
+    unawaited(_recovery.onFailure(message ?? why, why: why, position: position));
+  }
+
+  /// The loaded stream can't be played (the song's fault): the core tries
+  /// another source (or the next song) and answers with `StreamRefreshed` /
+  /// `NowPlaying`.
   void _reportFailure(String why, {Duration? position}) {
     if (_failureReported || _book.currentId == null) return;
     _failureReported = true;
     _stuckTimer?.cancel();
     _timing('stream failed ($why), asking the core for another');
+    appLog('[player] stream failed for good ($why), the core tries another source');
     _report(PlayerStatus.error, position: position ?? _lastPosition);
+  }
+
+  /// Is the network really usable? Connectivity must say online and the
+  /// stream's host must accept a connection (a Wi-Fi with no internet says
+  /// online). Used when an error message can't tell the cause.
+  Future<bool> _probeOnline() async {
+    if (_dropping) return false;
+    try {
+      final r = await Connectivity().checkConnectivity();
+      if (r.every((c) => c == ConnectivityResult.none)) return false;
+    } catch (_) {
+      /* no connectivity info: rely on the probe */
+    }
+    try {
+      final uri = Uri.parse(_currentStream?.url ?? '');
+      if (uri.host.isEmpty) return true;
+      final port = uri.hasPort ? uri.port : (uri.scheme == 'http' ? 80 : 443);
+      final socket = await Socket.connect(
+        uri.host,
+        port,
+        timeout: const Duration(seconds: 4),
+      );
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// One retry while waiting: tell the core where the song is, then have it
+  /// resolve the song again and send it back (`NowPlaying` at that position).
+  Future<void> _retryPlayback(Duration position, bool play) async {
+    await core.reportPlayerState(
+      status: play ? PlayerStatus.playing : PlayerStatus.paused,
+      positionMs: position.inMilliseconds,
+      durationMs: _lastDuration?.inMilliseconds,
+    );
+    _expectRetry = true;
+    await core.resumePlayback(autoplay: play);
+  }
+
+  void _onWaitingChanged() {
+    if (_recovery.isWaiting) {
+      // Stop the half-dead stream (and any preloaded song it jumped to).
+      _stuckTimer?.cancel();
+      _reportTimer?.cancel();
+      _openedForRetry = false;
+      unawaited(_player.pause());
+    } else {
+      _openedForRetry = false;
+    }
+  }
+
+  /// Buffering started or ended: if it lasts [_stallAfter] with the position
+  /// stuck, treat it like a dropped connection.
+  void _watchStall(bool buffering) {
+    _stallTimer?.cancel();
+    if (!buffering || _disposed || _recovery.isWaiting || !_wantPlay) return;
+    // Opening a song is watched by [_watchForStuck] (20 s), not here.
+    if (_openedAt != null || _awaitingFirstSound || _book.currentId == null) return;
+    if (isLocalUrl(_currentStream?.url)) return;
+    final id = _book.currentId;
+    final from = _lastPosition;
+    _stallTimer = Timer(_stallAfter, () {
+      if (_disposed || _book.currentId != id || _recovery.isWaiting) return;
+      if (!_snap.buffering || !_wantPlay) return;
+      if (_lastPosition > from + const Duration(milliseconds: 300)) return;
+      _onStreamFailed(
+        'stalled ${_stallAfter.inSeconds} s while buffering',
+        message: 'stream stalled: timed out',
+      );
+    });
   }
 
   /// Start watching for a stream that stays silent.
@@ -207,7 +374,7 @@ class SerenePlayer {
     _stuckTimer = Timer(_stuckAfter, () {
       if (_disposed || _book.currentId != id) return;
       if (_lastPosition < from + const Duration(milliseconds: 500)) {
-        _reportFailure('no sound after ${_stuckAfter.inSeconds} s');
+        _onStreamFailed('no sound after ${_stuckAfter.inSeconds} s');
       }
     });
   }
@@ -223,9 +390,14 @@ class SerenePlayer {
       // to the preloaded song. That is not the end of the song: get a new
       // stream for it and reload it where it stopped.
       _recovering = (id: oldId, position: oldPosition);
-      _failureReported = true;
       _timing('stream broke at $oldPosition, reloading the song');
-      _reportFor(PlayerStatus.error, position: oldPosition, duration: _lastDuration);
+      // A dropped connection ends a stream early too: that waits (same song,
+      // same position); a broken song goes to the core.
+      _onStreamFailed(
+        'stream broke part-way',
+        message: 'stream ended early',
+        position: oldPosition,
+      );
       return;
     }
     // The next song started by itself: the old one ended.
@@ -253,7 +425,7 @@ class SerenePlayer {
   void _onPlayerError(String message) {
     if (message.isEmpty) return;
     _emit(_snap.copyWith(lastError: () => message));
-    _reportFailure('player error: $message');
+    _onStreamFailed('player error: $message', message: message);
   }
 
   // ===========================================================================
@@ -296,15 +468,42 @@ class SerenePlayer {
       case PlaybackUpdateKind.sleepTimer:
         _onSleepTimer(u);
       case PlaybackUpdateKind.pause:
+        _wantPlay = false;
         await _player.pause();
       case PlaybackUpdateKind.queueEnded:
+        _recovery.cancel('the queue ended');
         await _stopInternal();
       case PlaybackUpdateKind.queueChanged:
         _emit(_snap.copyWith(queue: () => u.queue));
       case PlaybackUpdateKind.error:
-        _emit(_snap.copyWith(lastError: () => u.message));
+        final m = u.message;
+        // "Waiting for connection" is a state, not an error to show.
+        if (m != waitingForNetworkMessage) {
+          _emit(_snap.copyWith(lastError: () => m));
+        }
+        if (m != null) {
+          // The core may have found the connection down while looking for
+          // another stream: it keeps the song and we wait. A skipped song
+          // gets its one message ("Couldn't play <title>, skipped").
+          _recovery.onCoreMessage(
+            m,
+            position:
+                _recovering?.position ??
+                (_endedReported ? Duration.zero : _lastPosition),
+          );
+        }
+      case PlaybackUpdateKind.trackUpdated:
+        // Better details for the song now playing (a cover found later):
+        // refresh what is shown, no playback change.
+        final t = u.track;
+        if (t != null && t.id == _snap.track?.id) {
+          _emit(_snap.copyWith(track: () => t));
+        }
     }
   }
+
+  /// An address nothing answers on (debug network-drop hook only).
+  static const _unreachableUrl = 'http://10.255.255.1/serene-network-drop.mp3';
 
   Future<mk.Media> _mediaFor(ResolvedStream s, {Duration? start}) async {
     var url = s.url;
@@ -313,6 +512,13 @@ class SerenePlayer {
     if (o != null) {
       url = o.url;
       headers = o.headers;
+    }
+    // Debug hook: while the "network drop" lasts, streams (never local
+    // files) are fetched from an unreachable address, so the real error
+    // path runs.
+    if (_dropping && !isLocalUrl(url)) {
+      url = _unreachableUrl;
+      headers = const {};
     }
     return mk.Media(
       url,
@@ -347,8 +553,23 @@ class SerenePlayer {
       return;
     }
 
+    // While waiting for the connection, the song our own retry brought back
+    // carries on; any other song means the person chose something else.
+    var isRetry = false;
+    if (_recovery.isWaiting) {
+      isRetry =
+          _expectRetry &&
+          (pos == null ||
+              (pos - _recovery.savedPosition).abs() <= const Duration(seconds: 3));
+      if (!isRetry) _recovery.cancel('another song was started');
+    }
+    _expectRetry = false;
+
     final media = await _mediaFor(stream, start: pos);
     _book.reset(track.id);
+    _currentStream = stream;
+    _wantPlay = u.autoplay;
+    _expectFrom(pos ?? Duration.zero);
     _preloaded = null;
     _endedReported = false;
     _failureReported = false;
@@ -366,13 +587,26 @@ class SerenePlayer {
       ),
     );
     _applyVolume();
+    if (isRetry && u.autoplay) _openedForRetry = true;
     await _player.open(mk.Playlist([media]), play: u.autoplay);
     if (u.autoplay) {
       _watchForStuck(from: pos ?? Duration.zero);
     } else {
       _stuckTimer?.cancel();
+      // A paused song is back once it is loaded again.
+      if (isRetry) _recovery.recovered();
       _report(PlayerStatus.paused);
     }
+  }
+
+  /// A retry asked the core to send the song again; its `NowPlaying` is ours.
+  bool _expectRetry = false;
+
+  /// The song is being opened at [from]: the reset to 0:00 that opening causes
+  /// is not a real position.
+  void _expectFrom(Duration from) {
+    _watchFrom = from;
+    _awaitingFirstSound = from > Duration.zero;
   }
 
   Future<void> _onPreload(PlaybackUpdate u) async {
@@ -422,6 +656,8 @@ class SerenePlayer {
     final keep = isRecovery ? null : _preloaded;
     final media = await _mediaFor(stream, start: pos);
     _book.reset(stream.trackId);
+    _currentStream = stream;
+    _expectFrom(pos);
     _preloaded = null;
     _recovering = null;
     _failureReported = false;
@@ -485,20 +721,70 @@ class SerenePlayer {
       await core.resumePlayback(autoplay: true);
       return;
     }
+    _wantPlay = true;
+    if (_recovery.isWaiting) {
+      // Waiting for the connection: "play" means try again now.
+      _recovery.connectivityRestored();
+      return;
+    }
+    final soft = prefs.fadeMs;
+    if (soft > 0) {
+      _fadeIn = 0.0;
+      _applyVolume();
+    }
     await _player.play();
+    if (soft > 0) unawaited(_softRamp(from: 0.0, to: 1.0, ms: soft));
     // A link loaded paused may have expired meanwhile: watch for silence.
     _watchForStuck(from: _lastPosition);
   }
 
-  Future<void> pause() {
+  Future<void> pause() async {
+    _wantPlay = false;
     _stuckTimer?.cancel();
     _openedAt = null;
-    return _player.pause();
+    final soft = prefs.fadeMs;
+    if (soft > 0 && _snap.playing) {
+      // Fade out first, then pause, then reset for the next play.
+      await _softRamp(from: _fadeIn, to: 0.0, ms: soft);
+      await _player.pause();
+      _fadeIn = 1.0;
+      _applyVolume();
+      return;
+    }
+    await _player.pause();
+  }
+
+  /// Linear ramp of the play/pause fade factor.
+  Future<void> _softRamp({required double from, required double to, required int ms}) {
+    _softTimer?.cancel();
+    final done = Completer<void>();
+    final started = DateTime.now();
+    _softTimer = Timer.periodic(const Duration(milliseconds: 20), (t) {
+      final f = (DateTime.now().difference(started).inMilliseconds / ms).clamp(0.0, 1.0).toDouble();
+      _fadeIn = from + (to - from) * f;
+      _applyVolume();
+      if (f >= 1.0) {
+        t.cancel();
+        if (!done.isCompleted) done.complete();
+      }
+    });
+    return done.future;
+  }
+
+  /// Reads the device-setting switches again (call after Settings changes one).
+  Future<void> reloadPrefs() async {
+    final before = prefs.skipSilence;
+    prefs = await PlayerPrefs.load();
+    if (prefs.skipSilence != before && _audio != null) {
+      await applyAudioSettings(_audio!);
+    }
+    _applyVolume();
   }
 
   Future<void> playPause() => _snap.playing ? pause() : play();
 
   Future<void> seek(Duration position) async {
+    _awaitingFirstSound = false;
     await _player.seek(position);
     _lastPosition = position;
     _emit(_snap.copyWith(position: position));
@@ -521,6 +807,8 @@ class SerenePlayer {
   }
 
   Future<void> stop() async {
+    _wantPlay = false;
+    _recovery.cancel('stopped');
     _report(PlayerStatus.paused);
     await _stopInternal();
   }
@@ -536,7 +824,11 @@ class SerenePlayer {
     if (platform is mk.NativePlayer) {
       await platform.setProperty(
         'af',
-        buildAudioFilter(mono: s.mono, balance: s.balance),
+        buildAudioFilter(
+          mono: s.mono,
+          balance: s.balance,
+          skipSilence: prefs.skipSilence,
+        ),
       );
     }
     _applyVolume();
@@ -546,6 +838,10 @@ class SerenePlayer {
   Future<void> setUserVolume(double v) async {
     _userVolume = v.clamp(0.0, 1.0).toDouble();
     _applyVolume();
+    // "Pause when the volume is 0" (the app's own volume).
+    if (prefs.pauseOnVolumeZero && _userVolume == 0.0 && _snap.playing) {
+      unawaited(pause());
+    }
   }
 
   /// Another app asked us to lower the volume for a moment (duck).
@@ -594,9 +890,61 @@ class SerenePlayer {
     if (!_disposed) _player.setVolume(v * 100); // media_kit uses 0..100
   }
 
+  // ===========================================================================
+  // Debug hook: pretend the network is gone
+  // ===========================================================================
+
+  /// `adb shell am broadcast -a music.serene.debug.NETWORK_DROP --ei seconds 20
+  /// -p music.serene.app.debug` (debug builds only). For [seconds] the song
+  /// is fetched from an unreachable address, so a real stream error happens;
+  /// then the connection "comes back" and recovery runs.
+  Future<void> _startNetworkDrop(int seconds) async {
+    if (kReleaseMode || _disposed) return;
+    _dropTimer?.cancel();
+    _dropUntil = DateTime.now().add(Duration(seconds: seconds));
+    appLog('[player] network drop hook started: $seconds s (streams go to an unreachable address)');
+    _dropTimer = Timer(Duration(seconds: seconds), _endNetworkDrop);
+    final platform = _player.platform;
+    if (platform is mk.NativePlayer) {
+      // Fail in 5 s, not mpv's default 60 s.
+      await platform.setProperty('network-timeout', '5');
+    }
+    final stream = _currentStream;
+    final id = _book.currentId;
+    if (stream == null || id == null || isLocalUrl(stream.url)) return;
+    final pos = _lastPosition;
+    final play = _snap.playing || _wantPlay;
+    _expectFrom(pos);
+    _book.reset(id);
+    _preloaded = null;
+    _failureReported = false;
+    _endedReported = false;
+    _lastPosition = pos;
+    await _player.open(
+      mk.Playlist([await _mediaFor(stream, start: pos)]),
+      play: play,
+    );
+    if (play) _watchForStuck(from: pos);
+  }
+
+  void _endNetworkDrop() {
+    if (_disposed) return;
+    _dropUntil = null;
+    appLog('[player] network drop hook ended: the connection is back');
+    final platform = _player.platform;
+    if (platform is mk.NativePlayer) {
+      unawaited(platform.setProperty('network-timeout', '60'));
+    }
+    _recovery.connectivityRestored();
+  }
+
   Future<void> dispose() async {
     _disposed = true;
+    _dropTimer?.cancel();
+    _stallTimer?.cancel();
+    _recovery.dispose();
     _reportTimer?.cancel();
+    _softTimer?.cancel();
     _fadeInTimer?.cancel();
     _stuckTimer?.cancel();
     for (final s in _subs) {

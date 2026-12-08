@@ -10,13 +10,32 @@ import '../../../design/design.dart';
 /// Network image for http(s) urls, file image for local paths, else null
 /// (the design widgets then show their gradient placeholder).
 ImageProvider? imageFor(String? url) {
-  if (url == null || url.isEmpty) return null;
-  if (url.startsWith('http') ||
-      url.startsWith('file://') ||
-      url.startsWith('/')) {
-    return sereneCoverImage(url);
+  final u = normaliseImageUrl(url);
+  return u == null ? null : sereneCoverImage(u);
+}
+
+/// The link to actually load for [url], or null when it is not a picture link (empty,
+/// a painted `cover://` name, anything else). Real links come out loadable on Android:
+/// - trimmed (a stray space or newline made a good link look like nothing);
+/// - `//host/x` gets `https:`; plain `http://` becomes `https://` (Android blocks cleartext
+///   traffic and the app does not allow it, so an http cover never loaded);
+/// - spaces and other unsafe characters are percent-encoded;
+/// - `file://` links and absolute paths are left alone.
+String? normaliseImageUrl(String? url) {
+  var u = url?.trim();
+  if (u == null || u.isEmpty) return null;
+  if (u.startsWith('//')) u = 'https:$u';
+  if (u.startsWith('file://') || u.startsWith('/')) return u;
+  if (u.length >= 7 && u.substring(0, 7).toLowerCase() == 'http://') u = 'https://${u.substring(7)}';
+  if (!(u.length >= 8 && u.substring(0, 8).toLowerCase() == 'https://')) return null; // includes cover:// (painted covers)
+  if (RegExp(r'[\s<>"^`|\\]').hasMatch(u)) {
+    try {
+      u = Uri.encodeFull(u);
+    } catch (_) {
+      return null;
+    }
   }
-  return null; // includes cover:// (painted covers)
+  return u;
 }
 
 /// Prefix for a made-up mockup cover in an artwork url: `cover://lowTide` (same as the Playing screens).
@@ -99,3 +118,12 @@ bool isCoreContext(ContextType t) =>
     t == ContextType.artist ||
     t == ContextType.liked ||
     t == ContextType.mix;
+
+/// Like [imageFor], but decoded at about [logical] dp (times the screen's pixel
+/// ratio) instead of full size. Use for covers drawn small (rows, circles).
+ImageProvider? imageForSize(BuildContext context, String? url, double logical) {
+  final img = imageFor(url);
+  if (img == null) return null;
+  final px = (dp(logical) * MediaQuery.devicePixelRatioOf(context)).round();
+  return ResizeImage.resizeIfNeeded(px, null, img);
+}

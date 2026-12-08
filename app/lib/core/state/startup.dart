@@ -1,5 +1,5 @@
-/// Work done once after the player is up: audio settings, conditions
-/// reporting and restoring (or alarm-starting) playback. Every step is
+/// Work done once after the player is up: audio settings, the alarm check
+/// and restoring (or alarm-starting) playback. Every step is
 /// guarded so one failure doesn't stop the app.
 library;
 
@@ -22,23 +22,33 @@ Future<T?> _guard<T>(String what, Future<T> Function() f) async {
   }
 }
 
-/// [container] is a ProviderContainer (or use `ProviderScope.containerOf`).
-Future<void> runStartup(ProviderContainer container) async {
+/// Starts the conditions reporter (its first report kicks the download
+/// queue). Deferred until after the first frame by main.dart.
+Future<void> startConditions(ProviderContainer container) => _guard(
+  'conditions',
+  () => container.read(conditionsReporterProvider).start(),
+);
+
+/// Repo lists live in memory only: fetch them again so added sources show
+/// updates and "available" plugins. Network. Deferred by main.dart.
+Future<void> refreshReposAgain() => _guard('refresh repos', api.refreshRepos);
+
+/// [container] is a ProviderContainer (or use ProviderScope.containerOf).
+///
+/// The alarm check stays early so an alarm launch plays promptly. Restoring
+/// the saved song waits for [firstFrame] (when given) so Home isn't held up.
+/// Conditions and repo refresh are not here: see [startConditions] and
+/// [refreshReposAgain].
+Future<void> runStartup(
+  ProviderContainer container, {
+  Future<void>? firstFrame,
+}) async {
   final player = container.read(serenePlayerProvider);
 
   await _guard('audio settings', () async {
     final s = await container.read(audioSettingsProvider.future);
     await player.applyAudioSettings(s);
   });
-
-  await _guard(
-    'conditions',
-    () => container.read(conditionsReporterProvider).start(),
-  );
-
-  // Repo lists live in memory only: fetch them again so added sources show
-  // updates and "available" plugins. Network, so not awaited.
-  _guard('refresh repos', api.refreshRepos).ignore();
 
   final alarm = container.read(sereneAlarmProvider);
   // The alarm can also fire while the app is already open.
@@ -53,6 +63,7 @@ Future<void> runStartup(ProviderContainer container) async {
   if (fromAlarm) {
     await _alarmPlayback(player);
   } else {
+    if (firstFrame != null) await firstFrame;
     await _guard('resume', () => api.resumePlayback(autoplay: false));
   }
 }

@@ -6,132 +6,10 @@ import '../glyph.dart';
 import '../icons.dart';
 import '../tokens.dart';
 import 'buttons.dart';
+import 'controls.dart';
+import 'pressable.dart';
+import '../text_format.dart';
 import 'marks.dart';
-
-/// Plain Inter style at a mockup px size with no line height ("normal"), for the
-/// spots where the mockup sets `font: 400 38px "Inter"` without a line height.
-TextStyle _plain(double px, Color color, {FontWeight weight = FontWeight.w400}) =>
-    TextStyle(fontFamily: SereneType.family, fontSize: dp(px), fontWeight: weight, color: color);
-
-/// Switch: 104 x 60 px pill, 48 px knob; amber with a dark knob when on.
-class SereneSwitch extends StatelessWidget {
-  const SereneSwitch({super.key, required this.value, required this.onChanged});
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  @override
-  Widget build(BuildContext context) => Semantics(
-        toggled: value,
-        child: GestureDetector(
-          onTap: onChanged == null ? null : () => onChanged!(!value),
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: SereneMotion.quick,
-            curve: SereneMotion.expoOut,
-            width: SereneSpace.switchW,
-            height: SereneSpace.switchH,
-            padding: EdgeInsets.all(dp(6)),
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-            // rgba(244,241,234,.18) off, amber on.
-            decoration: BoxDecoration(color: value ? SereneColors.amber : SereneColors.ringTrack, borderRadius: BorderRadius.circular(SereneSpace.switchH / 2)),
-            child: Container(
-              width: SereneSpace.switchKnob,
-              height: SereneSpace.switchKnob,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: value ? SereneColors.ground : SereneColors.ink),
-            ),
-          ),
-        ),
-      );
-}
-
-/// Slider: 14 px pill track, 48 px ink knob centred on the value (the knob may hang
-/// over either end, as in the mockup).
-///
-/// Three looks, all from board 02:
-/// * default: amber fill up to the knob (volume, alarm volume).
-/// * [used] set: a limit slider. A pale cap runs to the knob and amber shows what is
-///   used (Downloads storage limit and monthly data cap).
-/// * [centerMark]: no fill, a small tick at the middle (left / right balance).
-///
-/// The widget is 48 px high so the knob is easy to grab; the track sits in its middle.
-class SereneSlider extends StatelessWidget {
-  const SereneSlider({super.key, required this.value, required this.onChanged, this.min = 0, this.max = 1, this.divisions, this.onChangeEnd, this.used, this.centerMark = false});
-  final double value;
-  final ValueChanged<double>? onChanged;
-  final ValueChanged<double>? onChangeEnd;
-  final double min;
-  final double max;
-  final int? divisions;
-
-  /// Limit sliders: share (0 to 1 of the whole track) drawn in amber.
-  final double? used;
-
-  /// Balance slider: draws the centre tick and no amber fill.
-  final bool centerMark;
-
-  /// Height of the whole slider box (the knob).
-  static double get boxHeight => SereneSpace.sliderKnob;
-
-  /// Track height inside it.
-  static double get trackHeight => SereneSpace.sliderTrack;
-
-  double _fraction(double v) => max == min ? 0 : ((v - min) / (max - min)).clamp(0.0, 1.0);
-
-  double _valueAt(double dx, double width) {
-    var f = (dx / width).clamp(0.0, 1.0);
-    if (divisions != null && divisions! > 0) f = (f * divisions!).round() / divisions!;
-    return min + f * (max - min);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final f = _fraction(value);
-    return Semantics(
-      slider: true,
-      value: value.toStringAsFixed(2),
-      child: LayoutBuilder(builder: (context, c) {
-        final w = c.maxWidth;
-        final trackTop = (boxHeight - trackHeight) / 2;
-        final radius = BorderRadius.circular(trackHeight / 2);
-        Widget bar(double width, Color color) => Positioned(left: 0, top: trackTop, width: width, height: trackHeight, child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: radius)));
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: onChanged == null ? null : (d) => onChanged!(_valueAt(d.localPosition.dx, w)),
-          onTapUp: onChangeEnd == null ? null : (d) => onChangeEnd!(_valueAt(d.localPosition.dx, w)),
-          onHorizontalDragUpdate: onChanged == null ? null : (d) => onChanged!(_valueAt(d.localPosition.dx, w)),
-          onHorizontalDragEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(value),
-          child: SizedBox(
-            height: boxHeight,
-            width: double.infinity,
-            child: Stack(clipBehavior: Clip.none, children: [
-              bar(w, SereneColors.track),
-              if (used != null) ...[
-                // rgba(244,241,234,.34): the cap that shows the limit.
-                bar(w * f, SereneColors.sliderCap),
-                bar(w * used!.clamp(0.0, 1.0), SereneColors.amber),
-              ] else if (!centerMark)
-                bar(w * f, SereneColors.amber),
-              if (centerMark)
-                Positioned(
-                  left: w / 2 - dp(3),
-                  top: trackTop + trackHeight / 2 - dp(33),
-                  width: dp(6),
-                  height: dp(66),
-                  child: DecoratedBox(decoration: BoxDecoration(color: SereneColors.outlineStrong, borderRadius: BorderRadius.circular(dp(3)))),
-                ),
-              Positioned(
-                left: w * f - SereneSpace.sliderKnob / 2,
-                top: 0,
-                width: SereneSpace.sliderKnob,
-                height: SereneSpace.sliderKnob,
-                child: const DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink)),
-              ),
-            ]),
-          ),
-        );
-      }),
-    );
-  }
-}
 
 /// Small grey label above a group ("Wake up to", "On the lock screen", "Wi-Fi").
 /// [bold] is the section heading look ("Quality", "Volume": ink, bold). [compact] is the
@@ -146,8 +24,8 @@ class GroupLabel extends StatelessWidget {
   final double? bottom;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(dp(44), top ?? dp(compact ? 26 : 36), 0, bottom ?? dp(compact ? 10 : 14)),
-        child: _Line(text, bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta, 29 * 1.3),
+        padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), top ?? SereneFit.realDp(context, compact ? 16 : 24), 0, bottom ?? SereneFit.realDp(context, 8)),
+        child: Semantics(header: true, child: Text(text, style: bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta)),
       );
 }
 
@@ -160,7 +38,7 @@ class SettingsGroup extends StatelessWidget {
   final bool flush;
   @override
   Widget build(BuildContext context) => Container(
-        padding: EdgeInsets.symmetric(vertical: flush ? 0 : dp(10)),
+        padding: EdgeInsets.symmetric(vertical: flush ? 0 : SereneFit.realDp(context, 6)),
         decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
         child: Column(children: [
           // The hairline is drawn over the top 2 px of the row (an inset shadow in the
@@ -170,39 +48,35 @@ class SettingsGroup extends StatelessWidget {
                 ? children[i]
                 : Stack(children: [
                     children[i],
-                    Positioned(left: 0, right: 0, top: 0, height: dp(2), child: const IgnorePointer(child: ColoredBox(color: SereneColors.line))),
+                    Positioned(left: 0, right: 0, top: 0, height: dp(2), child: const ExcludeSemantics(child: IgnorePointer(child: ColoredBox(color: SereneColors.line)))),
                   ]),
         ]),
       );
 }
 
-/// Text whose line box is the exact CSS height ([px], mockup pixels). Flutter rounds a
-/// line with a height multiplier up to a whole dp (45.9 px instead of 45 for the 36 px row
-/// text), which would add a pixel to every row.
+/// A line of text. Round 2: no fixed line box, so rows grow with a big text scale.
 class _Line extends StatelessWidget {
-  const _Line(this.text, this.style, this.px);
+  const _Line(this.text, this.style);
   final String text;
   final TextStyle style;
-  final double? px;
   @override
-  Widget build(BuildContext context) => px == null ? Text(text, style: style) : SizedBox(height: dp(px!), child: Text(text, style: style));
+  Widget build(BuildContext context) => Text(text, style: style);
 }
 
 class _RowText extends StatelessWidget {
-  const _RowText(this.title, this.subtitle, this.subtitleWidget, {this.titleStyle, this.subtitleGap = 2, this.pill = false});
+  const _RowText(this.title, this.subtitle, this.subtitleWidget, {this.subtitleGap = 2, this.pill = false});
   final String title;
   final String? subtitle;
   final Widget? subtitleWidget;
-  final TextStyle? titleStyle;
   final double subtitleGap;
 
   /// Settings home pill: Chrome "normal" line height (1.21) for both lines.
   final bool pill;
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _Line(title, titleStyle ?? SereneType.row, pill ? 38 * 1.2099 : (titleStyle == null ? 45 : null)),
-        if (subtitleWidget != null) Padding(padding: EdgeInsets.only(top: dp(subtitleGap)), child: subtitleWidget)
-        else if (subtitle != null) Padding(padding: EdgeInsets.only(top: dp(subtitleGap)), child: pill ? _Line(subtitle!, _plain(29, SereneColors.ink2), 29 * 1.2099) : _Line(subtitle!, SereneType.meta, 29 * 1.3)),
+        _Line(title, SereneType.row),
+        if (subtitleWidget != null) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, subtitleGap)), child: subtitleWidget)
+        else if (subtitle != null) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, subtitleGap)), child: _Line(subtitle!, SereneType.meta)),
       ]);
 }
 
@@ -220,17 +94,25 @@ class ToggleRow extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final bool compact;
   @override
-  Widget build(BuildContext context) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
+  Widget build(BuildContext context) => SerenePressable(
+        shape: const RoundedRectangleBorder(borderRadius: SereneRadii.group),
+        scale: false,
+        button: false,
+        // One node for the whole row: "Fade in, on", a switch you can double-tap. The
+        // switch inside is hidden so it is not read a second time.
+        semanticLabel: subtitle == null ? title : '$title, $subtitle',
+        toggled: value,
+        announceWhenDisabled: true,
         onTap: onChanged == null ? null : () => onChanged!(!value),
         child: Container(
-          constraints: BoxConstraints(minHeight: math.max(dp(compact ? 96 : 110), SereneFit.minTapOf(context))),
-          padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(compact ? 14 : 22)),
+          constraints: BoxConstraints(minHeight: SereneFit.realDp(context, compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH)),
+          padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 20), vertical: SereneFit.realDp(context, 8)),
+          alignment: Alignment.centerLeft,
           child: Row(children: [
-            if (icon != null) ...[sereneGlyph(icon, size: dp(48), color: SereneColors.ink), SizedBox(width: dp(28))],
+            if (icon != null) ...[sereneGlyph(icon, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink), SizedBox(width: SereneFit.realDp(context, 14))],
             Expanded(child: _RowText(title, subtitle, null)),
-            SizedBox(width: dp(28)),
-            SereneSwitch(value: value, onChanged: onChanged),
+            SizedBox(width: SereneFit.realDp(context, 14)),
+            ExcludeSemantics(child: SereneSwitch(value: value, onChanged: onChanged)),
           ]),
         ),
       );
@@ -263,21 +145,23 @@ class NavRow extends StatelessWidget {
   final bool compact;
   @override
   Widget build(BuildContext context) {
-    final chev = SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3);
+    double r(double v) => SereneFit.realDp(context, v);
+    final chev = SereneIcon(SereneIcons.chevronRight, size: r(SereneSizes.chevron), color: SereneColors.ink3);
     if (grouped) {
-      final lead = leading ?? (icon != null ? sereneGlyph(icon, size: dp(48), color: SereneColors.ink) : null);
+      final lead = leading ?? (icon != null ? sereneGlyph(icon, size: r(SereneSizes.rowIcon), color: SereneColors.ink) : null);
       return PressableSurface(
         onTap: onTap,
+        button: true,
         borderRadius: SereneRadii.group,
         pressed: SereneColors.surface2,
-        padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(compact ? 14 : 22)),
+        padding: EdgeInsets.symmetric(horizontal: r(20), vertical: r(8)),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: math.max(dp(compact ? 96 - 28 : 110 - 44), SereneFit.minTapOf(context) - dp(compact ? 28 : 44))),
+          constraints: BoxConstraints(minHeight: r(compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH) - r(16)),
           child: Row(children: [
-            if (lead != null) ...[lead, SizedBox(width: dp(28))],
+            if (lead != null) ...[lead, SizedBox(width: r(14))],
             Expanded(child: _RowText(title, subtitle, subtitleWidget)),
-            if (trailing != null) ...[SizedBox(width: dp(28)), trailing!],
-            if (chevron) ...[SizedBox(width: dp(28)), chev],
+            if (trailing != null) ...[SizedBox(width: r(14)), trailing!],
+            if (chevron) ...[SizedBox(width: r(10)), chev],
           ]),
         ),
       );
@@ -286,36 +170,38 @@ class NavRow extends StatelessWidget {
       // Settings home category pill.
       return PressableSurface(
         onTap: onTap,
+        button: true,
         color: SereneColors.surface,
-        height: dp(150),
-        padding: EdgeInsets.fromLTRB(dp(24), 0, dp(40), 0),
+        minHeight: r(SereneSizes.navPillH),
+        padding: EdgeInsets.fromLTRB(r(12), r(8), r(20), r(8)),
         child: Row(children: [
           Container(
-            width: dp(104),
-            height: dp(104),
+            width: r(SereneSizes.navPillDisc),
+            height: r(SereneSizes.navPillDisc),
             alignment: Alignment.center,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
-            child: sereneGlyph(icon, size: dp(50), color: SereneColors.ink),
+            child: sereneGlyph(icon, size: r(SereneSizes.rowIcon), color: SereneColors.ink),
           ),
-          SizedBox(width: dp(30)),
-          Expanded(child: _RowText(title, subtitle, subtitleWidget, titleStyle: _plain(38, SereneColors.ink), subtitleGap: 6, pill: true)),
-          if (trailing != null) ...[SizedBox(width: dp(30)), trailing!],
-          if (chevron) ...[SizedBox(width: dp(30)), chev],
+          SizedBox(width: r(14)),
+          Expanded(child: _RowText(title, subtitle, subtitleWidget, subtitleGap: 2, pill: true)),
+          if (trailing != null) ...[SizedBox(width: r(14)), trailing!],
+          if (chevron) ...[SizedBox(width: r(10)), chev],
         ]),
       );
     }
     // List pill with a round cover or badge (`.row.pilled`).
     return PressableSurface(
       onTap: onTap,
+      button: true,
       color: SereneColors.surface,
-      padding: EdgeInsets.fromLTRB(leading != null ? dp(12) : dp(40), dp(12), dp(40), dp(12)),
+      padding: EdgeInsets.fromLTRB(leading != null ? r(8) : r(20), r(8), r(20), r(8)),
       child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: math.max(dp(96), SereneFit.minTapOf(context) - dp(24))),
+        constraints: BoxConstraints(minHeight: r(SereneSizes.rowH) - r(16)),
         child: Row(children: [
-          if (leading != null) ...[leading!, SizedBox(width: dp(28))],
+          if (leading != null) ...[leading!, SizedBox(width: r(14))],
           Expanded(child: _RowText(title, subtitle, subtitleWidget)),
-          if (trailing != null) ...[SizedBox(width: dp(28)), trailing!],
-          if (chevron) ...[SizedBox(width: dp(28)), chev],
+          if (trailing != null) ...[SizedBox(width: r(14)), trailing!],
+          if (chevron) ...[SizedBox(width: r(10)), chev],
         ]),
       ),
     );
@@ -333,7 +219,7 @@ class HealthLine extends StatelessWidget {
         TextSpan(style: SereneType.meta, children: [
           for (var i = 0; i < parts.length; i++) ...[
             if (i > 0) const TextSpan(text: ' · '),
-            WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: EdgeInsets.only(right: dp(5)), child: Container(width: dp(12), height: dp(12), decoration: BoxDecoration(shape: BoxShape.circle, color: HealthDot.colorOf(parts[i].$1))))),
+            WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: EdgeInsets.only(right: SereneFit.realDp(context, 3)), child: Container(width: SereneFit.realDp(context, 8), height: SereneFit.realDp(context, 8), decoration: BoxDecoration(shape: BoxShape.circle, color: HealthDot.colorOf(parts[i].$1))))),
             TextSpan(text: ' ${parts[i].$2}'),
           ],
         ]),
@@ -347,14 +233,14 @@ class SettingsNote extends StatelessWidget {
   final Object icon;
   final String text;
 
-  /// Defaults to 44 px each side.
+  /// Defaults to 20 dp each side.
   final EdgeInsetsGeometry? padding;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: padding ?? EdgeInsets.symmetric(horizontal: dp(44)),
+        padding: padding ?? EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 20)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: EdgeInsets.only(top: dp(2)), child: sereneGlyph(icon, size: dp(36), color: SereneColors.ink2)),
-          SizedBox(width: dp(20)),
+          Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, 1)), child: sereneGlyph(icon, size: SereneFit.realDp(context, 20), color: SereneColors.ink2)),
+          SizedBox(width: SereneFit.realDp(context, 10)),
           Expanded(child: Text(text, style: SereneType.meta)),
         ]),
       );
@@ -411,48 +297,39 @@ class SliderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The slider box is 48 px high with its 14 px track in the middle, 17 px each side;
-    // the mockup's margins are measured to the track, so take those 17 px off.
-    const edge = 17.0;
-    final slider = SereneSlider(value: value, min: min, max: max, divisions: divisions, onChanged: onChanged, onChangeEnd: onChangeEnd, used: used, centerMark: centerMark);
+    double r(double v) => SereneFit.realDp(context, v);
+    final edge = (r(44) - r(SereneSizes.sliderTrack)) / 2;
+    final slider = SereneSlider(value: value, min: min, max: max, divisions: divisions, onChanged: onChanged, onChangeEnd: onChangeEnd, used: used, centerMark: centerMark, semanticLabel: title, semanticValue: valueLabel);
     final hasFoot = !inlineLabels && (startLabel != null || endLabel != null || footStart != null || footEnd != null);
-    final EdgeInsets padding;
-    final double gap;
-    if (inlineLabels) {
-      // The label row is about 36 px high; the slider box is 48, so 6 px less each side.
-      padding = EdgeInsets.fromLTRB(dp(48), dp(22), dp(48), dp(24));
-      gap = 24;
-    } else if (compact) {
-      padding = EdgeInsets.fromLTRB(dp(48), dp(22), dp(48), dp(24));
-      gap = 32 - edge;
-    } else {
-      padding = EdgeInsets.fromLTRB(dp(48), dp(30), dp(48), dp(32));
-      gap = 40 - edge;
-    }
-    final footGap = (compact ? 26 : 34) - edge;
-    final labelStyle = _plain(30, SereneColors.ink2, weight: FontWeight.w700);
+    final padding = EdgeInsets.fromLTRB(r(20), r(compact ? 12 : 16), r(20), r(compact ? 12 : 16));
+    final gap = r(8) - edge < 0 ? 0.0 : r(8) - edge;
+    final footGap = r(4);
+    final labelStyle = SereneType.meta.copyWith(fontWeight: FontWeight.w700).tabular;
     return Container(
-      padding: hasFoot || inlineLabels ? padding : padding.copyWith(bottom: padding.bottom - dp(edge)),
+      padding: hasFoot || inlineLabels ? padding : padding.copyWith(bottom: math.max(0.0, padding.bottom - edge)),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Expanded(child: _Line(title, SereneType.row, 45)),
-          _Line(valueLabel, valueMuted ? SereneType.meta : SereneType.value, valueMuted ? 29 * 1.3 : 48),
-        ]),
-        SizedBox(height: dp(gap)),
+        // The slider below already speaks the title and the value.
+        ExcludeSemantics(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Expanded(child: _Line(title, SereneType.row)),
+            _Line(valueLabel, (valueMuted ? SereneType.meta : SereneType.value).tabular),
+          ]),
+        ),
+        SizedBox(height: gap),
         if (inlineLabels)
           Row(children: [
-            if (startLabel != null) ...[Text(startLabel!, style: labelStyle), SizedBox(width: dp(30))],
+            if (startLabel != null) ...[Text(startLabel!, style: labelStyle), SizedBox(width: r(12))],
             Expanded(child: slider),
-            if (endLabel != null) ...[SizedBox(width: dp(30)), Text(endLabel!, style: labelStyle)],
+            if (endLabel != null) ...[SizedBox(width: r(12)), Text(endLabel!, style: labelStyle)],
           ])
         else
           slider,
         if (hasFoot) ...[
-          SizedBox(height: dp(footGap)),
+          SizedBox(height: footGap),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            footStart ?? Text(startLabel ?? '', style: SereneType.meta),
-            footEnd ?? Text(endLabel ?? '', style: SereneType.meta),
+            Flexible(child: footStart ?? Text(startLabel ?? '', style: SereneType.meta.tabular)),
+            Flexible(child: footEnd ?? Text(endLabel ?? '', style: SereneType.meta.tabular, textAlign: TextAlign.right)),
           ]),
         ],
       ]),
@@ -479,27 +356,29 @@ class ChoiceRow extends StatelessWidget {
   final bool compact;
   final Color background;
 
-  /// Height of each choice in px/2.7 dp; defaults to 84 px, or 76 px when [compact].
+  /// Height of each choice in layout units; defaults to 44 real dp (40 when [compact]).
   final double? segHeight;
 
   /// Overrides the space above the title when it is a [GroupLabel] (dp).
   final double? titleTop;
   @override
   Widget build(BuildContext context) {
-    final h = segHeight ?? dp(compact ? 76 : 84);
+    // Every choice is a tap target: never under 48 real dp.
+    final h = math.max(segHeight ?? SereneFit.realDp(context, compact ? SereneSizes.segH - 4 : SereneSizes.segH), SereneFit.minTapOf(context));
+    double r(double v) => SereneFit.realDp(context, v);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (icon != null)
         Padding(
-          padding: EdgeInsets.only(left: dp(44), bottom: dp(8)),
+          padding: EdgeInsets.only(left: r(20), bottom: r(8)),
           child: Row(children: [
-            sereneGlyph(icon, size: dp(32), color: SereneColors.ink2),
-            SizedBox(width: dp(14)),
-            _Line(title, SereneType.meta, 29 * 1.3),
+            sereneGlyph(icon, size: r(18), color: SereneColors.ink2),
+            SizedBox(width: r(8)),
+            _Line(title, SereneType.meta),
           ]),
         )
       else if (title.isNotEmpty)
         GroupLabel(title, compact: compact, top: titleTop),
-      if (subtitle != null) Padding(padding: EdgeInsets.only(left: dp(44), bottom: dp(8)), child: Text(subtitle!, style: SereneType.meta)),
+      if (subtitle != null) Padding(padding: EdgeInsets.only(left: r(20), bottom: r(8)), child: Text(subtitle!, style: SereneType.meta)),
       _Seg(options: options, selected: selected, onChanged: onChanged, height: h, background: background),
     ]);
   }
@@ -516,23 +395,26 @@ class _Seg extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
-        padding: EdgeInsets.all(dp(8)),
+        padding: EdgeInsets.all(SereneFit.realDp(context, 4)),
         decoration: BoxDecoration(color: background, borderRadius: SereneRadii.pill),
-        child: Row(children: [
+        // Labels are one line (they shrink to fit), so every choice has the same height (a min height each).
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           for (var i = 0; i < options.length; i++) ...[
-            if (i > 0) SizedBox(width: dp(4)),
+            if (i > 0) SizedBox(width: SereneFit.realDp(context, 4)),
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              child: SerenePressable(
+                scale: false,
+                semanticLabel: options[i],
+                selected: i == selected,
+                pressedColor: SereneColors.fill,
                 onTap: () => onChanged(i),
                 child: AnimatedContainer(
                   duration: SereneMotion.quick,
-                  height: height,
+                  constraints: BoxConstraints(minHeight: height),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: i == selected ? SereneColors.ink : SereneColors.transparent, borderRadius: SereneRadii.pill),
-                  child: Text(options[i],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 8)),
+                  child: SereneFitLabel(options[i],
                       style: i == selected ? SereneType.chipOn : SereneType.chip.copyWith(color: SereneColors.ink2)),
                 ),
               ),

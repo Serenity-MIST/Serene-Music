@@ -17,6 +17,72 @@ class FakeBackend extends YouBackend {
   FakeBackend();
 
   final calls = <String>[];
+
+  /// Top artists for Stats and Recap (empty by default).
+  List<api.TopArtist> artists = const [];
+  api.ListeningAge? age;
+  int genres = 0;
+  List<PlayEntry> plays = [];
+  bool deletable = true;
+  api.StatsPeriod? lastPeriod;
+
+  @override
+  Future<api.ListeningAge?> listeningAge(int year) async => age;
+  @override
+  Future<int> genresExplored(int year) async => genres;
+  @override
+  bool get canDeletePlay => deletable;
+  @override
+  Future<List<PlayEntry>> recentPlays({int limit = 30, int? beforeMs}) async {
+    calls.add('recentPlays:${beforeMs ?? 'first'}');
+    return plays.where((p) => beforeMs == null || p.playedAtMs < beforeMs).take(limit).toList();
+  }
+
+  /// Days the fake reports; null makes one for every day asked about (Mon 1 x 10 min ... Sun 7 x 10 min).
+  List<DayStat>? dayStats;
+  (int, int)? lastDayRange;
+  @override
+  Future<List<DayStat>> playsByDay(int fromMs, int toMs) async {
+    lastDayRange = (fromMs, toMs);
+    final given = dayStats;
+    if (given != null) return given;
+    final out = <DayStat>[];
+    for (var t = DateTime.fromMillisecondsSinceEpoch(fromMs); t.millisecondsSinceEpoch < toMs; t = DateTime(t.year, t.month, t.day + 1)) {
+      final d = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+      out.add(DayStat(day: d, plays: t.weekday, seconds: t.weekday * 600));
+    }
+    return out;
+  }
+  @override
+  Future<void> deletePlay(String id) async {
+    calls.add('deletePlay:$id');
+    plays = plays.where((p) => p.id != id).toList();
+  }
+
+  String? profileName;
+  String? profileAvatar;
+
+  /// When set, setAvatar throws this (the core refuses a picture that is not PNG, JPEG or WebP).
+  String? avatarError;
+  @override
+  Future<api.UserProfile> getProfile() async => api.UserProfile(displayName: profileName, avatarPath: profileAvatar, email: (await authSession())?.email);
+  @override
+  Future<void> setDisplayName({String? name}) async {
+    final t = name?.trim();
+    profileName = (t == null || t.isEmpty) ? null : t;
+    calls.add('name:${profileName ?? ''}');
+  }
+  @override
+  Future<void> setAvatar({String? imagePath}) async {
+    if (avatarError != null) throw avatarError!;
+    profileAvatar = imagePath;
+    calls.add('avatar:${imagePath ?? ''}');
+  }
+  @override
+  Future<void> clearAvatar() async {
+    profileAvatar = null;
+    calls.add('avatar:');
+  }
   List<api.HiddenItem> hidden = [
     const api.HiddenItem(entityType: api.EntityType.track, entityId: 't1', display: 'Paper Harbour', hiddenAt: 1),
     const api.HiddenItem(entityType: api.EntityType.artist, entityId: 'a1', display: 'Blocked Band', hiddenAt: 2),
@@ -48,7 +114,7 @@ class FakeBackend extends YouBackend {
   @override
   Future<List<api.Device>> devices() async => [];
   @override
-  Future<api.SyncStatus> syncStatus() async => const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0);
+  Future<api.SyncStatus> syncStatus() async => const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0);
   @override
   Future<api.AuthSession?> authSession() async => null;
   @override
@@ -87,6 +153,7 @@ class FakeBackend extends YouBackend {
   @override
   Future<api.StatsSummary> statsSummary(api.StatsPeriod p) async {
     lastStatsKind = p.kind;
+    lastPeriod = p;
     return api.StatsSummary(
       period: p,
       totals: api.ListeningTotals(
@@ -95,7 +162,7 @@ class FakeBackend extends YouBackend {
         perDevice: [api.DeviceTotal(deviceId: 'd1', deviceName: 'Phone', time: dur('9 h', 9000)), api.DeviceTotal(deviceId: 'd2', deviceName: 'PC', time: dur('5 h', 5000))],
       ),
       topTracks: const [],
-      topArtists: const [],
+      topArtists: artists,
       topAlbums: const [],
       topGenres: [api.TopGenre(rank: 1, name: 'Ambient folk', plays: 9, time: dur('1 h'))],
       streaks: const api.Streaks(currentDays: 12, longestDays: 30),
@@ -108,7 +175,7 @@ class FakeBackend extends YouBackend {
     year: year,
     totals: api.ListeningTotals(total: dur('18 d 6 h'), plays: 100, perDevice: const []),
     topTracks: const [],
-    topArtists: const [],
+    topArtists: artists,
     topAlbums: const [],
     topGenres: [api.TopGenre(rank: 1, name: 'Ambient folk', plays: 38, time: dur('1 h'))],
     newArtistsDiscovered: 7,
@@ -161,6 +228,15 @@ class FakeBackend extends YouBackend {
     return const api.ScanReport(folders: 1, filesSeen: 0, added: 0, updated: 0, removed: 0, errors: []);
   }
 
+  /// Ids the fake reports as still being installed after sign-in; [pendingReads] counts the asks.
+  List<String> pending = const [];
+  int pendingReads = 0;
+  @override
+  Future<List<String>> pendingSources() async {
+    pendingReads++;
+    return pending;
+  }
+
   @override
   Future<List<api.InstalledPlugin>> installedPlugins() async => plugins;
   @override
@@ -187,6 +263,11 @@ class FakeBackend extends YouBackend {
   Future<void> setDeviceSetting(String key, String v) async {
     settings[key] = v;
     calls.add('device:$key=$v');
+  }
+  @override
+  Future<api.ImportHistoryResult> importListeningHistory(String path) async {
+    calls.add('importHistory:$path');
+    return const api.ImportHistoryResult(added: 42, skipped: 3, unmatched: 1);
   }
   @override
   String coreVersion() => '0.9.9-core';
@@ -238,6 +319,7 @@ Widget host(Widget child, FakeBackend backend, {FakeAudio? audio}) => ProviderSc
 /// build set [builtInSyncProvider] to false).
 final testStateOverrides = <Override>[
   playsChangedProvider.overrideWithValue(0),
+  profileChangedProvider.overrideWithValue(0),
   builtInSyncProvider.overrideWithValue(true),
 ];
 
@@ -256,6 +338,30 @@ class AccountFakeBackend extends FakeBackend {
     await super.signIn(email, password);
     return session = api.AuthSession(userId: 'u', email: email, isAnonymous: false, expiresAt: 0);
   }
+
+  /// What createAccount ends with: signedIn by default.
+  CreateKind createKind = CreateKind.signedIn;
+  String createMessage = '';
+  bool canResend = true;
+
+  @override
+  Future<CreateOutcome> createAccount(String email, String password) async {
+    calls.add('create:$email');
+    switch (createKind) {
+      case CreateKind.signedIn:
+        session = api.AuthSession(userId: 'u', email: email, isAnonymous: false, expiresAt: 0);
+        return CreateOutcome(CreateKind.signedIn, session: session, email: email);
+      case CreateKind.confirmEmailSent:
+        return CreateOutcome(CreateKind.confirmEmailSent, email: email);
+      case CreateKind.failed:
+        return CreateOutcome(CreateKind.failed, email: email, message: createMessage);
+    }
+  }
+
+  @override
+  bool get canResendConfirmation => canResend;
+  @override
+  Future<void> resendConfirmation(String email) async => calls.add('resend:$email');
 
   @override
   Future<void> signOut() async {
@@ -281,3 +387,11 @@ class AccountFakeBackend extends FakeBackend {
     return session = api.AuthSession(userId: 'u', email: email, isAnonymous: false, expiresAt: 0);
   }
 }
+
+/// The provider overrides [host] uses, for tests that wrap the page themselves (render360).
+List<Override> hostOverrides(FakeBackend backend, {FakeAudio? audio}) => [
+  youBackendProvider.overrideWithValue(backend),
+  ...testStateOverrides,
+  audioSettingsProvider.overrideWith(() => audio ?? FakeAudio()),
+  privateSessionProvider.overrideWith(FakePrivate.new),
+];

@@ -2,15 +2,19 @@ package music.serene.serene_music
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import androidx.core.content.FileProvider
+import java.io.File
 import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -64,6 +68,49 @@ class MainActivity : AudioServiceActivity() {
         deviceChannel = MethodChannel(messenger, "music.serene/device").also {
             it.setMethodCallHandler(::onDeviceCall)
         }
+        registerNetworkDropHook()
+    }
+
+    // --- debug-only test hook: pretend the network drops for N seconds -----
+    // adb shell am broadcast -a music.serene.debug.NETWORK_DROP --ei seconds 20 -p music.serene.app.debug
+    // Only registered when the app is a debuggable build, so a release build
+    // has no receiver and nothing can trigger it.
+    private var networkDropReceiver: BroadcastReceiver? = null
+
+    private fun registerNetworkDropHook() {
+        if (networkDropReceiver != null) return
+        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val i = intent ?: return
+                if (i.action != NETWORK_DROP_ACTION) return
+                val seconds = i.getIntExtra("seconds", 20).coerceIn(1, 300)
+                deviceChannel?.invokeMethod("networkDrop", seconds)
+            }
+        }
+        val filter = IntentFilter(NETWORK_DROP_ACTION)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        networkDropReceiver = receiver
+    }
+
+    override fun onDestroy() {
+        networkDropReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        networkDropReceiver = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val NETWORK_DROP_ACTION = "music.serene.debug.NETWORK_DROP"
     }
 
     private fun onAlarmCall(call: MethodCall, result: MethodChannel.Result) {
@@ -185,12 +232,53 @@ class MainActivity : AudioServiceActivity() {
                 result.success(null)
             }
             "requestAudioPermission" -> requestAudioPermission(result)
+            "canInstallPackages" -> result.success(
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+            )
+            "openInstallPermissionSettings" -> {
+                val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    startActivity(i)
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                result.success(null)
+            }
+            "deviceAbi" -> result.success(Build.SUPPORTED_ABIS.firstOrNull())
+            "installApk" -> installApk(call.argument<String>("path"), result)
             "initialLink" -> {
                 val link = initialLink
                 initialLink = null
                 result.success(link)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    // Opens the system installer for an APK that Dart downloaded into cache/updates/
+    // (the only folder update_paths.xml shares). Returns false if the file is missing,
+    // outside that folder, or no installer could be started.
+    private fun installApk(path: String?, result: MethodChannel.Result) {
+        try {
+            if (path.isNullOrEmpty()) {
+                result.error("bad_args", "path is required", null)
+                return
+            }
+            val allowed = File(cacheDir, "updates").canonicalFile
+            val file = File(path).canonicalFile
+            if (!file.isFile || !file.canonicalPath.startsWith(allowed.canonicalPath + File.separator)) {
+                result.success(false)
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+            val i = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+            result.success(true)
+        } catch (e: Exception) {
+            result.error("install_failed", e.message, null)
         }
     }
 

@@ -6,10 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart';
 import '../../../design/design.dart';
-import 'actions.dart';
+import 'async_view.dart';
 import 'helpers.dart';
 import 'nav.dart' show openTrackArtist;
+import 'download_activity.dart';
 import 'providers.dart';
+import 'selection/selection.dart';
+import 'selection/selection_tray.dart';
+import 'shelf.dart';
 
 /// Frame for every Browse page: ground colour with the playing cover's tint
 /// fading from the very top of the screen (under the status bar), and the
@@ -27,7 +31,14 @@ class PageFrame extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final Color t = tint ?? ref.watch(currentTintProvider);
-    return Material(
+    final selecting = ref.watch(selectingProvider);
+    return PopScope(
+      // Back leaves select mode first (plan #22).
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) ref.read(selectionProvider.notifier).clear();
+      },
+      child: Material(
       color: SereneColors.ground,
       child: TweenAnimationBuilder<Color?>(
         tween: ColorTween(end: t),
@@ -39,13 +50,21 @@ class PageFrame extends ConsumerWidget {
           ),
           child: child,
         ),
-        child: SafeArea(bottom: false, child: SizedBox.expand(child: child)),
+        child: SafeArea(
+          bottom: false,
+          child: Stack(children: [
+            SizedBox.expand(child: child),
+            const Positioned(left: 0, right: 0, bottom: 0, child: SelectionTray()),
+          ]),
+        ),
       ),
-    );
+    ));
   }
 }
 
-/// Loading skeleton, error with retry, or the data.
+/// The data, with the 300 / 300 loading rule while it loads and a calm "Couldn't load ·
+/// Try again" pill if it fails. A thin wrapper on [SereneAsyncView]; new code can call
+/// that directly. ([errorTitle] is kept for old callers and no longer shown.)
 class AsyncView<T> extends StatelessWidget {
   const AsyncView({
     super.key,
@@ -59,15 +78,7 @@ class AsyncView<T> extends StatelessWidget {
   final VoidCallback? onRetry;
   final String errorTitle;
   @override
-  Widget build(BuildContext context) => value.ui(
-    data: builder,
-    loading: () => const LoadingSkeleton(),
-    error: (e, _) => ErrorState(
-      title: errorTitle,
-      message: 'Something went wrong talking to the core. Try again in a moment.',
-      onRetry: onRetry,
-    ),
-  );
+  Widget build(BuildContext context) => SereneAsyncView<T>(value: value, builder: builder, onRetry: onRetry);
 }
 
 /// A song row wired to likes, downloads, offline greying and the more sheet.
@@ -99,26 +110,42 @@ class BrowseTrackRow extends ConsumerWidget {
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final isDl = dl.contains(track.id);
+    final active = ref.watch(downloadActivityProvider.select((v) => v.value?[track.id]));
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
+    final animate = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
     // The mockups show no heart or more button on rows: long-press opens the more sheet.
     return GestureDetector(
-      onLongPress: () => showTrackMore(context, ref, track, downloaded: isDl, offline: offline),
+      onLongPress: () => songLongPress(context, ref, track, downloaded: isDl, offline: offline),
       child: TrackRow(
         title: track.title,
         artist: subtitle ?? track.artistDisplay,
-        coverImage: imageFor(track.artworkUrl),
+        coverImage: imageForSize(context, track.artworkUrl, 96),
         coverGradient: coverFor(track.artworkUrl, track.albumId ?? track.id),
         duration: trailingText ?? formatDuration(track.durationMs),
         downloaded: isDl,
+        downloadStatus: isDl ? SereneDownloadStatus.done : active?.status,
+        downloadProgress: isDl ? null : active?.progress,
         unavailableOffline: !playable,
         nowPlaying: playing,
+        isPlayingAnimation: animate,
         compact: compact,
         rank: rank,
         onTap: onPlay,
-        onArtistTap: track.artists.any((a) => a.artistId.isNotEmpty) ? () => openTrackArtist(context, track) : null,
+        onArtistTap: track.artists.isNotEmpty ? () => openTrackArtist(context, track) : null,
       ),
     );
+  }
+}
+
+/// The small amber equaliser that marks what you are playing from. Animates
+/// while playing; still when paused or when the phone asks for reduced motion.
+class PlayingMark extends ConsumerWidget {
+  const PlayingMark({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playing = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
+    return NowPlayingBars(animate: playing);
   }
 }
 
@@ -153,13 +180,13 @@ class CardStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: dp(height),
-    child: ListView.separated(
+    child: ShelfFade(child: ListView.separated(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       itemCount: children.length,
       separatorBuilder: (_, _) => SizedBox(width: dp(30)),
       itemBuilder: (_, i) => children[i],
-    ),
+    )),
   );
 }
 

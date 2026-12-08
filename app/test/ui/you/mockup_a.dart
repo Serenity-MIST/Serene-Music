@@ -45,6 +45,7 @@ api.Heatmap mockupHeatmap() {
 
 class MockupBackend extends FakeBackend {
   MockupBackend() {
+    profileName = 'Your name'; // the mockup profile shows this name
     plugins = [
       for (var i = 0; i < 5; i++)
         api.InstalledPlugin(id: 'p$i', name: 'Plugin $i', version: '1', kinds: const [api.PluginKind.source], provides: const [], settings: const [], enabled: true, installedAt: 1, updatedAt: 1),

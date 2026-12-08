@@ -37,9 +37,16 @@ class SleepTimerMock extends StatelessWidget {
       tint: SereneColors.tint,
       body: Stack(children: [
         Positioned.fill(child: Container(color: SereneColors.scrim)),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: SheetScaffold(
+        // The centred dialog card, built the way showSereneSheet builds it (dialog.dart).
+        Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+            child: Material(
+              key: const Key('sereneDialogCard'),
+              color: SereneColors.sheet,
+              borderRadius: const BorderRadius.all(Radius.circular(80 / 2.7)),
+              clipBehavior: Clip.antiAlias,
+              child: SheetScaffold(
             title: 'Sleep timer',
             bodyGap: dp(44),
             trailing: SecondaryButton(label: 'Turn off', onPressed: () {}, small: true, height: dp(90), sidePadding: dp(36), outlined: true),
@@ -84,6 +91,8 @@ class SleepTimerMock extends StatelessWidget {
                 choice(Row(mainAxisAlignment: MainAxisAlignment.center, children: [SereneIcon(SereneIcons.musicNote, size: dp(44), color: SereneColors.ink), SizedBox(width: dp(16)), const Text('End of song')]), false),
               ]),
             ]),
+          ),
+            ),
           ),
         ),
       ]),

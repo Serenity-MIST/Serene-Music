@@ -51,14 +51,15 @@ void main() {
     expect(parseRelease(jsonEncode({'tag_name': 'x'}), '0.1.0'), isA<UpdateError>());
   });
 
-  test('empty repo is not set up and never fetches', () async {
-    var called = false;
-    final r = await checkForUpdates(repo: '  ', currentVersion: '0.1.0', fetch: (_) async {
-      called = true;
-      return '';
+  test('empty repo uses the default Serene repo', () async {
+    Uri? seen;
+    final r = await checkForUpdates(repo: '  ', currentVersion: '0.1.0', fetch: (u) async {
+      seen = u;
+      return sample;
     });
-    expect(r, isA<UpdateNotSetUp>());
-    expect(called, isFalse);
+    expect(r, isA<UpdateAvailable>());
+    expect(defaultUpdateRepo, 'Serenity-MIST/Serene-Music');
+    expect(seen.toString(), 'https://api.github.com/repos/Serenity-MIST/Serene-Music/releases/latest');
   });
 
   test('uses the releases/latest url and maps failures', () async {

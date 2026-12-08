@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../bridge/bridge.dart';
 import 'device_info.dart';
@@ -43,6 +45,20 @@ bool _listening = false;
 /// Emits 'signedIn' after a sign-in link works, or the friendly error text.
 Stream<String> get signInLinkResults => _results.stream;
 
+final StreamController<int> _networkDrops = StreamController<int>.broadcast();
+
+/// Debug builds only: "pretend the network is gone for N seconds" requests
+/// from the adb hook. Never emits in a release build.
+Stream<int> get networkDropRequests => _networkDrops.stream;
+
+/// Shows one plain message through the always-mounted [SignInLinkMessenger]
+/// (it calls `showSereneMessage`), for code with no BuildContext, such as
+/// the player.
+void publishAppMessage(String text) {
+  _pending = text;
+  _results.add(text);
+}
+
 /// Handles serene://auth links: the one that launched the app, and any that
 /// arrive while it runs. Safe to call more than once.
 void startSignInLinkListener() {
@@ -50,7 +66,13 @@ void startSignInLinkListener() {
   _listening = true;
   SereneDevice.channel.setMethodCallHandler((call) async {
     if (call.method == 'onLink' && call.arguments is String) {
+      appLog('sign-in link received (while running)');
       await _handleLink(call.arguments as String);
+    } else if (call.method == 'networkDrop' && !kReleaseMode) {
+      // Debug-only test hook (adb broadcast, see MainActivity.kt).
+      final seconds = call.arguments is int ? call.arguments as int : 20;
+      appLog('[player] network drop hook: asked for $seconds s');
+      _networkDrops.add(seconds);
     }
   });
   unawaited(() async {
@@ -58,12 +80,41 @@ void startSignInLinkListener() {
       final link = await SereneDevice.channel.invokeMethod<String>(
         'initialLink',
       );
+      appLog(
+        link == null
+            ? 'no sign-in link at start'
+            : 'sign-in link received (at start)',
+      );
       if (link != null) await _handleLink(link);
     } catch (e) {
-      debugPrint('initial link failed: $e');
+      appLog('initial link failed: $e');
     }
   }());
 }
+
+/// Writes an "[app] ..." line next to the core's log (`files/core-log.txt`),
+/// the same way the player does, so a phone run shows where a link stopped.
+/// One append-mode write per line, flushed. The core opens the same file in
+/// append mode and trims it only once, at start-up, so neither overwrites
+/// the other.
+void appLog(String line) {
+  final text = '[app] $line';
+  debugPrint(text);
+  try {
+    getApplicationSupportDirectory()
+        .then((dir) {
+          final t = DateTime.now().toIso8601String().substring(11, 23);
+          return File(
+            '${dir.path}${Platform.pathSeparator}core-log.txt',
+          ).writeAsString('$t $text\n', mode: FileMode.append, flush: true);
+        })
+        .ignore();
+  } catch (_) {
+    /* logging never breaks the app */
+  }
+}
+
+const Duration _completeTimeout = Duration(seconds: 30);
 
 const String _linkFailedText = "That sign-in link didn't work. Try again.";
 
@@ -101,6 +152,7 @@ String _friendlyLinkError(Object e, String Function(String) friendly) {
 }
 
 void _publish(String result) {
+  appLog('sign-in link result published: $result');
   _pending = result;
   _results.add(result);
 }
@@ -118,10 +170,11 @@ Future<void> _handleLinkWith(
 ) async {
   if (!url.startsWith('serene://auth')) return;
   try {
-    await complete(url);
+    // The core call must never leave the person with no message.
+    await complete(url).timeout(_completeTimeout);
     _publish('signedIn');
   } catch (e) {
-    debugPrint('sign-in link failed: $e');
+    appLog('sign-in link failed: $e');
     _publish(_friendlyLinkError(e, friendly));
   }
 }

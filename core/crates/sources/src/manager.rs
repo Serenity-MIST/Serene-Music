@@ -139,6 +139,10 @@ impl SourceManager for Sources {
     }
 
     async fn set_enabled(&self, plugin_id: &str, enabled: bool) -> Result<()> {
+        if enabled {
+            // A synced-in source may have no files yet: fetch it first.
+            self.ensure_ready(plugin_id).await?;
+        }
         let _g = self.op_lock.lock().await;
         let p = self.installed_plugin(plugin_id).await?;
         self.store.set_plugin_enabled(plugin_id, enabled).await?;
@@ -365,6 +369,29 @@ impl SourceManager for Sources {
         query: &ProviderSearchQuery,
         only: Option<Vec<PluginId>>,
     ) -> Result<Vec<(PluginId, Result<ProviderSearchResults>)>> {
+        // Sources synced in from another phone may not be downloaded yet: fetch
+        // the ones this search needs now; a failed fetch is reported for that
+        // source only (a calm "getting your sources" error), not for the whole search.
+        let wanted: Vec<PluginId> = self
+            .store
+            .plugins()
+            .await?
+            .into_iter()
+            .filter(|p| {
+                p.enabled
+                    && (p.manifest.provides(PluginFunction::Search)
+                        || restore::is_placeholder(&p.manifest))
+            })
+            .map(|p| p.manifest.id)
+            .filter(|id| only.as_ref().is_none_or(|o| o.contains(id)))
+            .collect();
+        let fetched =
+            futures::future::join_all(wanted.iter().map(|id| self.ensure_ready(id))).await;
+        let mut pending: Vec<(PluginId, Result<ProviderSearchResults>)> = wanted
+            .iter()
+            .zip(fetched)
+            .filter_map(|(id, r)| r.err().map(|e| (id.clone(), Err(e))))
+            .collect();
         let mut ids = self.plugins_providing(PluginFunction::Search).await?;
         if let Some(only) = only {
             ids.retain(|id| only.contains(id));
@@ -375,7 +402,8 @@ impl SourceManager for Sources {
                 .await;
             (id, res)
         });
-        Ok(futures::future::join_all(futs).await)
+        pending.extend(futures::future::join_all(futs).await);
+        Ok(pending)
     }
 
     async fn resolve_stream(
@@ -383,6 +411,7 @@ impl SourceManager for Sources {
         plugin_id: &str,
         request: &StreamRequest,
     ) -> Result<Option<ProviderStream>> {
+        self.ensure_ready(plugin_id).await?;
         self.timed(
             plugin_id,
             PluginFunction::ResolveStream,

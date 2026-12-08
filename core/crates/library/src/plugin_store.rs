@@ -170,7 +170,37 @@ impl PluginStore for SqliteStore {
                 }
                 None => None,
             };
-            ctx.tx
+            // The server holds only the link fields, so if nothing but the
+            // manifest changed (a restore filling in the real manifest after a
+            // pull) save it quietly: no new stamp, nothing to upload.
+            let same_link: bool = ctx
+                .tx
+                .query_row(
+                    "SELECT repo_url IS ?2 AND version = ?3 AND enabled = ?4 \
+                       AND source_rank IS ?5 AND installed_at = ?6 AND deleted = 0 \
+                     FROM plugins WHERE id = ?1",
+                    params![
+                        id,
+                        repo_url,
+                        plugin.manifest.version,
+                        plugin.enabled,
+                        plugin.source_rank,
+                        plugin.installed_at
+                    ],
+                    |r| r.get(0),
+                )
+                .optional()
+                .db()?
+                .unwrap_or(false);
+            if same_link {
+                ctx.tx
+                    .execute(
+                        "UPDATE plugins SET kinds_json = ?2, manifest_json = ?3 WHERE id = ?1",
+                        params![id, kinds_json, manifest_json],
+                    )
+                    .db()?;
+            } else {
+                ctx.tx
                 .execute(
                     "INSERT INTO plugins (id, repo_url, version, kinds_json, manifest_json, enabled, \
                        source_rank, installed_at, updated_at, updated_by, deleted) \
@@ -194,7 +224,8 @@ impl PluginStore for SqliteStore {
                     ],
                 )
                 .db()?;
-            record_plugin(ctx, id)?;
+                record_plugin(ctx, id)?;
+            }
             ctx.tx
                 .execute("DELETE FROM plugin_files WHERE plugin_id = ?1", [id])
                 .db()?;

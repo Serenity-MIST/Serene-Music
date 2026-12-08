@@ -2,6 +2,7 @@
 /// provider so widget tests never touch the bridge.
 library;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,6 +36,15 @@ abstract class PlayingBackend {
   Future<void> moveInQueue(String uid, int toIndex);
   Future<void> removeFromQueue(String uid);
   Future<void> clearUpcoming();
+
+  /// Songs to add to the end of the queue.
+  Future<void> addToQueue(List<String> trackIds);
+
+  /// Play the current song [n] more times, then move on (null or 0 = off).
+  Future<void> setRepeatCount(int? n);
+
+  /// What smart radio would add after the queue, without adding it (empty when off).
+  Future<List<Track>> suggestedAfterQueue({int limit = 0});
   Future<List<StreamCandidate>> candidates(String trackId);
   Future<void> pickStream(String trackId, String pluginId, String sourceRef);
   Future<void> clearStreamPick(String trackId);
@@ -61,6 +71,9 @@ abstract class PlayingBackend {
   /// Device-only settings, stored as JSON text (alarm days, volume, fade, song).
   Future<String?> deviceSetting(String key);
   Future<void> setDeviceSetting(String key, String valueJson);
+
+  /// True while the player waits on the same song for the network to return.
+  ValueListenable<bool> get waitingForNetwork;
 }
 
 /// A source's display name and health, for the Switch source sheet.
@@ -73,6 +86,9 @@ class SourceInfo {
 class CorePlayingBackend implements PlayingBackend {
   CorePlayingBackend(this._ref);
   final Ref _ref;
+
+  @override
+  ValueListenable<bool> get waitingForNetwork => _ref.read(serenePlayerProvider).waitingForNetwork;
 
   QueueController get _q => _ref.read(queueControllerProvider);
   SleepTimerController get _s => _ref.read(sleepTimerControllerProvider);
@@ -99,7 +115,7 @@ class CorePlayingBackend implements PlayingBackend {
   Future<bool> isDownloaded(String trackId) =>
       api.isDownloaded(trackId: trackId);
   @override
-  Future<Lyrics?> lyrics(String trackId) => api.lyricsForTrack(trackId: trackId);
+  Future<Lyrics?> lyrics(String trackId) => api.lyricsWithLocal(trackId: trackId);
   @override
   int? lyricsLineAt(Lyrics lyrics, Duration position) => api.lyricsLineAt(
     lines: lyrics.synced,
@@ -114,6 +130,14 @@ class CorePlayingBackend implements PlayingBackend {
   Future<void> removeFromQueue(String uid) => _q.removeFromQueue(uid);
   @override
   Future<void> clearUpcoming() => _q.clearUpcoming();
+  @override
+  Future<void> addToQueue(List<String> trackIds) async {
+    await _q.addToQueue(trackIds);
+  }
+  @override
+  Future<void> setRepeatCount(int? n) => api.setRepeatCount(n: n);
+  @override
+  Future<List<Track>> suggestedAfterQueue({int limit = 0}) => api.suggestedAfterQueue(limit: limit);
   @override
   Future<List<StreamCandidate>> candidates(String trackId) =>
       api.streamCandidates(trackId: trackId);
@@ -214,6 +238,13 @@ final queueViewProvider = FutureProvider.autoDispose<QueueView>((ref) {
   return ref.watch(playingBackendProvider).queueView();
 });
 
+/// What smart radio would add after the queue (the queue page's "Suggested"
+/// preview). Re-read when the queue changes; empty when "keep playing similar" is off.
+final suggestedAfterQueueProvider = FutureProvider.autoDispose<List<Track>>((ref) {
+  ref.watch(playerSnapshotProvider.select((s) => s.value?.queue));
+  return ref.watch(playingBackendProvider).suggestedAfterQueue(limit: 0);
+});
+
 /// Placeholder cover gradient for a track (no art or while loading).
 Gradient coverGradientFor(Track t) => lookFor(t).gradient;
 
@@ -227,13 +258,74 @@ ImageProvider? coverImageFor(Track t) {
   return sereneCoverImage(u);
 }
 
-String formatClock(Duration d) {
-  final s = d.inSeconds < 0 ? 0 : d.inSeconds;
-  final m = s ~/ 60;
-  final r = (s % 60).toString().padLeft(2, '0');
-  if (m >= 60) return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}:$r';
-  return '$m:$r';
-}
+/// A time the natural way ("3:07"); kept for older callers, same as `sereneDuration`.
+String formatClock(Duration d) => sereneDuration(d);
 
 /// The painted placeholder cover for a track (design system `SereneCover`).
 SereneCover coverPaintFor(Track? t) => lookFor(t).cover;
+
+/// "After N songs" sleep timer, kept in the app (the core has no call for it).
+/// [toGo] is how many more songs have to start; when the last one starts the
+/// core's end-of-song timer is switched on, so it stops when that song ends.
+class SleepSongs {
+  const SleepSongs({required this.total, required this.toGo});
+  final int total;
+  final int toGo;
+
+  @override
+  bool operator ==(Object other) => other is SleepSongs && other.total == total && other.toGo == toGo;
+  @override
+  int get hashCode => Object.hash(total, toGo);
+}
+
+class SleepSongsNotifier extends Notifier<SleepSongs?> {
+  String? _last;
+
+  @override
+  SleepSongs? build() {
+    ref.listen<String?>(playerSnapshotProvider.select((s) => s.value?.track?.id), (_, id) {
+      final cur = state;
+      if (cur == null || id == null || id == _last) return;
+      _last = id;
+      final left = cur.toGo - 1;
+      if (left <= 0) {
+        state = null;
+        ref.read(playingBackendProvider).sleepEndOfTrack();
+      } else {
+        state = SleepSongs(total: cur.total, toGo: left);
+      }
+    });
+    return null;
+  }
+
+  /// The song playing now counts as the first of [songs].
+  void start(int songs) {
+    _last = ref.read(playerSnapshotProvider).value?.track?.id;
+    state = SleepSongs(total: songs, toGo: songs - 1);
+  }
+
+  void clear() => state = null;
+}
+
+/// Lives for the whole app, so it keeps counting while the sheet is closed.
+final sleepSongsProvider = NotifierProvider<SleepSongsNotifier, SleepSongs?>(SleepSongsNotifier.new);
+
+/// The words shown while the player waits for the network (never the raw core message).
+const waitingForNetworkText = 'Waiting for connection…';
+
+/// True while playback waits for the network. Wraps the player's flag so tests can override it.
+final waitingForNetworkProvider = Provider<ValueListenable<bool>>(
+  (ref) => ref.watch(playingBackendProvider).waitingForNetwork,
+);
+
+/// Rebuilds [builder] whenever the waiting-for-network flag changes.
+class WaitingForNetwork extends ConsumerWidget {
+  const WaitingForNetwork({super.key, required this.builder});
+  final Widget Function(BuildContext context, bool waiting) builder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ValueListenableBuilder<bool>(
+        valueListenable: ref.watch(waitingForNetworkProvider),
+        builder: (context, waiting, _) => builder(context, waiting),
+      );
+}

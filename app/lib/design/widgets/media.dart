@@ -1,34 +1,48 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../covers.dart';
 import '../fit.dart';
 import '../icons.dart';
 import '../tokens.dart';
 import 'basics.dart';
+import 'download_mark.dart';
+import 'marquee.dart';
 import 'buttons.dart';
+import 'pressable.dart';
+import '../text_format.dart';
 
 /// Second line of a row or card: optional downloaded mark, then text (meta style, ellipsised).
 /// Used under every title in track rows, tiles, capsules, circles.
 class SubtitleLine extends StatelessWidget {
-  const SubtitleLine(this.text, {super.key, this.downloaded = false, this.style, this.center = false, this.gap = 12 / 2.7});
+  const SubtitleLine(this.text, {super.key, this.downloaded = false, this.style, this.center = false, this.gap = 6, this.mark});
   final double gap;
+
+  /// Drawn before the text instead of the plain downloaded mark (a [SereneDownloadMark]).
+  final Widget? mark;
   final String text;
   final bool downloaded;
   final TextStyle? style;
   final bool center;
   @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: center ? MainAxisSize.min : MainAxisSize.max,
-        mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start,
-        children: [
-          if (downloaded) ...[const DownloadedMark(), SizedBox(width: gap)],
-          Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style ?? SereneType.meta)),
-        ],
-      );
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        // On a line too narrow for it (big text beside a lot of buttons) the mark is left out
+        // rather than overflowing.
+        final showMark = (mark != null || downloaded) && !(c.maxWidth.isFinite && c.maxWidth < 64);
+        return Row(
+          mainAxisSize: center ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start,
+          children: [
+            if (showMark) ...[mark ?? const DownloadedMark(), SizedBox(width: gap)],
+            Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style ?? SereneType.meta)),
+          ],
+        );
+      });
 }
 
-/// A list row (tokens.css `.row`): round cover, two lines, trailing widget, 28 px gaps,
-/// 120 px high (108 when [compact]); title 400 36/1.25, second line meta 2 px below.
-/// [pilled] is the surface pill version (padding 12 40 12 12).
+/// A list row, round 2 big sizes: round cover, two lines, trailing widget, 14 dp gaps,
+/// at least 72 real dp high (64 when [compact]; grows with big text); title 17 sp, second
+/// line 14 sp. [pilled] is the surface pill version.
 class MediaRow extends StatelessWidget {
   const MediaRow({
     super.key,
@@ -43,9 +57,25 @@ class MediaRow extends StatelessWidget {
     this.titleColor,
     this.unavailable = false,
     this.onSubtitleTap,
+    this.downloadMark,
+    this.statusLabel,
+    this.scrollTitle = false,
+    this.scrollActive = true,
   });
   final String title;
   final String? subtitle;
+
+  /// The title scrolls with a [SereneMarquee] when it does not fit (the playing song). Off: one line with "...".
+  final bool scrollTitle;
+
+  /// False (paused): the scrolling title rests at its start and runs no ticker.
+  final bool scrollActive;
+
+  /// Spoken after the title ("now playing"), for state the picture shows but the words don't.
+  final String? statusLabel;
+
+  /// A [SereneDownloadMark] drawn before the second line (wins over [downloaded]).
+  final Widget? downloadMark;
 
   /// When set, the second line is its own tap target (e.g. open the artist).
   final VoidCallback? onSubtitleTap;
@@ -62,32 +92,42 @@ class MediaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    double r(double v) => SereneFit.realDp(context, v);
+    final titleStyle = SereneType.row.copyWith(color: titleColor);
+    final Widget titleWidget = scrollTitle
+        ? SereneMarquee(title, longPressShowsFull: false, active: scrollActive, style: titleStyle)
+        : Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle);
     final body = Row(children: [
-      if (cover != null) ...[cover!, SizedBox(width: dp(28))],
+      // The cover is decoration: the title and artist already say what the row is.
+      if (cover != null) ...[ExcludeSemantics(child: cover!), SizedBox(width: r(SereneSizes.rowGap))],
       Expanded(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(color: titleColor)),
+          statusLabel == null
+              ? titleWidget
+              : Semantics(label: '$title, $statusLabel', excludeSemantics: true, child: titleWidget),
           if (subtitle != null)
             Padding(
-              padding: EdgeInsets.only(top: dp(2)),
+              padding: EdgeInsets.only(top: r(2)),
               child: onSubtitleTap == null
-                  ? SubtitleLine(subtitle!, downloaded: downloaded)
-                  : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onSubtitleTap, child: SubtitleLine(subtitle!, downloaded: downloaded)),
+                  ? SubtitleLine(subtitle!, downloaded: downloaded, mark: downloadMark)
+                  : Semantics(
+                      button: true,
+                      onTap: onSubtitleTap,
+                      child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onSubtitleTap, child: SubtitleLine(subtitle!, downloaded: downloaded, mark: downloadMark)),
+                    ),
             ),
         ]),
       ),
-      if (trailing != null) ...[SizedBox(width: dp(28)), trailing!],
+      if (trailing != null) ...[SizedBox(width: r(SereneSizes.rowGap)), trailing!],
     ]);
-    // At least 48 real dp to tap (fix #18), whatever the phone's scale.
-    final rowH = compact ? SereneSpace.compactRowH : SereneSpace.rowH;
-    final minTap = SereneFit.minTapOf(context);
-    final h = rowH > minTap ? rowH : minTap;
+    final h = r(compact ? SereneSizes.rowHCompact : SereneSizes.rowH);
     Widget w = PressableSurface(
       onTap: unavailable ? null : onTap,
+      announceWhenDisabled: unavailable,
       color: pilled ? SereneColors.surface : SereneColors.transparent,
       pressed: SereneColors.surface2,
-      height: h,
-      padding: pilled ? EdgeInsets.fromLTRB(dp(12), 0, dp(40), 0) : null,
+      minHeight: h,
+      padding: pilled ? EdgeInsets.fromLTRB(r(8), r(4), r(20), r(4)) : EdgeInsets.symmetric(vertical: r(4)),
       child: Align(alignment: Alignment.centerLeft, child: body),
     );
     if (unavailable) w = Opacity(opacity: 0.35, child: w);
@@ -105,7 +145,7 @@ class TrackRow extends StatelessWidget {
     required this.artist,
     this.cover,
     this.coverImage,
-    this.coverGradient = SereneCovers.lowTide,
+    this.coverGradient,
     this.coverArt,
     this.duration,
     this.liked = false,
@@ -119,9 +159,18 @@ class TrackRow extends StatelessWidget {
     this.onMore,
     this.onLikeTap,
     this.onArtistTap,
+    this.downloadStatus,
+    this.downloadProgress,
   });
   final String title;
   final String artist;
+
+  /// Download state shown as a [SereneDownloadMark] before the artist: queued, downloading
+  /// (with [downloadProgress]) or done. Null falls back to [downloaded] (true = done).
+  final SereneDownloadStatus? downloadStatus;
+
+  /// 0 to 1, while [downloadStatus] is downloading.
+  final double? downloadProgress;
 
   /// When set, tapping the artist line calls this instead of [onTap].
   final VoidCallback? onArtistTap;
@@ -129,7 +178,7 @@ class TrackRow extends StatelessWidget {
   /// Override the default [CoverArt] entirely.
   final Widget? cover;
   final ImageProvider? coverImage;
-  final Gradient coverGradient;
+  final Gradient? coverGradient;
 
   /// A made-up cover (exact mockup art); wins over [coverGradient].
   final SereneCover? coverArt;
@@ -155,30 +204,43 @@ class TrackRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = compact ? dp(88) : SereneSpace.rowCover;
+    final size = SereneFit.realDp(context, compact ? SereneSizes.rowCoverCompact : SereneSizes.rowCover);
+    double r(double v) => SereneFit.realDp(context, v);
     Widget art = cover ??
         CoverArt(image: coverImage, gradient: coverGradient, cover: coverArt, size: size, grey: unavailableOffline, ring: nowPlaying ? dp(4) : null);
     if (nowPlaying && cover != null) {
       // The mockup's `box-shadow: 0 0 0 4px amber`: a ring hugging the cover, outside it.
       art = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.amber, spreadRadius: dp(4))]), child: art);
     }
+    final status = downloadStatus ?? (downloaded ? SereneDownloadStatus.done : SereneDownloadStatus.none);
+    // The mark never taller than the artist line, so the row keeps its height.
+    final markSize = math.min(r(SereneDownloadMarkSize.small.dp), MediaQuery.textScalerOf(context).scale(SereneType.meta.fontSize ?? 14) * 1.2);
+    final mark = status == SereneDownloadStatus.none
+        ? null
+        : SereneDownloadMark(status: status, progress: downloadProgress ?? 0, markSize: SereneDownloadMarkSize.small, size: markSize);
     final trailing = Row(mainAxisSize: MainAxisSize.min, children: [
       if (liked || onLikeTap != null)
-        GestureDetector(
+        SerenePressable(
           onTap: onLikeTap,
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: EdgeInsets.all(dp(12)),
-            child: SereneIcon(liked ? SereneIcons.heartFilled : SereneIcons.heart, size: dp(44), color: liked ? SereneColors.amber : SereneColors.ink3),
+          semanticLabel: liked ? 'Unlike' : 'Like',
+          announceWhenDisabled: true,
+          shape: const CircleBorder(),
+          pressedColor: SereneColors.fill,
+          // At least 48 real dp to hit, whatever the icon size.
+          child: Container(
+            constraints: BoxConstraints(minWidth: SereneFit.minTapOf(context), minHeight: SereneFit.minTapOf(context)),
+            alignment: Alignment.center,
+            padding: EdgeInsets.all(r(10)),
+            child: SereneIcon(liked ? SereneIcons.heartFilled : SereneIcons.heart, size: r(SereneSizes.iconButtonGlyph), color: liked ? SereneColors.amber : SereneColors.ink3),
           ),
         ),
       if (nowPlaying)
-        NowPlayingBars(animate: isPlayingAnimation)
+        NowPlayingBars(animate: isPlayingAnimation, size: r(24))
       else if (duration != null)
-        Text(duration!, style: SereneType.meta),
+        Text(duration!, style: SereneType.meta.tabular),
       if (onMore != null) ...[
-        SizedBox(width: dp(12)),
-        IconCircleButton(icon: SereneIcons.moreHorizontal, onPressed: onMore, size: dp(80), surface: false, tooltip: 'More'),
+        SizedBox(width: r(4)),
+        IconCircleButton(icon: SereneIcons.moreHorizontal, onPressed: onMore, surface: false, tooltip: 'More'),
       ],
     ]);
     final row = MediaRow(
@@ -186,23 +248,26 @@ class TrackRow extends StatelessWidget {
       subtitle: artist,
       cover: art,
       downloaded: downloaded,
+      downloadMark: mark,
+      statusLabel: [if (unavailableOffline) 'not available offline', if (nowPlaying) 'now playing'].join(', ').isEmpty
+          ? null
+          : [if (unavailableOffline) 'not available offline', if (nowPlaying) 'now playing'].join(', '),
       compact: compact,
       titleColor: nowPlaying ? SereneColors.amber : null,
+      scrollTitle: nowPlaying,
+      scrollActive: isPlayingAnimation,
       trailing: trailing,
       onTap: onTap,
       onSubtitleTap: unavailableOffline ? null : onArtistTap,
       unavailable: unavailableOffline,
     );
-    return Semantics(
-      label: '$title, $artist${downloaded ? ', downloaded' : ''}${unavailableOffline ? ', not available offline' : ''}${nowPlaying ? ', now playing' : ''}',
-      child: rank == null
-          ? row
-          : Row(children: [
-              SizedBox(width: dp(44), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: nowPlaying ? SereneColors.amber : SereneColors.ink3))),
-              SizedBox(width: dp(28)),
-              Expanded(child: row),
-            ]),
-    );
+    return rank == null
+        ? row
+        : Row(children: [
+            SizedBox(width: r(28), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: nowPlaying ? SereneColors.amber : SereneColors.ink3))),
+            SizedBox(width: r(8)),
+            Expanded(child: row),
+          ]);
   }
 }
 
@@ -216,12 +281,12 @@ class AlbumCard extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.image,
-    this.gradient = SereneCovers.lowTide,
+    this.gradient,
     this.cover,
     this.color,
     this.downloaded = false,
     this.unavailable = false,
-    this.coverSize = 170 / 2.7,
+    this.coverSize = 76,
     this.width = SereneSpace.circleTileW,
     this.onTap,
     this.coverChild,
@@ -233,7 +298,7 @@ class AlbumCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final ImageProvider? image;
-  final Gradient gradient;
+  final Gradient? gradient;
   final SereneCover? cover;
 
   /// Flat disc instead of art (surface-2 folder).
@@ -255,20 +320,22 @@ class AlbumCard extends StatelessWidget {
   /// Hero tag for the cover, so it can fly into its page.
   final Object? heroTag;
 
-  static final _name = SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink);
+  static final _name = SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink, fontSize: 40 / 2.7);
 
   @override
   Widget build(BuildContext context) {
     Widget art = CoverArt(image: image, gradient: gradient, cover: cover, color: color, size: coverSize, grey: unavailable, icon: icon, iconColor: iconColor, iconSize: iconSize, child: coverChild);
     if (heroTag != null) art = Hero(tag: heroTag!, child: art);
-    Widget w = GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    art = ExcludeSemantics(child: art); // the name below says what it is
+    Widget w = SerenePressable(
       onTap: unavailable ? null : onTap,
+      announceWhenDisabled: unavailable,
+      pressedColor: SereneColors.transparent,
       child: SizedBox(
         width: width,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           art,
-          SizedBox(height: dp(12)),
+          SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             if (downloaded) ...[const DownloadedMark(), SizedBox(width: dp(10))],
             Flexible(child: Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _name)),
@@ -285,10 +352,10 @@ class AlbumCard extends StatelessWidget {
 /// Artist as a circle with the name underneath (Home, Search, Library > Artists).
 /// Without art it shows the made-up artist cover.
 class ArtistCircle extends StatelessWidget {
-  const ArtistCircle({super.key, required this.name, this.image, this.gradient = SereneCovers.artist, this.coverSize = 170 / 2.7, this.onTap, this.unavailable = false});
+  const ArtistCircle({super.key, required this.name, this.image, this.gradient = SereneCovers.artist, this.coverSize = 76, this.onTap, this.unavailable = false});
   final String name;
   final ImageProvider? image;
-  final Gradient gradient;
+  final Gradient? gradient;
   final double coverSize;
   final VoidCallback? onTap;
   final bool unavailable;
@@ -307,7 +374,7 @@ class CapsuleCard extends StatelessWidget {
     required this.subtitle,
     this.tint = SereneColors.tint,
     this.image,
-    this.gradient = SereneCovers.lowTide,
+    this.gradient,
     this.cover,
     this.downloaded = false,
     this.onTap,
@@ -323,33 +390,36 @@ class CapsuleCard extends StatelessWidget {
   /// #1c2848 North, #18361f Bloom, #4a2a1c Ember).
   final Color tint;
   final ImageProvider? image;
-  final Gradient gradient;
+  final Gradient? gradient;
   final SereneCover? cover;
   final bool downloaded;
   final VoidCallback? onTap;
 
-  static final _name = SereneType.rowStrong.copyWith(fontSize: dp(32), height: 1.2);
+  static final _name = SereneType.rowStrong.px(42).copyWith(height: 1.2);
   static final _sub = SereneType.caption.copyWith(color: SereneColors.ink70);
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => SerenePressable(
         onTap: onTap,
-        child: Container(
+        pressedColor: SereneColors.transparent,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.2,
+          child: Container(
           width: SereneSpace.capsuleW,
           height: SereneSpace.capsuleH,
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: tint, borderRadius: SereneRadii.capsule),
-          child: Stack(children: [
-            Positioned(
-              left: dp(20),
-              top: dp(20),
-              child: DecoratedBox(
-                decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: SereneShadows.coverSmall),
-                child: _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: SereneSpace.capsuleCover)),
-              ),
+          child: Column(children: [
+            DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: SereneShadows.coverSmall),
+              child: ExcludeSemantics(child: _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: SereneSpace.capsuleCover))),
             ),
-            Positioned(left: 0, right: 0, top: dp(304), child: Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: _name)),
-            Positioned(left: dp(20), right: dp(20), top: dp(356), child: SubtitleLine(subtitle, downloaded: downloaded, center: true, gap: dp(10), style: _sub)),
+            const SizedBox(height: 12),
+            Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: _name),
+            const SizedBox(height: 2),
+            SubtitleLine(subtitle, downloaded: downloaded, center: true, gap: dp(10), style: _sub),
           ]),
+        ),
         ),
       );
 }
@@ -358,11 +428,11 @@ class CapsuleCard extends StatelessWidget {
 /// 90 px cover, 20 px gap, title 700 30/1.2, second line 400 28/1.25 ink2 2 px below.
 /// Home offline "Ready offline" grid (465 px wide, 30 px apart, 20 px between rows).
 class MediaTile extends StatelessWidget {
-  const MediaTile({super.key, required this.title, required this.subtitle, this.image, this.gradient = SereneCovers.lowTide, this.cover, this.downloaded = false, this.onTap, this.heroTag});
+  const MediaTile({super.key, required this.title, required this.subtitle, this.image, this.gradient, this.cover, this.downloaded = false, this.onTap, this.heroTag});
   final String title;
   final String subtitle;
   final ImageProvider? image;
-  final Gradient gradient;
+  final Gradient? gradient;
   final SereneCover? cover;
   final bool downloaded;
   final VoidCallback? onTap;
@@ -370,17 +440,18 @@ class MediaTile extends StatelessWidget {
   /// Hero tag for the cover.
   final Object? heroTag;
 
-  static final _title = SereneType.rowStrong.copyWith(fontSize: dp(30), height: 1.2);
+  static final _title = SereneType.rowStrong.px(44).copyWith(height: 1.2);
 
   @override
   Widget build(BuildContext context) => PressableSurface(
         onTap: onTap,
+        button: true,
         color: SereneColors.surface,
-        height: SereneSpace.pillH,
-        padding: EdgeInsets.fromLTRB(dp(10), 0, dp(30), 0),
+        minHeight: SereneFit.realDp(context, 64),
+        padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 6), SereneFit.realDp(context, 6), SereneFit.realDp(context, 16), SereneFit.realDp(context, 6)),
         child: Row(children: [
-          _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: dp(90))),
-          SizedBox(width: dp(20)),
+          ExcludeSemantics(child: _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: SereneFit.realDp(context, 52)))),
+          SizedBox(width: SereneFit.realDp(context, 12)),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _title),
@@ -396,14 +467,14 @@ class MediaTile extends StatelessWidget {
 /// 30 px gaps, a 160 px cover (amber ring when playing), title 700 48/1.15 −1% (amber
 /// when playing), second line meta 6 px below, and a 96 px play disc. Search.
 class TopResultCard extends StatelessWidget {
-  const TopResultCard({super.key, required this.title, required this.subtitle, this.image, this.gradient = SereneCovers.lowTide, this.cover, this.downloaded = false, this.playing = false, this.onTap, this.onPlayPause, this.heroTag, this.onArtistTap});
+  const TopResultCard({super.key, required this.title, required this.subtitle, this.image, this.gradient, this.cover, this.downloaded = false, this.playing = false, this.onTap, this.onPlayPause, this.heroTag, this.onArtistTap});
   final String title;
   final String subtitle;
 
   /// When set, tapping the second line calls this instead of [onTap].
   final VoidCallback? onArtistTap;
   final ImageProvider? image;
-  final Gradient gradient;
+  final Gradient? gradient;
   final SereneCover? cover;
   final bool downloaded;
   final bool playing;
@@ -413,17 +484,18 @@ class TopResultCard extends StatelessWidget {
   /// Hero tag for the cover.
   final Object? heroTag;
 
-  static final _title = SereneType.title.px(48).copyWith(height: 1.15, letterSpacing: dp(48) * -0.01);
+  static final _title = SereneType.title.px(56).copyWith(height: 1.15, letterSpacing: dp(56) * -0.01);
 
   @override
   Widget build(BuildContext context) => PressableSurface(
         onTap: onTap,
+        button: true,
         color: SereneColors.surface,
-        height: dp(200),
-        padding: EdgeInsets.fromLTRB(dp(20), 0, dp(30), 0),
+        minHeight: SereneFit.realDp(context, 104),
+        padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 10), SereneFit.realDp(context, 8), SereneFit.realDp(context, 16), SereneFit.realDp(context, 8)),
         child: Row(children: [
-          _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: dp(160), ring: playing ? dp(4) : null)),
-          SizedBox(width: dp(30)),
+          ExcludeSemantics(child: _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: SereneFit.realDp(context, 84), ring: playing ? dp(4) : null))),
+          SizedBox(width: SereneFit.realDp(context, 14)),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _title.copyWith(color: playing ? SereneColors.amber : SereneColors.ink)),
@@ -431,45 +503,48 @@ class TopResultCard extends StatelessWidget {
               if (onArtistTap == null)
                 SubtitleLine(subtitle, downloaded: downloaded)
               else
-                GestureDetector(behavior: HitTestBehavior.opaque, onTap: onArtistTap, child: SubtitleLine(subtitle, downloaded: downloaded)),
+                Semantics(button: true, onTap: onArtistTap, child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onArtistTap, child: SubtitleLine(subtitle, downloaded: downloaded))),
             ]),
           ),
-          SizedBox(width: dp(30)),
-          PlayDisc(playing: playing, onPressed: onPlayPause),
+          SizedBox(width: SereneFit.realDp(context, 12)),
+          PlayDisc(playing: playing, onPressed: onPlayPause, size: SereneFit.realDp(context, SereneSizes.playDisc)),
         ]),
       );
 }
 
-/// Ink disc (board 05 `.play-disc`, 96 px; mini player 92 px) with a 40 px ground
-/// play or pause glyph.
+/// Ink disc: the main play button, 56 real dp by default ([size] in layout units), with a
+/// ground play or pause glyph at 46% of the disc.
 class PlayDisc extends StatelessWidget {
-  const PlayDisc({super.key, required this.playing, this.onPressed, this.size = 96 / 2.7});
+  const PlayDisc({super.key, required this.playing, this.onPressed, this.size});
   final bool playing;
   final VoidCallback? onPressed;
-  final double size;
+  final double? size;
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        label: playing ? 'Pause' : 'Play',
-        child: GestureDetector(
+  Widget build(BuildContext context) {
+    final size = this.size ?? SereneFit.realDp(context, SereneSizes.playDisc);
+    // One node: a button named Play or Pause (dimmed when there is no action).
+    return SerenePressable(
           onTap: onPressed,
-          behavior: HitTestBehavior.opaque,
+          semanticLabel: playing ? 'Pause' : 'Play',
+          announceWhenDisabled: true,
+          shape: const CircleBorder(),
+          pressedColor: SereneColors.transparent,
           child: Container(
             width: size,
             height: size,
             alignment: Alignment.center,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
-            child: SereneIcon(playing ? SereneIcons.pause : SereneIcons.play, size: size * 40 / 96, color: SereneColors.ground),
+            child: SereneIcon(playing ? SereneIcons.pause : SereneIcons.play, size: size * 0.46, color: SereneColors.ground),
           ),
-        ),
-      );
+        );
+  }
 }
 
 /// Section label (tokens.css `.t-section`, 700 40/1.2 −1%) with an optional "See all"
 /// or a count (meta) on the right, on the same baseline. "Made for you",
 /// "Recently played", "Ready offline · 21 items", "Needs a connection" ([dim]).
 class SectionHeader extends StatelessWidget {
-  const SectionHeader({super.key, required this.title, this.onSeeAll, this.seeAllLabel = 'See all', this.trailingText, this.dim = false, this.padding = const EdgeInsets.symmetric(horizontal: SereneSpace.gutter)});
+  const SectionHeader({super.key, required this.title, this.onSeeAll, this.seeAllLabel = 'See all', this.trailingText, this.dim = false, this.topGap, this.padding = const EdgeInsets.symmetric(horizontal: SereneSpace.gutter)});
   final String title;
   final VoidCallback? onSeeAll;
   final String seeAllLabel;
@@ -479,20 +554,27 @@ class SectionHeader extends StatelessWidget {
 
   /// Dim title ("Needs a connection").
   final bool dim;
+
+  /// Extra space above the title in real dp (default 16, on top of the caller's own gap).
+  final double? topGap;
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: padding,
+        padding: padding.add(EdgeInsets.only(top: SereneFit.realDp(context, topGap ?? SereneSizes.gapSectionTop - 12), bottom: SereneFit.realDp(context, SereneSizes.gapSectionBottom - 12))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.section.copyWith(color: dim ? SereneColors.ink3 : SereneColors.ink))),
+          Expanded(child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.section.copyWith(color: dim ? SereneColors.ink3 : SereneColors.ink)))),
           if (onSeeAll != null)
-            GestureDetector(
+            SerenePressable(
               onTap: onSeeAll,
-              behavior: HitTestBehavior.opaque,
-              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                Text(seeAllLabel, style: SereneType.meta),
-                SereneIcon(SereneIcons.chevronRight, size: dp(36), color: SereneColors.ink2),
-              ]),
+              semanticLabel: '$seeAllLabel, $title',
+              pressedColor: SereneColors.fill,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 12)),
+                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                  Text(seeAllLabel, style: SereneType.meta),
+                  SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink2),
+                ]),
+              ),
             )
           else if (trailingText != null)
             Text(trailingText!, style: SereneType.meta),
@@ -511,8 +593,8 @@ class StatPill extends StatelessWidget {
   final Widget? trailing;
   final Color? tint;
 
-  static final _value = SereneType.hero.px(72).copyWith(height: 1.1);
-  static final _caption = SereneType.meta.copyWith(fontSize: dp(28));
+  static final _value = SereneType.hero.px(72).copyWith(height: 1.1).tabular;
+  static final _caption = SereneType.meta.copyWith(fontSize: dp(28)).tabular;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -522,10 +604,11 @@ class StatPill extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: SereneType.meta),
+              Text(label, style: SereneType.meta.tabular),
               SizedBox(height: dp(2)),
-              Text(value, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _value),
-              if (caption != null) ...[SizedBox(height: dp(2)), Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: _caption)],
+              // Wraps at big text sizes instead of being cut short.
+              Text(value, style: _value),
+              if (caption != null) ...[SizedBox(height: dp(2)), Text(caption!, style: _caption)],
             ]),
           ),
           if (trailing != null) Padding(padding: EdgeInsets.only(top: dp(14)), child: trailing),
@@ -540,7 +623,8 @@ class ListeningBars extends StatelessWidget {
   final List<double> values;
   final bool highlightLast;
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: SizedBox(
         height: dp(120),
         child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
           for (var i = 0; i < values.length; i++) ...[
@@ -552,6 +636,7 @@ class ListeningBars extends StatelessWidget {
             ),
           ],
         ]),
+        ),
       );
 }
 
@@ -567,7 +652,7 @@ class ListeningCapsule extends StatelessWidget {
   final Color tint;
   @override
   Widget build(BuildContext context) => Container(
-        height: dp(300),
+        constraints: BoxConstraints(minHeight: dp(300)),
         decoration: BoxDecoration(
           borderRadius: SereneRadii.capsule,
           gradient: LinearGradient(
@@ -578,18 +663,28 @@ class ListeningCapsule extends StatelessWidget {
             stops: const [0, 0.7],
           ),
         ),
-        child: Stack(children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(dp(80), dp(46), dp(260), 0),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: SereneType.meta),
-              SizedBox(height: dp(6)),
-              Text(value, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: SereneType.hero),
-              if (caption != null) ...[SizedBox(height: dp(10)), Text(caption!, maxLines: 1, softWrap: false, style: SereneType.meta)],
-            ]),
-          ),
-          if (streakDays != null) Positioned(right: dp(70), top: dp(70), child: StreakDisc(days: streakDays!)),
-        ]),
+        // The text takes the width left after the disc and a clear gap, and shrinks to fit it
+        // (SereneFitLabel); the disc keeps its size and its spot (right 70, top 70).
+        child: Padding(
+          padding: EdgeInsets.only(left: dp(80), right: dp(streakDays == null ? 260 : 70)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: dp(46)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SereneFitLabel(label, textAlign: TextAlign.start, style: SereneType.meta.tabular),
+                  SizedBox(height: dp(6)),
+                  SereneFitLabel(value, textAlign: TextAlign.start, style: SereneType.hero.tabular),
+                  if (caption != null) ...[SizedBox(height: dp(10)), SereneFitLabel(caption!, textAlign: TextAlign.start, style: SereneType.meta.tabular)],
+                ]),
+              ),
+            ),
+            if (streakDays != null) ...[
+              SizedBox(width: dp(30)),
+              Padding(padding: EdgeInsets.only(top: dp(70)), child: StreakDisc(days: streakDays!)),
+            ],
+          ]),
+        ),
       );
 
   // Direction of CSS 120deg (0deg = up, clockwise) as unit x/y, applied to the box via Alignment.
@@ -606,17 +701,36 @@ class StreakDisc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = size / dp(160);
-    return Container(
-      width: size,
-      height: size,
+    // The disc grows (never the text) when the label "day streak" would not fit inside it.
+    final labelStyle = SereneType.tag.copyWith(fontSize: dp(24) * k, color: SereneColors.ground);
+    final tp = TextPainter(
+      text: TextSpan(text: 'day streak', style: labelStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
+      maxLines: 1,
+    )..layout();
+    final d = math.max(size, tp.width * 1.3);
+    tp.dispose();
+    return Semantics(
+      label: '$days day streak',
+      excludeSemantics: true,
+      child: Container(
+      width: d,
+      height: d,
       decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text('$days', style: SereneType.hero.copyWith(fontSize: dp(56) * k, height: null, letterSpacing: 0, color: SereneColors.ground)),
+      // A decorative figure in a fixed disc: its text stops growing at 1.2x (like the other
+      // display cards), so the number never spills out of the circle.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text('$days', style: SereneType.hero.copyWith(fontSize: dp(56) * k, height: null, letterSpacing: 0, color: SereneColors.ground).tabular),
         Transform.translate(
           offset: Offset(0, -dp(4) * k),
-          child: Text('day streak', style: SereneType.tag.copyWith(fontSize: dp(24) * k, color: SereneColors.ground)),
+          child: Text('day streak', maxLines: 1, softWrap: false, style: labelStyle),
         ),
       ]),
+      ),
+    ),
     );
   }
 }

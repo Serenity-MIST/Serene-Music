@@ -114,6 +114,7 @@ pub fn provider_track(plugin_id: &str, n: usize, live: bool) -> Option<ProviderT
         isrc: if rich { t.isrc.clone() } else { None },
         mbid: if mb { t.mbid.clone() } else { None },
         upc: None,
+        kind: None,
     })
 }
 

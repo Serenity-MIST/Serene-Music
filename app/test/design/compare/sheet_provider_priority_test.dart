@@ -11,7 +11,7 @@ class ProviderPriorityMock extends StatelessWidget {
     Widget drag(String n, String a, String b, {bool lift = false, double opacity = 1}) => Opacity(
           opacity: opacity,
           child: Container(
-            height: dp(120),
+            constraints: BoxConstraints(minHeight: dp(120)),
                         padding: EdgeInsets.only(left: dp(18), right: dp(40)),
             decoration: BoxDecoration(
               color: lift ? SereneColors.lifted : SereneColors.surface2,

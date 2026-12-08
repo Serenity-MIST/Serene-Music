@@ -160,7 +160,9 @@ impl MixService {
         }
         // 4. History (non-private) and likes sharing a genre.
         let hist = self.load_history(TimeRange::all()).await?;
-        let played = hist.played(self.now(), |_| true);
+        let snoozed = self.snoozed_now().await;
+        let mut played = hist.played(self.now(), |_| true);
+        played.retain(|p| !snoozed.contains(&p.track.id));
         if !genres.is_empty() {
             for p in &played {
                 if norm_genres(&p.track).any(|g| genres.contains(&g)) {
@@ -207,7 +209,10 @@ impl MixService {
         // Filter, then pick with a cap on one artist's share.
         let mut eligible = Vec::new();
         for t in cands {
-            if !excluded.contains(&t.id) && !self.library.is_track_hidden(&t.id).await? {
+            if !excluded.contains(&t.id)
+                && !snoozed.contains(&t.id)
+                && !self.library.is_track_hidden(&t.id).await?
+            {
                 eligible.push(t);
             }
         }

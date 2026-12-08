@@ -160,3 +160,27 @@ final coverLookReadyProvider = Provider<int>((ref) {
   ref.onDispose(() => coverLookReady.removeListener(bump));
   return coverLookReady.value;
 });
+
+// ------------------------------------------------------- cover colours (Calm)
+
+final Map<String, SereneCoverColors> _demoColors = {};
+
+/// One stable [SereneCoverColors] per preset look (the `cover://` demo covers
+/// and songs without art), so the ambience never gets a new object each build.
+SereneCoverColors demoCoverColors(String lookName) => _demoColors.putIfAbsent(lookName, () {
+      final l = coverLooks[lookName] ?? coverLooks['lowTide']!;
+      return SereneCoverColors(tint: l.tint, accent: l.calmBlobs[3], accent2: l.calmBlobs[4]);
+    });
+
+final _realCoverColorsProvider = FutureProvider.family<SereneCoverColors, String>((ref, url) => sereneCoverColors(sereneCoverImage(url)));
+
+/// The colours for a track's cover: read from the real artwork (cached per
+/// image), the preset's for demo covers and songs without art, and the preset
+/// again until a real cover has been read.
+SereneCoverColors coverColorsFor(WidgetRef ref, Track? t) {
+  if (t == null) return SereneCoverColors.fallback;
+  final preset = demoCoverColors(lookFor(t).name);
+  final u = t.artworkUrl;
+  if (u == null || u.isEmpty || u.startsWith('cover://')) return preset;
+  return ref.watch(_realCoverColorsProvider(u)).value ?? preset;
+}

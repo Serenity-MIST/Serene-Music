@@ -8,9 +8,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../actions.dart';
+import '../feature_providers.dart';
+import '../list_tools.dart';
+import '../selection/selection.dart' show SongSelectScope, selectionProvider;
+import '../features/genre_chips.dart';
+import '../features/home_extras.dart';
+import '../features/smart_playlist_page.dart' show openEditSmartPlaylist;
+import '../swipe_row.dart';
+import 'list_search_bar.dart';
 import '../data.dart' show DownloadCount;
 import '../helpers.dart';
 import '../nav.dart' show pushFocused;
+import '../origin_line.dart';
+import '../playlist_cover.dart';
 import '../providers.dart';
 import '../../extras/share/share.dart';
 import '../widgets.dart';
@@ -65,6 +75,7 @@ class CollectionView extends ConsumerWidget {
     final allDownloaded =
         tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id) || t.isLocal);
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
+    final shown = filterTracks(tracks, ref.watch(listSearchProvider('collection-$seed')));
 
     return PageFrame(
       tint: tintFor(gradient),
@@ -99,13 +110,7 @@ class CollectionView extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
             child: Column(
               children: [
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: SereneType.title,
-                ),
+                SereneMarquee(title, textAlign: TextAlign.center, style: SereneType.title),
                 if (description != null && description!.isNotEmpty)
                   Padding(
                     padding: EdgeInsets.only(top: dp(8)),
@@ -170,22 +175,31 @@ class CollectionView extends ConsumerWidget {
             ],
           ),
           SizedBox(height: dp(40)),
+          if (tracks.isNotEmpty) ...[
+            InListSearch(listKey: 'collection-$seed'),
+            SizedBox(height: dp(20)),
+          ],
           if (tracks.isEmpty)
             const EmptyState(
               title: 'No songs yet',
               message: 'Songs you add will show up here.',
             )
+          else if (shown.isEmpty)
+            const NoListMatches()
           else
-            for (var i = 0; i < tracks.length; i++)
-              BrowseTrackRow(
-                key: ValueKey('${tracks[i].id}-$i'),
-                track: tracks[i],
-                onPlay: () => playCollection(
-                  context,
-                  ref,
-                  tracks: tracks,
-                  ctx: ctx,
-                  start: tracks[i],
+            for (var i = 0; i < shown.length; i++)
+              SwipeSongRow(
+                track: shown[i],
+                child: BrowseTrackRow(
+                  key: ValueKey('${shown[i].id}-$i'),
+                  track: shown[i],
+                  onPlay: () => playCollection(
+                    context,
+                    ref,
+                    tracks: shown,
+                    ctx: ctx,
+                    start: shown[i],
+                  ),
                 ),
               ),
           ?footer,
@@ -238,6 +252,10 @@ class PlaylistLayout extends ConsumerWidget {
     this.onMoveToFolder,
     this.keptBy,
     this.hiddenIds = const <String>{},
+    this.skippable = false,
+    this.smart = false,
+    this.onEditRules,
+    this.genreChips = false,
   });
 
   /// Playlist, mix or remote id: the cover hero tag and the download counts key.
@@ -271,11 +289,22 @@ class PlaylistLayout extends ConsumerWidget {
   /// Songs hidden by the user: shown in place, greyed and tagged.
   final Set<String> hiddenIds;
 
+  /// A real playlist: songs can be skipped in it (menu item, greyed rows).
+  final bool skippable;
+
+  /// A smart playlist: shows its rules tag; [onEditRules] opens the editor.
+  final bool smart;
+  final VoidCallback? onEditRules;
+
+  /// Mix pages: genre chips that make a 30-song mix of one genre.
+  final bool genreChips;
+
   void _more(BuildContext context, WidgetRef ref) {
     showSereneSheet<void>(
       context,
       builder: (c) => SheetScaffold(
         title: title,
+        scrollable: true,
         child: SettingsGroup(
           children: [
             if (onEdit != null)
@@ -337,6 +366,8 @@ class PlaylistLayout extends ConsumerWidget {
     final count = counts?[id] ?? DownloadCount(onPhoneHere, tracks.length);
     final kept = count.all;
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
+    final shown = filterTracks(tracks, ref.watch(listSearchProvider('playlist-$id')));
+    final skippedIds = skippable ? (ref.watch(skippedInPlaylistProvider(id)).value ?? const <String>{}) : const <String>{};
     final cover = coverFor(coverUrl, id);
     final coverSize = kept ? 300.0 : 260.0;
     final showDesc = kept && description != null && description!.isNotEmpty;
@@ -349,7 +380,7 @@ class PlaylistLayout extends ConsumerWidget {
           shape: BoxShape.circle,
           boxShadow: [BoxShadow(color: SereneColors.shadow.withValues(alpha: 0.45), offset: Offset(0, dp(30)), blurRadius: dp(70))],
         ),
-        child: CoverArt(image: imageFor(coverUrl), gradient: cover, size: dp(coverSize)),
+        child: PlaylistCover(id: id, coverUrl: coverUrl, size: dp(coverSize)),
       ),
     );
     if (kept && onEdit != null) {
@@ -421,9 +452,18 @@ class PlaylistLayout extends ConsumerWidget {
                 padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(showDesc ? 4 : 6), SereneSpace.gutter, 0),
                 child: Text(subtitle, textAlign: TextAlign.center, style: SereneType.meta),
               ),
+              PlaylistOriginLine(playlistId: id),
+              if (smart)
+                Padding(
+                  padding: EdgeInsets.only(top: dp(14)),
+                  child: Center(child: SereneTag('Smart playlist · rules', icon: SereneIcons.sparkles, onTap: onEditRules)),
+                ),
               SizedBox(height: dp(kept ? 28 : 26)),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: dp(18),
+                runSpacing: dp(18),
                 children: [
                   if (saved != null)
                     IconCircleButton(
@@ -438,7 +478,6 @@ class PlaylistLayout extends ConsumerWidget {
                       tooltip: 'Add to a playlist',
                       onPressed: () => showAddToPlaylist(context, ref, [for (final t in tracks) t.id]),
                     ),
-                  SizedBox(width: dp(18)),
                   PrimaryButton(
                     label: 'Play',
                     icon: SereneIcons.play,
@@ -446,7 +485,6 @@ class PlaylistLayout extends ConsumerWidget {
                         ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
                         : null,
                   ),
-                  SizedBox(width: dp(18)),
                   SecondaryButton(
                     label: 'Shuffle',
                     icon: SereneIcons.shuffle,
@@ -457,7 +495,6 @@ class PlaylistLayout extends ConsumerWidget {
                         : null,
                   ),
                   if (kept && hasCapsule) ...[
-                    SizedBox(width: dp(18)),
                     const IconCircleButton(
                       icon: SereneIcons.download,
                       amber: true,
@@ -480,27 +517,39 @@ class PlaylistLayout extends ConsumerWidget {
                 ),
               ],
               SizedBox(height: dp(12)),
+              if (genreChips) GenreChips(tracks: tracks),
+              if (tracks.isNotEmpty) ...[
+                InListSearch(listKey: 'playlist-$id'),
+                SizedBox(height: dp(16)),
+              ],
               if (tracks.isEmpty)
                 const EmptyState(
                   title: 'No songs yet',
                   message: 'Songs you add will show up here.',
                 )
+              else if (shown.isEmpty)
+                const NoListMatches()
               else
-                for (var i = 0; i < tracks.length; i++)
+                for (var i = 0; i < shown.length; i++)
                   Padding(
-                    key: ValueKey('${tracks[i].id}-$i'),
+                    key: ValueKey('${shown[i].id}-$i'),
                     padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                    child: hiddenIds.contains(tracks[i].id)
-                        ? _HiddenRow(tracks[i])
-                        : _PlaylistRow(
-                            track: tracks[i],
-                            showMarks: !kept,
-                            onPlay: () => playCollection(
-                              context,
-                              ref,
-                              tracks: tracks,
-                              ctx: ctx,
-                              start: tracks[i],
+                    child: hiddenIds.contains(shown[i].id)
+                        ? _HiddenRow(shown[i])
+                        : SwipeSongRow(
+                            track: shown[i],
+                            child: _PlaylistRow(
+                              track: shown[i],
+                              showMarks: !kept,
+                              playlistId: skippable ? id : null,
+                              skipped: skippedIds.contains(shown[i].id),
+                              onPlay: () => playCollection(
+                                context,
+                                ref,
+                                tracks: shown,
+                                ctx: ctx,
+                                start: shown[i],
+                              ),
                             ),
                           ),
                   ),
@@ -565,7 +614,8 @@ class _DownloadCapsule extends StatelessWidget {
             : (count.any ? 'Plays offline as is' : 'Streams until you download');
     final getAll = !all && !offline;
     return Container(
-      height: dp(110),
+      constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.pillButton)),
+      alignment: Alignment.center,
       padding: EdgeInsets.fromLTRB(dp(all ? 40 : 30), 0, dp(all ? 30 : getAll ? 13 : 40), 0),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
       child: Row(
@@ -580,7 +630,7 @@ class _DownloadCapsule extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.rowStrong.copyWith(fontSize: dp(32))),
+                SereneMarquee(title, style: SereneType.rowStrong.copyWith(fontSize: dp(32))),
                 Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.copyWith(fontSize: dp(28))),
               ],
             ),
@@ -603,10 +653,16 @@ class _DownloadCapsule extends StatelessWidget {
 /// A song row of the playlist page. Once every song is on the phone the rows
 /// drop their arrow marks (board 03): the capsule already says so.
 class _PlaylistRow extends ConsumerWidget {
-  const _PlaylistRow({required this.track, required this.showMarks, required this.onPlay});
+  const _PlaylistRow({required this.track, required this.showMarks, required this.onPlay, this.playlistId, this.skipped = false});
   final Track track;
   final bool showMarks;
   final VoidCallback onPlay;
+
+  /// Set on a real playlist: the menu then offers "Skip in this playlist".
+  final String? playlistId;
+
+  /// Skipped in this playlist: greyed, still in the list, not played.
+  final bool skipped;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -615,21 +671,38 @@ class _PlaylistRow extends ConsumerWidget {
     final isDl = dl.contains(track.id);
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
-    return GestureDetector(
-      onLongPress: () => showTrackMore(context, ref, track, downloaded: isDl, offline: offline),
+    final animate = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
+    final canSelect = SongSelectScope.maybeOf(context) != null;
+    final row = GestureDetector(
+      onLongPress: () => showTrackMore(
+        context,
+        ref,
+        track,
+        downloaded: isDl,
+        offline: offline,
+        playlistId: playlistId,
+        onSelect: canSelect
+            ? () {
+                SereneHaptics.toggle();
+                ref.read(selectionProvider.notifier).toggle(track.id);
+              }
+            : null,
+      ),
       child: TrackRow(
         title: track.title,
-        artist: track.artistDisplay,
+        artist: skipped ? '${track.artistDisplay} · skipped here' : track.artistDisplay,
         coverImage: imageFor(track.artworkUrl),
         coverGradient: coverFor(track.artworkUrl, track.albumId ?? track.id),
-        duration: formatDuration(track.durationMs),
+        duration: durationText(track.durationMs),
         downloaded: isDl && showMarks,
         unavailableOffline: !playable,
         nowPlaying: playing,
+        isPlayingAnimation: animate,
         compact: true,
         onTap: onPlay,
       ),
     );
+    return skipped ? Opacity(opacity: 0.42, child: row) : row;
   }
 }
 
@@ -691,7 +764,9 @@ class PlaylistPageView extends ConsumerWidget {
         child: EmptyState(title: 'Playlist not found', message: 'It may have been deleted.'),
       );
     }
-    final tracks = t.value!;
+    final rules = ref.watch(smartRulesProvider(id)).value;
+    final isSmart = rules != null;
+    final tracks = (isSmart ? ref.watch(smartTracksProvider(id)).value : null) ?? t.value!;
     final hidden = hiddenIds ?? ref.watch(hiddenTrackIdsProvider).value ?? const <String>{};
     var kept = keptBy;
     if (kept == null && tracks.isNotEmpty) {
@@ -706,12 +781,15 @@ class PlaylistPageView extends ConsumerWidget {
       title: pl.name,
       description: pl.description,
       coverUrl: pl.coverUrl,
-      subtitle: 'by you · ${songsLabel(pl.trackCount)} · ${formatLength(pl.totalDurationMs)}',
+      subtitle: isSmart ? 'smart · ${sereneCount(tracks.length, 'song')}' : 'by you · ${sereneCount(pl.trackCount, 'song')} · ${sereneLength(Duration(milliseconds: pl.totalDurationMs.toInt()))}',
       tracks: tracks,
       ctx: PlayContext(contextType: ContextType.playlist, contextId: pl.id, title: pl.name),
       shareTarget: ShareTarget.playlist(pl),
       keptBy: kept,
       hiddenIds: hidden,
+      skippable: !isSmart,
+      smart: isSmart,
+      onEditRules: isSmart ? () => openEditSmartPlaylist(context, pl.id) : null,
       onEdit: () => pushFocused(context, EditPlaylistPage(pl.id)),
       onChangeCover: () => showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
       onMoveToFolder: () => _moveToFolder(context, ref, pl),
@@ -801,8 +879,9 @@ class MixPageView extends ConsumerWidget {
           id: mix.id,
           title: mix.title,
           coverUrl: mix.artworkUrls.firstOrNull,
-          subtitle: mix.subtitle ?? songsLabel(mix.tracks.length),
+          subtitle: mix.subtitle ?? sereneCount(mix.tracks.length, 'song'),
           tracks: mix.tracks,
+          genreChips: true,
           ctx: PlayContext(contextType: ContextType.mix, contextId: mix.id, title: mix.title),
           onDownload: (c, r) => runDownload(
             c,
@@ -827,7 +906,7 @@ class RemotePlaylistPageView extends ConsumerWidget {
     coverUrl: playlist.artworkUrl,
     subtitle: [
       if (playlist.owner != null) 'by ${playlist.owner}',
-      songsLabel(playlist.trackCount ?? playlist.tracks.length),
+      sereneCount(playlist.trackCount ?? playlist.tracks.length, 'song'),
     ].join(' · '),
     tracks: playlist.tracks,
     ctx: PlayContext(contextType: ContextType.search, title: playlist.title),

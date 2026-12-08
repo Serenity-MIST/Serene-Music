@@ -684,3 +684,134 @@ async fn video_frame_never_replaces_cover_art() {
         Some("https://cdn-images.dzcdn.net/cover.jpg")
     );
 }
+
+#[tokio::test]
+async fn a_song_never_keeps_the_playlists_picture_as_its_cover() {
+    let (c, b) = setup();
+    let p = c
+        .remote_playlist(data::PLUGIN_DEEZER, "dz-pl1")
+        .await
+        .unwrap();
+    let Some(playlist_art) = p.artwork_url.clone() else {
+        return; // the fake playlist has no picture: nothing to test
+    };
+    // A song that wrongly took the playlist's picture (an old row).
+    let mut t = p.tracks[0].clone();
+    t.artwork_url = Some(playlist_art.clone());
+    b.store.upsert_track(&t).await.unwrap();
+    let again = c
+        .remote_playlist(data::PLUGIN_DEEZER, "dz-pl1")
+        .await
+        .unwrap();
+    assert!(
+        again
+            .tracks
+            .iter()
+            .all(|x| x.artwork_url.as_deref() != Some(playlist_art.as_str())),
+        "{:?}",
+        again
+            .tracks
+            .iter()
+            .map(|x| &x.artwork_url)
+            .collect::<Vec<_>>()
+    );
+    let stored = b.store.track(&t.id).await.unwrap().unwrap();
+    assert_ne!(stored.artwork_url.as_deref(), Some(playlist_art.as_str()));
+}
+
+#[tokio::test]
+async fn search_album_without_a_cover_borrows_one_from_its_songs() {
+    let (c, b) = setup();
+    let mut album = Album {
+        id: SereneId::from("al-nocover"),
+        title: "Quiet Harbour Sessions".into(),
+        artist_display: "Harbour Band".into(),
+        ..Default::default()
+    };
+    album.created_at = 1;
+    album.updated_at = 1;
+    b.store.upsert_album(&album).await.unwrap();
+    let mut t = Track {
+        id: SereneId::from("tr-withcover"),
+        title: "Harbour Song".into(),
+        artist_display: "Harbour Band".into(),
+        album_id: Some(album.id.clone()),
+        album_title: Some(album.title.clone()),
+        artwork_url: Some("https://img.example/harbour.jpg".into()),
+        ..Default::default()
+    };
+    t.created_at = 1;
+    t.updated_at = 1;
+    b.store.upsert_track(&t).await.unwrap();
+    let r = c
+        .search("Quiet Harbour Sessions", &[SearchKind::Album], 10)
+        .await
+        .unwrap();
+    let a = r
+        .albums
+        .iter()
+        .find(|a| a.id == album.id)
+        .expect("album found");
+    assert_eq!(
+        a.artwork_url.as_deref(),
+        Some("https://img.example/harbour.jpg")
+    );
+}
+
+#[tokio::test]
+async fn feat_credits_are_split_out_of_the_title_once() {
+    let (c, b) = setup();
+    let t = c
+        .ingest_track(&tref(
+            A,
+            pt(
+                "f1",
+                "Night Drive (feat. Lena Moon & Kai)",
+                "Solo Act",
+                Some(200_000),
+            ),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(t.title, "Night Drive");
+    let names: Vec<&str> = t.artists.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Solo Act", "Lena Moon", "Kai"]);
+    assert!(t.artists[1].featured && t.artists[2].featured && !t.artists[0].featured);
+    assert_eq!(t.artist_display, "Solo Act, Lena Moon & Kai");
+    // The same song again (and a re-merge) changes nothing.
+    let again = c
+        .ingest_track(&tref(
+            A,
+            pt(
+                "f1",
+                "Night Drive (feat. Lena Moon & Kai)",
+                "Solo Act",
+                Some(200_000),
+            ),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(again.id, t.id);
+    assert_eq!(again.title, "Night Drive");
+    assert_eq!(again.artists.len(), 3);
+    let stored = b.store.track(&t.id).await.unwrap().unwrap();
+    assert_eq!(stored.artists.len(), 3);
+}
+
+#[tokio::test]
+async fn feat_split_can_be_turned_off_with_the_device_setting() {
+    let (c, b) = setup();
+    b.store
+        .set_device_setting("split_feat_artists", &json!(false))
+        .await
+        .unwrap();
+    let t = c
+        .ingest_track(&tref(
+            A,
+            pt("f2", "Night Drive ft. Lena Moon", "Solo Act", Some(200_000)),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(t.title, "Night Drive ft. Lena Moon");
+    assert_eq!(t.artists.len(), 1);
+}

@@ -2,10 +2,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
-import '../../helpers.dart';
+import '../../playlist_cover.dart';
+import '../../list_tools.dart';
+import '../../providers.dart';
 import '../../widgets.dart';
 import 'library_item.dart';
 
@@ -21,11 +24,40 @@ Widget libraryCover(LibraryItem p, double size, {bool hero = true}) {
     );
   } else if (p.isFolder) {
     art = FolderCover(p.folderCovers, size: size);
+  } else if (p.e.kind == LibraryEntryKind.playlist) {
+    art = PlaylistCover(id: p.id, coverUrl: p.artworkUrl, size: size, grey: p.unavailable);
   } else {
     art = CoverArt(image: p.image, gradient: p.gradient, size: size, grey: p.unavailable);
   }
   final id = p.heroId;
   return id == null || !hero ? art : CoverHero(id: id, child: art);
+}
+
+/// Quick filters under the type chips: Downloaded, Local, Liked. Tap one to
+/// switch it on, tap it again to clear. Same big chip size as the type chips.
+class QuickFilterRow extends StatelessWidget {
+  const QuickFilterRow({super.key, required this.selected, required this.onChanged});
+  final QuickFilter? selected;
+  final ValueChanged<QuickFilter?> onChanged;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: SereneSpace.chipH,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+      itemCount: QuickFilter.values.length,
+      separatorBuilder: (_, _) => SizedBox(width: dp(18)),
+      itemBuilder: (_, i) {
+        final f = QuickFilter.values[i];
+        return SereneChip(
+          label: f.label,
+          amber: true,
+          selected: selected == f,
+          onTap: () => onChanged(selected == f ? null : f),
+        );
+      },
+    ),
+  );
 }
 
 /// A folder: its first two playlist covers stacked on a surface-2 disc (the
@@ -47,11 +79,7 @@ class FolderCover extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: ring > 0 ? [BoxShadow(color: SereneColors.surface2, spreadRadius: dp(ring) * k)] : null,
       ),
-      child: CoverArt(
-        image: imageFor(pl.coverUrl),
-        gradient: coverFor(pl.coverUrl, pl.id),
-        size: dp(96) * k,
-      ),
+      child: PlaylistCover(id: pl.id, coverUrl: pl.coverUrl, size: dp(96) * k),
     );
     return ClipOval(
       child: SizedBox(
@@ -70,30 +98,33 @@ class FolderCover extends StatelessWidget {
 }
 
 /// One pinned circle: 200 px cover, name in ink 14 px below (t-meta), centred.
-class PinnedCircle extends StatelessWidget {
+class PinnedCircle extends ConsumerWidget {
   const PinnedCircle({super.key, required this.item, required this.onTap, required this.onLongPress});
   final LibraryItem item;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   @override
-  Widget build(BuildContext context) {
-    Widget w = GestureDetector(
-      behavior: HitTestBehavior.opaque,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final from = item.isPlayingFrom(ref.watch(playingContextProvider));
+    Widget w = SerenePressable(
       onTap: item.unavailable ? null : onTap,
       onLongPress: onLongPress,
+      pressedColor: SereneColors.transparent,
+      button: false,
       child: SizedBox(
         width: dp(200),
         child: Column(children: [
           libraryCover(item, dp(200)),
           SizedBox(height: dp(14)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (from) ...[const PlayingMark(), SizedBox(width: dp(10))],
             Flexible(
               child: Text(
                 item.title,
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                style: SereneType.meta.copyWith(color: SereneColors.ink),
+                style: SereneType.meta.copyWith(color: from ? SereneColors.amber : SereneColors.ink),
               ),
             ),
             if (item.isFolder) ...[SizedBox(width: dp(10)), const _Triangle()],
@@ -122,14 +153,13 @@ class SortRow extends StatelessWidget {
       Expanded(
         child: Align(
           alignment: Alignment.centerLeft,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onSort,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              SereneIcon(SereneIcons.sort, size: dp(40), color: SereneColors.ink2),
-              SizedBox(width: dp(12)),
-              Text(label, style: SereneType.meta.copyWith(color: SereneColors.ink)),
-            ]),
+          child: SereneChip(
+            label: label,
+            icon: SereneIcons.sort,
+            onTap: () {
+              SereneHaptics.toggle();
+              onSort();
+            },
           ),
         ),
       ),
@@ -159,11 +189,14 @@ class _Thumb extends StatelessWidget {
       button: true,
       selected: on,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: SerenePressable(
         onTap: onTap,
+        haptic: SereneHaptics.toggle,
+        pressedColor: SereneColors.transparent,
+        button: false,
         child: AnimatedContainer(
-          duration: SereneMotion.quick,
+          duration: SereneMotion.short,
+          curve: SereneMotion.enter,
           height: dp(64),
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -178,31 +211,34 @@ class _Thumb extends StatelessWidget {
 }
 
 /// Grid view tile: 170 px cover over a centred name, 210 px wide (as Home's circles).
-class LibraryGridTile extends StatelessWidget {
+class LibraryGridTile extends ConsumerWidget {
   const LibraryGridTile({super.key, required this.item, required this.onTap, required this.onLongPress});
   final LibraryItem item;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   @override
-  Widget build(BuildContext context) {
-    Widget w = GestureDetector(
-      behavior: HitTestBehavior.opaque,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final from = item.isPlayingFrom(ref.watch(playingContextProvider));
+    Widget w = SerenePressable(
       onTap: item.unavailable ? null : onTap,
       onLongPress: onLongPress,
+      pressedColor: SereneColors.transparent,
+      button: false,
       child: SizedBox(
         width: SereneSpace.circleTileW,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           libraryCover(item, dp(170)),
           SizedBox(height: dp(12)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (item.downloaded) ...[const DownloadedMark(), SizedBox(width: dp(10))],
+            if (item.downloaded) ...[const SereneDownloadMark(status: SereneDownloadStatus.done), SizedBox(width: dp(10))],
+            if (from) ...[const PlayingMark(), SizedBox(width: dp(10))],
             Flexible(
               child: Text(
                 item.title,
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                style: SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink),
+                style: SereneType.caption.copyWith(height: 1.3, color: from ? SereneColors.amber : SereneColors.ink),
               ),
             ),
           ]),

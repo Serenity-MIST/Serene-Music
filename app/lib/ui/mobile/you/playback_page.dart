@@ -6,6 +6,7 @@ import '../../../core/state/audio_settings_provider.dart';
 import '../../../design/design.dart';
 import '../playing/car_mode.dart';
 import 'alarm_page.dart';
+import 'settings_registry_page.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
 
@@ -17,88 +18,21 @@ String balanceLabel(double b) {
   return b < 0 ? 'Left $pct%' : 'Right $pct%';
 }
 
+/// The balance as it is spoken: "Centred", "20 % left".
+String balanceSpoken(double b) {
+  final pct = (b.abs() * 100).round();
+  if (pct == 0) return 'Centred';
+  return b < 0 ? '$pct % left' : '$pct % right';
+}
+
+/// The alarm volume as it is spoken: "60 percent".
+String volumeSpoken(double v) => '${(v * 100).round()} percent';
+
 // ---------------------------------------------------------------------------
 // Pieces shared by Playback, Downloads, the Downloads list, Alarm and Hidden.
 // Sizes are the mockup's px through dp(); each one is read from the CSS in
 // design/handoff/serene-design/mobile/02-settings.html and 04-tools-states.html.
 // ---------------------------------------------------------------------------
-
-/// Pressed things dip in scale and dim (no ripple).
-class MkPress extends StatefulWidget {
-  const MkPress({super.key, required this.child, this.onTap, this.scale = 0.96});
-  final Widget child;
-  final VoidCallback? onTap;
-  final double scale;
-
-  @override
-  State<MkPress> createState() => _MkPressState();
-}
-
-class _MkPressState extends State<MkPress> {
-  bool _down = false;
-  void _set(bool v) {
-    if (widget.onTap != null && _down != v) setState(() => _down = v);
-  }
-
-  @override
-  Widget build(BuildContext context) => MinTap(
-    onTap: widget.onTap,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      onTap: widget.onTap,
-      onTapDown: (_) => _set(true),
-      onTapUp: (_) => _set(false),
-      onTapCancel: () => _set(false),
-      child: AnimatedScale(
-        scale: _down ? widget.scale : 1,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        child: AnimatedOpacity(opacity: _down ? 0.7 : 1, duration: const Duration(milliseconds: 120), child: widget.child),
-      ),
-    ),
-  );
-}
-
-/// Switch from the settings video: the knob slides 0.5 s expo out, the colour
-/// fades 0.8 s power2 in-out.
-class MkSwitch extends StatelessWidget {
-  const MkSwitch({super.key, required this.value, required this.onChanged});
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  @override
-  Widget build(BuildContext context) => MinTap(
-    toggled: value,
-    onTap: onChanged == null ? null : () => onChanged!(!value),
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      onTap: onChanged == null ? null : () => onChanged!(!value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 800),
-        curve: SereneMotion.power2InOut,
-        width: dp(104),
-        height: dp(60),
-        decoration: BoxDecoration(color: value ? SereneColors.amber : SereneColors.ringTrack, borderRadius: BorderRadius.circular(dp(30))),
-        child: AnimatedAlign(
-          duration: const Duration(milliseconds: 500),
-          curve: SereneMotion.expoOut,
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Padding(
-            padding: EdgeInsets.all(dp(6)),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 800),
-              curve: SereneMotion.power2InOut,
-              width: dp(48),
-              height: dp(48),
-              decoration: BoxDecoration(shape: BoxShape.circle, color: value ? SereneColors.ground : SereneColors.ink),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
 
 /// Grey label above a group (.lbl).
 class MkLabel extends StatelessWidget {
@@ -109,7 +43,7 @@ class MkLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(dp(44), dp(top), 0, dp(bottom)),
-    child: Text(text, style: bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta),
+    child: Semantics(header: true, child: Text(text, style: bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta)),
   );
 }
 
@@ -135,12 +69,15 @@ class MkGroup extends StatelessWidget {
 /// One row inside a [MkGroup] (.group .item): optional 48 px icon, title,
 /// second line, trailing thing.
 class MkItem extends StatelessWidget {
-  const MkItem({super.key, required this.title, this.subtitle, this.icon, this.trailing, this.onTap, this.minHeight = 96, this.vPad = 14});
+  const MkItem({super.key, required this.title, this.subtitle, this.icon, this.trailing, this.onTap, this.minHeight = 96, this.vPad = 14, this.toggled});
   final String title;
   final String? subtitle;
   final SereneIconData? icon;
   final Widget? trailing;
   final VoidCallback? onTap;
+
+  /// Set for a switch row: it is read as "title, on/off" in one node.
+  final bool? toggled;
   final double minHeight, vPad;
   @override
   Widget build(BuildContext context) {
@@ -158,7 +95,17 @@ class MkItem extends StatelessWidget {
         if (trailing != null) ...[SizedBox(width: dp(28)), trailing!],
       ]),
     );
-    return onTap == null ? row : MkPress(onTap: onTap, scale: 0.985, child: row);
+    if (onTap == null) return row;
+    // One announced node: title, second line and state together (a switch inside is hidden).
+    return MergeSemantics(
+      child: SerenePressable(
+        onTap: onTap,
+        shape: const RoundedRectangleBorder(),
+        toggled: toggled,
+        button: toggled == null,
+        child: row,
+      ),
+    );
   }
 }
 
@@ -179,7 +126,8 @@ class MkToggle extends StatelessWidget {
     minHeight: minHeight,
     vPad: vPad,
     onTap: () => onChanged(!value),
-    trailing: MkSwitch(value: value, onChanged: onChanged),
+    toggled: value,
+    trailing: ExcludeSemantics(child: SereneSwitch(value: value, onChanged: onChanged)),
   );
 }
 
@@ -197,128 +145,6 @@ class MkNav extends StatelessWidget {
     icon: icon,
     onTap: onTap,
     trailing: SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
-  );
-}
-
-/// Segmented choice (.seg): surface pill, 8 px padding, 4 px gaps, ink thumb.
-class MkSeg extends StatelessWidget {
-  const MkSeg({super.key, required this.options, required this.selected, required this.onChanged, this.height = 84});
-  final List<String> options;
-  final int selected;
-  final ValueChanged<int> onChanged;
-  final double height;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(dp(8)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
-    child: Row(children: [
-      for (var i = 0; i < options.length; i++) ...[
-        if (i > 0) SizedBox(width: dp(4)),
-        Expanded(
-          child: MkPress(
-            onTap: () => onChanged(i),
-            scale: 0.97,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 500),
-              curve: SereneMotion.expoOut,
-              height: tapHeight(context, height),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: i == selected ? SereneColors.ink : SereneColors.transparent, borderRadius: SereneRadii.pill),
-              child: Text(
-                options[i],
-                maxLines: 1,
-                style: TextStyle(
-                  fontFamily: SereneType.family,
-                  fontSize: dp(30),
-                  height: 1,
-                  fontWeight: i == selected ? FontWeight.w700 : FontWeight.w400,
-                  color: i == selected ? SereneColors.ground : SereneColors.ink2,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    ]),
-  );
-}
-
-/// Slider (.slider): 14 px track, optional grey cap and amber fill up to a
-/// fraction, optional centre mark, 48 px knob. The box is 48 px tall so the
-/// knob can be grabbed; the track sits in the middle. Fractions are 0..1.
-class MkSlider extends StatefulWidget {
-  const MkSlider({super.key, required this.fraction, required this.onChanged, this.onEnd, this.fillTo, this.capToKnob = false, this.mark});
-  final double fraction;
-  final double? fillTo;
-  final bool capToKnob;
-  final double? mark;
-  final ValueChanged<double> onChanged;
-  final VoidCallback? onEnd;
-
-  /// What the knob overhangs the track by, above and below (px).
-  static const overhang = 17.0;
-  @override
-  State<MkSlider> createState() => _MkSliderState();
-}
-
-class _MkSliderState extends State<MkSlider> {
-  bool _drag = false;
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final w = box.maxWidth;
-      void at(Offset p) => widget.onChanged((p.dx / w).clamp(0.0, 1.0));
-      final f = widget.fraction.clamp(0.0, 1.0);
-      final dur = _drag ? Duration.zero : const Duration(milliseconds: 500);
-      Widget bar(double frac, Color c) => AnimatedPositioned(
-        duration: dur,
-        curve: SereneMotion.expoOut,
-        left: 0,
-        width: w * frac,
-        top: dp(MkSlider.overhang),
-        height: dp(14),
-        child: DecoratedBox(decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(dp(7)))),
-      );
-      return MinTap(child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => at(d.localPosition),
-        onHorizontalDragStart: (d) {
-          setState(() => _drag = true);
-          at(d.localPosition);
-        },
-        onHorizontalDragUpdate: (d) => at(d.localPosition),
-        onHorizontalDragEnd: (_) {
-          setState(() => _drag = false);
-          widget.onEnd?.call();
-        },
-        onTapUp: (_) => widget.onEnd?.call(),
-        child: SizedBox(
-          height: dp(48),
-          child: Stack(clipBehavior: Clip.none, children: [
-            bar(1, SereneColors.ink16),
-            if (widget.capToKnob) bar(f, SereneColors.sliderCap),
-            if (widget.fillTo != null) bar(widget.fillTo!.clamp(0.0, 1.0), SereneColors.amber),
-            if (widget.mark != null)
-              Positioned(
-                left: w * widget.mark! - dp(3),
-                top: dp(MkSlider.overhang - 26),
-                width: dp(6),
-                height: dp(66),
-                child: DecoratedBox(decoration: BoxDecoration(color: SereneColors.outlineStrong, borderRadius: BorderRadius.circular(dp(3)))),
-              ),
-            AnimatedPositioned(
-              duration: dur,
-              curve: SereneMotion.expoOut,
-              left: w * f - dp(24),
-              top: 0,
-              width: dp(48),
-              height: dp(48),
-              child: const DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink)),
-            ),
-          ]),
-        ),
-      ));
-    },
   );
 }
 
@@ -341,12 +167,14 @@ final keepSimilarProvider = FutureProvider.autoDispose<bool>((ref) async {
 });
 
 class PlaybackPage extends ConsumerWidget {
-  const PlaybackPage({super.key});
+  const PlaybackPage({super.key, this.highlight});
+
+  /// The setting to glow when the page is opened from search.
+  final String? highlight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final audio = ref.watch(audioSettingsProvider);
-    final similar = ref.watch(keepSimilarProvider).value ?? true;
     final n = ref.read(audioSettingsProvider.notifier);
 
     Widget quality(SereneIconData icon, String label, api.StreamQuality q, ValueChanged<api.StreamQuality> set) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -358,7 +186,7 @@ class PlaybackPage extends ConsumerWidget {
           Text(label, style: SereneType.meta),
         ]),
       ),
-      MkSeg(options: _qualityNames, selected: q.index, height: 76, onChanged: (i) => set(api.StreamQuality.values[i])),
+      SereneSegmented<int>(segments: [for (var i = 0; i < _qualityNames.length; i++) SereneSegment(i, _qualityNames[i])], selected: q.index, onChanged: (i) => set(api.StreamQuality.values[i])),
       SizedBox(height: dp(16)),
     ]);
 
@@ -387,9 +215,12 @@ class PlaybackPage extends ConsumerWidget {
             Text('L', style: _lr),
             SizedBox(width: dp(30)),
             Expanded(
-              child: MkSlider(
-                fraction: (a.balance + 1) / 2,
-                mark: 0.5,
+              child: SereneSlider(
+                value: (a.balance + 1) / 2,
+                centerMark: true,
+                showValue: false,
+                semanticLabel: "Left / right balance",
+                semanticValue: balanceSpoken(a.balance),
                 onChanged: (f) {
                   final v = f * 2 - 1;
                   n.setBalance(v.abs() < 0.05 ? 0 : v);
@@ -401,19 +232,7 @@ class PlaybackPage extends ConsumerWidget {
           ]),
         ]),
       ),
-      MkLabel('When the queue ends', top: 26, bottom: 10, bold: true),
-      MkGroup(children: [
-        MkToggle(
-          icon: SereneIcons.radioWaves,
-          title: 'Keep playing similar songs',
-          subtitle: 'Smart radio picks up where you left off',
-          value: similar,
-          onChanged: (v) async {
-            await ref.read(youBackendProvider).setDeviceSetting(keepSimilarKey, '$v');
-            ref.invalidate(keepSimilarProvider);
-          },
-        ),
-      ]),
+      ...registrySections('playback', highlight: highlight),
       SizedBox(height: dp(20)),
       MkGroup(children: [
         MkNav(icon: SereneIcons.moon, title: 'Sleep timer and alarm', onTap: () => pushYou(context, const AlarmPage())),
@@ -446,9 +265,9 @@ class MkCollapse extends StatelessWidget {
     child: AnimatedAlign(
       alignment: Alignment.topCenter,
       heightFactor: gone ? 0 : 1,
-      duration: const Duration(milliseconds: 500),
-      curve: gone ? const Interval(0.3, 1, curve: Curves.easeOutCubic) : Curves.linear,
-      child: AnimatedOpacity(opacity: gone ? 0 : 1, duration: const Duration(milliseconds: 300), child: child),
+      duration: SereneMotion.long,
+      curve: gone ? const Interval(0.3, 1, curve: SereneMotion.enter) : SereneMotion.enter,
+      child: AnimatedOpacity(opacity: gone ? 0 : 1, duration: SereneMotion.medium, child: child),
     ),
   );
 }

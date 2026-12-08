@@ -40,6 +40,10 @@ pub struct SqliteStore {
 
 struct Inner {
     conn: Mutex<Connection>,
+    /// Second, read-only connection (file databases only) for pure reads, so
+    /// they don't wait behind a write or a long scan on `conn`. WAL lets it
+    /// read while `conn` writes. None for in-memory databases.
+    ro: Option<Mutex<Connection>>,
     device_id: DeviceId,
 }
 
@@ -133,16 +137,17 @@ impl SqliteStore {
             std::fs::create_dir_all(dir)?;
         }
         let conn = Connection::open(path).db()?;
-        Self::from_connection(conn, true)
+        Self::from_connection(conn, Some(path))
     }
 
     /// A private in-memory database (tests, CLI dry runs).
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().db()?;
-        Self::from_connection(conn, false)
+        Self::from_connection(conn, None)
     }
 
-    fn from_connection(mut conn: Connection, wal: bool) -> Result<Self> {
+    fn from_connection(mut conn: Connection, file: Option<&Path>) -> Result<Self> {
+        let wal = file.is_some();
         conn.busy_timeout(std::time::Duration::from_secs(5)).db()?;
         conn.pragma_update(None, "foreign_keys", "ON").db()?;
         if wal {
@@ -154,9 +159,18 @@ impl SqliteStore {
         conn.pragma_update(None, "synchronous", "NORMAL").db()?;
         migrate(&mut conn)?;
         let device_id = load_or_make_device_id(&conn)?;
+        // Opened after the migrations and WAL are in place. If it can't be
+        // opened, reads simply use the main connection.
+        let ro = file.and_then(|p| {
+            let c =
+                Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+            c.busy_timeout(std::time::Duration::from_secs(5)).ok()?;
+            Some(Mutex::new(c))
+        });
         Ok(SqliteStore {
             inner: Arc::new(Inner {
                 conn: Mutex::new(conn),
+                ro,
                 device_id,
             }),
         })
@@ -176,6 +190,19 @@ impl SqliteStore {
     pub(crate) fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let conn = self.inner.conn.lock();
         f(&conn)
+    }
+
+    /// Like [`Self::read`], on the read-only connection when there is one.
+    /// Only for closures that just read: they then never wait behind writes
+    /// or long scans on the main connection.
+    pub(crate) fn read_only<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        match &self.inner.ro {
+            Some(ro) => {
+                let conn = ro.lock();
+                f(&conn)
+            }
+            None => self.read(f),
+        }
     }
 
     /// Run work in one transaction; commits if `f` returns `Ok`, rolls back otherwise.
@@ -260,6 +287,50 @@ mod tests {
             again.schema_version().unwrap(),
             MIGRATIONS.last().unwrap().0
         );
+    }
+
+    /// Pure reads use the second connection: they see committed writes and
+    /// don't wait while the main connection is busy.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn reads_do_not_wait_behind_the_write_connection() {
+        use crate::tests_common::{artist, track};
+        use serene_types::traits::LibraryStore;
+        use serene_types::{DeviceId, PlayEvent, SereneId, TimeRange};
+        let dir = tempfile::tempdir().unwrap();
+        let s = SqliteStore::open(dir.path().join("serene.db"))
+            .await
+            .unwrap();
+        assert!(s.inner.ro.is_some());
+        let a = artist("a1", "A");
+        s.upsert_artist(&a).await.unwrap();
+        s.upsert_track(&track("t1", "One", &a)).await.unwrap();
+        s.record_play(&PlayEvent {
+            id: SereneId::from("e1"),
+            track_id: SereneId::from("t1"),
+            device_id: DeviceId("dev".into()),
+            started_at: 1_000,
+            seconds_played: 60,
+            track_duration_ms: Some(200_000),
+            completed: true,
+            skipped: false,
+            private: false,
+            context_type: None,
+            context_id: None,
+            plugin_id: None,
+            tz_offset_min: 0,
+        })
+        .await
+        .unwrap();
+        // The main connection is busy (as during a long scan or write):
+        // reads still answer, and they see what was committed.
+        let busy = s.inner.conn.lock();
+        let events = s.play_events(TimeRange::all(), false).await.unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(s.mixes().await.unwrap().is_empty());
+        assert!(s.playlists().await.unwrap().is_empty());
+        assert_eq!(s.recently_played(10).await.unwrap().len(), 1);
+        drop(busy);
     }
 
     #[test]

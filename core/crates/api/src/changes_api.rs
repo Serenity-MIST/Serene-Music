@@ -3,6 +3,9 @@
 //!
 //! - `Plays`: a listen was saved (stats, recently played, This week).
 //! - `Mixes`: the made-for-you mixes were rebuilt (Home "Made for you").
+//! - `Synced`: rows arrived from another device (library, playlists, pins,
+//!   settings, sources); re-read them. `tables` lists what changed.
+//! - `Profile`: the display name or picture changed.
 //!
 //! After every saved play the core rebuilds the history mixes (On Repeat,
 //! Top Songs, and the daily mixes once a day) in the background, then sends
@@ -21,6 +24,13 @@ pub enum LibraryChangeKind {
     Plays,
     /// The made-for-you mixes were rebuilt.
     Mixes,
+    /// The display name or picture changed (set here, or pulled from the account).
+    Profile,
+    /// A song was liked or unliked (see `track_id`).
+    Likes,
+    /// Data arrived from another device (sync): library lists, playlists,
+    /// pins, settings, sources changed. Re-read them; `tables` says which.
+    Synced,
 }
 
 /// One change in the saved library.
@@ -29,6 +39,30 @@ pub struct LibraryChange {
     pub kind: LibraryChangeKind,
     /// The song, for `Plays`.
     pub track_id: Option<String>,
+    /// The synced tables that changed, for `Synced` (empty otherwise).
+    pub tables: Vec<String>,
+    /// Counts up for every change built in this process, so two changes that
+    /// look the same are still different values (Riverpod skips equal ones).
+    pub seq: u64,
+}
+
+static CHANGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl LibraryChange {
+    /// A change with the next `seq`.
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn new(
+        kind: LibraryChangeKind,
+        track_id: Option<String>,
+        tables: Vec<String>,
+    ) -> Self {
+        LibraryChange {
+            kind,
+            track_id,
+            tables,
+            seq: CHANGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
+        }
+    }
 }
 
 /// Live library changes (`Plays` after each saved listen, `Mixes` after
@@ -56,18 +90,29 @@ pub fn library_changes(sink: StreamSink<LibraryChange>) -> anyhow::Result<()> {
 /// rebuild once).
 const REBUILD_DELAY: Duration = Duration::from_secs(2);
 
+/// First rebuild after start-up waits this long after the plugins are ready,
+/// so Home's first screen has the core to itself.
+pub(crate) const START_REBUILD_DELAY: Duration = Duration::from_secs(10);
+
 /// A listen was saved: tell the app, and rebuild the history mixes soon.
 pub(crate) fn play_saved(core: &Arc<Core>, track_id: &str) {
-    let _ = core.changes.send(LibraryChange {
-        kind: LibraryChangeKind::Plays,
-        track_id: Some(track_id.to_string()),
-    });
+    let _ = core.changes.send(LibraryChange::new(
+        LibraryChangeKind::Plays,
+        Some(track_id.to_string()),
+        Vec::new(),
+    ));
     schedule_mix_rebuild(core, false);
 }
 
 /// Rebuild the mixes in the background. `full` also builds Release Radar
 /// (network). Calls that arrive while a rebuild runs make it run once more.
 pub(crate) fn schedule_mix_rebuild(core: &Arc<Core>, full: bool) {
+    schedule_mix_rebuild_after(core, full, REBUILD_DELAY);
+}
+
+/// Like [`schedule_mix_rebuild`], but the first run waits `first_delay`
+/// (later runs of the same chain keep the normal delay).
+pub(crate) fn schedule_mix_rebuild_after(core: &Arc<Core>, full: bool, first_delay: Duration) {
     {
         let mut r = core.mix_rebuild.lock();
         r.full |= full;
@@ -79,18 +124,21 @@ pub(crate) fn schedule_mix_rebuild(core: &Arc<Core>, full: bool) {
     }
     let core = core.clone();
     state::runtime().spawn(async move {
+        let mut delay = first_delay;
         loop {
-            tokio::time::sleep(REBUILD_DELAY).await;
+            tokio::time::sleep(delay).await;
+            delay = REBUILD_DELAY;
             let full = {
                 let mut r = core.mix_rebuild.lock();
                 r.again = false;
                 std::mem::take(&mut r.full)
             };
             rebuild_mixes(&core, full).await;
-            let _ = core.changes.send(LibraryChange {
-                kind: LibraryChangeKind::Mixes,
-                track_id: None,
-            });
+            let _ = core.changes.send(LibraryChange::new(
+                LibraryChangeKind::Mixes,
+                None,
+                Vec::new(),
+            ));
             let mut r = core.mix_rebuild.lock();
             if !r.again {
                 r.running = false;
@@ -104,6 +152,11 @@ async fn rebuild_mixes(core: &Core, full: bool) {
     use chrono::Datelike;
     let mixes = &core.services.mixes;
     let started = std::time::Instant::now();
+    tracing::info!(
+        since_start_ms = state::since_start_ms(),
+        full,
+        "mix rebuild started"
+    );
     if let Err(e) = mixes.on_repeat().await {
         tracing::debug!(error = %e, "on repeat rebuild failed");
     }
@@ -124,4 +177,123 @@ async fn rebuild_mixes(core: &Core, full: bool) {
         full,
         "mixes rebuilt"
     );
+    tracing::info!(
+        ms = started.elapsed().as_millis() as u64,
+        since_start_ms = state::since_start_ms(),
+        full,
+        "mix rebuild done"
+    );
+}
+
+/// A song was liked or unliked: tell the app (notification heart, Now Playing).
+pub(crate) fn likes_changed(core: &Core, track_id: &str) {
+    let _ = core.changes.send(LibraryChange::new(
+        LibraryChangeKind::Likes,
+        Some(track_id.to_string()),
+        Vec::new(),
+    ));
+}
+
+// ---- changes that arrive from other devices (sync) ----
+
+/// Wait this long after the first pulled rows before telling the app (a big
+/// pull arrives as many events and sends one or two changes).
+pub(crate) const SYNCED_DEBOUNCE: Duration = Duration::from_secs(1);
+
+/// Wait this long before rebuilding mixes from pulled plays, likes or songs.
+pub(crate) const REMOTE_MIX_DELAY: Duration = Duration::from_secs(3);
+
+/// What a set of pulled tables means for the app.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RemoteEffects {
+    pub plays: bool,
+    pub likes: bool,
+    pub profile: bool,
+    pub rebuild_mixes: bool,
+}
+
+/// Map pulled table names to what changed. `Synced` is always sent.
+pub(crate) fn remote_effects<S: AsRef<str>>(tables: &[S]) -> RemoteEffects {
+    let has = |n: &str| tables.iter().any(|t| t.as_ref() == n);
+    RemoteEffects {
+        plays: has("play_events"),
+        likes: has("likes"),
+        profile: has("profile") || has("profiles"),
+        rebuild_mixes: has("play_events") || has("likes") || has("tracks"),
+    }
+}
+
+/// Pulled tables waiting for the debounce.
+#[derive(Default)]
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) struct RemotePending {
+    tables: std::collections::BTreeSet<String>,
+    flushing: bool,
+    mix_scheduled: bool,
+}
+
+/// Rows from another device were applied: after a short debounce, tell the
+/// app (`Plays`, `Likes`, `Profile`, one `Synced`) and rebuild the mixes once.
+pub(crate) fn remote_changes(
+    core: &Arc<Core>,
+    tables: &[String],
+    debounce: Duration,
+    mix_delay: Duration,
+) {
+    let fx = remote_effects(tables);
+    {
+        let mut p = core.remote_pending.lock();
+        p.tables.extend(tables.iter().cloned());
+        if fx.rebuild_mixes && !p.mix_scheduled {
+            p.mix_scheduled = true;
+            let c = core.clone();
+            state::runtime().spawn(async move {
+                tokio::time::sleep(mix_delay).await;
+                c.remote_pending.lock().mix_scheduled = false;
+                schedule_mix_rebuild_after(&c, false, Duration::ZERO);
+            });
+        }
+        if p.flushing {
+            return;
+        }
+        p.flushing = true;
+    }
+    let core = core.clone();
+    state::runtime().spawn(async move {
+        tokio::time::sleep(debounce).await;
+        let all: Vec<String> = {
+            let mut p = core.remote_pending.lock();
+            p.flushing = false;
+            std::mem::take(&mut p.tables).into_iter().collect()
+        };
+        let fx = remote_effects(&all);
+        let send = |kind, tables: Vec<String>| {
+            let _ = core.changes.send(LibraryChange::new(kind, None, tables));
+        };
+        if fx.plays {
+            send(LibraryChangeKind::Plays, Vec::new());
+        }
+        if fx.likes {
+            send(LibraryChangeKind::Likes, Vec::new());
+        }
+        if fx.profile {
+            send(LibraryChangeKind::Profile, Vec::new());
+        }
+        send(LibraryChangeKind::Synced, all);
+    });
+}
+
+/// Listen to sync once: pulled rows from other devices become library changes.
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn watch_remote_changes(core: &Arc<Core>) {
+    use futures::StreamExt;
+    let mut events = core.services.sync.events();
+    let core = core.clone();
+    state::runtime().spawn(async move {
+        while let Some(e) = events.next().await {
+            if let serene_types::SyncEvent::RemoteChanges { tables, .. } = e {
+                remote_changes(&core, &tables, SYNCED_DEBOUNCE, REMOTE_MIX_DELAY);
+            }
+        }
+    });
 }

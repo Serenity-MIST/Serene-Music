@@ -1,4 +1,4 @@
-// Fix #18: every shared tappable row is at least 48 real dp tall on a 360 dp phone
+// Round 2: every shared tappable row is at least 64 real dp tall (was 48, fix #18) on a 360 dp phone
 // (the test phone), where SereneFit draws the 400 dp layout at 0.9x.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +17,7 @@ void main() {
     'ToggleRow compact': () => ToggleRow(title: 'a', value: true, compact: true, onChanged: (_) {}),
   };
   for (final e in rows.entries) {
-    testWidgets('${e.key} is at least 48 real dp tall on a 360 dp phone', (t) async {
+    testWidgets('${e.key} is at least 64 real dp tall on a 360 dp phone', (t) async {
       t.view.physicalSize = const Size(720, 1604);
       t.view.devicePixelRatio = 2;
       addTearDown(t.view.reset);
@@ -31,7 +31,7 @@ void main() {
       // Real height on screen, after SereneFit's scale.
       final top = box.localToGlobal(Offset.zero).dy;
       final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
-      expect(bottom - top, greaterThanOrEqualTo(48 - 0.01), reason: '${e.key}: ${(bottom - top).toStringAsFixed(1)} dp');
+      expect(bottom - top, greaterThanOrEqualTo(64 - 0.01), reason: '${e.key}: ${(bottom - top).toStringAsFixed(1)} dp');
     });
   }
 }

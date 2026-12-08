@@ -6,18 +6,30 @@
 
 mod auth;
 mod backup;
+mod covers;
 mod engine;
 mod realtime;
 mod rest;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bench;
+#[cfg(test)]
+mod tests_devices;
+#[cfg(test)]
+mod tests_fixes;
 
 // The `postgrest` dependency is declared for the workspace but this crate talks
 // to PostgREST with plain reqwest calls (bulk upserts need `Prefer` headers).
 use postgrest as _;
 
-pub use engine::SupabaseSync;
+pub use auth::{
+    PROFILE_AVATAR_DIRTY_KEY, PROFILE_AVATAR_KEY, PROFILE_NAME_DIRTY_KEY, PROFILE_NAME_KEY,
+    SignUpResult, detect_image_ext, find_local_avatar, remove_local_avatars,
+};
+pub use covers::{COVERS_SUBDIR, local_cover_path};
+pub use engine::{FailedRetry, SupabaseSync};
 
 static ENGINES: parking_lot::Mutex<Vec<std::sync::Weak<SupabaseSync>>> =
     parking_lot::Mutex::new(Vec::new());

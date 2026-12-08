@@ -96,25 +96,26 @@ void main() {
     expect(find.text('No crashes logged'), findsOneWidget);
   });
 
-  testWidgets('about page: about group and not-set-up update check', (t) async {
+  testWidgets('about page: no repo typed asks the default Serene repo', (t) async {
     tall(t);
-    var fetched = false;
+    Uri? fetched;
     final b = FakeBackend();
     await t.pumpWidget(app(const AboutPage(), b, extra: [
-      releaseFetcherProvider.overrideWithValue((_) async {
-        fetched = true;
+      releaseFetcherProvider.overrideWithValue((u) async {
+        fetched = u;
         return _release;
       }),
     ]));
     await settle(t);
     expect(find.text('About Serene'), findsOneWidget);
-    expect(find.text('Updates: not set up'), findsOneWidget);
-    expect(find.text('0.1.0'), findsOneWidget);
+    expect(find.text('Tap to check'), findsOneWidget);
+    expect(find.text('0.2.0'), findsOneWidget);
     expect(find.text('0.9.9-core'), findsOneWidget);
     expect(find.text('MIT'), findsOneWidget);
     await t.tap(find.text('Check for updates'));
     await settle(t);
-    expect(fetched, isFalse);
+    expect(fetched.toString(), 'https://api.github.com/repos/Serenity-MIST/Serene-Music/releases/latest');
+    expect(find.text('Version 9.0.0 is available'), findsOneWidget);
   });
 
   testWidgets('about page: saving a repo then checking finds an update', (t) async {
@@ -141,7 +142,7 @@ void main() {
     expect(opened.single.toString(), 'https://example.test/r');
   });
 
-  testWidgets('automatic check runs once a day and shows a pill on Profile', (t) async {
+  testWidgets('automatic check runs once a day and shows the card on Profile', (t) async {
     tall(t);
     var fetches = 0;
     final b = FakeBackend()..settings['update_repo'] = '"o/r"';
@@ -153,12 +154,13 @@ void main() {
     ];
     await t.pumpWidget(app(const ProfilePage(), b, extra: extra));
     await settle(t);
-    expect(find.byKey(const Key('updatePill')), findsNothing);
+    expect(find.byKey(const Key('updateCard')), findsNothing);
     final c = ProviderScope.containerOf(t.element(find.byType(ProfilePage)));
     await c.read(updateProvider.notifier).autoCheck();
     await settle(t);
     expect(fetches, 1);
-    expect(find.byKey(const Key('updatePill')), findsOneWidget);
+    expect(find.byKey(const Key('updateCard')), findsOneWidget);
+    expect(find.text('Update available · v9.0.0'), findsOneWidget);
 
     // Within a day: no second fetch, but the pill still comes back from the saved result.
     final c2 = ProviderContainer(overrides: [

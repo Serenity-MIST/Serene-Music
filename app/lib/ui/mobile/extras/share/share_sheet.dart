@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart' show ShareLink;
 import '../../../../design/design.dart';
-import '../../browse/actions.dart' show showToast;
 import '../extras_data.dart';
 import 'share_actions.dart';
 import 'share_card.dart';
@@ -46,13 +45,15 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
         .catchError((_) => <ShareLink>[]);
   }
 
-  void _toast(String m) {
-    if (widget.host.mounted) showToast(widget.host, m);
+  void _say(String m, {bool failed = false}) {
+    if (!widget.host.mounted) return;
+    if (failed) SereneHaptics.reject();
+    showSereneMessage(widget.host, m);
   }
 
   Future<void> _copy(String text, String done) async {
     await ref.read(shareActionsProvider).copy(text);
-    _toast(done);
+    _say(done);
   }
 
   Future<void> _send(String text) async {
@@ -61,7 +62,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
           .read(shareActionsProvider)
           .shareText(text, subject: widget.target.title);
     } catch (_) {
-      _toast("Couldn't open the share menu.");
+      _say("Couldn't open the share menu.", failed: true);
     }
   }
 
@@ -77,7 +78,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
       if (nav.mounted) nav.pop();
     } catch (_) {
       if (mounted) setState(() => _drawing = false);
-      _toast("Couldn't make the card.");
+      _say("Couldn't make the card for ${t.title}.", failed: true);
     }
   }
 
@@ -108,7 +109,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                       key: const ValueKey('share-text'),
                       label: 'Share as text',
                       detail: t.fallbackText,
-                      onCopy: () => _copy(t.fallbackText, 'Copied'),
+                      onCopy: () => _copy(t.fallbackText, 'Copied ${widget.target.title}'),
                       onShare: () => _send(t.fallbackText),
                     ),
                   ],
@@ -121,7 +122,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                         key: ValueKey('share-link-${l.label}'),
                         label: l.label,
                         detail: l.url,
-                        onCopy: () => _copy(l.url, 'Link copied'),
+                        onCopy: () => _copy(l.url, 'Copied the link to ${widget.target.title}'),
                         onShare: () => _send('${t.fallbackText}\n${l.url}'),
                       ),
                   ],

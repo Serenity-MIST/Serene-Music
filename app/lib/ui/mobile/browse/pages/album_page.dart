@@ -1,10 +1,8 @@
-/// Album page (concept video album.html): back chevron, 560 cover, title, meta,
-/// heart / Play / Shuffle / download, then numbered songs. Builds in on the
-/// video's timeline: title words fade in unblurred, meta, actions scale up,
-/// rows fade with a 60 ms stagger.
+/// Album page (concept video album.html): back, cover, title, meta, heart / Play /
+/// Shuffle / download, then numbered songs. The header collapses as you scroll (big cover
+/// drifts and fades, a small title and the round play button dock in the top bar), and
+/// the first screenful arrives with the design's stagger, once.
 library;
-
-import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -14,12 +12,19 @@ import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../extras/edit/edit_sheet.dart';
 import '../actions.dart';
+import '../async_view.dart';
+import '../feature_providers.dart';
+import '../list_tools.dart';
+import '../motion/collapsing_header.dart';
+import '../rise_once.dart';
+import '../swipe_row.dart';
+import 'list_search_bar.dart';
 import '../helpers.dart';
 import '../providers.dart';
 import '../nav.dart';
 import '../widgets.dart';
 import 'album/album_parts.dart';
-import 'artist/artist_parts.dart' show MenuPill;
+import 'artist/artist_parts.dart' show MenuPill, TopRoundButton;
 
 class AlbumPageView extends ConsumerStatefulWidget {
   const AlbumPageView(this.id, {super.key});
@@ -35,53 +40,45 @@ class _AlbumPageViewState extends ConsumerState<AlbumPageView> {
   @override
   Widget build(BuildContext context) {
     final page = ref.watch(albumPageProvider(widget.id));
-    return page.ui(
-      loading: () => const PageFrame(full: true, child: LoadingSkeleton()),
-      error: (_, _) => PageFrame(
-        full: true,
-        child: ErrorState(
-          title: "Couldn't load this album",
-          message: 'Something went wrong talking to the core. Try again in a moment.',
-          onRetry: () => ref.invalidate(albumPageProvider(widget.id)),
-        ),
-      ),
-      data: (p) {
-        if (p == null) {
-          return const PageFrame(
-            full: true,
-            child: EmptyState(
+    return PageFrame(
+      full: true,
+      child: SereneAsyncView<AlbumPage?>(
+        value: page,
+        onRetry: () => ref.invalidate(albumPageProvider(widget.id)),
+        failedLabel: 'Couldn’t load this album · Try again',
+        builder: (p) {
+          if (p == null) {
+            return const EmptyState(
               title: 'Album not found',
               message: 'It may no longer be available.',
-            ),
-          );
-        }
-        final a = p.album;
-        final saved = _saved ?? p.saved;
-        return PageFrame(
-          full: true,
-          child: _AlbumBody(
+            );
+          }
+          final a = p.album;
+          final saved = _saved ?? p.saved;
+          return _AlbumBody(
             album: a,
             tracks: p.tracks,
             saved: saved,
             onToggleSaved: () async {
               setState(() => _saved = !saved);
+              if (!saved) SereneHaptics.confirm();
               try {
                 await ref.read(browseDataProvider).setAlbumSaved(a.id, !saved);
                 ref.invalidate(libraryProvider);
               } catch (_) {
                 setState(() => _saved = saved);
-                if (context.mounted) showToast(context, "Couldn't update your library.");
+                if (context.mounted) {
+                  SereneHaptics.reject();
+                  showSereneMessage(context, "Couldn't update your library.");
+                }
               }
             },
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
-
-/// Timeline seconds from album.html.
-const _total = 1.0;
 
 class _AlbumBody extends ConsumerStatefulWidget {
   const _AlbumBody({
@@ -98,39 +95,22 @@ class _AlbumBody extends ConsumerStatefulWidget {
   ConsumerState<_AlbumBody> createState() => _AlbumBodyState();
 }
 
-class _AlbumBodyState extends ConsumerState<_AlbumBody>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: Duration(milliseconds: (_total * 1000).round()),
-  );
-  bool _started = false;
+class _AlbumBodyState extends ConsumerState<_AlbumBody> {
+  final _scroll = ScrollController();
+  final _titleKey = GlobalKey();
+  final _actionsKey = GlobalKey();
+  final _rise = RiseOnce();
   bool _menu = false;
   TapGestureRecognizer? _artistTap;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _c.value = 1;
-    } else {
-      _c.forward();
-    }
-  }
+  /// Long lists get the fast scroll bar.
+  static const _fastScrollFrom = 25;
 
   @override
   void dispose() {
     _artistTap?.dispose();
-    _c.dispose();
+    _scroll.dispose();
     super.dispose();
-  }
-
-  /// Progress 0..1 of a tween that starts at [start] s and lasts [dur] s.
-  double _t(double start, double dur, [Curve curve = Curves.linear]) {
-    final v = ((_c.value * _total - start) / dur).clamp(0.0, 1.0);
-    return curve.transform(v);
   }
 
   @override
@@ -145,102 +125,63 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody>
       title: a.title,
     );
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
+    final allDownloaded = tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id));
+    final shown = filterTracks(tracks, ref.watch(listSearchProvider('album-${a.id}')));
     final year = a.releaseDate != null && a.releaseDate!.length >= 4
         ? a.releaseDate!.substring(0, 4)
         : null;
     final count = a.trackCount ?? tracks.length;
-    final rest = [_kind(a.albumType), ?year, songsLabel(count)].join(' · ');
+    final rest = [_kind(a.albumType), ?year, sereneCount(count, 'song')].join(' · ');
     final artistId = a.artists.isEmpty ? null : a.artists.first.artistId;
-    _artistTap ??= artistId == null || artistId.isEmpty
+    final artistName = a.artists.isEmpty ? '' : a.artists.first.name;
+    _artistTap ??= a.artists.isEmpty || (artistId!.isEmpty && artistName.isEmpty)
         ? null
-        : (TapGestureRecognizer()..onTap = () => openArtist(context, artistId));
-    final words = a.title.split(' ').where((w) => w.isNotEmpty).toList();
+        : (TapGestureRecognizer()..onTap = () => openArtist(context, artistId, name: artistName));
+    final barH = SereneFit.realDp(context, 64);
+    final topInset = MediaQuery.viewPaddingOf(context).top;
+    final image = imageFor(a.artworkUrl);
+    void play({bool shuffle = false}) => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: shuffle);
 
-    final list = AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) => ListView(
-        padding: EdgeInsets.only(bottom: dp(40)),
-        children: [
-          SizedBox(
-            height: dp(130),
-            child: Stack(
-              children: [
-                Positioned(
-                  right: dp(56 - 20),
-                  top: dp(32 - 20),
-                  child: Opacity(
-                    opacity: _t(0, 0.3),
-                    child: Semantics(
-                      button: true,
-                      label: 'More',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _menu = !_menu),
-                        child: Padding(
-                          padding: EdgeInsets.all(dp(26)),
-                          child: SereneIcon(SereneIcons.moreHorizontal, size: dp(44), color: SereneColors.ink3),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.topLeft,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: dp(56 - 18),
-                      top: dp(32 - 18),
-                    ),
-                    child: Opacity(
-                      opacity: _t(0, 0.3),
-                      child: Semantics(
-                        button: true,
-                        label: 'Back',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => Navigator.maybePop(context),
-                          child: Padding(
-                            padding: EdgeInsets.all(dp(18)),
-                            child: SereneIcon(
-                              SereneIcons.back,
-                              size: dp(56),
-                              color: SereneColors.ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Center(
+    Widget list = ListView(
+      controller: _scroll,
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      padding: EdgeInsets.only(bottom: dp(40)),
+      children: [
+        SizedBox(height: barH),
+        Center(
+          child: ParallaxCover(
+            scroll: _scroll,
+            height: dp(560),
             child: CoverHero(
               id: a.id,
               child: CoverArt(
-                image: imageFor(a.artworkUrl),
+                image: image,
                 gradient: coverForNamed(a.artworkUrl, a.title, a.id),
                 size: dp(560),
                 shadow: true,
+                title: a.title,
               ),
             ),
           ),
-          SizedBox(height: dp(50)),
+        ),
+        SizedBox(height: dp(50)),
+        _rise.item(
+          0,
           Padding(
+            key: _titleKey,
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: dp(20),
-              children: [
-                for (var i = 0; i < words.length; i++) _word(words[i], i),
-              ],
+            child: SereneMarquee(
+              a.title,
+              textAlign: TextAlign.center,
+              style: SereneType.hero.copyWith(fontSize: dp(80), height: 1.21),
             ),
           ),
-          SizedBox(height: dp(4)),
-          Opacity(
-            opacity: _t(0.2, 0.3),
-            child: Text.rich(
+        ),
+        SizedBox(height: dp(4)),
+        _rise.item(
+          1,
+          Column(children: [
+            Text.rich(
               TextSpan(
                 children: [
                   TextSpan(text: a.artistDisplay, recognizer: _artistTap),
@@ -252,175 +193,158 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody>
               overflow: TextOverflow.ellipsis,
               style: SereneType.meta,
             ),
-          ),
-          SizedBox(height: dp(31)),
-          _actions(ctx, canPlay),
-          SizedBox(height: dp(30)),
-          if (tracks.isEmpty)
-            const EmptyState(
-              title: 'No songs yet',
-              message: 'This album has no songs we can show.',
-            )
-          else
-            for (var i = 0; i < tracks.length; i++)
-              Opacity(
-                opacity: _t(
-                  0.35 + 0.06 * (i < 14 ? i : 14),
-                  0.3,
-                  Curves.easeOut,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SereneSpace.gutter,
-                  ),
+            if (allDownloaded) ...[
+              SizedBox(height: dp(12)),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const SereneDownloadMark(status: SereneDownloadStatus.done, markSize: SereneDownloadMarkSize.big),
+                SizedBox(width: dp(12)),
+                Text('Downloaded', style: SereneType.caption),
+              ]),
+            ],
+          ]),
+        ),
+        SizedBox(height: dp(31)),
+        _rise.item(2, _actions(ctx, canPlay)),
+        SizedBox(height: dp(30)),
+        if (tracks.isNotEmpty) ...[
+          InListSearch(listKey: 'album-${a.id}'),
+          SizedBox(height: dp(20)),
+        ],
+        if (tracks.isEmpty)
+          const EmptyState(
+            title: 'No songs yet',
+            message: 'This album has no songs we can show.',
+          )
+        else if (shown.isEmpty)
+          const NoListMatches()
+        else
+          for (var i = 0; i < shown.length; i++)
+            _rise.item(
+              3 + i,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                child: SwipeSongRow(
+                  track: shown[i],
                   child: AlbumTrackRow(
-                    track: tracks[i],
-                    number: i + 1,
+                    track: shown[i],
+                    number: tracks.indexOf(shown[i]) + 1,
                     onPlay: () => playCollection(
                       context,
                       ref,
-                      tracks: tracks,
+                      tracks: shown,
                       ctx: ctx,
-                      start: tracks[i],
+                      start: shown[i],
                     ),
                   ),
                 ),
               ),
+            ),
+      ],
+    );
+    if (shown.length >= _fastScrollFrom) {
+      list = SereneFastScroll(
+        controller: _scroll,
+        itemCount: shown.length,
+        labelFor: (i) => '${i + 1}',
+        child: list,
+      );
+    }
+    return CoverTint(
+      image: image,
+      builder: (context, tint) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          TintBackdrop(tint: tint ?? ref.watch(currentTintProvider), full: true),
+          NotificationListener<ScrollStartNotification>(
+            onNotification: (_) {
+              if (_menu) setState(() => _menu = false);
+              return false;
+            },
+            child: list,
+          ),
+          CollapsingBar(
+            scroll: _scroll,
+            titleKey: _titleKey,
+            title: a.title,
+            height: barH,
+            topInset: topInset,
+            leading: TopRoundButton(icon: SereneIcons.back, tooltip: 'Back', onTap: () => Navigator.maybePop(context)),
+            trailing: TopRoundButton(
+              icon: SereneIcons.moreHorizontal,
+              tooltip: 'More',
+              onTap: () => setState(() => _menu = !_menu),
+            ),
+            dockKey: _actionsKey,
+            dock: PlayDisc(playing: false, onPressed: canPlay ? play : null),
+          ),
+          if (_menu)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => setState(() => _menu = false),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      right: SereneSpace.gutter,
+                      top: barH + dp(8),
+                      child: MenuPill(
+                        label: 'Edit album info',
+                        icon: SereneIcons.edit,
+                        onTap: () {
+                          setState(() => _menu = false);
+                          showEditAlbum(context, ref, a);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
-    return Stack(
-      children: [
-        NotificationListener<ScrollStartNotification>(
-          onNotification: (_) {
-            if (_menu) setState(() => _menu = false);
-            return false;
-          },
-          child: list,
-        ),
-        if (_menu)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => setState(() => _menu = false),
-              child: Stack(
-                children: [
-                  Positioned(
-                    right: SereneSpace.gutter,
-                    top: dp(132),
-                    child: MenuPill(
-                      label: 'Edit album info',
-                      icon: SereneIcons.edit,
-                      onTap: () {
-                        setState(() => _menu = false);
-                        showEditAlbum(context, ref, a);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// A title word fading in and unblurring (power2.out, 0.16 s, 70 ms apart).
-  Widget _word(String w, int i) {
-    final t = _t(0.05 + 0.07 * i, 0.16, Curves.easeOutQuad);
-    Widget text = Text(
-      w,
-      style: SereneType.hero.copyWith(fontSize: dp(80), height: 1.21),
-    );
-    if (t < 1) {
-      final s = dp(6) / 2 * (1 - t);
-      text = ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(
-          sigmaX: s,
-          sigmaY: s,
-          tileMode: TileMode.decal,
-        ),
-        child: text,
-      );
-    }
-    return Opacity(opacity: t, child: text);
   }
 
   Widget _actions(PlayContext ctx, bool canPlay) {
     final a = widget.album;
     final tracks = widget.tracks;
-    final t = _t(0.25, 0.6, SereneMotion.expoOut);
-    return Opacity(
-      opacity: _t(0.25, 0.1).clamp(0.0, 1.0),
-      child: Transform.scale(
-        scale: 0.85 + 0.15 * t,
-        child: SizedBox(
-          height: SereneSpace.pillH,
-          child: Stack(
-            children: [
-              Positioned(
-                left: dp(105),
-                top: dp(7),
-                child: AlbumRoundButton(
-                  icon: widget.saved
-                      ? SereneIcons.heartFilled
-                      : SereneIcons.heart,
-                  label: widget.saved ? 'Remove from library' : 'Save album',
-                  amber: widget.saved,
-                  onTap: widget.onToggleSaved,
-                ),
-              ),
-              Positioned(
-                left: dp(225),
-                child: AlbumPill(
-                  label: 'Play',
-                  icon: SereneIcons.play,
-                  iconSize: 44,
-                  width: 290,
-                  primary: true,
-                  onTap: canPlay
-                      ? () => playCollection(
-                          context,
-                          ref,
-                          tracks: tracks,
-                          ctx: ctx,
-                        )
-                      : null,
-                ),
-              ),
-              Positioned(
-                left: dp(539),
-                child: AlbumPill(
-                  label: 'Shuffle',
-                  icon: SereneIcons.shuffle,
-                  width: 320,
-                  onTap: canPlay
-                      ? () => playCollection(
-                          context,
-                          ref,
-                          tracks: tracks,
-                          ctx: ctx,
-                          shuffle: true,
-                        )
-                      : null,
-                ),
-              ),
-              Positioned(
-                left: dp(883),
-                top: dp(7),
-                child: AlbumRoundButton(
-                  icon: SereneIcons.download,
-                  label: 'Download album',
-                  onTap: () => runDownload(
-                    context,
-                    ref,
-                    (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m),
-                  ),
-                ),
-              ),
-            ],
+    // A centred Wrap, not fixed positions: with bigger text or a narrow phone the
+    // buttons drop to a second line instead of running off the screen.
+    return Padding(
+      key: _actionsKey,
+      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: dp(24),
+        runSpacing: dp(20),
+        children: [
+          AlbumRoundButton(
+            icon: widget.saved ? SereneIcons.heartFilled : SereneIcons.heart,
+            label: widget.saved ? 'Remove from library' : 'Save album',
+            amber: widget.saved,
+            onTap: widget.onToggleSaved,
           ),
-        ),
+          AlbumPill(
+            label: 'Play',
+            icon: SereneIcons.play,
+            iconSize: 44,
+            width: 290,
+            primary: true,
+            onTap: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
+          ),
+          AlbumPill(
+            label: 'Shuffle',
+            icon: SereneIcons.shuffle,
+            width: 320,
+            onTap: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true) : null,
+          ),
+          AlbumRoundButton(
+            icon: SereneIcons.download,
+            label: 'Download album',
+            onTap: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
+          ),
+        ],
       ),
     );
   }

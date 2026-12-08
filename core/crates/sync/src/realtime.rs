@@ -185,10 +185,17 @@ impl SupabaseSync {
             o.remove("server_updated_at");
         }
         match self.apply_rows(table, &[record]).await {
-            Ok((applied, _)) if applied > 0 => self.emit(SyncEvent::RemoteChanges {
-                tables: vec![table.to_string()],
-                rows: applied,
-            }),
+            Ok((applied, _)) if applied > 0 => {
+                self.emit(SyncEvent::RemoteChanges {
+                    tables: vec![table.to_string()],
+                    rows: applied,
+                });
+                if table == "playlists" {
+                    if let Ok((api, s)) = self.connect().await {
+                        self.pull_covers(&api, &s.user_id).await;
+                    }
+                }
+            }
             Ok(_) => {}
             Err(e) => {
                 // Usually a row that needs another one not here yet (a like

@@ -2,35 +2,60 @@ import 'package:flutter/material.dart';
 
 import '../tokens.dart';
 
-/// Short message pop-up (fix #13): a small pill at the bottom of the screen,
-/// menu-pill fill, 30 px ink text, at most two lines, clear of the mini player and
-/// nav when the page has them. Never shows a raw core error: [message] goes through
-/// [sereneMessageText] first, so passing an exception is safe.
-void showSereneMessage(BuildContext context, Object message, {Duration duration = const Duration(seconds: 3)}) {
+/// Short message pop-up (fix #13, design/MOTION.md section 8): a small pill just above the
+/// mini player and nav, menu-pill fill, ink text, at most two lines. Never shows a raw core
+/// error: [message] goes through [sereneMessageText] first, so passing an exception is safe.
+///
+/// * [action] and [onAction]: an optional button on the pill, such as "View" or "Undo".
+///   Pressing it runs [onAction] and closes the pill. Word the message so it names the thing
+///   and the action leads there: "Added to Evening Calm" + "View".
+/// * It stays [kSereneMessageShort] (4 s), or [kSereneMessageLong] (7 s) when it has an
+///   action; pass [duration] only to override.
+/// * One at a time: a new message replaces the one on screen.
+/// * It comes in over 200 ms and leaves over about 133 ms (two thirds, `SereneMotion.leaveFor`).
+///   Flutter's floating SnackBar reveals itself upward from its bottom edge with a fade
+///   rather than rising a fixed 16 dp, and only lets the durations be set, not the curve.
+///   That is the closest it allows.
+///
+/// ```dart
+/// showSereneMessage(context, 'Added to Evening Calm', action: 'View', onAction: openPlaylist);
+/// ```
+void showSereneMessage(BuildContext context, Object message, {String? action, VoidCallback? onAction, Duration? duration}) {
   final m = ScaffoldMessenger.maybeOf(context);
   if (m == null) return;
   m.hideCurrentSnackBar();
-  m.showSnackBar(sereneMessageBar(context, message, duration: duration));
+  m.showSnackBar(
+    sereneMessageBar(context, message, action: action, onAction: onAction, duration: duration),
+    snackBarAnimationStyle: AnimationStyle(duration: SereneMotion.short, reverseDuration: SereneMotion.leaveFor(SereneMotion.short)),
+  );
 }
 
+/// How long a message stays: 4 s, or 7 s when it has an action.
+const Duration kSereneMessageShort = Duration(seconds: 4);
+const Duration kSereneMessageLong = Duration(seconds: 7);
+
 /// The [SnackBar] [showSereneMessage] shows, for callers that need the bar itself.
-SnackBar sereneMessageBar(BuildContext context, Object message, {Duration duration = const Duration(seconds: 3)}) {
+SnackBar sereneMessageBar(BuildContext context, Object message, {String? action, VoidCallback? onAction, Duration? duration}) {
   final chrome = SereneChromeInset.of(context);
+  final hasAction = action != null;
   return SnackBar(
     content: Text(
       sereneMessageText(message),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      textAlign: TextAlign.center,
-      style: SereneType.row.px(30).copyWith(color: SereneColors.ink),
+      textAlign: hasAction ? TextAlign.start : TextAlign.center,
+      style: SereneType.row.copyWith(color: SereneColors.ink),
     ),
+    action: hasAction ? SnackBarAction(label: action, textColor: SereneColors.ink, onPressed: onAction ?? () {}) : null,
+    // With an action Flutter would otherwise keep the bar until it is swiped away.
+    persist: false,
     backgroundColor: SereneColors.menuPill,
     elevation: 0,
     behavior: SnackBarBehavior.floating,
     shape: const StadiumBorder(),
-    padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(28)),
+    padding: EdgeInsets.fromLTRB(dp(44), dp(hasAction ? 4 : 16), dp(hasAction ? 24 : 44), dp(hasAction ? 4 : 16)),
     margin: EdgeInsets.fromLTRB(dp(40), 0, dp(40), dp(30) + chrome),
-    duration: duration,
+    duration: duration ?? (hasAction ? kSereneMessageLong : kSereneMessageShort),
   );
 }
 

@@ -8,6 +8,7 @@ import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_priority_sheet.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart';
 
+import '../../../tool/compare/harness.dart' show loadSereneFonts;
 import 'fakes.dart';
 import 'mockup_c.dart';
 
@@ -33,14 +34,15 @@ void main() {
   setUp(() => StaggerIn.enabled = false);
   tearDown(() => StaggerIn.enabled = true);
 
-  testWidgets('badges start at the left with the mockup gap', (t) async {
+  testWidgets('source tiles start at the left, three to a row, with a big tile each', (t) async {
     _phone(t);
     await t.pumpWidget(host(const SourcesPage(), RealLikeBackendC()));
     await _settle(t);
     final a = t.getTopLeft(find.byKey(const ValueKey('source:archive-org')));
     final b = t.getTopLeft(find.byKey(const ValueKey('source:serene.dlp')));
-    expect(a.dx, lessThan(45));
-    expect(b.dx - a.dx, closeTo(66.8, 1));
+    expect(a.dx, lessThan(60));
+    // A tile is 80 wide with a 16 gap (test host: scale 1), so 96 apart.
+    expect(b.dx - a.dx, closeTo(96, 1));
     expect(find.text('Internet Archive (example)'), findsOneWidget);
   });
 
@@ -54,6 +56,7 @@ void main() {
   });
 
   testWidgets('priority sheet hides lyrics-only under Covers and dims keyless providers', (t) async {
+    await loadSereneFonts();
     _phone(t);
     await t.pumpWidget(host(const ProviderPrioritySheet(), RealLikeBackendC()));
     await _settle(t);
@@ -61,7 +64,7 @@ void main() {
     expect(find.text('Not available · closed to new apps'), findsOneWidget);
     expect(find.text('Optional · no key added'), findsWidgets);
     expect(find.text('MusicBrainz'), findsOneWidget);
-    await t.tap(find.text('Lyrics'), warnIfMissed: false);
+    await t.tap(find.text('Lyrics'));
     await _settle(t);
     expect(find.text('LRCLIB'), findsOneWidget);
     expect(find.text('Deezer'), findsNothing);

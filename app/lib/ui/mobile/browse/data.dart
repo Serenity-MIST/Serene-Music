@@ -6,6 +6,9 @@ import 'dart:convert';
 
 import '../../../core/bridge/bridge.dart';
 import '../../../core/bridge/bridge.dart' as b;
+import '../you/device_types.dart' show typeBreakdownText;
+import 'pages/search/timing.dart';
+import 'pages/playlist/cover_source.dart' show coverForCore;
 
 /// Search results in one shape, online or offline.
 class SearchView {
@@ -17,6 +20,9 @@ class SearchView {
     this.remotePlaylists = const [],
     this.versions = const [],
     this.offline = false,
+    this.pending = const [],
+    this.failedSources = const [],
+    this.done = true,
   });
   final List<Track> tracks;
   final List<Album> albums;
@@ -27,6 +33,13 @@ class SearchView {
   /// Remixes, slowed / sped-up, live, acoustic and cover versions ("Other versions" row).
   final List<Track> versions;
   final bool offline;
+
+  /// Streaming search: plugins still being waited for, and whether this is the last update.
+  final List<String> pending;
+
+  /// Names of sources that failed or timed out so far (never shrinks); results that did arrive stay.
+  final List<String> failedSources;
+  final bool done;
 
   bool get isEmpty =>
       tracks.isEmpty &&
@@ -61,6 +74,11 @@ class LibraryQuery {
   @override
   int get hashCode => Object.hash(sort, filter);
 }
+
+/// The caption under the week total: "Phone 2 h · PC 53 min" when both a phone and a PC
+/// listened, else empty (all phones together are just the total). Never split per phone.
+String weekSplitText(List<DeviceTotal> perDevice, List<Device> devices) =>
+    typeBreakdownText(perDevice, devices) ?? '';
 
 /// This week's listening time for the Home pill.
 class WeekListening {
@@ -142,6 +160,10 @@ abstract class BrowseData {
 
   // Search
   Future<SearchView> search(String text, {required bool offline});
+
+  /// The online search in steps: the first update (on-device matches) at once, then one
+  /// merged update per finished plugin; the last has done = true. Cancel by dropping it.
+  Stream<SearchView> searchUpdates(String text);
   Future<List<String>> recentSearches();
   Future<void> saveRecentSearches(List<String> items);
 
@@ -212,9 +234,14 @@ class BridgeBrowseData implements BrowseData {
     int day(int weekday) => [for (var h = 0; h < 24; h++) heat.minutes[weekday * 24 + h]].fold<int>(0, (a, m) => a + m);
     final today = now.weekday - 1; // 0 = Monday
     final days = [for (var i = 6; i >= 0; i--) day((today - i) % 7)];
-    final split = totals.perDevice.length > 1
-        ? [for (final d in totals.perDevice) '${d.deviceName} ${d.time.text}'].join(' · ')
-        : '';
+    // "Phone" means all your phones together: one line only when more than one kind listened.
+    List<Device> devices;
+    try {
+      devices = await b.devices();
+    } catch (_) {
+      devices = const [];
+    }
+    final split = weekSplitText(totals.perDevice, devices);
     return WeekListening(total: totals.total.text, split: split, days: days);
   }
 
@@ -238,10 +265,13 @@ class BridgeBrowseData implements BrowseData {
   Future<Map<String, DownloadCount>> downloadCounts() async {
     final dl = await downloadedIds();
     final out = <String, DownloadCount>{};
-    for (final p in await b.playlists()) {
-      final items = await b.playlistItems(playlistId: p.id);
-      out[p.id] = DownloadCount(
-        items.where((i) => dl.contains(i.track.id) || i.track.isLocal).length,
+    // The per-playlist and per-album calls run together, not one after another.
+    final lists = await b.playlists();
+    final itemsPerList = await Future.wait([for (final p in lists) b.playlistItems(playlistId: p.id)]);
+    for (var i = 0; i < lists.length; i++) {
+      final items = itemsPerList[i];
+      out[lists[i].id] = DownloadCount(
+        items.where((it) => dl.contains(it.track.id) || it.track.isLocal).length,
         items.length,
       );
     }
@@ -256,9 +286,10 @@ class BridgeBrowseData implements BrowseData {
       final a = t.albumId;
       if (a != null) perAlbum[a] = (perAlbum[a] ?? 0) + 1;
     }
-    for (final e in perAlbum.entries) {
-      final page = await b.albumPage(albumId: e.key);
-      out[e.key] = DownloadCount(e.value, page?.tracks.length ?? e.value);
+    final albums = perAlbum.entries.toList();
+    final pages = await Future.wait([for (final e in albums) b.albumPage(albumId: e.key)]);
+    for (var i = 0; i < albums.length; i++) {
+      out[albums[i].key] = DownloadCount(albums[i].value, pages[i]?.tracks.length ?? albums[i].value);
     }
     return out;
   }
@@ -304,7 +335,7 @@ class BridgeBrowseData implements BrowseData {
   Future<void> setPlaylistCover(String id, String? coverUrl) async {
     // The core wants a web address or a plain file path, not a file:// url
     // (imageFor shows both).
-    final v = coverUrl != null && coverUrl.startsWith('file://') ? Uri.parse(coverUrl).toFilePath() : coverUrl;
+    final v = coverForCore(coverUrl);
     await b.setPlaylistCover(playlistId: id, imagePathOrUrl: v);
   }
 
@@ -379,16 +410,17 @@ class BridgeBrowseData implements BrowseData {
         offline: true,
       );
     }
-    // A second search for versions runs at the same time, so it adds no wait.
-    final both = await Future.wait([
-      b.search(text: text, kinds: SearchKind.values, limit: 20),
-      if (!otherVersionPattern.hasMatch(text))
-        b.search(text: '$text remix', kinds: const [SearchKind.track], limit: 20).catchError((_) => const SearchResults(tracks: [], albums: [], artists: [], playlists: [])),
-    ]);
-    final r = both.first;
+    final sw = Stopwatch()..start();
+    final r = await b.search(text: text, kinds: SearchKind.values, limit: 20);
+    SearchTiming.core(text, sw.elapsedMilliseconds);
+    return _fromResults(r);
+  }
+
+  /// Core results in the Search shape: titles that name another version go to `versions`.
+  SearchView _fromResults(SearchResults r, {List<String> pending = const [], List<String> failed = const [], bool done = true}) {
     final seen = <String>{};
     final versions = [
-      for (final t in [...r.tracks, if (both.length > 1) ...both[1].tracks])
+      for (final t in r.tracks)
         if (isOtherVersion(t) && seen.add(t.id)) t,
     ];
     return SearchView(
@@ -397,8 +429,21 @@ class BridgeBrowseData implements BrowseData {
       albums: r.albums,
       artists: r.artists,
       remotePlaylists: r.playlists,
+      pending: pending,
+      failedSources: failed,
+      done: done,
     );
   }
+
+  @override
+  Stream<SearchView> searchUpdates(String text) async* {
+    final sw = Stopwatch()..start();
+    await for (final u in b.searchStream(text: text, kinds: SearchKind.values, limit: 20)) {
+      if (u.done) SearchTiming.core(text, sw.elapsedMilliseconds);
+      yield _fromResults(u.results, pending: u.pendingPlugins, failed: [for (final f in u.failedPlugins) f.pluginName], done: u.done);
+    }
+  }
+
 
   @override
   Future<List<String>> recentSearches() async {

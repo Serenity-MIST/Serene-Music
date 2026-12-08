@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../browse/helpers.dart' show imageFor, namedCoverPrefix;
+import 'device_types.dart';
 import 'you_common.dart' show MinTap;
 
 /// Cover for a stats row: real art when there is some, a `cover://name` made-up cover (fake data),
@@ -48,8 +49,8 @@ class _PressDipState extends State<PressDip> {
       onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
         scale: _down ? widget.scale : 1,
-        duration: Duration(milliseconds: _down ? 120 : 300),
-        curve: _down ? Curves.easeOut : SereneMotion.expoOut,
+        duration: SereneMotion.reduced(context) ? Duration.zero : (_down ? SereneMotion.fast : SereneMotion.short),
+        curve: SereneMotion.enter,
         child: widget.child,
       ),
     ),
@@ -124,17 +125,20 @@ class _HeatPainter extends CustomPainter {
   bool shouldRepaint(_HeatPainter o) => o.h != h;
 }
 
-/// Phone/PC style split: two round-capped strokes sized by listening time, then
+/// Phone/PC split: round-capped strokes sized by listening time per device kind, then
 /// a legend line. 700 px wide as in the mockup.
 class DeviceSplit extends StatelessWidget {
-  const DeviceSplit({super.key, required this.totals});
+  const DeviceSplit({super.key, required this.totals, this.devices = const []});
   final api.ListeningTotals totals;
+
+  /// The synced devices, to tell phones from PCs. Phones add up to one; with only phones nothing shows.
+  final List<api.Device> devices;
 
   @override
   Widget build(BuildContext context) {
-    final list = totals.perDevice;
+    final list = typeBreakdown(totals.perDevice, devices) ?? const <TypeTotal>[];
     if (list.isEmpty) return const SizedBox.shrink();
-    final sum = list.fold<int>(0, (a, d) => a + d.time.ms.toInt());
+    final sum = list.fold<int>(0, (a, d) => a + d.ms);
     // Mockup: 16 px strokes, caps included, 12 px between, 696 px in all, starting at x = 2.
     final avail = 696.0 - 16.0 * list.length - 12.0 * (list.length - 1);
     Color color(int i) => i == 0 ? SereneColors.amber : SereneColors.ink3;
@@ -152,7 +156,7 @@ class DeviceSplit extends StatelessWidget {
                 for (var i = 0; i < list.length; i++) ...[
                   if (i > 0) SizedBox(width: dp(12)),
                   Container(
-                    width: dp(16 + (sum == 0 ? avail / list.length : avail * list[i].time.ms.toInt() / sum)),
+                    width: dp(16 + (sum == 0 ? avail / list.length : avail * list[i].ms / sum)),
                     height: dp(16),
                     decoration: BoxDecoration(color: color(i), borderRadius: SereneRadii.pill),
                   ),
@@ -169,7 +173,7 @@ class DeviceSplit extends StatelessWidget {
               Row(mainAxisSize: MainAxisSize.min, children: [
                 StatusDot(color(i)),
                 SizedBox(width: dp(10)),
-                Text('${list[i].deviceName} ${list[i].time.text}', style: SereneType.meta),
+                Text('${list[i].label} ${list[i].text}', style: SereneType.meta),
               ]),
           ],
         ),
@@ -188,7 +192,7 @@ class StatRow extends StatelessWidget {
   final String trailing;
   @override
   Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(minHeight: dp(108)),
+    constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
     child: Row(children: [
       SizedBox(width: dp(44), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: SereneColors.ink3))),
       SizedBox(width: dp(28)),

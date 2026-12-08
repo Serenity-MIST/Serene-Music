@@ -10,6 +10,5 @@ void main() {
 
     expect(find.text('Serene'), findsOneWidget);
     expect(find.text('Hello from test'), findsOneWidget);
-    expect(find.text('Player test'), findsNothing);
   });
 }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/design/design.dart';
-import 'package:serene_music/ui/mobile/you/playback_page.dart' show MkSwitch;
 import 'package:serene_music/ui/mobile/you/alarm_page.dart';
 import 'package:serene_music/ui/mobile/you/alarm_settings.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart' show StaggerIn;
@@ -52,7 +51,7 @@ void main() {
     expect(find.text('Mara Ellis · Low Tide'), findsOneWidget);
     expect(find.text("Alarms stay on this phone and don't sync"), findsOneWidget);
     // Turn Saturday on: saved as a device setting, the text follows.
-    await t.tap(find.text('S').first);
+    await t.tap(find.text('Sat'));
     await settle(t);
     expect(b.settings['alarm_days'], '[1,2,3,4,5,6]');
     // Fade in off.
@@ -66,7 +65,7 @@ void main() {
     final b = MockupBackend();
     await t.pumpWidget(_host(b));
     await settle(t);
-    await t.tap(find.byType(MkSwitch).first);
+    await t.tap(find.byType(SereneSwitch).first);
     await settle(t);
     expect(b.settings['alarm_on'], 'false');
     expect(find.textContaining('Off · weekdays'), findsOneWidget);

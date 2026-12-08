@@ -2,25 +2,38 @@
 /// Call after `initRustCore()` and before the player or any other api call.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:path_provider/path_provider.dart';
 
+import 'boot/boot_timing.dart';
 import 'bridge/bridge.dart';
 
 Future<void> startSereneCore() async {
-  if (isCoreStarted()) return;
-  final support = await getApplicationSupportDirectory();
-  final cache = await getTemporaryDirectory();
+  if (isCoreStarted()) {
+    bootTiming.mark(BootStep.coreReady);
+    return;
+  }
+  // The three folder lookups don't depend on each other.
+  final dirs = await Future.wait<Directory?>([
+    getApplicationSupportDirectory(),
+    getTemporaryDirectory(),
+    getExternalStorageDirectory(),
+  ]);
+  final support = dirs[0]!;
+  final cache = dirs[1]!;
   // App-specific external music folder when there is one (no permission
   // needed); otherwise inside the app's own data.
-  final external = await getExternalStorageDirectory();
+  final external = dirs[2];
   final downloads = Directory(
     '${(external ?? support).path}${Platform.pathSeparator}downloads',
   );
   await downloads.create(recursive: true);
   final locale = PlatformDispatcher.instance.locale;
+  // Returns once the database is open; plugins, mixes and sync load in the
+  // background inside the core (calls that need plugins wait for them).
   await initCore(
     config: CoreConfig(
       dataDir: support.path,
@@ -32,7 +45,9 @@ Future<void> startSereneCore() async {
       locale: locale.toLanguageTag(),
     ),
   );
-  await _builtInSync();
+  bootTiming.mark(BootStep.coreReady);
+  // Not needed for the first paint: saved in the background.
+  unawaited(_builtInSync());
 }
 
 /// The Supabase project is built into the app (scripts/build-app.ps1 passes

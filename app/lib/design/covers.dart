@@ -218,3 +218,31 @@ void _artist(Canvas canvas, Rect b) {
   canvas.restore();
   _radial(canvas, b, 0.5, 0.36, [sand, sand, _clear(sand)], const [0, 0.20, 0.205]);
 }
+
+/// The calm colours a missing cover can take (#151): dark, softly saturated, all
+/// readable under ink text at 4.5:1 or better. Hand-picked hues, one lightness.
+final List<Color> sereneTitleDiscPalette = List.unmodifiable([
+  for (final h in const [190.0, 212.0, 250.0, 292.0, 336.0, 14.0, 38.0, 152.0]) HSLColor.fromAHSL(1, h, 0.34, 0.3).toColor(),
+]);
+
+/// A stable (same on every run and every phone) 32-bit FNV-1a hash of [text],
+/// trimmed and lower-cased. Not `String.hashCode`, which can change between runs.
+int sereneStableHash(String text) {
+  var h = 0x811c9dc5;
+  for (final u in text.trim().toLowerCase().codeUnits) {
+    h = ((h ^ u) * 0x01000193) & 0xFFFFFFFF;
+  }
+  return h;
+}
+
+/// The disc colour for a cover with no art: the same [title] always gives the same
+/// colour.
+Color sereneTitleDiscColor(String title) => sereneTitleDiscPalette[sereneStableHash(title) % sereneTitleDiscPalette.length];
+
+/// The first letter shown on a title disc: the first character of [title] (a whole
+/// emoji or accented letter, not half of one), upper-cased. Empty for a blank title.
+String sereneTitleInitial(String title) {
+  final t = title.trim();
+  if (t.isEmpty) return '';
+  return t.characters.first.toUpperCase();
+}

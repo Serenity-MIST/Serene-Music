@@ -8,7 +8,8 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine`, `ensure_ready`, `start_in_background`
+// These functions are ignored because they are not marked as `pub`: `engine`, `ensure_ready`, `failed_count`, `start_in_background`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// Save the Supabase project URL (HTTPS) and anon key. Never the service-role key.
 /// Used by: Settings > Sync set-up.
@@ -103,6 +104,19 @@ Future<SyncReport> syncNow() => RustLib.instance.api.crateSyncApiSyncNow();
 Future<SyncStatus> syncStatus() =>
     RustLib.instance.api.crateSyncApiSyncStatus();
 
+/// How many changes on this phone could not be sent to your sync server even
+/// after many tries (they are kept, and tried once more at the start of every
+/// sync round). 0 when all is well.
+/// Used by: Settings > Sync, to show "N changes couldn't sync · Retry".
+Future<int> syncFailedChanges() =>
+    RustLib.instance.api.crateSyncApiSyncFailedChanges();
+
+/// Give the changes that could not sync a fresh start (their try count goes
+/// back to 0, the last error text stays) and sync now.
+/// Used by: Settings > Sync, the "Retry" button.
+Future<void> retryFailedChanges() =>
+    RustLib.instance.api.crateSyncApiRetryFailedChanges();
+
 /// Live sync updates (status, changes from other devices, upload and
 /// restore progress). Subscribe once; the stream stays open. On
 /// `RemoteChanges`, refresh screens showing those tables. Used by: app shell, Settings > Sync.
@@ -132,3 +146,67 @@ Future<RestoreReport> importBackup({required String path}) =>
 /// queue. Used by: first-run "Restore everything".
 Future<RestoreReport> restoreEverything() =>
     RustLib.instance.api.crateSyncApiRestoreEverything();
+
+/// Create an account with email and password. Auth problems come back as
+/// `Failed` with a friendly `message` (they don't throw); only "sync is not
+/// set up" throws. `SignedIn` also starts syncing; `ConfirmEmailSent` means the
+/// server emailed a link that opens `serene://auth`.
+/// Used by: sign-in panel "Create account".
+Future<SignUpOutcome> createAccount({
+  required String email,
+  required String password,
+}) => RustLib.instance.api.crateSyncApiCreateAccount(
+  email: email,
+  password: password,
+);
+
+/// Send the sign-up confirmation email again. Used by: sign-in panel "Resend".
+Future<void> resendConfirmation({required String email}) =>
+    RustLib.instance.api.crateSyncApiResendConfirmation(email: email);
+
+/// What happened when someone created an account.
+enum SignUpKind {
+  /// Signed in straight away (the server doesn't need an email check).
+  signedIn,
+
+  /// The account was made; tap the link in the email, then sign in.
+  confirmEmailSent,
+
+  /// Refused; `message` says why in one plain sentence.
+  failed,
+}
+
+/// The answer to `create_account`.
+class SignUpOutcome {
+  final SignUpKind kind;
+
+  /// The new session, only for `SignedIn`.
+  final AuthSession? session;
+
+  /// The address as sent (trimmed).
+  final String email;
+
+  /// One friendly line for the screen.
+  final String message;
+
+  const SignUpOutcome({
+    required this.kind,
+    this.session,
+    required this.email,
+    required this.message,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^ session.hashCode ^ email.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SignUpOutcome &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          session == other.session &&
+          email == other.email &&
+          message == other.message;
+}

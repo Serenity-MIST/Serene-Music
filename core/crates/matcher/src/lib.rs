@@ -27,6 +27,9 @@ pub struct StreamMatcher {
     pub(crate) clock: Clock,
     /// Last source that played each song: (plugin, source_ref, when).
     pub(crate) last_good: Mutex<HashMap<SereneId, (String, String, UnixMs)>>,
+    /// The source order the last-good memory was made under; a different
+    /// order (the user dragged sources) clears it so the new order is used.
+    pub(crate) last_order: Mutex<Vec<String>>,
 }
 
 impl StreamMatcher {
@@ -57,6 +60,7 @@ impl StreamMatcher {
             catalog,
             clock,
             last_good: Mutex::new(HashMap::new()),
+            last_order: Mutex::new(Vec::new()),
         }
     }
 }

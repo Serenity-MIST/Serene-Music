@@ -13,6 +13,7 @@ import '../../../../../design/design.dart';
 import '../../actions.dart';
 import '../../helpers.dart';
 import '../../providers.dart';
+import 'cover_source.dart';
 
 /// The painted covers on offer (names understood by `namedCover`).
 const paintedCoverNames = ['lowTide', 'lantern', 'north', 'bloom', 'dust', 'liked', 'ember', 'mist', 'artist'];
@@ -59,8 +60,13 @@ class _CoverPicker extends ConsumerWidget {
       final dir = await getApplicationDocumentsDirectory();
       final covers = Directory('${dir.path}${Platform.pathSeparator}covers');
       await covers.create(recursive: true);
-      final ext = shot.path.contains('.') ? shot.path.substring(shot.path.lastIndexOf('.')) : '.jpg';
-      final file = await File(shot.path).copy(
+      final source = await plainPickedPath(
+        path: shot.path,
+        readBytes: shot.readAsBytes,
+        tempDir: getTemporaryDirectory,
+      );
+      final ext = source.contains('.') ? source.substring(source.lastIndexOf('.')) : '.jpg';
+      final file = await File(source).copy(
         '${covers.path}${Platform.pathSeparator}$playlistId-${DateTime.now().millisecondsSinceEpoch}$ext',
       );
       if (!context.mounted) return;
@@ -148,7 +154,7 @@ class _CoverPicker extends ConsumerWidget {
                     key: ValueKey('cover-song-$u'),
                     label: 'Use this song cover',
                     selected: u == current,
-                    art: CoverArt(image: imageFor(u), size: dp(158)),
+                    art: CoverArt(image: imageFor(u), size: SereneSpace.rowCover),
                     onTap: () => _apply(context, ref, u),
                   ),
               ],
@@ -164,7 +170,7 @@ class _CoverPicker extends ConsumerWidget {
                   key: ValueKey('cover-painted-$n'),
                   label: 'Painted cover $n',
                   selected: current == '$namedCoverPrefix$n',
-                  art: CoverArt(gradient: namedCover('$namedCoverPrefix$n')!, size: dp(158)),
+                  art: CoverArt(gradient: namedCover('$namedCoverPrefix$n')!, size: SereneSpace.rowCover),
                   onTap: () => _apply(context, ref, '$namedCoverPrefix$n'),
                 ),
             ],

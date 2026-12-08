@@ -34,3 +34,7 @@ graphify-out/
 .build-lock
 .phone-lock
 .claude/*.lock
+
+# Phone captures that show the user's home screen or notifications - keep local only
+plans/final-check/motion/r2-launch*
+plans/final-check/raw/r2-notification-controls.png

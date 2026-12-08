@@ -40,7 +40,7 @@ class _AboutSectionState extends ConsumerState<AboutSection> {
     if (r is UpdateAvailable) return 'Version ${r.version} is available';
     if (r is UpdateUpToDate) return 'You are up to date';
     if (r is UpdateError) return 'Could not check: ${r.message}';
-    return repo.isEmpty ? 'Updates: not set up' : 'Tap to check';
+    return 'Tap to check';
   }
 
   @override
@@ -77,17 +77,17 @@ class _AboutSectionState extends ConsumerState<AboutSection> {
       SizedBox(height: dp(24)),
       Padding(
         padding: EdgeInsets.fromLTRB(dp(44), 0, 0, dp(14)),
-        child: Text('Update source on GitHub (owner/repo)', style: SereneType.meta),
+        child: Text('Update source on GitHub (advanced)', style: SereneType.meta),
       ),
       Row(children: [
-        Expanded(child: FormField2(controller: _repo, hint: 'owner/repo', keyboard: TextInputType.url)),
+        Expanded(child: FormField2(controller: _repo, hint: defaultUpdateRepo, keyboard: TextInputType.url)),
         SizedBox(width: dp(16)),
         Padding(
           padding: EdgeInsets.only(bottom: dp(16)),
           child: RowPill('Save', onTap: () => guarded(context, () => notifier.saveRepo(_repo.text), done: 'Saved')),
         ),
       ]),
-      const NoteLine('Serene only contacts GitHub when you set a source here. Leave it empty to turn update checks off.'),
+      const NoteLine('Serene looks for updates on GitHub about once a day. Leave this empty to use $defaultUpdateRepo, or type another owner/repo.'),
     ]);
   }
 }

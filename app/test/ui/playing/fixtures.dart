@@ -2,8 +2,10 @@
 /// test app wrapper shared by `playing_test.dart` and `screens_test.dart`.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -142,7 +144,7 @@ QueueView queueFixture() => QueueView(
       ],
     );
 
-StreamCandidate _cand(String plugin, String title, int ms, String label, bool picked, double score) => StreamCandidate(
+StreamCandidate _cand(String plugin, String title, int ms, String label, bool picked, double score, {bool playing = false}) => StreamCandidate(
       trackId: driftLine.id,
       pluginId: plugin,
       sourceRef: 'r-$plugin',
@@ -153,13 +155,14 @@ StreamCandidate _cand(String plugin, String title, int ms, String label, bool pi
       score: score,
       label: label,
       picked: picked,
+      playing: playing,
     );
 
 List<StreamCandidate> candidateFixtures() => [
-      _cand('wavelet', 'Drift Line', 252000, 'High · album version', true, 0.95),
-      _cand('kestrel', 'Drift Line', 252000, 'Very high · album version', false, 0.9),
-      _cand('northdisc', 'Drift Line', 287000, 'High · live version', false, 0.7),
-      _cand('openreel', 'Drift Line', 250000, 'Normal', false, 0.5),
+      _cand('wavelet', 'Drift Line', 252000, 'Wavelet · Album version · 4:12', true, 0.95),
+      _cand('kestrel', 'Drift Line', 252000, 'Kestrel · Official audio · 4:12', false, 0.9, playing: true),
+      _cand('northdisc', 'Drift Line', 287000, 'Northdisc · Live version · 4:47', false, 0.7),
+      _cand('openreel', 'Drift Line', 250000, '', false, 0.5),
     ];
 
 Map<String, SourceInfo> sourceInfoFixtures() => {
@@ -186,6 +189,10 @@ class FakeBackend implements PlayingBackend {
   bool liked = false;
   ({DateTime at, String label})? alarm;
   final settings = <String, String>{};
+  final waiting = ValueNotifier<bool>(false);
+
+  @override
+  ValueListenable<bool> get waitingForNetwork => waiting;
 
   @override
   Future<void> playPause() async => calls.add('playPause');
@@ -206,6 +213,14 @@ class FakeBackend implements PlayingBackend {
     calls.add('repeat $m');
     return qstate(repeat: m);
   }
+
+  List<Track> suggested = [];
+  @override
+  Future<void> addToQueue(List<String> ids) async => calls.add('add ${ids.join(',')}');
+  @override
+  Future<void> setRepeatCount(int? n) async => calls.add('repeatCount $n');
+  @override
+  Future<List<Track>> suggestedAfterQueue({int limit = 0}) async => suggested;
 
   @override
   Future<bool> isLiked(String id) async => liked;
@@ -313,4 +328,17 @@ Future<void> loadInter() async {
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+}
+
+/// Loads the real Lucide icon font, found through `.dart_tool/package_config.json`
+/// so it works on any machine.
+Future<void> loadLucide() async {
+  final config = File('.dart_tool/package_config.json');
+  final json = jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
+  final pkg = (json['packages'] as List).cast<Map<String, dynamic>>().firstWhere((p) => p['name'] == 'lucide_icons_flutter');
+  var root = config.absolute.uri.resolve(pkg['rootUri'] as String);
+  if (!root.path.endsWith('/')) root = root.replace(path: '${root.path}/');
+  final ttf = File.fromUri(root.resolve('assets/lucide.ttf')).readAsBytesSync();
+  final l = FontLoader('packages/lucide_icons_flutter/Lucide')..addFont(Future.value(ByteData.view(ttf.buffer)));
+  await l.load();
 }

@@ -148,3 +148,173 @@ Add one entry per change, newest at the bottom. Keep it short.
 - What: `serene_types::plugin::ProviderSearchQuery` has a new `versions: Option<bool>` (JSON `versions`, left out when None; additive, `Default` still works). `other_versions` first sends source plugins `{title, artist, durationMs, versions: true, types: [track], limit}` and uses the multi-word searches only when that finds nothing. `related_tracks` now asks every related-capable plugin in parallel (8 s each), interleaves their songs round-robin in provider-priority order, and de-duplicates by ISRC, else title + artist. `sync_now` and `snapshots` in `sync_api.rs` return at once when sync isn't set up or signed out (`sync_now` errors "sync is not set up" / "sign in first"; `snapshots` returns an empty list); the real engine does the same itself. No api signature changed.
 - Who needs it: plugins (JS `query.versions`), Browse (other versions, Backups screen).
 - Status: done (fix round 2, 8 Dec 2026). No codegen needed.
+
+### Unused Rust dependencies (#26)
+- Chat: Core and data (fix round 2)
+- What, for the Join chat to apply to the frozen `Cargo.toml` files:
+  - `core/Cargo.toml` `[workspace.dependencies]`: `serene-presence = { path = "crates/presence" }` (line 55) is not used by any crate. The crate stays a workspace member (line 28) as the PC stub. Remove only the dependency line.
+  - `core/crates/presence/Cargo.toml`: `serene-types.workspace = true` is unused; the crate only mentions it in a doc comment. Remove it, or keep it for when the PC presence code returns.
+  - `tracing-subscriber` in `core/crates/api/Cargo.toml` is **now used** (`api/src/logging.rs`, the on-phone log file). Keep it.
+- Why: build-time warnings and a cleaner graph. There is no behaviour change.
+- Status: logged, not applied (frozen files).
+
+### Playlist tools: already imported, update, duplicates, covers (#6, #7, #9)
+- Chat: Core and data (fix round 2)
+- What: new api file `core/crates/api/src/playlist_tools_api.rs` (additive; one `pub mod` line in `api/src/lib.rs`). No trait, `types` or existing signature changed; no migration. New Dart-facing functions:
+  - `imported_playlist_for(plugin_id, source_id: Option<String>, url: Option<String>) -> Option<ImportedPlaylistInfo>`
+  - `imported_playlists_for(sources: Vec<PlaylistSourceRef>) -> Vec<Option<ImportedPlaylistInfo>>`
+  - `update_imported_playlist(playlist_id) -> UpdateResult`
+  - `playlist_origin(playlist_id) -> Option<PlaylistOrigin>`
+  - `songs_already_in_playlist(playlist_id, track_ids) -> Vec<String>`
+  - `playlists_containing(track_id) -> Vec<String>`
+  - `playlist_cover_urls(playlist_id) -> Vec<String>`
+  - New types: `PlaylistSourceRef{plugin_id, source_id, url}`, `ImportedPlaylistInfo{playlist_id, name, song_count, imported_at_ms, last_updated_ms}`, `UpdateResult{added, skipped_existing}`, `PlaylistOrigin{plugin_id, url, last_updated_ms}`.
+  - `library_api::run_import` now also records the origin after a successful import (device settings `import.origin.<playlist id>` and two lookup keys), so playlists imported before this change are only found by their synced `import_source_url` (link match).
+- Why: Browse's "Imported / Update" screens and the duplicate warning. The origin lives in local device settings because the store traits are frozen; on another device the lookup falls back to the synced link.
+- Who needs it: Browse (needs codegen).
+- Status: done (8 Dec 2026), codegen not yet run.
+
+### Create account: `create_account`, `resend_confirmation`, `SignUpOutcome` (fix round 2)
+- Chat: Core and data (fix round 2)
+- What: additive only. `serene_sync::SignUpResult` (`SignedIn(AuthSession)`, `ConfirmEmailSent`, `Failed(String)`) is exported, and `SupabaseSync` gets `create_account(email, password)` and `resend_confirmation(email)`. Both post with `?redirect_to=serene%3A%2F%2Fauth`. The old `sign_up` still works: with no session it errors "Check your email to confirm your account, then sign in." The api gets `create_account(email, password) -> SignUpOutcome { kind: SignUpKind, session: Option<AuthSession>, email, message }` (`SignUpKind`: `SignedIn`, `ConfirmEmailSent`, `Failed`) and `resend_confirmation(email)`. Auth refusals come back as `Failed` with a friendly line; only "sync is not set up" throws. An empty `identities` list (GoTrue's fake success for an existing address) is `Failed`: "That email already has an account. Sign in instead." `friendly_error` also maps `weak_password`, `validation_failed`, rate limits, `email_not_confirmed`, `signup_disabled`, `invalid_credentials`. Needs codegen (new api functions and types).
+- Why: with email confirmation on, Supabase answers sign-up with a user and no session, so the old call failed with a generic error, and the mail linked to localhost without a redirect.
+- Who needs it: Settings and you (sign-in panel).
+- Status: done.
+
+### Start-up: plugins load after `init_core` returns (fix round 2)
+- Chat: Core and data (fix round 2)
+- What: `init_core` now returns once the database is open, the device is registered and the saved queue is read. Plugin loading, the mix rebuild and sync start run in the background. New `state::wait_plugins_ready` / `services_with_plugins` make search, album, artist and remote-playlist pages, `enrich_track`, `related_tracks` and `similar_artists` wait for the plugins (30 s cap) instead of failing. `player.rs` and `sources_api.rs` (other chat) should call `state::services_with_plugins().await` where they resolve or list sources. No signature changed.
+- Status: done in core_api, state, search, catalog_api.
+
+### Switch source, covers, source order, storage unit (fix round 2: #9, #10, #15, #17)
+- Chat: Core and data (fix round 2, builder 3)
+- What: additive only; no `types` or trait change. Needs codegen.
+  - `models::StreamCandidate` gets `playing: bool` (true for the version the player has open now; set by `player::stream_candidates`). `picked` is unchanged (the saved pick). `label` is now the whole line: "Serene DLP · Official audio · 4:41", "Serene DLP · Video · <channel> · 3:12", also "Live", "Lyric video", "Official video". "Official audio" means the source result has an album; the channel is the first artist.
+  - `models::PlaybackUpdateKind` gets a new variant `TrackUpdated` (only `track` is set). It is sent when a cover is found in the background for the song that is playing. Playing must handle it in `serene_player.dart` (exhaustive switch) by refreshing the shown song without touching playback.
+  - `NowPlaying`/`Preload` tracks now carry the album's cover when the song has none (or only a video frame).
+  - Source order: the matcher now forgets its remembered "last good" sources when the user's source order changes, so a reorder takes effect at once. Streams follow `set_source_order` (the Sources list drag), not `set_provider_priority` (metadata: covers, names, lyrics).
+  - Search albums with no cover borrow the cover of one of their songs. Songs whose cover equals the cover of the remote playlist they came from lose it (re-opened playlists repair old rows).
+  - `player.rs` and `sources_api.rs::source_order` now wait for the background plugin load (`wait_plugins_ready`).
+- Storage limit unit: `DownloadRules.storage_limit_mb` (and `monthly_mobile_cap_mb`) are decimal MB since this change (1 MB = 1,000,000 bytes; `limit_bytes = storage_limit_mb * 1_000_000`, so 4300 gives 4,300,000,000). They were MiB before, which made the app's decimal display (4096 shows "4.1 GB") disagree with the real limit (4.3 GB). The core never converts to GB; the app shows decimal. Default 4096 is unchanged.
+- Who needs it: Playing (switch source sheet, `TrackUpdated`), Settings and you (`formatMb`).
+- Status: done.
+
+### Feature batch 1, core side: search, credits, word lyrics, local lyrics, downloads summary, genre and mood mixes (#8, #10, #31, #38, #39, #44, #79, #5, #4)
+- Chat: Core and data (builder 3)
+- What: additive only; no `types` or trait change. Needs codegen. New api file `core/crates/api/src/features_api.rs` (one `pub mod` line in `api/src/lib.rs`):
+  - `search_library(query, limit) -> Vec<LibraryHit{track, matched_in: SearchMatchField(Title|Artist|Album|Lyrics|File), score}>`. A new function, not an extension of the old library search (the library crate is another chat's). Forgives typos (0 in words up to 3 letters, 1 up to 5, 2 beyond), needs every word found, also matches file names of local songs and lyrics already read. Covers liked, played, playlist and local songs plus the store's own search.
+  - `tracks_by_credit(name_or_person_id, role: Option<String>) -> Vec<Track>` over the same songs; writer, composer and lyricist count as one role. `models::Credit` gets `person_id: String` (`mbid:<mbid>` or `name:<lower-case name>`). `versions_api.rs` got a one-line change for the new field.
+  - `lyrics_with_local(track_id) -> Option<Lyrics>`: sibling `.lrc` or `.txt`, then the lyrics tag in the file (ID3 USLT, Vorbis LYRICS, MP4), then the lyrics sources. Playing should call this instead of `lyrics_for_track`. SYLT frames are not read (the tag library has no support); an `.lrc` covers them.
+  - `lyric_words(track_id) -> Vec<LyricLineWords{start_ms, text, words: Vec<LyricWord{start_ms, text}>}>`. Empty when the lyrics have no `<mm:ss.xx>` word tags. The line text from `lyrics_for_track` has the tags removed. The `Lyrics`/`LrcLine` types are unchanged (frozen), so words come from this call.
+  - Downloads: when the queue finishes, finished downloads without lyrics get them fetched and written next to the file as `song.lrc`, so they show offline (`lyrics_with_local` reads them). Removing a download does not yet delete the `.lrc`.
+  - `downloads_progress() -> DownloadsSummary{active, done, total, bytes, bytes_left, failed}` and `downloads_progress_stream(sink)` (at most twice a second).
+  - `genre_mix(genre, limit) -> Vec<Track>` and `mood_mix(mood: MoodKind(Calm|Focus|Energy|Sad|Party), limit) -> Vec<Track>`, from liked and played songs, by genre tags and tempo. `limit` 0 = 30. Logic is in `serene_mixes` (`genre.rs`).
+  - New lyrics-crate helpers: `parse_lrc_words`, `words_key`, `words_to_json`, `words_from_json`; downloads crate: `local_lyrics::{read_local_lyrics, write_sidecar}`.
+- Who needs it: Browse (search, credits, genre chips, mood picker), Playing (word lyrics, `lyrics_with_local`), Settings and you (downloads notification via the main chat).
+- Status: done.
+
+### Profile: `get_profile`, `set_display_name`, `set_avatar`, `clear_avatar`, `UserProfile`; kinds `Profile` and `Likes` (fix round 2)
+- Chat: Core and data (fix round 2)
+- What: additive. New `api/src/profile_api.rs`: `get_profile() -> UserProfile {display_name, avatar_path, avatar_url, email}`, `set_display_name(Option<String>)` (trimmed, 40 chars), `set_avatar(Option<String>)` (copies to `<data_dir>/avatar.jpg`), `clear_avatar()`. Stored as device settings (`profile.display_name`, `profile.avatar_path`, `profile.name_dirty`, `profile.avatar_dirty`). Signed in, the name goes to the account (`PUT /auth/v1/user`, `user_metadata.display_name`) and the picture to `covers/<uid>/avatar.jpg` (existing bucket; `avatar` metadata is set or nulled). Sign-in pulls both (the account wins; the phone's values are pushed only when the account has none). A failed push stays pending (`*_dirty`) and is retried on `sync_now` and at app start. `LibraryChangeKind` gains `Profile` (name or picture changed, set here or pulled) and `Likes` (like or unlike, with `track_id`, sent by `like_track`/`unlike_track`). `sync` exports `SupabaseSync::{sync_profile, push_display_name, upload_avatar, delete_remote_avatar, download_avatar}` and the `PROFILE_*` keys.
+- Who needs it: Settings and you (Profile), Playing (notification heart).
+- Status: done. Needs codegen. In Dart, compare `kind.name` until the bridge is regenerated.
+
+### Home pins, On this day, snooze (Browse feature batch)
+- Chat: Core and data (fix round 2)
+- What: additive. New api file `core/crates/api/src/home_extras_api.rs` (one `pub mod` line in `api/src/lib.rs`) and a new public module `serene_mixes::snooze` (`SNOOZE_KEY`, `read_snoozes`, `write_snoozes`). No trait, `types` or existing signature changed; no migration (data lives in two synced settings). Dart-facing:
+  - `home_pins() -> Vec<HomePin{kind: PinKind(Playlist|Album|Artist|Song), id, title, subtitle, artwork_url}>`, `pin_to_home(kind, id)` (7th pin fails with "You can pin up to 6."), `unpin_from_home(kind, id)`, `reorder_home_pins(order: Vec<HomePinRef{kind, id}>)`. Setting key `home.pins`.
+  - `on_this_day(limit) -> Vec<OnThisDayItem{track, year, play_count}>` (limit 0 = 20; year = latest earlier year it was played on this day).
+  - `snooze_track(track_id, days)` (0 = 30), `unsnooze_track(track_id)`, `snoozed_tracks() -> Vec<SnoozedTrack{track, until_ms}>`. Setting key `snooze.tracks` (`{track id: until_ms}`).
+  - Mixes (daily, On Repeat, Release Radar, radio and keep-playing-similar, and the cached `all()` list) leave out snoozed songs until `until_ms`; explicit plays still work. Top Songs is unchanged (it is a record of the past).
+- Who needs it: Browse (needs codegen).
+- Status: done (8 Dec 2026), codegen not yet run.
+
+### Feature batch 1, core side (skip in playlist, ratings, smart playlists, listening age, history import, m3u, short files)
+- Chat: Core and data (fix round 2)
+- What: additive. New api file `core/crates/api/src/library_tools_api.rs` (one `pub mod` line in `api/src/lib.rs`). No `types`, trait or existing signature changed, no migration. Everything is stored in settings (synced ones travel with sync and backups).
+  - #17: `skipped_in_playlist(playlist_id) -> Vec<String>`, `set_skipped_in_playlist(playlist_id, track_id, skipped)`. Key `playlist.skipped.<playlist id>`. Player hook (not yet wired, `player.rs` is another builder's): in `play_tracks`, when `context` is a playlist, call `library_tools_api::without_skipped(&core.services, &context_id, ids, start_index)` (a `pub(crate)` helper returning the filtered ids and the new start index; the tapped song is always kept) before `play_ids`. Autoplay or "next" from a queue already built needs no change.
+  - #26: `rating(entity_type, id) -> Option<u8>`, `set_rating(entity_type, id, stars: Option<u8>)` (1..5, Track or Album only), `ratings(entity_type) -> Vec<RatingEntry{id, stars}>`. Keys `ratings.track`, `ratings.album`.
+  - #19: `create_smart_playlist(name, rules: Vec<SmartRule{field: SmartRuleField, value}>) -> Playlist`, `smart_playlist_rules(id) -> Option<Vec<SmartRule>>` (None = ordinary playlist), `update_smart_playlist(id, rules)`, `smart_playlist_tracks(id) -> Vec<Track>` (computed on open; the playlist's own item list stays empty, so its `track_count` is 0). `SmartRuleField` = Liked, PlayedWithinDays, NotPlayedWithinDays, AddedWithinDays, DurationUnderS, DurationOverS, Genre, Artist, RatingAtLeast. All rules must match; songs come from liked songs, played songs and ordinary playlists. Key `smart.rules.<playlist id>`.
+  - #56: `listening_age(year) -> Option<ListeningAge{peak_decade, median_release_year, share_by_decade: Vec<DecadeShare{decade, share}>}>`.
+  - #58: `genres_explored(year) -> u32`, `year_top_genres(year, limit) -> Vec<GenreCount{genre, plays}>`.
+  - #68: `import_listening_history(path) -> ImportHistoryResult{added, skipped, unmatched}` (file or folder; Spotify `StreamingHistory*.json`, `Streaming_History_Audio_*.json`; Google Takeout `watch-history.json`, YouTube Music entries). Re-importing adds nothing (stable event ids).
+  - #69: `import_m3u(path) -> Playlist`, `watch_playlist_folder(path: Option<String>) -> Vec<Playlist>` (`Some(folder)` remembers and scans, `Some("")` forgets, `None` rescans the remembered folder; call with `None` at start-up). Device settings `playlist_folder`, `m3u.imported`.
+  - #24: device setting `min_local_file_seconds` (default 30, string or number; `local_files.rs` in the downloads crate skips shorter files, and drops an already scanned one that is shorter). Existing `tests/local_files.rs` now sets it to "0" in `env()`.
+  - #70: no code change needed. `export_all` already writes `play_events` (private plays left out) and `import_all` inserts missing events only, so restoring merges without duplicates (covered by `sync_store` test `backup export/import`). Ratings, skips, snoozes and pins are synced settings, so they are in the backup too.
+- #23 (split "feat." artists) is not done here; it belongs to the catalog owner.
+- Who needs it: Browse and Settings (need codegen); Playing for the skip hook.
+- Status: done (8 Dec 2026); api tests need codegen before they can run.
+
+### Local music by folder, and edit listening history (#25, #55)
+- Chat: Core and data (fix round 2)
+- What: additive; no `types`, trait or existing signature changed; no migration.
+  - `library_tools_api.rs` (also added to the "Feature batch 1" entry above): `local_tracks(folder_path: Option<String>) -> Vec<LocalTrack{track, path, folder_path}>` (all local files, or the files inside that folder including subfolders, sorted by path; `folder_path` on each item is the directory the file sits in) and `local_folders_tree() -> Vec<LocalFolderNode{path, name, track_count}>` (every folder holding songs plus the folders above it up to the scanned folder; `track_count` includes subfolders). `top_genres` was renamed `year_top_genres(year, limit)`.
+  - New api file `core/crates/api/src/history_edit_api.rs` (one `pub mod` line): `recent_plays(limit, before_ms: Option<i64>) -> Vec<PlayRow{play_id, track_id, title, artist, artwork_url, played_at_ms, seconds_heard}>` (newest first, `limit` 0 = 30, `before_ms` excluded; private and removed plays left out, as `recently_played` does), `delete_play(play_id)`, `plays_by_day(from_ms, to_ms) -> Vec<DayPlays{day: "YYYY-MM-DD", plays, seconds}>` (local day by the play's own `tz_offset_min`, oldest first, empty days left out).
+  - `delete_play` adds the id to the synced setting `plays.deleted` (`serene_library::DELETED_PLAYS_KEY`). `SqliteStore::play_events` and `recently_played` (`library/src/library_store/history.rs`) skip those ids, so stats, mixes, history, on-this-day and smart rules all follow with no change to other crates or to the store traits.
+- Privacy note: a removed play is **hidden, not erased**. The row stays in the local database, in Supabase and in backups (`play_events` is insert-only and has no tombstone column). A real erase needs a Supabase schema change (a `deleted` column and delete handling) and the user's sign-off. Two devices removing plays at the same moment can lose one removal (the setting is replaced as a whole list, last write wins).
+- Who needs it: Settings (needs codegen).
+- Status: done (8 Dec 2026).
+
+### What a source result is: `ProviderTrack.kind`
+- Chat: Core and data
+- What: additive. `core/crates/types/src/plugin.rs`: `ProviderTrack` gains `kind: Option<String>` (`#[serde(default, skip_serializing_if = "Option::is_none")]`, JSON `kind`). Values: `official_audio`, `music_video`, `live`, `lyric_video`, `upload`, `unknown`. Plugins that don't send it read as `None`. Nothing else in `types` or the traits changed. The matcher's "switch source" label uses it when present (Official audio / Music video / Live / Lyric video / Upload · channel) and falls back to the title rule for `unknown` or `None`.
+- Why: Source maker's serene-dlp now says what each result is, so the label no longer has to guess from the title.
+- Who needs it: Source maker (plugin SDK doc: optional `kind` on a Track). Browse needs nothing (the label is text from the core). Any code that builds a `ProviderTrack` with all fields spelled out needs `kind: None` or `..Default::default()`.
+- Status: done (8 Dec 2026).
+
+### A network blip no longer skips the song (`waiting_for_network`)
+- Chat: Core and data
+- What: no contract changed yet. Behaviour in `core/crates/api/src/player.rs`: when resolving a song fails with a network-class error (`SereneError::Network`, a plugin `Network` / `Timeout` error, or `NoStream` while the app last reported `NetworkKind::None`), `begin_current` and `retry_stream` keep the queue where it is and send `PlaybackUpdateKind::Error` with the exact text `"Waiting for connection"` (`WAITING_FOR_NETWORK`) instead of skipping. A real skip now sends `"Couldn't play <title>, skipped"` (the app shows it once, deduplicated).
+- **Needs a decision and codegen (not done, `state.rs` and `frb_generated.rs` are not mine):** add `pub waiting_for_network: bool` to `PlaybackUpdate` in `api/src/models.rs`, default `false` in `update()` in `api/src/state.rs`, set it `true` on the update sent from the two waiting spots above (instead of / as well as the `"Waiting for connection"` text), then run codegen. Adding the field before codegen breaks `frb_generated.rs` and `state.rs`, so it was left out.
+- Until then the app keeps its own state: `SerenePlayer.waitingForNetwork` (`ValueListenable<bool>`, `app/lib/core/player/serene_player.dart`). It is the source of truth and needs no new bridge names.
+- Why: a short offline moment while streaming was treated as a broken track and the player moved to the next song.
+- Who needs it: Playing (show "waiting for connection" from `SerenePlayer.waitingForNetwork`); the Join chat for the codegen step above.
+- Status: Rust and Dart behaviour done (8 Dec 2026); the `PlaybackUpdate` field is open.
+
+### App update installs: native side and Dart API
+- Chat: Core and data (native Android)
+- What: additive; no Rust, `types` or trait change. Android side: `REQUEST_INSTALL_PACKAGES` permission and a `FileProvider` (authority `${applicationId}.updates`, `res/xml/update_paths.xml` shares only the cache folder `updates/`) in `AndroidManifest.xml`; three new calls on the existing `music.serene/device` channel in `MainActivity.kt`. Dart wrapper: `app/lib/core/device/app_updates_native.dart` (tests in `app/test/core/device/app_updates_native_test.dart`).
+  - `const String updatesDirName = 'updates'`
+  - `Future<Directory> updatesDir()` : `<cache>/updates` (path_provider's `getTemporaryDirectory()`), created if missing. Download the APK into this folder, nowhere else.
+  - `Future<bool> canInstallPackages()` : true if the user allowed "install unknown apps" for Serene (always true below Android 8; false if the check fails).
+  - `Future<void> openInstallPermissionSettings()` : opens the Android page to allow installs from Serene. Check `canInstallPackages()` again when the app resumes.
+  - `Future<bool> installApk(String path)` : opens the system installer for the file. Returns false if the file is missing, not inside `updatesDir()`, or no installer could start; never throws.
+- Flow for Settings: download with Dart's `http` into `updatesDir()` and check the file (size/hash) -> if `!await canInstallPackages()` show a short explanation and call `openInstallPermissionSettings()` -> `installApk(file.path)`; if it returns false show "Couldn't open the installer". Delete old files in `updatesDir()` when starting a new download. Android itself asks the user to confirm the install and refuses it if the new APK is signed with a different key (see `plans/release-signing-setup.md`).
+- Why: the in-app update needs a safe place to put the APK and a way to hand it to the installer.
+- Who needs it: Settings (download, progress and install UI). The native side needs an APK build to compile-check.
+- Status: done (8 Dec 2026); Kotlin not yet compiled.
+
+### Search says which sources failed: `SearchUpdate.failed_plugins`
+- Chat: Core and data
+- What: api struct change, needs codegen. `core/crates/api/src/search.rs`: `SearchUpdate` gains `failed_plugins: Vec<PluginFailure>` and a new api struct `PluginFailure { plugin_id: String, plugin_name: String, reason: String }`. Below it, `serene-catalog` (`SearchProgress.failed_plugins`, new `PluginFailure`) fills it: a source whose search errors or misses the 4 s budget is added once, with `reason` "took too long to answer" or the error text. The list only grows during one search; the last update (`done`) has all of them. No `types` or trait change.
+- Why: Browse can show a pill for one failed source ("Deezer didn't answer") instead of silently showing fewer results.
+- Who needs it: Join chat (run `flutter_rust_bridge_codegen generate`; until then `frb_generated.rs` fails with "missing field `failed_plugins`" and `serene-api` does not compile). Browse (pill; `reason` can be raw error text, pass it through `friendlyError`).
+- Status: Rust done and tested in catalog; the api crate waits for codegen (8 Dec 2026).
+
+### Synced data from other devices: `LibraryChangeKind::Synced` and `LibraryChange.tables`
+- Chat: Core and data
+- What: api change, needs codegen. `core/crates/api/src/changes_api.rs`: `LibraryChangeKind` gains `Synced` ("data arrived from another device: library lists, playlists, pins, settings, sources changed; re-read them"); `LibraryChange` gains `tables: Vec<String>` (the synced table names that changed, only filled for `Synced`, empty otherwise). Behaviour: the core listens once to sync's `RemoteChanges`. After a 1 s debounce a burst of pulls sends one `Synced` (all tables merged), plus `Plays` if `play_events` came, `Likes` if `likes` came, `Profile` if a profile table came. Pulled `play_events`, `likes` or `tracks` also rebuild the mixes once (3 s after the first pull) and then send `Mixes`. A pull of only `repos`, `plugins` or `plugin_settings` sends `Synced` and no rebuild. Also new (already in `sources_api.rs`): `pending_sources()`.
+- Why: on a second phone, sign-in pulled the whole library into SQLite but no screen refreshed until restart, and the mixes were not rebuilt from the pulled plays.
+- Who needs it: Browse, Library, Home and Settings Dart owners (see `library_changes_provider.dart`: invalidate on `Synced` the lists they read from the core: library tracks/albums/artists, playlists, pins, settings, sources list). Join chat for codegen.
+- Status: Rust done and tested; codegen run 8 Dec 2026.
+
+### The server keeps only links for sources
+- Chat: Core and data
+- What: behaviour change, no api or `types` change. The synced `plugins` table now sends only link fields (id, repo URL, version, on/off, order, stamps). `manifest_json` and `kinds_json` are left out of every wire row (`library/src/wire.rs`, `NEVER_SENT_COLUMNS`) and ignored on pull. The server columns are NOT NULL, so uploads carry `{}` and `[]` there (`sync/src/rest.rs`, `fill_plugin_server_columns`); existing server rows are not touched or migrated, but any row a phone uploads again gets the empty values. `kinds_json` is derived from the manifest, so it is dropped too. On a fresh phone a pulled row has a placeholder manifest (id and version only, no kinds, no functions); the restore pass downloads the plugin and saves the real manifest quietly (nothing to upload). A newer version arriving from another phone puts the placeholder back until fetched. Sources treat a manifest with no kinds and no functions as "not downloaded yet" (`needs_restore`, `pending_restore`, search fetches it first).
+- Why: the server should hold links, not plugin data.
+- Who needs it: Settings and Browse Dart owners only if they read `InstalledPlugin.manifest` right after a sync: it can be the placeholder (name = id, empty kinds) until `pending_sources()` is empty.
+- Status: done and tested (8 Dec 2026).
+
+### Changes that could not sync: `sync_failed_changes`, `retry_failed_changes`, `SyncStatus.failed_changes`
+- Chat: Core and data
+- What: api change, needs codegen. `core/crates/api/src/sync_api.rs`: `pub async fn sync_failed_changes() -> anyhow::Result<u32>` (how many changes failed 10 times and were parked) and `pub async fn retry_failed_changes() -> anyhow::Result<()>` (sets their try count back to 0 and starts a sync now; quiet if sync is not set up). The api `SyncStatus` (`models.rs`, not the frozen `types` one) gains `failed_changes: u32`, filled by `sync_status()`; it is 0 in the `SyncEvent.status` copies, so refresh it with `sync_status()`. Behaviour: every sync round gives each parked change one more try, quietly (no error status), so they are not lost. Library side: `SqliteStore::failed_outbox_len()`, `reset_failed_outbox()`, `revive_failed_outbox()` (inherent, reached through `serene_library::store_behind`); sync side: `SupabaseSync::set_failed_retry` (wired in `wiring.rs`).
+- Why: parked changes used to vanish silently.
+- Who needs it: Settings (`sync_page.dart` has a TODO(core) for `SyncStatus.failedChanges`): show "N changes couldn't sync · Retry" when `failedChanges > 0`; Retry calls `retryFailedChanges()`, then refresh the status. Join chat for codegen.
+- Status: Rust done and tested; codegen run 8 Dec 2026.
+
+### Every `LibraryChange` is distinct: `LibraryChange.seq`
+- Chat: Core and data
+- What: api change, needs codegen. `changes_api.rs`: `LibraryChange` gains `seq: u64`, a process-wide counter that goes up for every change built (plays, mixes, likes, profile, synced). All constructors go through `LibraryChange::new`.
+- Why: Riverpod drops equal consecutive values, so two identical `Synced` events in a row did not refresh anything.
+- Who needs it: Library, Home, Browse, Settings Dart owners (nothing to change unless a `LibraryChange(...)` is built by hand in Dart tests: add `seq`). Join chat for codegen.
+- Status: Rust done and tested; codegen run 8 Dec 2026.

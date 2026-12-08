@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,12 +7,15 @@ import 'package:serene_music/design/design.dart';
 
 import 'car_mode.dart' show PxPill, PxSheet, pxText;
 import 'icons.dart';
-import 'now_playing.dart' show pushFade;
 import 'parts.dart';
 import 'playing_backend.dart';
+import '../you/alarm_page.dart' as you;
+import '../you/you_common.dart' show pushYou;
 
-/// Opens the alarm page.
-Future<void> openAlarm(BuildContext context) => pushFade(context, const AlarmPage());
+/// Opens the alarm page. Now Playing's menu and Settings open the SAME page (the one in
+/// you/alarm_page.dart: two rows of 56 dp day circles, real alarm scheduling, song picker);
+/// [AlarmPage] below is the older copy, kept only so its tests and fixtures still compile.
+Future<void> openAlarm(BuildContext context) => pushYou<void>(context, const you.AlarmPage());
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
@@ -36,8 +40,7 @@ String _daysLabel(Set<int> d) {
 String _ringsIn(Duration d) {
   final mins = (d.inSeconds / 60).ceil();
   if (mins >= 1440) return '${mins ~/ 1440} d ${(mins % 1440) ~/ 60} h';
-  if (mins >= 60) return '${mins ~/ 60} h ${mins % 60} min';
-  return '$mins min';
+  return sereneLength(Duration(minutes: mins));
 }
 
 /// Alarm: time, days, song, fade in and volume. Stays on this phone.
@@ -140,7 +143,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
     final meta = _on && _at != null
         ? 'Rings in ${_ringsIn(_at!.difference(DateTime.now()))} · ${_daysLabel(_days)}'
         : 'Off · ${_daysLabel(_days)}';
-    final cover = CoverArt(image: t == null ? null : coverImageFor(t), cover: coverPaintFor(t), size: dp(96));
+    final coverSize = SereneFit.realDp(context, SereneSizes.rowCover);
+    final cover = CoverArt(image: t == null ? null : coverImageFor(t), cover: coverPaintFor(t), size: coverSize);
+    final backSize = math.max(dp(96), SereneFit.realDp(context, SereneSizes.iconButton));
     return SereneScaffold(
       tint: SereneColors.ground,
       body: SingleChildScrollView(
@@ -152,8 +157,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
               label: 'Back',
               child: PressableSurface(
                 circle: true,
-                width: dp(96),
-                height: dp(96),
+                width: backSize,
+                height: backSize,
                 alignment: Alignment.center,
                 color: SereneColors.fill,
                 pressed: SereneColors.fillStrong,
@@ -170,9 +175,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
             onTap: _pickTime,
             behavior: HitTestBehavior.opaque,
             child: Column(children: [
-              Text('${_two(_h)}:${_two(_m)}', style: pxText(220, w: FontWeight.w900, track: -0.04, height: 1.0)),
+              Text('${_two(_h)}:${_two(_m)}', style: pxText(220, w: FontWeight.w900, track: -0.04, height: 1.0).tabular),
               SizedBox(height: dp(18)),
-              Text(meta, style: SereneType.meta),
+              Text(meta, style: SereneType.meta.tabular),
               if (_error != null) Padding(padding: EdgeInsets.only(top: dp(8)), child: Text(_error!, textAlign: TextAlign.center, style: SereneType.meta)),
             ]),
           ),
@@ -191,7 +196,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
           ]),
           Padding(padding: EdgeInsets.fromLTRB(dp(44), dp(56), 0, dp(16)), child: Text('Wake up to', style: SereneType.meta)),
           Container(
-            constraints: BoxConstraints(minHeight: dp(120)),
+            constraints: BoxConstraints(minHeight: math.max(dp(120), SereneFit.realDp(context, SereneSizes.rowH))),
             padding: EdgeInsets.fromLTRB(dp(12), dp(12), dp(40), dp(12)),
             decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
             child: Row(children: [
@@ -206,7 +211,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
               Opacity(
                 opacity: 0.4,
                 child: Container(
-                  height: dp(96),
+                  height: math.max(dp(96), SereneFit.realDp(context, SereneSizes.pillButtonSmall)),
                   padding: EdgeInsets.symmetric(horizontal: dp(36)),
                   alignment: Alignment.center,
                   decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
@@ -223,7 +228,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(22)),
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: dp(66)),
+                  constraints: BoxConstraints(minHeight: math.max(dp(66), SereneFit.realDp(context, SereneSizes.settingsRowH))),
                   child: Row(children: [
                     PIcon(PIcons.fadeIn, size: dp(48)),
                     SizedBox(width: dp(28)),
@@ -245,7 +250,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
                     PIcon(PIcons.volume, size: dp(48)),
                     SizedBox(width: dp(28)),
                     Expanded(child: Text('Volume', style: SereneType.row)),
-                    Text('${(_volume * 100).round()}%', style: SereneType.meta),
+                    Text('${(_volume * 100).round()}%', style: SereneType.meta.tabular),
                   ]),
                   SizedBox(height: dp(30 - 17)),
                   Padding(
@@ -258,7 +263,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
           ),
           Padding(padding: EdgeInsets.fromLTRB(dp(44), dp(48), 0, dp(16)), child: Text('On the lock screen', style: SereneType.meta)),
           Container(
-            height: dp(170),
+            constraints: BoxConstraints(minHeight: math.max(dp(170), coverSize + dp(40))),
             padding: EdgeInsets.symmetric(horizontal: dp(25)),
             decoration: BoxDecoration(
               borderRadius: SereneRadii.pill,
@@ -270,11 +275,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
               ),
             ),
             child: Row(children: [
-              CoverArt(image: t == null ? null : coverImageFor(t), cover: coverPaintFor(t), size: dp(120)),
+              CoverArt(image: t == null ? null : coverImageFor(t), cover: coverPaintFor(t), size: coverSize),
               SizedBox(width: dp(30)),
               Expanded(
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${_two(_h)}:${_two(_m)}', style: pxText(56, w: FontWeight.w900, height: 1.2)),
+                  Text('${_two(_h)}:${_two(_m)}', style: pxText(56, w: FontWeight.w900, height: 1.2).tabular),
                   Text(_fade ? '$songTitle · fading in' : songTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta),
                 ]),
               ),
@@ -299,21 +304,26 @@ class _TimeSheet extends StatefulWidget {
 
 class _TimeSheetState extends State<_TimeSheet> {
   late int _h = widget.h, _m = widget.m;
-  static const _minus = '<path d="M5 12h14" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round"/>';
-
-  Widget _step(Object icon, String label, VoidCallback f) => Semantics(
-        button: true,
-        label: label,
-        child: PressableSurface(circle: true, width: dp(96), height: dp(96), alignment: Alignment.center, color: SereneColors.surface, onTap: f, child: PIcon(icon, size: dp(44))),
-      );
+  Widget _step(Object icon, String label, VoidCallback f) {
+    // A big round button: at least 56 real dp.
+    final side = math.max(dp(96), SereneFit.realDp(context, SereneSizes.pillButton));
+    return Semantics(
+      button: true,
+      label: label,
+      child: PressableSurface(circle: true, width: side, height: side, alignment: Alignment.center, color: SereneColors.surface, onTap: () {
+        SereneHaptics.tick(); // one step on the dial
+        f();
+      }, child: PIcon(icon, size: dp(44))),
+    );
+  }
 
   Widget _col(String value, VoidCallback up, VoidCallback down, String name) => Expanded(
         child: Column(children: [
           _step(PIcons.plus, 'More $name', up),
           SizedBox(height: dp(20)),
-          Text(value, style: pxText(120, w: FontWeight.w900, track: -0.04, height: 1.0)),
+          Text(value, style: pxText(120, w: FontWeight.w900, track: -0.04, height: 1.0).tabular),
           SizedBox(height: dp(20)),
-          _step(_minus, 'Less $name', down),
+          _step(PIcons.minus, 'Less $name', down),
         ]),
       );
 

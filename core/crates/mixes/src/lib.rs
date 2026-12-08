@@ -6,9 +6,15 @@
 
 mod common;
 mod daily;
+mod genre;
 mod history;
 mod lists;
 mod radio;
+pub mod snooze;
+
+pub use genre::{
+    Mood, PoolTrack, genre_mix, genre_mix_from, library_pool, mood_mix, mood_mix_from,
+};
 
 use async_trait::async_trait;
 use common::{is_empty, order_key};
@@ -22,6 +28,8 @@ pub struct MixService {
     pub(crate) library: Arc<dyn LibraryStore>,
     pub(crate) catalog: Arc<dyn Catalog>,
     pub(crate) clock: Arc<dyn Fn() -> UnixMs + Send + Sync>,
+    /// Set by with_shared_history.
+    pub(crate) shared: Option<Arc<history::SharedHistory>>,
 }
 
 impl MixService {
@@ -32,12 +40,21 @@ impl MixService {
             library,
             catalog,
             clock: Arc::new(now_ms),
+            shared: None,
         }
     }
 
     /// Use `clock` for every "now" / "today" (tests; default is the system clock).
     pub fn with_clock(mut self, clock: Arc<dyn Fn() -> UnixMs + Send + Sync>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Let Top Songs hand the full history it just loaded to the daily mixes
+    /// (used once, for at most a few seconds), so one rebuild loads it once.
+    /// Off by default; the app turns it on because it rebuilds both in a row.
+    pub fn with_shared_history(mut self) -> Self {
+        self.shared = Some(Arc::new(history::SharedHistory::default()));
         self
     }
 
@@ -65,11 +82,16 @@ impl Mixes for MixService {
     }
 
     async fn all(&self) -> Result<Vec<Mix>> {
+        let snoozed = self.snoozed_now().await;
         let mut v: Vec<Mix> = self
             .library
             .mixes()
             .await?
             .into_iter()
+            .map(|mut m| {
+                m.tracks.retain(|t| !snoozed.contains(&t.id));
+                m
+            })
             .filter(|m| !is_empty(m))
             .collect();
         v.sort_by_key(|m| order_key(&m.id));

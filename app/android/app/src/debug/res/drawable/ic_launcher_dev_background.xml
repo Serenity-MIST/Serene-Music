@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dev builds only (debug and profile): the normal dark ground with an amber band
+     along the bottom, so "Serene Dev" is easy to tell from the release app. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background"/>
+    <item>
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:pathData="M0,72h108v36h-108z" android:fillColor="#FFFFB300"/>
+            <path android:pathData="M0,70.5h108v1.5h-108z" android:fillColor="#FF0B0D10"/>
+        </vector>
+    </item>
+</layer-list>

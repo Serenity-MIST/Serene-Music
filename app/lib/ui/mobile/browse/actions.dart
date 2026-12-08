@@ -10,10 +10,17 @@ import '../../../design/design.dart';
 import '../extras/credits/credits_sheet.dart';
 import '../extras/edit/edit_sheet.dart';
 import '../extras/share/share.dart';
+import 'add_to_playlist_checks.dart';
+import 'feature_providers.dart';
+import 'features/track_rows.dart';
 import 'helpers.dart';
 import 'nav.dart';
+import 'playlist_cover.dart';
 import 'providers.dart';
 
+/// Old name for [showSereneMessage], kept only because `showTrackMore` and a few other
+/// callers still use it. New code calls [showSereneMessage] and names the thing.
+// (Not marked @Deprecated, so the callers that remain do not trip the analyzer.)
 void showToast(BuildContext context, String message) => showSereneMessage(context, message);
 
 /// Plain words for an error from the core ([fallback] if the bridge is not up).
@@ -54,7 +61,9 @@ Future<void> playCollection(
         if (trackPlayable(t, dl, offline)) t,
     ];
     if (playable.isEmpty) {
-      if (context.mounted) showToast(context, 'Nothing here can play offline.');
+      if (context.mounted) {
+        showSereneMessage(context, 'Nothing in ${(ctx.title ?? '').isEmpty ? 'this list' : ctx.title} can play offline.');
+      }
       return;
     }
     final i = start == null ? 0 : playable.indexWhere((t) => t.id == start.id);
@@ -65,7 +74,10 @@ Future<void> playCollection(
       shuffle,
     );
   } catch (e) {
-    if (context.mounted) showToast(context, "Couldn't start playback.");
+    SereneHaptics.reject();
+    if (context.mounted) {
+      showSereneMessage(context, (ctx.title ?? '').isEmpty ? "Couldn't start playback." : "Couldn't play ${ctx.title}.");
+    }
   }
 }
 
@@ -89,28 +101,14 @@ Future<void> runDownload(
       if (!context.mounted) return;
       final ok = await showSereneSheet<bool>(
         context,
-        builder: (c) => SheetScaffold(
+        builder: (c) => SereneDialogScaffold(
           title: 'Download on mobile data?',
           subtitle: "You're not on Wi-Fi. This may use your data plan.",
-          child: Row(
-            children: [
-              Expanded(
-                child: SecondaryButton(
-                  label: 'Not now',
-                  expand: true,
-                  onPressed: () => Navigator.pop(c, false),
-                ),
-              ),
-              SizedBox(width: dp(24)),
-              Expanded(
-                child: PrimaryButton(
-                  label: 'Download',
-                  expand: true,
-                  onPressed: () => Navigator.pop(c, true),
-                ),
-              ),
-            ],
-          ),
+          centered: false,
+          actions: [
+            SereneDialogAction('Download', () => Navigator.pop(c, true)),
+            SereneDialogAction('Not now', () => Navigator.pop(c, false), kind: SereneDialogActionKind.secondary),
+          ],
         ),
       );
       if (ok != true) return;
@@ -118,16 +116,24 @@ Future<void> runDownload(
     }
     refreshBrowse(ref);
     if (!context.mounted) return;
-    showToast(
-      context,
-      out.queued > 0
-          ? 'Downloading ${songsLabel(out.queued)}'
-          : out.alreadyDownloaded > 0
-          ? 'Already downloaded'
-          : 'Nothing to download',
-    );
+    if (out.queued > 0) {
+      showSereneMessage(
+        context,
+        'Downloading ${songsLabel(out.queued)}',
+        action: 'View',
+        onAction: () => openDownloaded(context),
+      );
+    } else {
+      showSereneMessage(
+        context,
+        out.alreadyDownloaded > 0 ? 'Already downloaded' : 'Nothing to download',
+        action: out.alreadyDownloaded > 0 ? 'View' : null,
+        onAction: out.alreadyDownloaded > 0 ? () => openDownloaded(context) : null,
+      );
+    }
   } catch (e) {
-    if (context.mounted) showToast(context, "Couldn't start the download.");
+    SereneHaptics.reject();
+    if (context.mounted) showSereneMessage(context, "Couldn't start the download.");
   }
 }
 
@@ -172,6 +178,7 @@ class _NameSheetState extends State<_NameSheet> {
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: SheetScaffold(
       title: widget.title,
+      scrollable: true,
       child: Column(
         children: [
           Container(
@@ -214,6 +221,8 @@ Future<void> showTrackMore(
   Track t, {
   bool downloaded = false,
   bool offline = false,
+  VoidCallback? onSelect,
+  String? playlistId,
 }) {
   final data = ref.read(browseDataProvider);
   final nav = Navigator.of(context);
@@ -238,6 +247,17 @@ Future<void> showTrackMore(
       scrollable: true,
       child: SettingsGroup(
         children: [
+          if (onSelect != null)
+            NavRow(
+              grouped: true,
+              chevron: false,
+              icon: SereneIcons.check,
+              title: 'Select',
+              onTap: () {
+                Navigator.pop(c);
+                onSelect();
+              },
+            ),
           NavRow(
             grouped: true,
             chevron: false,
@@ -325,6 +345,7 @@ Future<void> showTrackMore(
               showShareSheet(outer, target: ShareTarget.track(t));
             },
           ),
+          ...trackFeatureRows(c, outer, ref, t, playlistId: playlistId),
           NavRow(
             grouped: true,
             chevron: false,
@@ -348,8 +369,16 @@ Future<void> showAddToPlaylist(
   try {
     lists = await data.playlists();
   } catch (_) {
-    if (context.mounted) showToast(context, "Couldn't load your playlists.");
+    if (context.mounted) showSereneMessage(context, "Couldn't load your playlists.");
     return;
+  }
+  if (!context.mounted) return;
+  // Playlists that already hold the song (one song only), marked in the list.
+  var holding = <String>{};
+  if (trackIds.length == 1) {
+    try {
+      holding = (await ref.read(playlistsContainingProvider)(trackIds.first)).toSet();
+    } catch (_) {}
   }
   if (!context.mounted) return;
   await showSereneSheet<void>(
@@ -369,25 +398,32 @@ Future<void> showAddToPlaylist(
               await data.addToPlaylist(p.id, trackIds);
               refreshBrowse(ref);
               if (c.mounted) Navigator.pop(c);
-              if (context.mounted) showToast(context, 'Added to ${p.name}');
+              SereneHaptics.confirm();
+              if (context.mounted) _addedMessage(context, trackIds.length, p.name, p.id);
             },
           ),
           for (final p in lists)
             MediaRow(
               title: p.name,
-              subtitle: songsLabel(p.trackCount),
-              cover: CoverArt(
-                image: imageFor(p.coverUrl),
-                gradient: gradientFor(p.id),
-              ),
+              subtitle: holding.contains(p.id)
+                  ? '${songsLabel(p.trackCount)} · Already added'
+                  : songsLabel(p.trackCount),
+              cover: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: SereneSpace.rowCover),
+              trailing: holding.contains(p.id)
+                  ? const SereneIcon(SereneIcons.check, size: 24, color: SereneColors.amber)
+                  : null,
               onTap: () async {
                 Navigator.pop(c);
                 try {
-                  await data.addToPlaylist(p.id, trackIds);
+                  final ids = await resolveAddToPlaylist(context, ref, p, trackIds);
+                  if (ids == null) return;
+                  await data.addToPlaylist(p.id, ids);
                   refreshBrowse(ref);
-                  if (context.mounted) showToast(context, 'Added to ${p.name}');
+                  SereneHaptics.confirm();
+                  if (context.mounted) _addedMessage(context, ids.length, p.name, p.id);
                 } catch (_) {
-                  if (context.mounted) showToast(context, 'That did not work.');
+                  SereneHaptics.reject();
+                  if (context.mounted) showSereneMessage(context, "Couldn't add to ${p.name}.");
                 }
               },
             ),
@@ -396,3 +432,11 @@ Future<void> showAddToPlaylist(
     ),
   );
 }
+
+/// "Added to Evening Calm · View": names the playlist and opens it.
+void _addedMessage(BuildContext context, int count, String name, String id) => showSereneMessage(
+  context,
+  count == 1 ? 'Added to $name' : 'Added ${sereneCount(count, 'song')} to $name',
+  action: 'View',
+  onAction: () => openPlaylist(context, id),
+);

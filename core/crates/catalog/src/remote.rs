@@ -300,6 +300,38 @@ impl CatalogService {
 
     // --- remote playlists -------------------------------------------------
 
+    /// When a stored song's cover is really the picture of a playlist it came
+    /// from, put the song's own album cover (or nothing) in its place and
+    /// save it. None when the song is fine.
+    pub(crate) async fn without_container_art(
+        &self,
+        tr: &Track,
+        container_art: &[String],
+    ) -> Option<Track> {
+        let art = tr.artwork_url.as_deref()?;
+        if !container_art.iter().any(|u| u == art) {
+            return None;
+        }
+        let album_art = match &tr.album_id {
+            Some(aid) => self
+                .library
+                .album(aid)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|a| a.artwork_url)
+                .filter(|u| !container_art.contains(u)),
+            None => None,
+        };
+        let mut fixed = tr.clone();
+        fixed.artwork_url = album_art;
+        fixed.updated_at = now_ms();
+        match self.library.upsert_track(&fixed).await {
+            Ok(()) => Some(fixed),
+            Err(_) => None,
+        }
+    }
+
     pub(crate) async fn remote_playlist_impl(
         &self,
         plugin_id: &str,
@@ -317,14 +349,27 @@ impl CatalogService {
             SereneError::NotFound(format!("playlist {provider_ref} on {plugin_id}"))
         })?;
         let blocked = self.blocked_artists().await?;
+        // A source may hang the playlist's own picture on every song. That is
+        // not the song's cover: leave it off, and repair rows that took it.
+        let playlist_art: Vec<String> = p.artwork.iter().map(|a| a.url.clone()).collect();
         let mut tracks = Vec::new();
         for t in p.tracks.iter().flatten() {
+            let mut t = t.clone();
+            if !playlist_art.is_empty()
+                && !t.artwork.is_empty()
+                && t.artwork.iter().all(|a| playlist_art.contains(&a.url))
+            {
+                t.artwork.clear();
+            }
             let tr = {
                 let _guard = self.ingest_lock.lock().await;
-                self.ingest_track_inner(plugin_id, t, None).await
+                self.ingest_track_inner(plugin_id, &t, None).await
             };
             match tr {
-                Ok(tr) => {
+                Ok(mut tr) => {
+                    if let Some(fixed) = self.without_container_art(&tr, &playlist_art).await {
+                        tr = fixed;
+                    }
                     if !self.track_is_hidden(&tr, &blocked).await? {
                         tracks.push(tr);
                     }

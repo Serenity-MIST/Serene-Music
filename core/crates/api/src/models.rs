@@ -90,6 +90,9 @@ pub struct ArtistCredit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credit {
     pub name: String,
+    /// Stable id of the person: `mbid:<mbid>` when known, else `name:<normalised name>`.
+    /// Pass it to `tracks_by_credit` to list their other songs.
+    pub person_id: String,
     /// composer, lyricist, writer, producer, performer, featured, engineer, ...
     pub role: String,
     pub detail: Option<String>,
@@ -622,6 +625,9 @@ pub struct StreamCandidate {
     pub label: String,
     /// true if this is the user's saved pick.
     pub picked: bool,
+    /// true if this is the version playing now (the player's current stream).
+    /// Set by `stream_candidates`; false elsewhere.
+    pub playing: bool,
 }
 
 /// What a playback update means.
@@ -646,6 +652,10 @@ pub enum PlaybackUpdateKind {
     QueueEnded,
     /// Something failed; `message` is set. Show it as a small note.
     Error,
+    /// The song that is playing got better details (a cover found in the
+    /// background): `track` is set. No playback change: just refresh the
+    /// song shown (mini player, Now Playing, lock screen).
+    TrackUpdated,
 }
 
 /// Playback updates the core streams to the app. Fields not used by `kind` are None.
@@ -1258,6 +1268,9 @@ pub struct SyncStatus {
     pub last_synced_at: Option<i64>,
     pub last_error: Option<String>,
     pub signed_in_as: Option<String>,
+    /// Changes that could not be sent even after many tries (kept, retried
+    /// every sync round). Filled by `sync_status()`; 0 in live `SyncEvent` statuses.
+    pub failed_changes: u32,
 }
 
 /// What a sync update is.

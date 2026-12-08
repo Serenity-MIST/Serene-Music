@@ -53,6 +53,7 @@ pub async fn install_plugin(
     plugin_id: String,
 ) -> anyhow::Result<InstalledPlugin> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     let p = core.services.sources.install(&repo_url, &plugin_id).await?;
     core.changed();
     Ok(p.into())
@@ -62,6 +63,7 @@ pub async fn install_plugin(
 /// hash check). Used by: developer settings.
 pub async fn install_plugin_from_folder(path: String) -> anyhow::Result<InstalledPlugin> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     let p = core.services.sources.install_from_dir(&path).await?;
     core.changed();
     Ok(p.into())
@@ -70,6 +72,7 @@ pub async fn install_plugin_from_folder(path: String) -> anyhow::Result<Installe
 /// Update one plugin if its repo has a newer version. Used by: plugin page "Update".
 pub async fn update_plugin(plugin_id: String) -> anyhow::Result<InstalledPlugin> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     let p = core.services.sources.update(&plugin_id).await?;
     core.changed();
     Ok(p.into())
@@ -78,6 +81,7 @@ pub async fn update_plugin(plugin_id: String) -> anyhow::Result<InstalledPlugin>
 /// Update every plugin that has an update; returns the updated ones. Used by: Sources "Update all".
 pub async fn update_all_plugins() -> anyhow::Result<Vec<InstalledPlugin>> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     let updated = core.services.sources.update_all().await?;
     core.changed();
     Ok(convert::vec(updated))
@@ -86,6 +90,7 @@ pub async fn update_all_plugins() -> anyhow::Result<Vec<InstalledPlugin>> {
 /// Uninstall a plugin. Used by: plugin page "Remove".
 pub async fn uninstall_plugin(plugin_id: String) -> anyhow::Result<()> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     core.services.sources.uninstall(&plugin_id).await?;
     core.changed();
     Ok(())
@@ -94,6 +99,7 @@ pub async fn uninstall_plugin(plugin_id: String) -> anyhow::Result<()> {
 /// Turn a plugin on or off. Used by: Sources list switch.
 pub async fn set_plugin_enabled(plugin_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     core.services
         .sources
         .set_enabled(&plugin_id, enabled)
@@ -141,6 +147,7 @@ pub async fn set_plugin_setting(
     value: SettingValue,
 ) -> anyhow::Result<()> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     let value: st::SettingValue = value.try_into()?;
     core.services
         .sources
@@ -154,7 +161,11 @@ pub async fn set_plugin_setting(
 
 /// Enabled sources in the order they're tried. Used by: Sources "Order".
 pub async fn source_order() -> anyhow::Result<Vec<String>> {
-    Ok(state::services()?.sources.source_order().await?)
+    Ok(state::services_with_plugins()
+        .await?
+        .sources
+        .source_order()
+        .await?)
 }
 
 /// Save the order sources are tried in (first = tried first). Used by: Sources "Order" (drag).
@@ -177,4 +188,18 @@ pub async fn plugin_logs(plugin_id: String, limit: u32) -> anyhow::Result<Vec<Pl
     Ok(convert::vec(
         state::services()?.runtime.recent_logs(&plugin_id, limit),
     ))
+}
+
+/// Enabled sources that are installed (they came in by sync) but whose files
+/// are not on this phone yet. They are being downloaded; show them as
+/// "Getting your sources", not as errors. Empty when nothing is pending.
+/// Refresh when sync reports RemoteChanges for plugins and after a source call
+/// fails with a message starting "network error: getting your sources".
+/// Used by: Sources list, Search, Home.
+pub async fn pending_sources() -> anyhow::Result<Vec<String>> {
+    let s = state::services()?;
+    match crate::wiring::concrete_sources(&s.sources) {
+        Some(c) => Ok(c.pending_restore().await?),
+        None => Ok(Vec::new()),
+    }
 }

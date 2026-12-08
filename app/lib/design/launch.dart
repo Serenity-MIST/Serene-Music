@@ -28,12 +28,16 @@ class SereneLaunchGate extends StatefulWidget {
   final bool? enabled;
 
   /// Whole animation, including the fade out.
-  static const total = Duration(milliseconds: 1900);
+  static const total = Duration(milliseconds: 950);
 
   /// Tests only: don't wait for the first frame to be rasterized before the bloom
   /// starts (the test binding may never report it).
   @visibleForTesting
   static bool skipFirstFrameWait = false;
+
+  /// Set once a [SereneBoot] has been shown: it already played the bloom, so a gate
+  /// created after it shows its child straight away (no second bloom).
+  static bool played = false;
 
   @override
   State<SereneLaunchGate> createState() => _SereneLaunchGateState();
@@ -56,7 +60,7 @@ class _SereneLaunchGateState extends State<SereneLaunchGate> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    if (!(widget.enabled ?? !Platform.environment.containsKey('FLUTTER_TEST'))) {
+    if (SereneLaunchGate.played || !(widget.enabled ?? !Platform.environment.containsKey('FLUTTER_TEST'))) {
       _done = true;
       return;
     }
@@ -119,13 +123,311 @@ class _SereneLaunchGateState extends State<SereneLaunchGate> with SingleTickerPr
   }
 }
 
-const _exitAt = 1.55;
+/// The motion is the original 1.15 s bloom sped up to 0.6x (fix #181): fully formed
+/// at [_exitAt] (the COLD end: disc, petals, inner flower, "Serene", "Music").
+const _timeScale = 0.6;
+const _exitAt = 0.69;
+const _exitLen = 0.25;
+
+/// The WARM end: where the flower alone (disc, petals, inner flower) is fully formed,
+/// from the painter's own steps: the last petal (i = 4) ends at bt 0.10 + 0.06 * 4 + 0.7
+/// = 1.04 (the inner part ends at 0.85, the middle dots at 0.95, the disc at 0.85).
+/// At the same 0.6x pace that is 0.624 s.
+const _warmEnd = (0.10 + 0.06 * 4 + 0.7) * _timeScale;
+
+/// Starts the app's boot work at once and shows the launch bloom meanwhile. Use it
+/// directly as `runApp(SereneBoot(boot: ...))`: it brings its own MediaQuery,
+/// Directionality and [SereneFit] for the overlay, so the first frame is the bare
+/// disc exactly as the native splash.
+///
+/// Order of events (the bloom is Serene's signature: it is never cut short, never
+/// skipped, and never jumped on a tap):
+///  1. The sequence plays to its end: COLD (the first [SereneBoot] of the process) is
+///     the whole bloom with "Serene" and "Music" ([coldEnd]); WARM is the flower
+///     blooming alone, no text ([warmEnd]).
+///  2. At the end the picture is still. Only now is the app mounted underneath (so its
+///     one heavy first build lands on a still frame). If [boot] has not returned yet,
+///     the last frame holds with a very gentle breath (2% scale, 2.4 s) until it has.
+///  3. Once the app has drawn its first frame, the overlay fades out over
+///     [exitDuration] while the app rises 10 dp. Then the overlay is removed.
+/// If [boot] throws, [errorBuilder] (or a plain message) is shown instead. The app's
+/// own [SereneLaunchGate] does not bloom again.
+///
+/// What counts as warm:
+///  * a second [SereneBoot] in the same Dart isolate;
+///  * the app coming back to the foreground after its Android activity was destroyed
+///    while the process lived. The activity is an AudioServiceActivity with a cached
+///    engine, so [SereneBoot] is NOT mounted again then: the engine reports
+///    [AppLifecycleState.detached] and later [AppLifecycleState.resumed], and an
+///    [AppLifecycleListener] here shows the short overlay over the already built app.
+///    In tests drive it with `binding.handleAppLifecycleStateChanged(detached)` then
+///    `(resumed)`. Limit: it relies on the engine reporting `detached` when the activity
+///    goes; if a device or Android version does not, nothing blooms.
+/// A plain pause and resume (switching apps, screen off) never blooms.
+class SereneBoot extends StatefulWidget {
+  const SereneBoot({super.key, required this.boot, this.errorBuilder});
+  final Future<Widget> Function() boot;
+  final Widget Function(Object error, StackTrace stack)? errorBuilder;
+
+  /// Key of the bloom overlay, present only while it is on screen.
+  static const overlayKey = ValueKey<String>('serene-boot-overlay');
+
+  /// Where the cold sequence ends (the bloom time line, in seconds at 0.6x).
+  static const coldEnd = _exitAt;
+
+  /// Where the warm (flower only) sequence ends.
+  static const warmEnd = _warmEnd;
+
+  /// The overlay's fade out, with the app rising under it.
+  static const exitDuration = Duration(milliseconds: 250);
+
+  /// Set when the first [SereneBoot] of this Dart isolate starts. Any later one (main()
+  /// run again, or a re-mount while the process is alive) plays the short, warm
+  /// version. In-process only.
+  static bool _bootedOnce = false;
+
+  /// Tests only: forget that a [SereneBoot] has already run, so the next one is cold.
+  @visibleForTesting
+  static void resetWarmStart() => _bootedOnce = false;
+
+  @override
+  State<SereneBoot> createState() => _SereneBootState();
+}
+
+/// Bloom clock: [time] is the bloom timeline, [breath] the hold-breathing seconds.
+class _BootClock extends ChangeNotifier {
+  double time = 0;
+  double breath = 0;
+  void changed() => notifyListeners();
+}
+
+// Two controllers, never running together: the ticker plays the sequence and the
+// breath; at the end of the hold it is disposed and the fade controller takes over.
+class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
+  static const _maxStep = 1 / 30;
+  static const _firstFrameTimeout = Duration(seconds: 15);
+  static const _breathPeriod = 2.4;
+  static const _breathAmount = 0.02;
+  static const _riseDp = 10.0;
+
+  final _clock = _BootClock();
+  late final AnimationController _fade = AnimationController(vsync: this, duration: SereneBoot.exitDuration);
+  // Overlay: 1 -> 0 on the same power curve the bloom always used; Home: eases up.
+  late final Animation<double> _overlayOpacity = Tween<double>(begin: 1, end: 0).chain(CurveTween(curve: SereneMotion.power3In)).animate(_fade);
+  late final Animation<double> _rise = CurveTween(curve: Curves.easeOutCubic).animate(_fade);
+
+  AppLifecycleListener? _lifecycle;
+  bool _wasDetached = false;
+  bool _warm = false; // this run is the short one: the flower only
+  Ticker? _ticker;
+  Timer? _timeout;
+  Duration _last = Duration.zero;
+  Widget? _app; // what boot returned
+  bool _appMounted = false; // _app is in the tree (only from the sequence end on)
+  bool _appDrawn = false; // it has had its first frame
+  bool _atEnd = false; // the sequence has reached its end
+  bool _exiting = false;
+  bool _done = false; // overlay removed
+
+  double get _end => _warm ? _warmEnd : _exitAt;
+
+  @override
+  void initState() {
+    super.initState();
+    SereneLaunchGate.played = true;
+    _warm = SereneBoot._bootedOnce;
+    SereneBoot._bootedOnce = true;
+    _warmFonts();
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
+    _timeout = Timer(_firstFrameTimeout, _startClock);
+    (SereneLaunchGate.skipFirstFrameWait ? Future<void>.value() : WidgetsBinding.instance.waitUntilFirstFrameRasterized).then((_) async {
+      if (!mounted) return;
+      await SchedulerBinding.instance.endOfFrame;
+      _startClock();
+    });
+    _runBoot();
+  }
+
+  /// Lays the wordmark and "Music" out once, so the font is loaded before the letters land.
+  void _warmFonts() {
+    try {
+      for (final (text, style) in [
+        ('Serene', SereneType.wordmark.copyWith(fontSize: 50, fontWeight: FontWeight.w900)),
+        ('Music', const TextStyle(fontFamily: SereneType.family, fontSize: 21)),
+      ]) {
+        (TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout()).dispose();
+      }
+    } catch (_) {/* a missing font only costs the warm-up */}
+  }
+
+  /// Android activity destroyed while the process lives (`detached`), then back
+  /// (`resumed`): the short bloom over the app that is already built. Pause and resume
+  /// alone never reach `detached`, so they do nothing.
+  void _onLifecycle(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      _wasDetached = true;
+    } else if (state == AppLifecycleState.resumed && _wasDetached) {
+      _wasDetached = false;
+      // Only over a finished start-up: the first bloom is still playing otherwise.
+      if (mounted && _done && _appMounted) _replayWarm();
+    }
+  }
+
+  void _replayWarm() {
+    setState(() {
+      _warm = true;
+      _done = false;
+      _exiting = false;
+      _atEnd = false;
+      _clock.time = 0;
+      _clock.breath = 0;
+      _fade.value = 0; // the app waits 10 dp low, under the opaque overlay
+    });
+    _last = Duration.zero;
+    _startClock();
+  }
+
+  Future<void> _runBoot() async {
+    Widget app;
+    try {
+      app = await widget.boot();
+    } catch (e, s) {
+      app = widget.errorBuilder?.call(e, s) ?? const _BootError();
+    }
+    if (!mounted) return;
+    _app = app;
+    _mountApp();
+  }
+
+  void _startClock() {
+    _timeout?.cancel();
+    _timeout = null;
+    if (!mounted || _ticker != null || _done) return;
+    _ticker = createTicker(_onTick)..start();
+  }
+
+  void _onTick(Duration elapsed) {
+    final step = math.min((elapsed - _last).inMicroseconds / 1e6, _maxStep);
+    _last = elapsed;
+    if (!_atEnd) {
+      _clock.time = math.min(_clock.time + step, _end);
+      if (_clock.time >= _end) {
+        _atEnd = true;
+        _mountApp();
+      }
+    } else {
+      _clock.breath += step; // holding the finished picture until the app is in
+    }
+    _clock.changed();
+  }
+
+  /// Puts the app under the overlay, but only on the still last frame, then waits for
+  /// its first frame before the exit.
+  Future<void> _mountApp() async {
+    if (!_atEnd || _app == null) return;
+    if (!_appMounted) {
+      setState(() => _appMounted = true);
+      await SchedulerBinding.instance.endOfFrame;
+      if (!mounted) return;
+      _appDrawn = true;
+    }
+    _maybeExit();
+  }
+
+  void _maybeExit() {
+    if (_exiting || !_atEnd || !_appDrawn || !mounted) return;
+    _ticker?.dispose(); // the one ticker is done; the fade takes over
+    _ticker = null;
+    setState(() => _exiting = true);
+    _fade.forward().whenComplete(() {
+      if (mounted) setState(() => _done = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timeout?.cancel();
+    _lifecycle?.dispose();
+    _ticker?.dispose();
+    _fade.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Same tree shape in every state: the app is only swapped into its slot and the
+    // trailing overlay removed, so nothing is rebuilt. The app is never inside an
+    // Opacity or a saveLayer: it only moves (a transform); the OVERLAY fades.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: SereneColors.ground,
+        child: Stack(children: [
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _rise,
+              child: _appMounted ? _app : const SizedBox.shrink(),
+              builder: (context, app) => Transform.translate(offset: Offset(0, _riseDp * (1 - _rise.value)), child: app),
+            ),
+          ),
+          if (!_done)
+            Positioned.fill(
+              key: SereneBoot.overlayKey,
+              child: MediaQuery.fromView(
+                view: View.of(context),
+                child: SereneFit(
+                  child: ListenableBuilder(
+                    listenable: _clock,
+                    builder: (context, _) => IgnorePointer(
+                      ignoring: _exiting,
+                      child: SereneLaunch(
+                        time: _clock.time,
+                        fade: _overlayOpacity,
+                        words: !_warm,
+                        flowerScale: 1 + _breathAmount * math.sin(2 * math.pi * _clock.breath / _breathPeriod),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _BootError extends StatelessWidget {
+  const _BootError();
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+        color: SereneColors.ground,
+        child: Center(
+          child: Text(
+            'Serene could not start.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontFamily: SereneType.family, fontSize: 18, color: SereneColors.ink, decoration: TextDecoration.none),
+          ),
+        ),
+      );
+}
 
 /// One frame of the launch animation at [time] seconds (0 = the native splash).
-/// Stateless, so it can be shown at any moment (tests, the gallery).
+/// Stateless, so it can be shown at any moment (tests, the gallery). [flowerScale]
+/// breathes the flower (and disc) a little while [SereneBoot] waits. [words] false
+/// leaves out "Serene" and "Music" (the short, warm bloom). [fade] is the overlay's
+/// opacity; null: taken from [time] (the gate's own exit).
+///
+/// Cached pieces: the bloom and every letter sit in their own RepaintBoundary, and a
+/// letter or "Music" that is already fully in compares equal, so it is neither rebuilt
+/// nor repainted again.
 class SereneLaunch extends StatelessWidget {
-  const SereneLaunch({super.key, required this.time});
+  const SereneLaunch({super.key, required this.time, this.flowerScale = 1, this.fade, this.words = true});
   final double time;
+  final Animation<double>? fade;
+  final double flowerScale;
+  final bool words;
 
   @override
   Widget build(BuildContext context) {
@@ -134,58 +436,95 @@ class SereneLaunch extends StatelessWidget {
     // (300 mockup px on a 360 dp phone), so mockup px p is p / 3 real dp.
     final k = 1 / 3 / SereneFit.scaleOf(context);
     final c = Offset(mq.size.width / 2, mq.size.height / 2);
-    final exit = SereneMotion.power3In.transform(_seg(time, _exitAt, 0.35));
+    final bt = time / _timeScale; // the bloom timeline, in its original seconds
+    final opacity = fade ?? AlwaysStoppedAnimation<double>(1 - SereneMotion.power3In.transform(_seg(time, _exitAt, _exitLen)));
     final word = SereneType.wordmark.copyWith(fontSize: 150 * k, fontWeight: FontWeight.w900, letterSpacing: 150 * k * -0.04, height: 1, color: SereneColors.ink);
     final music = TextStyle(fontFamily: SereneType.family, fontSize: 64 * k, fontWeight: FontWeight.w400, letterSpacing: 64 * k * 0.02, height: 1, color: SereneColors.ink2);
     const letters = 'Serene';
     // It sits above the app's Navigator, so it brings its own Material (no yellow
     // underline on the text).
-    return Opacity(
-      opacity: 1 - exit,
+    return FadeTransition(
+      opacity: opacity,
       child: Material(
         type: MaterialType.transparency,
         child: ColoredBox(
-        color: SereneColors.ground,
-        child: Stack(children: [
-          Positioned.fill(child: CustomPaint(painter: SereneBloomPainter(time: time, centre: c, unit: 2 * k))),
-          // "Serene": video top 1050 with the flower centre at 800, so 250 px below it.
-          Positioned(
-            left: 0,
-            right: 0,
-            top: c.dy + 250 * k,
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              for (var i = 0; i < letters.length; i++) _Letter(letters[i], word, _seg(time, 0.50 + 0.08 * i, 0.2)),
-            ]),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: c.dy + 410 * k,
-            child: Opacity(
-              opacity: Curves.easeOutQuad.transform(_seg(time, 0.85, 0.3)),
-              child: Text('Music', textAlign: TextAlign.center, style: music),
+          color: SereneColors.ground,
+          child: Stack(children: [
+            Positioned.fill(
+              child: RepaintBoundary(child: CustomPaint(painter: SereneBloomPainter(time: bt, centre: c, unit: 2 * k * flowerScale))),
             ),
-          ),
-        ]),
+            if (words) ...[
+              // "Serene": video top 1050 with the flower centre at 800, so 250 px below it.
+              Positioned(
+                left: 0,
+                right: 0,
+                top: c.dy + 250 * k,
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (var i = 0; i < letters.length; i++) _Letter(letters[i], word, _seg(bt, 0.50 + 0.08 * i, 0.2)),
+                ]),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: c.dy + 410 * k,
+                child: _Music(music, _seg(bt, 0.85, 0.3)),
+              ),
+            ],
+          ]),
         ),
       ),
     );
   }
 }
 
-class _Letter extends StatelessWidget {
-  const _Letter(this.letter, this.style, this.p);
-  final String letter;
-  final TextStyle style;
+/// A finished letter or "Music" keeps the very same built widget, so Flutter does not
+/// rebuild it and its RepaintBoundary does not repaint it again.
+abstract class _Still extends StatefulWidget {
+  const _Still(this.p);
   final double p;
+  Widget buildAt(double e);
+  @override
+  State<_Still> createState() => _StillState();
+}
+
+class _StillState extends State<_Still> {
+  Widget? _final;
+
   @override
   Widget build(BuildContext context) {
-    final e = Curves.easeOutQuad.transform(p);
+    if (_final != null) return _final!;
+    final e = Curves.easeOutQuad.transform(widget.p);
+    final w = widget.buildAt(e);
+    if (e >= 1) _final = w;
+    return w;
+  }
+}
+
+class _Letter extends _Still {
+  const _Letter(this.letter, this.style, super.p);
+  final String letter;
+  final TextStyle style;
+
+  @override
+  Widget buildAt(double e) {
     final blur = 8 / 3 * (1 - e);
     Widget t = Text(letter, style: style);
     if (e <= 0) return Visibility.maintain(visible: false, child: t);
     if (blur > 0.05) t = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: t);
-    return Opacity(opacity: e, child: t);
+    if (e < 1) t = Opacity(opacity: e, child: t);
+    return RepaintBoundary(child: t);
+  }
+}
+
+class _Music extends _Still {
+  const _Music(this.style, super.p);
+  final TextStyle style;
+
+  @override
+  Widget buildAt(double e) {
+    Widget t = Text('Music', textAlign: TextAlign.center, style: style);
+    if (e < 1) t = Opacity(opacity: e, child: t);
+    return RepaintBoundary(child: t);
   }
 }
 

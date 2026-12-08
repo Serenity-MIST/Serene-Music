@@ -7,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'core/alarm/alarm.dart';
+import 'core/boot/boot_timing.dart';
+import 'core/boot/deferred.dart';
 import 'core/bridge/bridge.dart';
 import 'core/device/device_links.dart';
+import 'core/device/sign_in_link_messenger.dart';
 import 'core/player/bootstrap.dart';
 import 'core/player/player_providers.dart';
 import 'core/start_core.dart';
@@ -16,7 +19,9 @@ import 'core/state/bundled_plugins.dart';
 import 'core/state/startup.dart';
 import 'design/design.dart';
 import 'diagnostics/crash_log.dart';
+import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
+import 'ui/mobile/you/sync_page.dart' show refreshSync;
 import 'ui/mobile/you/update_providers.dart';
 
 /// Starts the on-device crash log and hooks every place an error can escape.
@@ -40,60 +45,135 @@ Future<void> _installCrashHandlers() async {
 }
 
 Future<void> main() async {
+  // First thing: starts the boot stopwatch.
+  bootTiming.mark(BootStep.main);
   await runZonedGuarded(_main, reportCrash);
 }
 
 Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  attachBootFileLog();
   await _installCrashHandlers();
+  // The launch bloom shows at once; the core starts underneath it.
+  runApp(SereneBoot(
+    boot: _boot,
+    errorBuilder: (e, s) {
+      reportCrash(e, s);
+      return SereneApp(greeting: 'Serene failed to start: $e');
+    },
+  ));
+}
+
+/// Completes after the first frame that has the real app on screen.
+final Completer<void> _appFirstFrame = Completer<void>();
+bool _firstFrameHooked = false;
+
+Future<Widget> _boot() async {
   String greeting;
   try {
     await initRustCore();
+    bootTiming.mark(BootStep.rustLibLoaded);
     greeting = coreGreeting();
   } catch (e, s) {
     reportCrash(e, s);
-    greeting = 'Rust core failed to load: $e';
-    runApp(SereneApp(greeting: greeting));
-    return;
+    return SereneApp(greeting: 'Rust core failed to load: $e');
   }
 
   try {
-    await startSereneCore();
-    // Free song-info plugins that ship in the app: installed on first start
-    // so search works at once. No audio source ships; people add their own.
-    await installBundledPlugins().timeout(
-      const Duration(seconds: 20),
-      onTimeout: () => debugPrint('bundled plugins: timed out'),
-    );
-    final player = await startPlayerCore();
+    // libmpv and the audio session start while the core opens its database;
+    // the player itself waits for the core inside startPlayerCore.
+    final core = startSereneCore();
+    final player = await startPlayerCore(coreReady: core);
+    bootTiming.mark(BootStep.playerReady);
     final container = ProviderContainer(
       overrides: [serenePlayerProvider.overrideWithValue(player)],
     );
-    runApp(UncontrolledProviderScope(
+    // Once the app is up (not before it can show).
+    unawaited(Future<void>(() => _afterBoot(container)));
+    return UncontrolledProviderScope(
       container: container,
       child: const SereneMusicApp(),
-    ));
-    try {
-      await container.read(sereneAlarmProvider).requestNotificationPermission();
-    } catch (e) {
-      debugPrint('notification permission request failed: $e');
-    }
-    await runStartup(container);
-    startSignInLinkListener();
-    unawaited(container.read(updateProvider.notifier).autoCheck());
+    );
   } catch (e, s) {
     reportCrash(e, s);
-    runApp(SereneApp(greeting: '$greeting\nPlayer failed to start: $e'));
+    return SereneApp(greeting: '$greeting\nPlayer failed to start: $e');
   }
 }
 
-/// A1 smoke-test app: shows one line of text that came from the Rust core,
-/// and (when the player is up) a button to the player test screen.
+Future<void> _afterBoot(ProviderContainer container) async {
+  try {
+    // Listen for sign-in links first: a link must not be lost while
+    // start-up runs (the core is already up; the result waits for the message).
+    startSignInLinkListener();
+    // Never wait forever for a frame that may not come.
+    final firstFrame = _appFirstFrame.future.timeout(
+      const Duration(seconds: 15),
+      onTimeout: () {},
+    );
+    unawaited(_markHomeData(container, firstFrame));
+    await Future.wait([
+      // The alarm check runs at once; restoring the saved song waits for the
+      // first frame.
+      runStartup(container, firstFrame: firstFrame).catchError(
+        (Object e, StackTrace s) => reportCrash(e, s),
+      ),
+      runDeferred(
+        trigger: firstFrame,
+        onStarted: () => bootTiming.mark(BootStep.deferredStarted),
+        onDone: () => bootTiming.mark(BootStep.deferredDone),
+        // Free song-info plugins that ship in the app: installed on the first
+        // start so search works at once; a no-op afterwards. No audio source
+        // ships; people add their own.
+        soon: [
+          () => installBundledPlugins()
+              .timeout(
+                const Duration(seconds: 20),
+                onTimeout: () => debugPrint('bundled plugins: timed out'),
+              )
+              .catchError(
+                (Object e) => debugPrint('bundled plugins failed: $e'),
+              ),
+        ],
+        // About 1.5 s after the first frame, all at the same time.
+        later: [
+          () => container
+              .read(sereneAlarmProvider)
+              .requestNotificationPermission()
+              .then<void>((_) {}),
+          () => startConditions(container),
+          () => refreshReposAgain(),
+          () => container.read(updateProvider.notifier).autoCheck(),
+        ],
+      ),
+    ]);
+  } catch (e, s) {
+    reportCrash(e, s);
+  }
+}
+
+/// Logs home_data_ready once the two queries Home shows first have loaded.
+Future<void> _markHomeData(
+  ProviderContainer container,
+  Future<void> firstFrame,
+) async {
+  try {
+    await firstFrame;
+    await Future.wait<Object?>([
+      container.read(recentProvider.future),
+      container.read(homeMixesProvider.future),
+    ]).timeout(const Duration(seconds: 20));
+    bootTiming.mark(BootStep.homeDataReady);
+  } catch (e) {
+    debugPrint('[boot] home data not ready: $e');
+  }
+}
+
+/// Fallback app: shows one line of text that came from the Rust core
+/// when the core or player fails to start.
 class SereneApp extends StatelessWidget {
-  const SereneApp({super.key, required this.greeting, this.playerReady = false});
+  const SereneApp({super.key, required this.greeting});
 
   final String greeting;
-  final bool playerReady;
 
   @override
   Widget build(BuildContext context) {
@@ -129,12 +209,26 @@ class SereneMusicApp extends StatelessWidget {
   const SereneMusicApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) {
+    bootTiming.mark(BootStep.appBuilt);
+    if (!_firstFrameHooked) {
+      _firstFrameHooked = true;
+      // The frame that draws the app, then everything deferred may start.
+      afterThisFrame(() {
+        bootTiming.mark(BootStep.firstFrame);
+        if (!_appFirstFrame.isCompleted) _appFirstFrame.complete();
+      });
+    }
+    return _app();
+  }
+
+  Widget _app() => MaterialApp(
     title: 'Serene',
     debugShowCheckedModeBanner: false,
     theme: sereneTheme(),
     // Fit the 1080 px mockup width to this phone's real width (design/fit.dart).
-    builder: (context, child) => SereneFit(child: SereneLaunchGate(child: child!)),
+    // The sign-in message sits inside the fit and the launch gate (sign_in_link_messenger.dart).
+    builder: (context, child) => wrapSignInLinkApp(onSignedIn: refreshSync, child: child!),
     home: const AppShell(),
   );
 }

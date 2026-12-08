@@ -7,8 +7,10 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `play_saved`, `rebuild_mixes`, `schedule_mix_rebuild`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `likes_changed`, `new`, `play_saved`, `rebuild_mixes`, `remote_changes`, `remote_effects`, `schedule_mix_rebuild_after`, `schedule_mix_rebuild`, `watch_remote_changes`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `RemotePending`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Live library changes (`Plays` after each saved listen, `Mixes` after
 /// the mixes are rebuilt). Subscribe once; the stream stays open.
@@ -23,10 +25,23 @@ class LibraryChange {
   /// The song, for `Plays`.
   final String? trackId;
 
-  const LibraryChange({required this.kind, this.trackId});
+  /// The synced tables that changed, for `Synced` (empty otherwise).
+  final List<String> tables;
+
+  /// Counts up for every change built in this process, so two changes that
+  /// look the same are still different values (Riverpod skips equal ones).
+  final BigInt seq;
+
+  const LibraryChange({
+    required this.kind,
+    this.trackId,
+    required this.tables,
+    required this.seq,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ trackId.hashCode;
+  int get hashCode =>
+      kind.hashCode ^ trackId.hashCode ^ tables.hashCode ^ seq.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -34,7 +49,9 @@ class LibraryChange {
       other is LibraryChange &&
           runtimeType == other.runtimeType &&
           kind == other.kind &&
-          trackId == other.trackId;
+          trackId == other.trackId &&
+          tables == other.tables &&
+          seq == other.seq;
 }
 
 /// What changed.
@@ -44,4 +61,49 @@ enum LibraryChangeKind {
 
   /// The made-for-you mixes were rebuilt.
   mixes,
+
+  /// The display name or picture changed (set here, or pulled from the account).
+  profile,
+
+  /// A song was liked or unliked (see `track_id`).
+  likes,
+
+  /// Data arrived from another device (sync): library lists, playlists,
+  /// pins, settings, sources changed. Re-read them; `tables` says which.
+  synced,
+}
+
+/// What a set of pulled tables means for the app.
+class RemoteEffects {
+  final bool plays;
+  final bool likes;
+  final bool profile;
+  final bool rebuildMixes;
+
+  const RemoteEffects({
+    required this.plays,
+    required this.likes,
+    required this.profile,
+    required this.rebuildMixes,
+  });
+
+  static Future<RemoteEffects> default_() =>
+      RustLib.instance.api.crateChangesApiRemoteEffectsDefault();
+
+  @override
+  int get hashCode =>
+      plays.hashCode ^
+      likes.hashCode ^
+      profile.hashCode ^
+      rebuildMixes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemoteEffects &&
+          runtimeType == other.runtimeType &&
+          plays == other.plays &&
+          likes == other.likes &&
+          profile == other.profile &&
+          rebuildMixes == other.rebuildMixes;
 }

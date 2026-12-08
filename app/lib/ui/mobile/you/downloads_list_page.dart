@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
-import 'playback_page.dart' show MkCollapse, MkPage, MkPress;
+import 'data_parts.dart' show DataTag;
+import 'playback_page.dart' show MkCollapse, MkPage;
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
+import 'song_cover.dart';
 
 enum _Sort { recent, largest, smart }
 
@@ -32,7 +34,7 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
     final list = ids.toList();
     setState(() => _gone.addAll(list));
     // Let the rows fade and close up before they leave the list.
-    await Future<void>.delayed(const Duration(milliseconds: 550));
+    await Future<void>.delayed(SereneMotion.long + SereneMotion.fast);
     if (!mounted) return;
     final ok = await guarded(context, () async {
       for (final id in list) {
@@ -52,7 +54,7 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
   Future<void> _removeAllSmart(List<api.DownloadItem> items) async {
     final smart = [for (final d in items) if (d.origin == api.DownloadOrigin.smart) d.trackId];
     if (smart.isEmpty) {
-      toast(context, 'No smart downloads to remove');
+      showSereneMessage(context, 'No smart downloads to remove');
       return;
     }
     final yes = await showSereneSheet<bool>(
@@ -62,7 +64,7 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
         subtitle: 'Songs you downloaded yourself stay. The rules can bring smart ones back.',
         child: Row(children: [
           Expanded(child: SecondaryButton(label: 'Keep them', onPressed: () => Navigator.of(ctx).pop(false))),
-          SizedBox(width: dp(24)),
+          SizedBox(width: SereneFit.realDp(ctx, SereneSizes.gapGroup)),
           Expanded(child: PrimaryButton(label: 'Remove', onPressed: () => Navigator.of(ctx).pop(true))),
         ]),
       ),
@@ -89,68 +91,50 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
   Widget build(BuildContext context) {
     final usage = ref.watch(storageUsageProvider).value;
     final free = ref.watch(freeBytesProvider).value;
+    final limitMb = ref.watch(downloadRulesProvider).value?.storageLimitMb;
     final items = ref.watch(downloadsListProvider);
     final all = items.value ?? const <api.DownloadItem>[];
     final count = usage?.files ?? all.length;
-    const label = {_Sort.recent: 'Recent', _Sort.largest: 'Largest', _Sort.smart: 'Smart first'};
+    const labels = ['Recent', 'Largest', 'Smart first'];
+    double r(double v) => SereneFit.realDp(context, v);
 
     return MkPage(
       title: 'Downloads',
       children: [
-        SizedBox(height: dp(40)),
-        _Summary(usage: usage, free: free),
-        SizedBox(height: dp(36)),
-        MkPress(
-          onTap: () => _removeAllSmart(all),
-          child: Container(
-            height: dp(110),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(borderRadius: SereneRadii.pill, border: Border.all(color: SereneColors.outline, width: dp(3))),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              SereneIcon(SereneIcons.trash, size: dp(44), color: SereneColors.ink),
-              SizedBox(width: dp(16)),
-              Text('Remove all smart downloads', style: SereneType.button),
-            ]),
-          ),
-        ),
-        SizedBox(height: dp(48)),
+        SizedBox(height: r(SereneSizes.gapGroup)),
+        _Summary(usage: usage, free: free, limitMb: limitMb),
+        SizedBox(height: r(SereneSizes.gapGroup + SereneSizes.gapInside)),
+        SecondaryButton(label: 'Remove smart downloads', icon: SereneIcons.trash, outlined: true, expand: true, onPressed: () => _removeAllSmart(all)),
+        SizedBox(height: r(SereneSizes.gapSectionTop)),
+        // The title and the select button share a row; the three sort choices are chips under it.
         Row(children: [
           Expanded(child: Text('Downloaded songs · $count', style: SereneType.section)),
-          MkPress(
-            onTap: () => setState(() => _sort = _Sort.values[(_sort.index + 1) % _Sort.values.length]),
-            child: Container(
-              height: dp(96),
-              padding: EdgeInsets.symmetric(horizontal: dp(36)),
-              decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                SereneIcon(SereneIcons.sort, size: dp(36), color: SereneColors.chipText),
-                SizedBox(width: dp(14)),
-                Text(label[_sort]!, style: SereneType.chip),
-              ]),
-            ),
-          ),
-          SizedBox(width: dp(18)),
-          MkPress(
-            onTap: () => setState(() {
+          IconCircleButton(
+            key: const Key('selectSongs'),
+            icon: SereneIcons.checkCircle,
+            filled: _select,
+            tooltip: _select ? 'Stop selecting' : 'Select songs',
+            onPressed: () => setState(() {
               _select = !_select;
               _picked.clear();
             }),
-            child: Container(
-              width: dp(96),
-              height: dp(96),
-              decoration: BoxDecoration(shape: BoxShape.circle, color: _select ? SereneColors.ink : SereneColors.fill),
-              child: Center(child: SereneIcon(SereneIcons.checkCircle, size: dp(44), color: _select ? SereneColors.ground : SereneColors.ink)),
-            ),
           ),
         ]),
-        if (_select && _picked.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: dp(14)),
-            child: SerenePillButton(label: 'Remove ${_picked.length} song${_picked.length == 1 ? '' : 's'}', kind: ButtonKind.amber, expand: true, onPressed: () => _remove(_picked.toList())),
-          ),
-        SizedBox(height: dp(14)),
+        SizedBox(height: r(SereneSizes.gapInside)),
+        ChipRow(
+          key: const Key('sortChips'),
+          labels: labels,
+          selected: _sort.index,
+          padding: EdgeInsets.zero,
+          onSelected: (i) => setState(() => _sort = _Sort.values[i]),
+        ),
+        SizedBox(height: r(SereneSizes.gapGroup)),
+        if (_select && _picked.isNotEmpty) ...[
+          SerenePillButton(kind: ButtonKind.amber, label: 'Remove ${_picked.length} song${_picked.length == 1 ? '' : 's'}', expand: true, onPressed: () => _remove(_picked.toList())),
+          SizedBox(height: r(SereneSizes.gapGroup)),
+        ],
         asyncBody<List<api.DownloadItem>>(items, (list) {
-          if (list.isEmpty) return const NoteLine('Nothing is downloaded yet.');
+          if (list.isEmpty) return const SereneEmptyState(message: 'No downloads yet. Find something to keep.');
           return Column(children: [
             for (final d in _sorted(list))
               MkCollapse(
@@ -172,9 +156,10 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
 
 /// The storage ring and its three lines.
 class _Summary extends StatelessWidget {
-  const _Summary({required this.usage, required this.free});
+  const _Summary({required this.usage, required this.free, this.limitMb});
   final api.StorageUsage? usage;
   final int? free;
+  final int? limitMb;
   @override
   Widget build(BuildContext context) {
     final manual = usage?.manualBytes.toInt() ?? 0, smart = usage?.smartBytes.toInt() ?? 0;
@@ -207,7 +192,7 @@ class _Summary extends StatelessWidget {
         child: Column(children: [
           line(SereneColors.amber, 'You downloaded', '${formatBytes(manual)} · never auto-removed'),
           SizedBox(height: dp(20)),
-          line(SereneColors.ink.withValues(alpha: 0.55), 'Smart downloads', '${formatBytes(smart)} of ${formatMb((limit / 1e6).round())} limit'),
+          line(SereneColors.ink.withValues(alpha: 0.55), 'Smart downloads', '${formatBytes(smart)} of ${formatMb(limitMb ?? (limit / 1e6).round())} limit'),
           SizedBox(height: dp(20)),
           line(SereneColors.ink14, 'Free on phone', free == null ? 'Not known yet' : formatBytes(free!)),
         ]),
@@ -249,7 +234,6 @@ class _Row extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(trackLabelProvider(item.trackId)).value;
-    final cover = ref.watch(songCoverProvider)(item.trackId);
     final smart = item.origin == api.DownloadOrigin.smart;
     final artist = (info?.$2 ?? '');
     final done = item.status == api.DownloadStatus.done;
@@ -258,7 +242,7 @@ class _Row extends ConsumerWidget {
 
     Widget sub;
     if (done) {
-      sub = SubtitleLine([if (artist.isNotEmpty) artist, if (total > 0) formatBytes(total)].join(' · '), downloaded: true);
+      sub = SubtitleLine([if (artist.isNotEmpty) artist, if (total > 0) formatBytes(total)].join(' · '));
     } else {
       final (text, color) = switch (item.status) {
         api.DownloadStatus.downloading => ('Downloading · ${(progress * 100).round()}%', SereneColors.amber),
@@ -275,96 +259,58 @@ class _Row extends ConsumerWidget {
       );
     }
 
-    final art = CoverArt(cover: cover, size: dp(96));
-    final lead = item.status == api.DownloadStatus.downloading
-        ? SizedBox(
-            width: dp(96),
-            height: dp(96),
-            child: Stack(clipBehavior: Clip.none, children: [
-              art,
-              Positioned(
-                left: dp(-12),
-                top: dp(-12),
-                // The ring fills as the song comes down.
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(end: progress),
-                  duration: SereneMotion.colour,
-                  curve: SereneMotion.expoOut,
-                  builder: (_, v, _) => CustomPaint(size: Size.square(dp(120)), painter: _DlRing(v)),
-                ),
-              ),
-            ]),
-          )
-        : art;
+    double r(double v) => SereneFit.realDp(context, v);
+    final cover = r(SereneSizes.rowCover);
+    final mark = switch (item.status) {
+      api.DownloadStatus.done => SereneDownloadStatus.done,
+      api.DownloadStatus.downloading => SereneDownloadStatus.downloading,
+      api.DownloadStatus.queued || api.DownloadStatus.waitingWifi || api.DownloadStatus.paused => SereneDownloadStatus.queued,
+      _ => SereneDownloadStatus.none,
+    };
+    final art = SongCoverArt(id: item.trackId, size: cover);
+    final lead = art;
 
     final row = Container(
-      constraints: BoxConstraints(minHeight: dp(smart && done ? 170 : 120)),
+      constraints: BoxConstraints(minHeight: r(SereneSizes.rowH)),
+      padding: EdgeInsets.symmetric(vertical: r(SereneSizes.gapInside)),
       child: Row(children: [
         lead,
-        SizedBox(width: dp(28)),
+        SizedBox(width: r(SereneSizes.rowGap)),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(info?.$1 ?? '...', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
-            Padding(padding: EdgeInsets.only(top: dp(2)), child: sub),
+            Padding(padding: EdgeInsets.only(top: r(2)), child: sub),
             if (smart && done)
               Padding(
-                padding: EdgeInsets.only(top: dp(10)),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    height: dp(52),
-                    padding: EdgeInsets.symmetric(horizontal: dp(22)),
-                    decoration: BoxDecoration(color: SereneColors.fill, borderRadius: BorderRadius.circular(dp(26))),
-                    child: Center(widthFactor: 1, child: Text('Added by smart downloads', style: TextStyle(fontFamily: SereneType.family, fontSize: dp(28), color: SereneColors.ink2))),
-                  ),
-                ),
+                padding: EdgeInsets.only(top: r(SereneSizes.gapInside)),
+                child: const Align(alignment: Alignment.centerLeft, child: DataTag('Smart download')),
               ),
           ]),
         ),
-        SizedBox(width: dp(16)),
+        SizedBox(width: r(SereneSizes.gapInside)),
+        SereneDownloadMark(status: mark, progress: progress),
+        SizedBox(width: r(SereneSizes.gapInside)),
+        // A visible 48 dp button, not a small mark with a bigger touch area.
         select
-            ? Container(
-                width: dp(88),
-                height: dp(88),
-                decoration: BoxDecoration(shape: BoxShape.circle, color: picked ? SereneColors.amber : SereneColors.surface),
-                child: Center(child: SereneIcon(SereneIcons.check, size: dp(40), color: picked ? SereneColors.ground : SereneColors.ink3)),
+            ? IconCircleButton(
+                key: Key('pick:${item.trackId}'),
+                icon: SereneIcons.check,
+                amber: picked,
+                surface: !picked,
+                iconColor: picked ? SereneColors.ground : SereneColors.ink3,
+                tooltip: picked ? 'Selected' : 'Select',
+                onPressed: onPick,
               )
-            : MkPress(
-                onTap: onRemove,
-                child: Semantics(
-                  label: 'Remove download',
-                  button: true,
-                  child: Container(
-                    width: dp(88),
-                    height: dp(88),
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface),
-                    child: Center(child: SereneIcon(SereneIcons.minus, size: dp(40), color: SereneColors.ink2)),
-                  ),
-                ),
+            : IconCircleButton(
+                key: Key('remove:${item.trackId}'),
+                icon: SereneIcons.minus,
+                surface: true,
+                tooltip: 'Remove download',
+                onPressed: onRemove,
               ),
       ]),
     );
-    return select ? MkPress(onTap: onPick, scale: 0.99, child: row) : row;
+    return select ? SerenePressable(onTap: onPick, scale: false, button: false, shape: const RoundedRectangleBorder(), child: row) : row;
   }
 }
 
-/// Ring round a cover (120 box): ink 14 % track and an amber round-capped arc, 6 px.
-class _DlRing extends CustomPainter {
-  _DlRing(this.p);
-  final double p;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 120;
-    final c = size.center(Offset.zero);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6 * k
-      ..strokeCap = StrokeCap.round
-      ..color = SereneColors.ink14;
-    canvas.drawCircle(c, 56 * k, paint);
-    canvas.drawArc(Rect.fromCircle(center: c, radius: 56 * k), -math.pi / 2, 2 * math.pi * p, false, paint..color = SereneColors.amber);
-  }
-
-  @override
-  bool shouldRepaint(_DlRing o) => o.p != p;
-}

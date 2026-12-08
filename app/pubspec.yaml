@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.13.7
@@ -45,10 +45,15 @@ dependencies:
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
   flutter_svg: ^2.5.1
+  lucide_icons_flutter: ^4.0.5
   image_picker: ^1.2.1
   file_picker: ^13.5.0
   # Cover disk cache (core/images); was already pulled in by other packages.
   flutter_cache_manager: ^3.4.1
+  # Home-screen widgets: data store + widget refresh (playing/home_widget_sync.dart).
+  home_widget: ^0.10.0
+  # Long-press app-icon shortcuts (ui/mobile/shell/quick_shortcuts.dart).
+  quick_actions: ^1.1.0
 
 dev_dependencies:
   flutter_test:

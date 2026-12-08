@@ -44,6 +44,25 @@ void main() {
     expect(_Counter.inits, 1);
   });
 
+  test('bloom painter repaints only when its inputs change', () {
+    final a = SereneBloomPainter(time: 0.5, centre: const Offset(10, 10), unit: 2);
+    expect(a.shouldRepaint(SereneBloomPainter(time: 0.5, centre: const Offset(10, 10), unit: 2)), isFalse);
+    expect(a.shouldRepaint(SereneBloomPainter(time: 0.51, centre: const Offset(10, 10), unit: 2)), isTrue);
+  });
+
+  testWidgets('launch: words false leaves out Serene and Music', (t) async {
+    Widget at(bool words) => MaterialApp(
+          builder: (c, child) => SereneFit(child: child!),
+          home: SereneLaunch(time: SereneBoot.coldEnd, words: words),
+        );
+    await t.pumpWidget(at(true));
+    expect(find.text('Music'), findsOneWidget);
+    expect(find.text('S'), findsOneWidget);
+    await t.pumpWidget(at(false));
+    expect(find.text('Music'), findsNothing);
+    expect(find.text('S'), findsNothing);
+  });
+
   testWidgets('launch gate: starts on the disc, survives a long stall, then reveals the app', (t) async {
     // The test binding never reports the first frame as rasterized.
     SereneLaunchGate.skipFirstFrameWait = true;
@@ -77,7 +96,8 @@ void main() {
     t.view.physicalSize = const Size(720, 1604);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
-    const times = [0.0, 0.2, 0.35, 0.5, 0.75, 1.0, 1.5];
+    // The bloom is 0.6x of its original 1.15 s: formed at 0.69 s (fix #181).
+    const times = [0.0, 0.12, 0.21, 0.3, 0.45, 0.6, 0.69];
     final shots = <ui.Image>[];
     for (final time in times) {
       final key = GlobalKey();

@@ -5,12 +5,13 @@ import 'package:flutter/material.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'data_parts.dart';
-import 'profile_page.dart' show syncHealth, syncPhaseText;
+import 'profile_page.dart' show syncHealth, syncPhaseText, syncWaiting, syncWaitingText;
 
 /// The words of the sync capsule: "Live · synced now" with the second part
 /// coloured by health. Other states say what is wrong instead.
 (String, String, SourceHealth) syncCapsuleWords(api.SyncStatus? s) {
   final h = syncHealth(s);
+  if (syncWaiting(s)) return ('', syncWaitingText(s!.failedChanges), SourceHealth.slow);
   return switch (s?.phase) {
     api.SyncPhase.upToDate => ('Live · ', 'synced now', h),
     api.SyncPhase.syncing => ('Live · ', 'syncing', h),
@@ -38,7 +39,8 @@ class SyncCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (lead, tail, h) = syncCapsuleWords(status);
-    final color = HealthDot.colorOf(h);
+    final waiting = syncWaiting(status);
+    final color = waiting ? SereneColors.ink2 : HealthDot.colorOf(h);
     final height = large ? 220.0 : 200.0;
     final outer = large ? 140.0 : 136.0;
     final mid = large ? 84.0 : 80.0;
@@ -56,7 +58,7 @@ class SyncCapsule extends StatelessWidget {
         padding: EdgeInsets.only(left: dp(large ? 40 : 32), right: dp(large ? 56 : 44)),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(dp(height / 2)),
-          gradient: LinearGradient(begin: Alignment(-ax, -ay), end: Alignment(ax, ay), colors: const [SereneColors.syncGlow, SereneColors.surface, SereneColors.surface], stops: const [0, 0.68, 1]),
+          gradient: LinearGradient(begin: Alignment(-ax, -ay), end: Alignment(ax, ay), colors: [waiting ? SereneColors.surface : SereneColors.syncGlow, SereneColors.surface, SereneColors.surface], stops: const [0, 0.68, 1]),
         ),
         child: Row(children: [
           Container(

@@ -45,7 +45,7 @@ class ProfileMock extends StatelessWidget {
           Row(children: [device(SereneIcons.phone, 'This phone', 'Synced now'), SizedBox(width: dp(20)), device(SereneIcons.desktop, 'PC', '2 min ago')]),
           SizedBox(height: dp(28)),
           Container(
-            height: dp(300),
+            constraints: BoxConstraints(minHeight: dp(300)),
             padding: EdgeInsets.symmetric(horizontal: dp(80), vertical: dp(46)),
             decoration: const BoxDecoration(
               borderRadius: BorderRadius.all(Radius.circular(150 / 2.7)),

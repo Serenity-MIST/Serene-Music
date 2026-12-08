@@ -167,9 +167,24 @@ impl From<st::ArtistCredit> for m::ArtistCredit {
     }
 }
 
+/// Stable id of a credited person: `mbid:<mbid>`, else `name:<lower-case name>`.
+pub(crate) fn person_id(name: &str, mbid: Option<&str>) -> String {
+    match mbid.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) => format!("mbid:{}", m.to_lowercase()),
+        None => format!(
+            "name:{}",
+            name.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        ),
+    }
+}
+
 impl From<st::Credit> for m::Credit {
     fn from(c: st::Credit) -> Self {
         m::Credit {
+            person_id: person_id(&c.name, c.mbid.as_deref()),
             name: c.name,
             role: c.role,
             detail: c.detail,
@@ -580,6 +595,7 @@ impl From<st::StreamCandidate> for m::StreamCandidate {
             score: c.score,
             label: c.label,
             picked: c.picked,
+            playing: false,
         }
     }
 }
@@ -1162,6 +1178,7 @@ impl From<st::SyncStatus> for m::SyncStatus {
             last_synced_at: s.last_synced_at,
             last_error: s.last_error,
             signed_in_as: s.signed_in_as,
+            failed_changes: 0,
         }
     }
 }

@@ -6,10 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'alarm_settings.dart';
-import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkPage, MkPress, MkSlider, MkSwitch;
+import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkPage, volumeSpoken;
 import 'you_backend.dart';
 import 'you_common.dart';
-import 'you_providers.dart';
+import 'song_cover.dart';
 
 /// Settings > Playback > Sleep timer and alarm. Alarms stay on this phone.
 class AlarmPage extends ConsumerWidget {
@@ -22,20 +22,20 @@ class AlarmPage extends ConsumerWidget {
 
     Future<void> save(AlarmSettings s) async {
       final err = await n.save(s);
-      if (err != null && context.mounted) toast(context, err);
+      if (err != null && context.mounted) showSereneMessage(context, err);
     }
 
     Widget body(AlarmSettings s) {
       final now = ref.watch(alarmNowProvider)();
       final ring = nextRing(now, s).difference(now);
       final song = ref.watch(alarmSongProvider(s.songId)).value;
-      final cover = ref.watch(songCoverProvider)(s.songId ?? '');
+      final cover = SongCoverArt(track: song, size: SereneFit.realDp(context, SereneSizes.rowCover));
       final title = song?.title ?? 'Last played queue';
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(height: dp(50)),
         // The time is the hero; tap it to pick another.
-        MkPress(
-          scale: 0.97,
+        SerenePressable(
+          shape: const RoundedRectangleBorder(borderRadius: SereneRadii.group),
           onTap: () async {
             final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: s.minutes ~/ 60, minute: s.minutes % 60));
             if (t != null) await save(s.copyWith(minutes: t.hour * 60 + t.minute));
@@ -53,18 +53,18 @@ class AlarmPage extends ConsumerWidget {
           ),
         ),
         SizedBox(height: dp(56)),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          for (var i = 0; i < 7; i++)
-            _Day('MTWTFSS'[i], on: s.days.contains(i + 1), onTap: () => save(s.copyWith(days: s.days.contains(i + 1) ? ({...s.days}..remove(i + 1)) : {...s.days, i + 1}))),
-        ]),
+        _DayPicker(
+          days: s.days,
+          onToggle: (d) => save(s.copyWith(days: s.days.contains(d) ? ({...s.days}..remove(d)) : {...s.days, d})),
+        ),
         const MkLabel('Wake up to', top: 56, bottom: 16),
         Container(
-          constraints: BoxConstraints(minHeight: dp(120)),
-          padding: EdgeInsets.fromLTRB(dp(12), dp(12), dp(40), dp(12)),
+          constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
+          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 8), SereneFit.realDp(context, 8), SereneFit.realDp(context, 12), SereneFit.realDp(context, 8)),
           decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
           child: Row(children: [
-            CoverArt(cover: cover, size: dp(96)),
-            SizedBox(width: dp(28)),
+            cover,
+            SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
@@ -74,19 +74,13 @@ class AlarmPage extends ConsumerWidget {
                 ),
               ]),
             ),
-            SizedBox(width: dp(16)),
-            MkPress(
+            SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
+            SereneChip(
+              label: 'Change',
               onTap: () async {
                 final picked = await showSereneSheet<api.Track>(context, builder: (_) => const _PickSong());
                 if (picked != null) await save(s.copyWith(songId: picked.id));
               },
-              child: Container(
-                height: dp(96),
-                padding: EdgeInsets.symmetric(horizontal: dp(36)),
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
-                child: Text('Change', style: SereneType.chip),
-              ),
             ),
           ]),
         ),
@@ -99,27 +93,28 @@ class AlarmPage extends ConsumerWidget {
             minHeight: 110,
             vPad: 22,
             onTap: () => save(s.copyWith(fade: !s.fade)),
-            trailing: MkSwitch(value: s.fade, onChanged: (v) => save(s.copyWith(fade: v))),
+            toggled: s.fade,
+            trailing: ExcludeSemantics(child: SereneSwitch(value: s.fade, onChanged: (v) => save(s.copyWith(fade: v)))),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(dp(44), dp(22), dp(44), dp(40 - MkSlider.overhang)),
+            padding: EdgeInsets.fromLTRB(dp(44), dp(22), dp(44), dp(24)),
             child: Column(children: [
               Row(children: [
-                SereneIcon(SereneIcons.volume, size: dp(48), color: SereneColors.ink),
+                SereneIcon(SereneIcons.volume, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink),
                 SizedBox(width: dp(28)),
                 Expanded(child: Text('Volume', style: SereneType.row)),
                 Text('${(s.volume * 100).round()}%', style: SereneType.meta),
               ]),
-              SizedBox(height: dp(30 - MkSlider.overhang)),
+              SizedBox(height: dp(12)),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: dp(10)),
-                child: MkSlider(fraction: s.volume, fillTo: s.volume, onChanged: (f) => n.save(s.copyWith(volume: (f * 20).round() / 20)), onEnd: null),
+                child: SereneSlider(value: s.volume, divisions: 20, showValue: false, semanticLabel: "Volume", semanticValue: volumeSpoken(s.volume), onChanged: (f) => n.save(s.copyWith(volume: f))),
               ),
             ]),
           ),
         ]),
         const MkLabel('On the lock screen', top: 48, bottom: 16),
-        _LockPreview(time: clockText(s.minutes), line: s.fade ? '$title · fading in' : title, cover: cover),
+        _LockPreview(time: clockText(s.minutes), line: s.fade ? '$title · fading in' : title, cover: SongCoverArt(track: song, size: dp(120))),
         Padding(
           padding: EdgeInsets.only(top: dp(28)),
           child: Center(child: Text("Alarms stay on this phone and don't sync", style: SereneType.meta)),
@@ -130,39 +125,61 @@ class AlarmPage extends ConsumerWidget {
     return MkPage(
       title: 'Alarm',
       actions: [
-        MkSwitch(value: async.value?.on ?? false, onChanged: async.value == null ? null : (v) => save(async.value!.copyWith(on: v))),
+        SereneSwitch(value: async.value?.on ?? false, onChanged: async.value == null ? null : (v) => save(async.value!.copyWith(on: v))),
       ],
       children: [asyncBody<AlarmSettings>(async, body, onRetry: () => ref.invalidate(alarmProvider))],
     );
   }
 }
 
-/// A day circle (.day): 112 px, amber when on.
-class _Day extends StatelessWidget {
-  const _Day(this.letter, {required this.on, required this.onTap});
-  final String letter;
-  final bool on;
-  final VoidCallback onTap;
+/// The seven days as two calm rows of big circles (Mon to Thu, then Fri to Sun), centred.
+/// Each circle is a 56 real dp [DayCircle] with a three-letter name; seven would not fit
+/// on one row at 360 dp without shrinking them.
+class _DayPicker extends StatelessWidget {
+  const _DayPicker({required this.days, required this.onToggle});
+  final Set<int> days;
+  final ValueChanged<int> onToggle;
+
+  static const _names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _full = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
   @override
-  Widget build(BuildContext context) => MkPress(
-    onTap: onTap,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 800),
-      curve: SereneMotion.power2InOut,
-      width: dp(112),
-      height: dp(112),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: on ? SereneColors.amber : SereneColors.surface),
-      child: Text(letter, style: TextStyle(fontFamily: SereneType.family, fontSize: dp(36), fontWeight: FontWeight.w700, color: on ? SereneColors.ground : SereneColors.ink2)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final size = SereneFit.realDp(context, SereneSizes.pillButton);
+    final gap = SereneFit.realDp(context, SereneSizes.gapGroup);
+    Widget day(int i) => Semantics(
+      label: _full[i],
+      selected: days.contains(i + 1),
+      button: true,
+      excludeSemantics: true,
+      onTap: () => onToggle(i + 1),
+      child: SerenePressable(
+        shape: const CircleBorder(),
+        haptic: SereneHaptics.toggle,
+        button: false,
+        onTap: () => onToggle(i + 1),
+        child: DayCircle(label: _names[i], on: days.contains(i + 1), size: size),
+      ),
+    );
+    Widget row(List<int> ids) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      for (var k = 0; k < ids.length; k++) ...[
+        if (k > 0) SizedBox(width: gap),
+        day(ids[k]),
+      ],
+    ]);
+    return Column(children: [
+      row(const [0, 1, 2, 3]),
+      SizedBox(height: gap),
+      row(const [4, 5, 6]),
+    ]);
+  }
 }
 
 /// How the alarm looks on the lock screen: cover, time, song, big Stop.
 class _LockPreview extends StatelessWidget {
   const _LockPreview({required this.time, required this.line, required this.cover});
   final String time, line;
-  final SereneCover cover;
+  final Widget cover;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -180,7 +197,7 @@ class _LockPreview extends StatelessWidget {
           gradient: LinearGradient(begin: at(-1), end: at(1), colors: const [SereneColors.tintCapsule, SereneColors.surface, SereneColors.surface], stops: const [0, 0.75, 1]),
         ),
         child: Row(children: [
-          CoverArt(cover: cover, size: dp(120)),
+          cover,
           SizedBox(width: dp(30)),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -193,7 +210,7 @@ class _LockPreview extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: dp(44)),
             alignment: Alignment.center,
             decoration: const BoxDecoration(color: SereneColors.ink, borderRadius: SereneRadii.pill),
-            child: Text('Stop', style: SereneType.button.copyWith(color: SereneColors.ground)),
+            child: SereneFitLabel('Stop', style: SereneType.button.copyWith(color: SereneColors.ground)),
           ),
         ]),
       );
@@ -239,7 +256,6 @@ class _PickSongState extends ConsumerState<_PickSong> {
 
   @override
   Widget build(BuildContext context) {
-    final cover = ref.watch(songCoverProvider);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SheetScaffold(
@@ -252,7 +268,7 @@ class _PickSongState extends ConsumerState<_PickSong> {
             MediaRow(
               title: t.title,
               subtitle: t.artistDisplay,
-              cover: CoverArt(cover: cover(t.id)),
+              cover: SongCoverArt(track: t),
               onTap: () => Navigator.of(context).pop(t),
             ),
         ]),

@@ -11,13 +11,14 @@ import '../../../../../design/design.dart';
 import '../../helpers.dart';
 import '../../widgets.dart';
 
-/// "Good morning" / "Good afternoon" / "Good evening". Tests override the clock.
+/// "Good night" (00:00-04:59) / "Good morning" / "Good afternoon" / "Good evening" (17:00 on). Tests override the clock.
 final homeClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
 String greetingFor(DateTime now) {
   final h = now.hour;
-  if (h >= 5 && h < 12) return 'Good morning';
-  if (h >= 12 && h < 18) return 'Good afternoon';
+  if (h < 5) return 'Good night';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
   return 'Good evening';
 }
 
@@ -73,7 +74,8 @@ class HomeCapsule extends StatelessWidget {
             top: dp(20),
             child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: SereneShadows.coverSmall), child: art),
           ),
-          Positioned(left: 0, right: 0, top: dp(304), child: Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: _name)),
+          // Names scroll (MOTION.md 11); the line keeps the height the plain text had.
+          Positioned(left: 0, right: 0, top: dp(304), child: SizedBox(height: _name.fontSize! * _name.height!, child: SereneMarquee(title, textAlign: TextAlign.center, style: _name, scroll: true))),
           Positioned(left: dp(20), right: dp(20), top: dp(356), child: SubtitleLine(subtitle, downloaded: downloaded, center: true, gap: dp(10), style: _sub)),
         ]),
       ),
@@ -103,13 +105,13 @@ class HomeTile extends StatelessWidget {
       child: CoverArt(
         image: imageFor(artworkUrl),
         gradient: liked ? SereneCovers.liked : coverFor(artworkUrl, id),
-        size: dp(90),
+        size: SereneFit.realDp(context, SereneSizes.rowCover),
       ),
     );
     return PressableSurface(
       onTap: onTap,
       color: SereneColors.surface,
-      height: SereneSpace.pillH,
+      height: SereneFit.realDp(context, SereneSizes.rowH),
       padding: EdgeInsets.fromLTRB(dp(10), 0, dp(30), 0),
       child: Row(children: [
         art,

@@ -133,12 +133,11 @@ async fn candidates_sorted_labelled_and_pick_marked() {
     assert!(c.windows(2).all(|w| w[0].score >= w[1].score));
     assert_eq!(c[0].source_ref, "src-t0");
     assert!(c[0].score > c[1].score);
-    assert!(
-        c[0].label.starts_with("Neon Tides (3:42)"),
+    assert_eq!(
+        c[0].label, "Test Source \u{b7} Official audio \u{b7} 3:42",
         "{}",
         c[0].label
     );
-    assert!(c[0].label.ends_with("Test Source"), "{}", c[0].label);
     assert!(c.iter().all(|x| !x.picked));
 
     m.pick(&c[1]).await.unwrap();
@@ -555,5 +554,57 @@ async fn import_keeps_playlist_order_with_concurrency() {
     assert_eq!(
         p.last().unwrap().current_title.as_deref(),
         Some("Song That Does Not Exist")
+    );
+}
+
+#[tokio::test]
+async fn reversing_source_order_changes_the_source_that_plays() {
+    let (b, m) = setup();
+    add_deezer_source(&b).await;
+    let t = track(0);
+    let first = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(first.plugin_id, TEST_SOURCE);
+    // Both have a good match; the user drags Deezer to the top.
+    b.sources
+        .set_source_order(vec![DEEZER.into(), TEST_SOURCE.into()])
+        .await
+        .unwrap();
+    let c = m.candidates(&t).await.unwrap();
+    assert!(c.iter().filter(|x| x.score >= 0.75).count() >= 2, "{c:?}");
+    assert_eq!(c[0].plugin_id, DEEZER, "{c:?}");
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(
+        s.plugin_id, DEEZER,
+        "the remembered source must not win over the new order"
+    );
+    // And back again.
+    b.sources
+        .set_source_order(vec![TEST_SOURCE.into(), DEEZER.into()])
+        .await
+        .unwrap();
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.plugin_id, TEST_SOURCE);
+}
+
+#[tokio::test]
+async fn labels_say_what_kind_of_version_it_is() {
+    let (_, m) = setup();
+    let c = m.candidates(&track(0)).await.unwrap();
+    // Test Source returns songs with an album: official audio plus the length.
+    assert_eq!(
+        c[0].label, "Test Source \u{b7} Official audio \u{b7} 3:42",
+        "{}",
+        c[0].label
+    );
+    let live = c.iter().find(|x| x.source_ref == "src-t0-live").unwrap();
+    assert!(
+        live.label.starts_with("Test Source \u{b7} "),
+        "{}",
+        live.label
+    );
+    assert!(
+        live.label.contains("Live") || live.label.contains("Official"),
+        "{}",
+        live.label
     );
 }

@@ -14,7 +14,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
-const MB: u64 = 1024 * 1024;
+/// One "MB" of a download setting is decimal (1,000,000 bytes), like the
+/// pickers in the app: `storage_limit_mb` and `monthly_mobile_cap_mb` are
+/// stored and compared in this unit (4300 MB is 4.3 GB). No GiB anywhere.
+const MB: u64 = 1_000_000;
 const DAY_MS: i64 = 86_400_000;
 /// Size guess for a song when no finished download exists to average.
 const DEFAULT_TRACK_BYTES: u64 = 8 * MB;

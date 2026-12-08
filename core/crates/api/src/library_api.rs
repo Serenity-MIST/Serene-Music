@@ -39,6 +39,7 @@ pub async fn like_track(track_id: String) -> anyhow::Result<()> {
         core,
         core.services.library.like_track(&id(&track_id)).await?
     );
+    crate::changes_api::likes_changed(&core, &track_id);
     Ok(())
 }
 
@@ -49,6 +50,7 @@ pub async fn unlike_track(track_id: String) -> anyhow::Result<()> {
         core,
         core.services.library.unlike_track(&id(&track_id)).await?
     );
+    crate::changes_api::likes_changed(&core, &track_id);
     Ok(())
 }
 
@@ -345,11 +347,39 @@ pub async fn set_playlist_cover(
     let cover = image_path_or_url
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty());
+    let core = state::core()?;
+    // A picture file is copied into the app's own folder, so it stays when the
+    // picker's copy goes and can be sent to the account (and come back on
+    // another phone). Web addresses are kept as they are.
+    let cover = match cover {
+        Some(p)
+            if !p.to_ascii_lowercase().starts_with("http://")
+                && !p.to_ascii_lowercase().starts_with("https://")
+                && !p.to_ascii_lowercase().starts_with("cover://") =>
+        {
+            let dest = serene_sync::local_cover_path(
+                std::path::Path::new(&core.config.data_dir),
+                &playlist_id,
+            );
+            if std::path::Path::new(&p) != dest {
+                let bytes = std::fs::read(&p).map_err(|e| {
+                    anyhow::anyhow!("invalid input: could not read that picture ({e})")
+                })?;
+                if let Some(dir) = dest.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                std::fs::write(&dest, bytes).map_err(|e| {
+                    anyhow::anyhow!("storage error: could not save the cover ({e})")
+                })?;
+            }
+            Some(dest.to_string_lossy().into_owned())
+        }
+        other => other,
+    };
     let patch = st::PlaylistPatch {
         cover_url: Some(cover),
         ..Default::default()
     };
-    let core = state::core()?;
     let p = synced!(
         core,
         core.services
@@ -531,6 +561,7 @@ pub(crate) async fn run_import(url: String, emit: impl Fn(ImportEvent) + Send + 
         .await
     {
         Ok(report) => {
+            crate::playlist_tools_api::record_import_origin(&core.services, &url, &report).await;
             core.changed();
             emit(ImportEvent {
                 done: report.total,

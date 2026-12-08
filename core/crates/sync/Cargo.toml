@@ -26,5 +26,6 @@ tracing.workspace = true
 parking_lot.workspace = true
 
 [dev-dependencies]
+serene-library.workspace = true
 wiremock.workspace = true
 tempfile.workspace = true

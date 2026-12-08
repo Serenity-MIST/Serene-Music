@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
-import '../../actions.dart';
 import '../../helpers.dart';
 import '../../providers.dart';
+import '../../selection/selection.dart' show songLongPress;
+import '../../list_tools.dart' show durationText;
+import '../../widgets.dart' show PlayingMark;
 
 /// One song: 100 px high. Number (30 px ink3, 40 wide), title 36 px at x+70,
 /// artist 28 px ink2 below, duration 30 px ink2 on the right. Playing = amber title.
@@ -27,56 +29,42 @@ class AlbumTrackRow extends ConsumerWidget {
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
     final isDl = dl.contains(track.id);
-    Widget row = GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    Widget row = SerenePressable(
+      button: false,
+      scale: false,
       onTap: playable ? onPlay : null,
-      onLongPress: () => showTrackMore(context, ref, track, downloaded: isDl, offline: offline),
-      child: SizedBox(
-        height: dp(100),
-        child: Stack(
+      onLongPress: () => songLongPress(context, ref, track, downloaded: isDl, offline: offline),
+      child: ConstrainedBox(
+        // A minimum, so the row grows with big text instead of its lines overlapping.
+        constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
+        child: Row(
           children: [
-            Positioned(
-              left: 0,
-              top: dp(25),
-              width: dp(40),
-              child: Text(
-                '$number',
-                style: SereneType.chip.copyWith(color: SereneColors.ink3, height: 1.21),
-              ),
+            SizedBox(
+              width: dp(70),
+              child: playing
+                  ? const Align(alignment: Alignment.centerLeft, child: PlayingMark())
+                  : Text('$number', style: SereneType.chip.copyWith(color: SereneColors.ink3, height: 1.21)),
             ),
-            Positioned(
-              left: dp(70),
-              right: dp(150),
-              top: dp(10),
-              child: Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: SereneType.row.copyWith(
-                  height: 1.21,
-                  color: playing ? SereneColors.amber : SereneColors.ink,
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: dp(10)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SereneType.row.copyWith(height: 1.21, color: playing ? SereneColors.amber : SereneColors.ink),
+                    ),
+                    Text(track.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.caption.copyWith(height: 1.21)),
+                  ],
                 ),
               ),
             ),
-            Positioned(
-              left: dp(70),
-              right: dp(150),
-              top: dp(58),
-              child: Text(
-                track.artistDisplay,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: SereneType.caption.copyWith(height: 1.21),
-              ),
-            ),
-            Positioned(
-              right: 0,
-              top: dp(25),
-              child: Text(
-                formatDuration(track.durationMs),
-                style: SereneType.chip.copyWith(color: SereneColors.ink2, height: 1.21),
-              ),
-            ),
+            SizedBox(width: dp(24)),
+            Text(durationText(track.durationMs), style: SereneType.chip.copyWith(color: SereneColors.ink2, height: 1.21)),
           ],
         ),
       ),
@@ -107,15 +95,16 @@ class AlbumRoundButton extends StatelessWidget {
       circle: true,
       color: SereneColors.fill,
       pressed: SereneColors.surface2,
-      width: dp(96),
-      height: dp(96),
+      width: SereneFit.realDp(context, SereneSizes.iconButton),
+      height: SereneFit.realDp(context, SereneSizes.iconButton),
       alignment: Alignment.center,
-      child: SereneIcon(icon, size: dp(44), color: amber ? SereneColors.amber : SereneColors.ink2),
+      child: SereneIcon(icon, size: SereneFit.realDp(context, SereneSizes.iconButtonGlyph), color: amber ? SereneColors.amber : SereneColors.ink2),
     ),
   );
 }
 
-/// Play (ink, 290 x 110) and Shuffle (outline, 320 x 110): 34 px bold, 14 px icon gap.
+/// Play (ink) and Shuffle (outline): the design pill, at least [width] wide, in the
+/// system's sizes so it grows with big text instead of clipping.
 class AlbumPill extends StatelessWidget {
   const AlbumPill({super.key, required this.label, required this.icon, required this.width, required this.onTap, this.primary = false, this.iconSize = 40});
   final String label;
@@ -125,23 +114,13 @@ class AlbumPill extends StatelessWidget {
   final bool primary;
   final double iconSize;
   @override
-  Widget build(BuildContext context) {
-    final fg = primary ? SereneColors.ground : SereneColors.ink;
-    Widget w = PressableSurface(
-      onTap: onTap,
-      color: primary ? SereneColors.ink : SereneColors.transparent,
-      pressed: primary ? SereneColors.inkPressed : SereneColors.fillStrong,
-      borderColor: primary ? null : SereneColors.outline,
-      width: dp(width),
-      height: SereneSpace.pillH,
-      alignment: Alignment.center,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        SereneIcon(icon, size: dp(iconSize), color: fg),
-        SizedBox(width: dp(14)),
-        Text(label, style: SereneType.button.copyWith(color: fg)),
-      ]),
-    );
-    if (onTap == null) w = Opacity(opacity: 0.35, child: w);
-    return w;
-  }
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: BoxConstraints(minWidth: dp(width)),
+        child: SerenePillButton(
+          label: label,
+          icon: icon,
+          kind: primary ? ButtonKind.primary : ButtonKind.outline,
+          onPressed: onTap,
+        ),
+      );
 }

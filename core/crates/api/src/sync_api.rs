@@ -95,7 +95,7 @@ pub async fn ensure_sync_config(url: String, anon_key: String) -> anyhow::Result
 
 /// The real sync engine behind the services (for the sign-in extras the
 /// `SyncEngine` trait doesn't have).
-fn engine(
+pub(crate) fn engine(
     s: &serene_types::traits::Services,
 ) -> anyhow::Result<std::sync::Arc<serene_sync::SupabaseSync>> {
     serene_sync::engine_for_library(&s.library)
@@ -159,6 +159,12 @@ pub async fn auth_session() -> anyhow::Result<Option<AuthSession>> {
 }
 
 fn start_in_background(s: &serene_types::traits::Services) {
+    // Pull the name and picture from the account (the account wins).
+    if let Ok(core) = state::core() {
+        state::runtime().spawn(async move {
+            crate::profile_api::sync_profile(&core, true).await;
+        });
+    }
     let sync = s.sync.clone();
     state::runtime().spawn(async move {
         if let Err(e) = sync.start().await {
@@ -193,12 +199,57 @@ pub async fn stop_sync() -> anyhow::Result<()> {
 pub async fn sync_now() -> anyhow::Result<SyncReport> {
     let s = state::services()?;
     ensure_ready(&s).await?;
-    Ok(s.sync.sync_now().await?.into())
+    let report = s.sync.sync_now().await?;
+    if let Ok(core) = state::core() {
+        state::runtime().spawn(async move {
+            crate::profile_api::sync_profile(&core, false).await;
+        });
+    }
+    Ok(report.into())
 }
 
 /// Sync status right now. Used by: Settings > Sync, sync badge.
 pub async fn sync_status() -> anyhow::Result<SyncStatus> {
-    Ok(state::services()?.sync.status().into())
+    let s = state::services()?;
+    let mut status: SyncStatus = s.sync.status().into();
+    status.failed_changes = failed_count(&s).await;
+    Ok(status)
+}
+
+async fn failed_count(s: &serene_types::traits::Services) -> u32 {
+    match serene_library::store_behind(&s.sync_store) {
+        Some(store) => store.failed_outbox_len().await.unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// How many changes on this phone could not be sent to your sync server even
+/// after many tries (they are kept, and tried once more at the start of every
+/// sync round). 0 when all is well.
+/// Used by: Settings > Sync, to show "N changes couldn't sync · Retry".
+pub async fn sync_failed_changes() -> anyhow::Result<u32> {
+    let s = state::services()?;
+    match serene_library::store_behind(&s.sync_store) {
+        Some(store) => Ok(store.failed_outbox_len().await?),
+        None => Ok(0),
+    }
+}
+
+/// Give the changes that could not sync a fresh start (their try count goes
+/// back to 0, the last error text stays) and sync now.
+/// Used by: Settings > Sync, the "Retry" button.
+pub async fn retry_failed_changes() -> anyhow::Result<()> {
+    let s = state::services()?;
+    if let Some(store) = serene_library::store_behind(&s.sync_store) {
+        store.reset_failed_outbox().await?;
+    }
+    s.sync.notify_local_change();
+    let sync = s.sync.clone();
+    state::runtime().spawn(async move {
+        // Quiet when sync is not set up or signed in.
+        let _ = sync.sync_now().await;
+    });
+    Ok(())
 }
 
 /// Live sync updates (status, changes from other devices, upload and
@@ -259,4 +310,74 @@ pub async fn restore_everything() -> anyhow::Result<RestoreReport> {
     let report = core.services.sync.restore_everything().await?;
     player::restore_saved_queue(&core).await;
     Ok(report.into())
+}
+
+/// What happened when someone created an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignUpKind {
+    /// Signed in straight away (the server doesn't need an email check).
+    SignedIn,
+    /// The account was made; tap the link in the email, then sign in.
+    ConfirmEmailSent,
+    /// Refused; `message` says why in one plain sentence.
+    Failed,
+}
+
+/// The answer to `create_account`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignUpOutcome {
+    pub kind: SignUpKind,
+    /// The new session, only for `SignedIn`.
+    pub session: Option<AuthSession>,
+    /// The address as sent (trimmed).
+    pub email: String,
+    /// One friendly line for the screen.
+    pub message: String,
+}
+
+/// Create an account with email and password. Auth problems come back as
+/// `Failed` with a friendly `message` (they don't throw); only "sync is not
+/// set up" throws. `SignedIn` also starts syncing; `ConfirmEmailSent` means the
+/// server emailed a link that opens `serene://auth`.
+/// Used by: sign-in panel "Create account".
+pub async fn create_account(email: String, password: String) -> anyhow::Result<SignUpOutcome> {
+    let s = state::services()?;
+    let email = email.trim().to_string();
+    let result = engine(&s)?.create_account(&email, &password).await?;
+    Ok(match result {
+        serene_sync::SignUpResult::SignedIn(session) => {
+            start_in_background(&s);
+            SignUpOutcome {
+                kind: SignUpKind::SignedIn,
+                session: Some(session.into()),
+                email,
+                message: "Account created. You're signed in.".into(),
+            }
+        }
+        serene_sync::SignUpResult::ConfirmEmailSent => SignUpOutcome {
+            kind: SignUpKind::ConfirmEmailSent,
+            session: None,
+            message: format!(
+                "Check your email to confirm your account. We sent a link to {email}."
+            ),
+            email,
+        },
+        serene_sync::SignUpResult::Failed(message) => SignUpOutcome {
+            kind: SignUpKind::Failed,
+            session: None,
+            email,
+            message,
+        },
+    })
+}
+
+/// Send the sign-up confirmation email again. Used by: sign-in panel "Resend".
+pub async fn resend_confirmation(email: String) -> anyhow::Result<()> {
+    let email = email.trim();
+    if email.is_empty() || !email.contains('@') {
+        anyhow::bail!("invalid input: type your email address first");
+    }
+    Ok(engine(&state::services()?)?
+        .resend_confirmation(email)
+        .await?)
 }

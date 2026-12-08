@@ -1,6 +1,7 @@
 //! Live test against the real Supabase project in `.env` at the repo root.
-//! Anonymous sign-in only (one account, two simulated devices). Skipped when
-//! there is no `.env`. Run: `cargo test -p serene-sync --test live -- --nocapture`.
+//! Anonymous sign-in only (one account, two simulated devices). Skipped unless
+//! SERENE_LIVE_TESTS=1 (and also skipped when there is no `.env`). Run with
+//! `SERENE_LIVE_TESTS=1 cargo test -p serene-sync --test live -- --nocapture`.
 
 use serde_json::Value;
 use serene_sync::{SETTING_SESSION, SupabaseSync};
@@ -71,6 +72,10 @@ where
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_devices_one_account() {
+    if std::env::var("SERENE_LIVE_TESTS").as_deref() != Ok("1") {
+        eprintln!("skipped: set SERENE_LIVE_TESTS=1 to run the live Supabase test");
+        return;
+    }
     let Some(env_path) = find_env() else {
         println!("skipped: no .env");
         return;

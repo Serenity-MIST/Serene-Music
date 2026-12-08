@@ -1,14 +1,12 @@
-/// The Playing screens' icons. Mockup icons come from the design system's
-/// `SereneIcons`; the few it doesn't have are drawn here from the mockups'
-/// inline SVG paths (24-unit grid, stroke 2.2, round caps and joins).
+/// The Playing screens' icons: the design system's `SereneIcons`, with a few
+/// aliases kept under their old Playing names.
 library;
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:serene_music/design/design.dart';
 
-/// One icon: a [SereneIconData] or an inline SVG body. [color] tints it.
+/// One icon (a [SereneIconData]). [color] tints it.
 class PIcon extends StatelessWidget {
   const PIcon(this.icon, {super.key, required this.size, this.color = SereneColors.ink, this.semanticLabel});
   final Object icon;
@@ -20,18 +18,10 @@ class PIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final i = icon;
     if (i is SereneIconData) return SereneIcon(i, size: size, color: color, semanticLabel: semanticLabel);
-    return SvgPicture.string(
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">$i</svg>',
-      width: size,
-      height: size,
-      theme: SvgTheme(currentColor: color),
-      semanticsLabel: semanticLabel,
-      excludeFromSemantics: semanticLabel == null,
-    );
+    return sereneGlyph(i, size: size, color: color);
   }
 }
 
-const _s = 'stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
 
 abstract final class PIcons {
   static const chevronDown = SereneIcons.chevronDown;
@@ -66,13 +56,11 @@ abstract final class PIcons {
   static const moon = SereneIcons.moon;
   static const info = SereneIcons.info;
 
-  // Not in SereneIcons (or drawn differently there), so kept as the mockup paths.
-  /// Queue handle: two lines (board 03), SereneIcons.dragHandle has three.
-  static const handle = '<path $_s d="M5 9h14M5 15h14"/>';
-  static const alarm = '<g $_s><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 1.5M5 4L2.5 6.5M19 4l2.5 2.5"/></g>';
-  static const swap = '<path $_s d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>';
-  static const remove = '<g $_s><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></g>';
-
-  /// Playing bars (amber, stroke 3), as in the queue's now-playing row.
-  static const bars = '<path d="M5 20V12M10 20V6M15 20V10M20 20V15" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>';
+  // Thin aliases, so the other Playing files compile unchanged.
+  static const handle = SereneIcons.dragHandle2;
+  static const alarm = SereneIcons.alarm;
+  static const swap = SereneIcons.swap;
+  static const remove = SereneIcons.remove;
+  static const bars = SereneIcons.nowPlayingBars;
+  static const minus = SereneIcons.minus;
 }

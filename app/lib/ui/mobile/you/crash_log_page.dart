@@ -27,8 +27,8 @@ class CrashLogPage extends ConsumerWidget {
         subtitle: 'This removes every entry from this phone.',
         child: Column(children: [
           PrimaryButton(label: 'Clear', expand: true, onPressed: () => Navigator.of(c).pop(true)),
-          SizedBox(height: dp(16)),
-          SecondaryButton(label: 'Cancel', onPressed: () => Navigator.of(c).pop(false)),
+          SizedBox(height: SereneFit.realDp(c, SereneSizes.gapGroup)),
+          SecondaryButton(label: 'Cancel', expand: true, onPressed: () => Navigator.of(c).pop(false)),
         ]),
       ),
     );
@@ -49,29 +49,27 @@ class CrashLogPage extends ConsumerWidget {
         else if (list.isEmpty)
           const EmptyState(title: 'No crashes logged', message: 'If Serene ever fails, the details show up here.')
         else ...[
-          Row(children: [
-            RowPill('Copy', onTap: () async {
+          Wrap(spacing: SereneFit.realDp(context, SereneSizes.chipGap), runSpacing: SereneFit.realDp(context, SereneSizes.chipGap), children: [
+            SereneChip(label: 'Copy', onTap: () async {
               await Clipboard.setData(ClipboardData(text: await log!.asText()));
-              if (context.mounted) toast(context, 'Copied');
+              if (context.mounted) showSereneMessage(context, 'Copied');
             }),
-            SizedBox(width: dp(16)),
-            RowPill('Share', onTap: () => guarded(context, () async {
+            SereneChip(label: 'Share', onTap: () => guarded(context, () async {
               final f = await log!.exportFile();
               if (f == null) return;
               await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], subject: 'Serene crash log'));
             })),
-            SizedBox(width: dp(16)),
-            RowPill('Clear', onTap: () async {
+            SereneChip(label: 'Clear', onTap: () async {
               if (!await _confirmClear(context)) return;
               await log!.clear();
               ref.invalidate(crashEntriesProvider);
             }),
           ]),
-          SizedBox(height: dp(24)),
+          SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
           SettingsGroup(children: [
             for (final e in list)
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(24)),
+                padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 20), vertical: SereneFit.realDp(context, 14)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${formatDate(e.time.millisecondsSinceEpoch)} ${_clock(e.time)} · v${e.version}', style: SereneType.meta),
                   SizedBox(height: dp(8)),

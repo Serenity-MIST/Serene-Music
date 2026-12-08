@@ -5,10 +5,12 @@ mod config;
 mod disk;
 mod health;
 mod manager;
+mod restore;
 mod validate;
 
 pub use config::SourcesConfig;
 pub use health::health_status;
+pub use restore::{GETTING_SOURCES, RestoreSummary};
 pub use validate::{is_safe_plugin_id, is_safe_rel_path, validate_index};
 
 use serene_types::traits::{PluginRuntime, PluginStore, Secrets};
@@ -67,6 +69,10 @@ pub struct Sources {
     repos: Mutex<HashMap<String, Fetched>>,
     /// Serialises install / update / uninstall / enable so two never write one folder.
     pub(crate) op_lock: tokio::sync::Mutex<()>,
+    /// True while `restore_missing` runs (one pass at a time).
+    pub(crate) restoring: std::sync::atomic::AtomicBool,
+    /// One lock per plugin id: a restore and an on-demand fetch never download it twice.
+    pub(crate) fetch_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Sources {
@@ -112,6 +118,8 @@ impl Sources {
             client,
             repos: Mutex::new(HashMap::new()),
             op_lock: tokio::sync::Mutex::new(()),
+            restoring: std::sync::atomic::AtomicBool::new(false),
+            fetch_locks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -206,7 +214,7 @@ impl Sources {
     // ---------------------------------------------------------------- install
 
     /// Download and verify every file of `entry`. Nothing is written.
-    async fn download_entry(
+    pub(crate) async fn download_entry(
         &self,
         repo_url: &str,
         entry: &RepoEntry,

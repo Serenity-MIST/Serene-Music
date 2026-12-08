@@ -8,8 +8,12 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// Start the core: open the library, load plugins, register this device and
-/// restore the last queue ("continue where you left off"). Call once at app
+// These functions are ignored because they are not marked as `pub`: `spawn_background`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
+
+/// Start the core: open the library and register this device. Returns as soon
+/// as the database is open; plugins, mixes and sync load in the background.
+/// Restores the last queue ("continue where you left off"). Call once at app
 /// start, after `RustLib.init()` and before anything else. Calling it again
 /// keeps the running core (safe after a Dart hot restart).
 /// Used by: app start-up (splash).
@@ -29,3 +33,9 @@ Future<DeviceInfo> deviceInfo() =>
 
 /// Every device that has used this library (synced). Used by: Settings > Devices.
 Future<List<Device>> devices() => RustLib.instance.api.crateCoreApiDevices();
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<StartDelays>>
+abstract class StartDelays implements RustOpaqueInterface {
+  static Future<StartDelays> default_() =>
+      RustLib.instance.api.crateCoreApiStartDelaysDefault();
+}

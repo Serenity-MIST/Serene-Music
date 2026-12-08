@@ -1,0 +1,19 @@
+{
+ "code": 0,
+ "message": "OK",
+ "ttl": 1,
+ "data": [
+  {
+   "cid": 1408222946,
+   "page": 1,
+   "from": "vupload",
+   "part": "B榜历史第一神曲《Blinding Lights》破40亿播放量",
+   "duration": 263,
+   "dimension": {
+    "width": 1920,
+    "height": 852,
+    "rotate": 0
+   }
+  }
+ ]
+}

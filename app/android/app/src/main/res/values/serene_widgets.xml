@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_now_playing_name">Serene now playing</string>
+    <string name="widget_now_playing_desc">The song playing now, with play, pause and skip.</string>
+    <string name="widget_shortcut_name">Serene shortcut</string>
+    <string name="widget_shortcut_desc">The last playlist or mix you played, one tap to play it again.</string>
+    <string name="widget_pins_name">Serene pins</string>
+    <string name="widget_pins_desc">Your pinned playlists.</string>
+    <string name="tile_label">Serene</string>
+</resources>

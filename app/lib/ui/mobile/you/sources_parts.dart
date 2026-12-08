@@ -1,10 +1,13 @@
 /// Pieces shared by Music sources and Sources and plugins.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/state/library_changes_provider.dart';
 import '../../../design/design.dart';
 import 'data_parts.dart';
 import 'sources_data.dart';
@@ -20,12 +23,62 @@ void refreshSources(WidgetRef ref) {
   ref.invalidate(betterPicksProvider);
 }
 
+/// How often pending sources are looked at again while some are still coming.
+const pendingPoll = Duration(milliseconds: 2500);
+final _wasPendingProvider = Provider.autoDispose<List<bool>>((ref) => [false]);
+
+/// Ids of enabled sources that came in by sync and are still being downloaded.
+/// Re-reads on every sync change and, only while the list is not empty, every
+/// [pendingPoll]. When it empties the real sources list is refreshed.
+final pendingSourcesProvider = FutureProvider.autoDispose<List<String>>((ref) async {
+  ref.watch(syncedChangedProvider);
+  final was = ref.read(_wasPendingProvider);
+  List<String> ids;
+  try {
+    ids = await ref.watch(youBackendProvider).pendingSources();
+  } catch (_) {
+    ids = const [];
+  }
+  if (ids.isNotEmpty) {
+    was[0] = true;
+    final t = Timer(pendingPoll, ref.invalidateSelf);
+    ref.onDispose(t.cancel);
+  } else if (was[0]) {
+    was[0] = false;
+    Future.microtask(() {
+      ref.invalidate(installedPluginsProvider);
+      ref.invalidate(sourceHealthProvider);
+      ref.invalidate(availablePluginsProvider);
+    });
+  }
+  return ids;
+});
+
+/// The sources still being installed after sign-in, calm and without actions:
+/// a soft badge, the name and a small quiet spinner. Nothing when none are pending.
+class PendingSourcesGroup extends ConsumerWidget {
+  const PendingSourcesGroup({super.key, required this.plugins});
+  final List<api.InstalledPlugin> plugins;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ids = ref.watch(pendingSourcesProvider).value ?? const <String>[];
+    if (ids.isEmpty) return const SizedBox.shrink();
+    String nameOf(String id) => plugins.where((p) => p.id == id).firstOrNull?.name ?? id;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const DataLabel('Getting your sources…'),
+      DataGroup(children: [
+        for (final id in ids)
+          _PendingRow(key: ValueKey('pending:$id'), name: nameOf(id)),
+      ]),
+      SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
+    ]);
+  }
+}
+
 /// "Add from repo URL": a pill with a link icon, a field and a round + button.
 class RepoUrlPill extends ConsumerStatefulWidget {
-  const RepoUrlPill({super.key, this.height = 110, this.rightPad = 12, this.circle = 86});
-  final double height;
-  final double rightPad;
-  final double circle;
+  const RepoUrlPill({super.key});
   @override
   ConsumerState<RepoUrlPill> createState() => _RepoUrlPillState();
 }
@@ -57,8 +110,8 @@ class _RepoUrlPillState extends ConsumerState<RepoUrlPill> {
 
   @override
   Widget build(BuildContext context) => Container(
-    height: dp(widget.height),
-    padding: EdgeInsets.only(left: dp(40), right: dp(widget.rightPad)),
+    constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.searchField)),
+    padding: EdgeInsets.only(left: SereneFit.realDp(context, 16), right: SereneFit.realDp(context, 4)),
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
     child: Row(children: [
       SereneIcon(SereneIcons.link, size: dp(44), color: SereneColors.ink2),
@@ -81,16 +134,12 @@ class _RepoUrlPillState extends ConsumerState<RepoUrlPill> {
           ),
         ),
       ),
-      PressDip(
-        onTap: _busy ? null : _add,
-        child: Container(
-          key: const Key('addRepo'),
-          width: dp(widget.circle),
-          height: dp(widget.circle),
-          decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
-          alignment: Alignment.center,
-          child: SereneIcon(SereneIcons.plus, size: dp(40), color: SereneColors.ground),
-        ),
+      IconCircleButton(
+        key: const Key('addRepo'),
+        icon: SereneIcons.plus,
+        filled: true,
+        semanticLabel: 'Add repo',
+        onPressed: _busy ? null : _add,
       ),
     ]),
   );
@@ -163,5 +212,40 @@ class AvailableGroup extends ConsumerWidget {
           ),
       ]),
     ]);
+  }
+}
+
+/// One pending source: soft badge, the name (scrolls when long), a short quiet line and a small spinner.
+class _PendingRow extends StatelessWidget {
+  const _PendingRow({super.key, required this.name});
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    double r(double v) => SereneFit.realDp(context, v);
+    return Container(
+      constraints: BoxConstraints(minHeight: r(SereneSizes.settingsRowH)),
+      padding: EdgeInsets.symmetric(horizontal: r(20), vertical: r(8)),
+      alignment: Alignment.centerLeft,
+      child: Row(children: [
+        Opacity(opacity: 0.55, child: SourceBadge(letter: name.isEmpty ? '?' : name.substring(0, 1).toUpperCase())),
+        SizedBox(width: r(14)),
+        Expanded(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SereneMarquee(name, style: SereneType.row),
+            Padding(
+              padding: EdgeInsets.only(top: r(2)),
+              child: SizedBox(width: double.infinity, child: SereneFitLabel('Getting it…', style: SereneType.meta, textAlign: TextAlign.left)),
+            ),
+          ]),
+        ),
+        SizedBox(width: r(14)),
+        SizedBox(
+          width: r(22),
+          height: r(22),
+          child: const CircularProgressIndicator(strokeWidth: 2.5, color: SereneColors.ink2),
+        ),
+      ]),
+    );
   }
 }

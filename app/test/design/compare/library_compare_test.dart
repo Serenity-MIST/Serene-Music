@@ -39,7 +39,7 @@ class LibraryMock extends StatelessWidget {
             SizedBox(width: dp(36)),
             pinned('On Repeat', CoverArt(cover: SereneCover.bloom, size: dp(200))),
             SizedBox(width: dp(36)),
-            pinned('Evening ▸', SizedBox.square(
+            pinned('Evening', SizedBox.square(
               dimension: dp(200),
               child: ClipOval(
                 child: Stack(children: [

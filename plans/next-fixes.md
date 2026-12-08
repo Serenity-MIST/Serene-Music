@@ -1,116 +1,63 @@
-# Waiting list (7 Dec 2026)
+# Waiting list (updated 8 Dec 2026)
 
-Nothing here has been started. The user says when to go.
+Fix round 1 is finished, merged in Serenity-MIST/Serene-Music#1 and checked on the phone (`plans/final-check-2026-12-08.md`). Everything it fixed has been removed from this list. Nothing below has been started; the user says when to go.
 
-## From the user
-1. **Sign-in:** add "Forgot password" (a reset email) and "Sign in with an email link".
-2. **Profile card:** the top card on Profile (it shows the phone, like a test profile) can't be tapped. Tapping it should open a quick sign-in panel, and once you're signed in it should show your account.
-3. **Remixes and other versions** (slowed, sped up, live, covers), mostly from YouTube, found by search. Where they show is still open: in normal results, or in a song's "Other versions".
-4. **Home** doesn't match the design closely enough. Compare it with board 05 and fix every difference.
-5. **Song → artist:** tapping the artist name on a song (in a row, the mini player or Now Playing) should open the artist page, with their songs, albums and so on.
-6. **Calm mode with lyrics** animates oddly. Compare it with the concept video.
-7. **The Settings icon on Profile** looks bad. Use the mockup icon and size.
-8. **"Add to playlist"** can't be found. The user's message was cut off before saying where; check the song menu, Now Playing and the queue.
-9. **Home doesn't fill itself from listening:** after playing songs, Made for you, Recently played and This week stay empty. It has to work from play history.
-10. **The app icon** looks bad. Use the real blossom logo as the launcher icon (adaptive icon).
-11. **A launch animation:** a splash screen with the logo animation, using the motion from the concept video.
-13. **Sync and restore with no project set up** (screenshot: `plans/phone-shots/bug-sync-not-set-up.png`):
-    - Tapping "Not set up" shows the raw core error with a stack trace ("AnyhowException(sync is not set up … <unknown>"). Show a plain message instead, and never show core errors raw anywhere in the app (check the `guarded` helper).
-    - The message pop-up is a giant circle that spills off the screen. It should be a small pill at the bottom.
-    - Weekly backups keeps loading forever. It should show an empty state.
-14. **Hide Supabase from users** (decided 7 Dec, and `FEATURES.md` updated):
-    - Build the project URL and anon key into the app from `.env` at build time (for example with `--dart-define-from-file`), never committed.
-    - Remove the "Supabase project" row, the URL and key setup, and the QR or paste-code link step.
-    - Sync starts on its own after sign-in, and restore becomes "Sign in, then Restore everything".
-    - Scrub every "Supabase", "project URL" and "anon key" wording from the app.
-    - This makes QR scanning unnecessary, so drop it from the missing list.
-15. **Seeking:** you can't seek in Now Playing, only from lyrics. The amber ring around the cover (and the mini player) must be draggable to seek, as in the mockup.
-16. **Lyrics scrolling:** you can't scroll lyrics with a finger; you have to tap the line above to go up. Lyrics must scroll freely by drag. When you stop touching, they return to the current line after a few seconds, and tapping a line still jumps there.
-17. **Ambience** (found by the Final check):
-    - The screen colour comes from one of 9 preset looks picked by the song's id, not from the real cover art. Take the tint from the actual cover image.
-    - Nothing reacts to the music as it plays.
-18. **Touch size:** playlist rows are 36 dp tall, below the 48 dp a finger needs. Check every tappable row.
-19. **DONE (7 Dec): Serene DLP** (`serene.dlp` v0.1.0) is on the public plugin repo (commit 746151b), and the user confirmed it plays in the app. On the PC it starts in about 4.3 s. Its ISRC matching scored "Get Lucky" at 1.000, and all 13 tests pass. Remaining: setting "Serene DLP above YouTube audio" may not change anything until the "stream order ignores priority" bug (Join follow-up) is fixed. Earlier note: it can now be **a plugin only**, with no core or app changes. On the user's connection it played full songs through YouTube's own player API (the VISIONOS client), with no token and no slow middle server. That's 3 of 3 songs, and a whole 4:41 song decoded. The bigger design in `plugins/youtube-music/PLAN.md` isn't needed for now. Risks: it hasn't been tried on the phone yet, and YouTube may block this route later, in which case it falls back to the current source. Not approved yet.
-20. **Stats don't update live:** after playing songs, Stats, Profile, Recap and Home's "This week" stay the same until something forces a reload. They should refresh as soon as a play is saved, ideally while you watch. This likely has the same cause as item 9 (Home not building itself): check that plays are actually recorded and that the screens listen for changes.
-21. **Real covers, kept on the phone:**
-    - Covers don't stay cached; they load again each time.
-    - Songs show painted stand-in covers instead of their real artwork. Always look up the original cover (album art from Deezer, iTunes or Cover Art Archive; artist photos from Deezer) and cache it on disk, so it shows offline too.
-    - The painted covers are only for things that truly have no artwork: your own playlists with no songs, and mixes.
-    - Owners: Core and data (finding the cover and the disk cache) and Design system (the cover widget).
-12. **Made for you, new songs:** Deezer's "related songs" call is rejected, so mixes and radio can't find new songs.
+## Speed (highest priority)
+1. **Slow app start:** after tapping the icon, the plain teal disc sits for about 8–9.5 s before the petals start. Cold start measured 6.9–8.5 s (debug build). The animation should start at once, with loading behind it. First measure a release build, then find what blocks before the first frame (core start-up, plugins, database, first build) and fix it.
+2. **Search is slow:** results take 28–38 s to appear, up from 11 s, although the core search takes only 0.6–1 s, so the wait is in the screen's list. The keyboard also opens again every time you go back to the Search tab.
+3. **Speed in general:** songs now start in about 1–2.5 s. Measure screen opening, scrolling and search, then fix the slowest parts.
 
-## Round 2: speed (added 8 Dec 2026)
-22. **Slow app start:** after tapping the app icon there's a long wait before the launch animation (the petals and "Serene Music") even begins. The animation should start straight away, with loading done behind it or after it. Measure from tap to the first frame and from tap to Home, find what blocks before the animation starts (core start-up, plugin loading, database, first build), and fix it. Only goes to round 2 if fix round 1 doesn't already fix it; check this on the phone once round 1 has finished.
-24. **Painted covers still showing** (seen in `phone-shots/fix-core-7-home-offline.png`): the mini player for "Wrote A Song For Everyone" (CCR) and the "Song ANIME and R…" playlist (52 songs) still show painted covers. A playlist with songs should use its songs' covers, and the mini player should use the song's real art. 7 search albums have no cover link at all.
-25. **Cold start measured:** a `serene://auth` link with the app closed took 7.9 s (TotalTime). The Design chat saw the plain disc sit for about 10 s before the petals started. This goes with item 22.
-26. **Small Browse leftovers** (Browse report, 8 Dec):
-    - In the Add to playlist sheet, the "New playlist" plus icon is hidden behind a painted cover.
-    - Search shows about 20 album circles where the mockup shows 4.
-    - On the artist page, the album circles sit tight against "Related artists".
-    - Home says "Good evening" at 00:33. After midnight it should be a night or morning greeting.
-    - Not tried on the phone yet, each with a passing test: saving an edit, a photo as a playlist cover, folder create, rename and delete.
-27. **Settings and you leftovers** (report, 8 Dec):
-    - An expired sign-in link opened with the app closed still shows no message on Profile. Profile is built offstage at start-up, so pick up the pending result when the Profile tab becomes visible, or show it from the app shell.
-    - The round back button in PageHeader is 32 dp on a 360 dp screen, under 48 dp (design system).
-    - Some edge-filling pills (Downloads sort/select, alarm day circles) can't get the extra touch margin without changing the layout.
-    - Sign-in with a real account isn't tested. The user has to try it.
-23. **Speed in general:** make the whole app faster, including song start (4.8 s from tap to sound in round 1), screen opening and search. Measure first, then fix the slowest parts.
+## Playlists and import
+4. **Show what's playing in Library:** the playlist (or album or mix) you're playing from isn't marked in Library. Mark it the way Spotify does: an accent-coloured title and a small "playing" icon, animated while playing and still while paused. Do the same for the current song's row inside that playlist.
+5. **Import progress bar:** it moves weirdly as songs are imported. It should fill smoothly and evenly, with no jumps, stalls or going backwards. Check how it counts (songs done out of total) and how it animates between updates. The animation itself is fine.
+6. **Show which playlists are already imported:** in the import list, mark each one already in Serene (a tick and "Imported", maybe with its song count), and offer "Update" (fetch new songs) instead of making a duplicate copy. If possible, the playlist page shows where it came from and when it was last updated.
+7. **Duplicate song warning, like Spotify:** if the song is already in the chosen playlist, ask "Already in [playlist]. Add it anyway?" with "Add anyway" and "Don't add". When adding several songs, offer "Add new ones only" or "Add all". The Add to playlist sheet also marks playlists that already contain the song.
+8. **"New playlist" icon:** in the Add to playlist sheet, its plus icon is hidden behind a painted disc.
 
-## From the Final check (plans/final-check-2026-12-07.md)
-- **Browse:**
-  - Home and Artist have small differences from their mockups
-  - the Block artist sheet opens under the mini player and nav
-  - stand-in covers change on every visit
-- **Playing:**
-  - a song changed by itself while paused
-  - the sleep timer differs from its mockup by about 10%
-- **Settings and you:**
-  - Weekly backups spins forever when sync isn't set up
-  - the source badges sit at the far edges when there are 2 sources
-  - providers with no key aren't dimmed
-  - Music sources has small differences from its mockup
-- **Everywhere:** about 50 colours are typed straight into screens instead of coming from `SereneColors`.
-- **YouTube audio (Source maker):** the cause is found, and it's the server, not the app.
-  - The volunteer server the plugin uses (`yt.chocolatemoo53.com`) is very slow: 9–16 s before the first sound, then 10–52 KB/s against the 18 KB/s the stream needs. It sometimes times out, which mpv reports as "Failed to open".
-  - Fixes:
-    - Plugin: pick smaller audio files, and later a direct YouTube source that doesn't depend on one server.
-    - Player (Playing chat): when a stream fails to open, ask the core for the next source instead of sitting at 0:00.
-- **Still to check on the phone:**
-  - offline mode and the greying
-  - Queue, Sleep timer, Alarm, Car mode, Switch source
-  - Calm mode, Lyrics
-  - Import and Share
-  - the sliding nav pill
-  - the lock-screen controls
+## Covers
+9. **Painted covers still showing:**
+   - The mini player for some songs (for example CCR's "Wrote A Song For Everyone").
+   - Playlists that have songs (for example "Song ANIME and R…", 52 songs) should use their songs' covers.
+   - Alarm shows the wrong cover.
+   - The cover flight into Now Playing starts from a stand-in disc.
+   - 7 search albums have no cover link at all.
 
-## Planned features not finished (audit of FEATURES.md, 7 Dec)
-- **Missing:**
-  - changing a playlist cover
-  - Last.fm, ListenBrainz and Spotify key plugins ("Better picks")
-  - a folder picker for local music
-- **Fake or stub:**
-  - "Edit artist info" only says "coming soon"
-  - the smart radio switch saves a setting that nothing reads
-  - the Better picks rows only say "Install the plugin first"
-- **In the core but no screen reaches it:**
-  - editing a song, album or artist
-  - song credits
-  - starting smart radio
-  - adding local folders
-  - creating, renaming and deleting playlist folders
-- **Partly done:** provider priority changes the song info, but not which source plays.
-- **On hold (PC):** Windows media keys, Discord presence.
+## Playing
+10. **Switch source:** all 10 versions are called "Serene DLP", and none is ticked as playing.
+11. **Lyrics for live songs:** some live tracks have synced lyrics that stop early (Terrapin Station). The duration check is in, but confirm it on the phone.
+12. **Visuals that react to the music:** the colours now come from the real cover, but nothing moves with the music itself.
 
-## Older follow-ups
-- Join:
-  - the plugin order ignores the priority setting
-  - plugins installed from a folder can't be restored
-  - remove the old test screen
-  - unused seeded settings
-  - add a matcher test
-- Import is slow with MusicBrainz switched on.
-- Songs take 10–24 s to start. Bring that down.
+## Sign-in and settings
+13. **Expired sign-in link:** opened with the app closed, it still shows no message on Profile. Profile is built offstage at start-up, so pick up the pending result when the Profile tab becomes visible, or show it from the app shell.
+14. **Real sign-in:** untested with a real account. The user tries it.
+15. **Provider priority:** it changes the song info but not which source plays, so "Serene DLP above YouTube audio" may do nothing.
+16. **Smart radio switch:** check that something actually reads it.
+17. **Storage limit** reads 4.1 GB instead of 4.3 GB.
+
+## Small screen fixes
+18. **Greeting:** Home says "Good evening" after midnight (00:33, 01:43). Use a night or morning greeting.
+19. **Search** shows about 20 album circles where the mockup shows 4.
+20. **Artist page:** the album circles sit tight against "Related artists".
+21. **Touch size:** the round back button in PageHeader is 32 dp on a 360 dp screen, under 48 dp. Some edge-filling pills (Downloads sort and select, alarm day circles) also need a bigger touch area.
+
+## Still to check on the phone
+22. Offline greying and the lock-screen controls. These need Wi-Fi off or the power key, so ask the user first.
+23. Saving an edit, a photo as a playlist cover, and folder create, rename and delete. Each passes its test but wasn't tried on the phone because it changes the library.
+
+## Clean-up
+24. Delete the old test screen file `app/lib/core/debug/player_test_screen.dart`. It is unlinked now. Also remove the unused `playerReady` parameter in `main.dart`.
+25. Plugins installed from a folder can't be restored. Remove the unused seeded settings. Add a matcher test.
+26. Three unused Rust dependencies (`serene-presence` in the workspace, `tracing-subscriber` in api, `serene-types` in presence). Removing them changes frozen `Cargo.toml` files, so log it in `CONTRACT-CHANGES.md` first.
+
+## On hold
+- **Large libraries (1,000+ songs):** don't test this yet (user, 8 Dec). Later: load 1,000+ test songs and time importing, long lists, search and app start. Importing with MusicBrainz switched on is already known to be slow.
+- **PC:** Windows media keys, Discord presence, PC screens.
 
 ## Decided
+- **Pop-ups (8 Dec):** pop-ups appear in the middle of the screen (a centred dialog), never as bottom sheets. That includes sign-in.
+- **Icons (8 Dec):** use Lucide icons everywhere, through one SereneIcons map. The Settings icon was the worst, so it's first.
+- **Sizing (8 Dec):** big, easy-to-tap controls like Spotify's. Don't cram screens; secondary options go into nested pages or a dialog.
 - **Row height (8 Dec):** keep 48 dp rows so they're easy to tap. The 5–9% difference from the mockups on Search, Library and Playlist is accepted.
-- GitHub repo `Serenity-MIST/Serene-Music`: **public**, and empty until the user says "make a PR".
+- **GitHub:** `Serenity-MIST/Serene-Music` is public. Round 1 was merged on 8 Dec in Serenity-MIST/Serene-Music#1.
+- **Supabase** is hidden from users and built in from `.env`. `serene://auth` is in Supabase's Redirect URLs.
+- **Spotify "Better picks"** isn't possible; Spotify closed those features to new apps.

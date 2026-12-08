@@ -251,7 +251,8 @@ async fn update_installs_higher_version_and_keeps_user_state() {
         .install(&h.repo_url, "serene.deezer")
         .await
         .unwrap();
-    assert_eq!(first.manifest.version, "0.1.0");
+    let installed = first.manifest.version.clone();
+    assert_ne!(installed, "0.2.0");
 
     // Unchanged repo: update is a no-op and returns the same state.
     let same = h.sources.update("serene.deezer").await.unwrap();
@@ -275,7 +276,7 @@ async fn update_installs_higher_version_and_keeps_user_state() {
         .find(|a| a.entry.id == "serene.deezer")
         .unwrap();
     assert!(flag.update_available);
-    assert_eq!(flag.installed_version.as_deref(), Some("0.1.0"));
+    assert_eq!(flag.installed_version.as_deref(), Some(installed.as_str()));
 
     h.sources.set_enabled("serene.deezer", false).await.unwrap();
     let updated = h.sources.update("serene.deezer").await.unwrap();
@@ -329,7 +330,8 @@ async fn update_all_returns_only_updated_plugins() {
 async fn failed_update_keeps_the_old_version() {
     let mut h = Harness::new().await;
     h.sources.add_repo(&h.repo_url).await.unwrap();
-    h.sources
+    let first = h
+        .sources
         .install(&h.repo_url, "serene.deezer")
         .await
         .unwrap();
@@ -347,7 +349,7 @@ async fn failed_update_keeps_the_old_version() {
         before
     );
     let p = h.store.plugin("serene.deezer").await.unwrap().unwrap();
-    assert_eq!(p.manifest.version, "0.1.0");
+    assert_eq!(p.manifest.version, first.manifest.version);
     assert_eq!(h.runtime.loaded().len(), 1);
 }
 

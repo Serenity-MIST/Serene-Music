@@ -163,11 +163,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                   if (hidden > 0)
                     Padding(
                       padding: EdgeInsets.fromLTRB(SereneSpace.gutter + dp(124), dp(14), SereneSpace.gutter, 0),
-                      child: GestureDetector(
-                        onTap: () => setState(() => _showAll = true),
-                        behavior: HitTestBehavior.opaque,
-                        child: Text('+ $hidden more', style: SereneType.meta),
-                      ),
+                      child: SereneTextButton('+ $hidden more', onPressed: () => setState(() => _showAll = true), tone: TextButtonTone.ink, strong: false),
                     ),
                 ],
               ],
@@ -268,15 +264,16 @@ class _MissRow extends StatelessWidget {
               );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-      child: SizedBox(
-        height: dp(120),
+      // At least 120 px tall, and taller when the text is bigger.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: dp(120)),
         child: Row(
           children: [
             uncertain
-                ? CoverArt(gradient: SereneCovers.dust, size: dp(96))
+                ? CoverArt(gradient: SereneCovers.dust, size: SereneSpace.rowCover)
                 : CoverArt(
                     color: SereneColors.surface2,
-                    size: dp(96),
+                    size: SereneSpace.rowCover,
                     icon: SereneIcons.musicNoteAlt,
                     iconColor: SereneColors.ink3,
                     iconSize: dp(44),
@@ -293,14 +290,7 @@ class _MissRow extends StatelessWidget {
               ),
             ),
             SizedBox(width: dp(28)),
-            PressableSurface(
-              onTap: onAction,
-              color: SereneColors.surface,
-              height: dp(90),
-              padding: EdgeInsets.symmetric(horizontal: dp(36)),
-              alignment: Alignment.center,
-              child: Text(action, style: SereneType.button.copyWith(fontSize: dp(30))),
-            ),
+            SerenePillButton(label: action, kind: ButtonKind.secondary, small: true, onPressed: onAction),
           ],
         ),
       ),

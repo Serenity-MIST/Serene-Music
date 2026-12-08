@@ -39,8 +39,8 @@ class LibraryItem {
   };
 
   String get subtitle => switch (e.kind) {
-    LibraryEntryKind.liked => songsLabel(e.count),
-    LibraryEntryKind.playlist => 'Playlist · ${songsLabel(e.playlist?.trackCount ?? e.count)}',
+    LibraryEntryKind.liked => sereneCount(e.count, 'song'),
+    LibraryEntryKind.playlist => 'Playlist · ${sereneCount(e.playlist?.trackCount ?? e.count, 'song')}',
     LibraryEntryKind.folder => 'Folder · ${e.count} ${e.count == 1 ? 'playlist' : 'playlists'}',
     LibraryEntryKind.album => 'Album · ${e.album?.artistDisplay ?? ''}',
     LibraryEntryKind.artist => 'Artist',
@@ -53,6 +53,19 @@ class LibraryItem {
     if (isLiked) return SereneCovers.liked;
     if (e.kind == LibraryEntryKind.artist && artworkUrl == null) return SereneCovers.artist;
     return coverFor(artworkUrl, id);
+  }
+
+  /// True when [c] (the queue's context) is this entry: the playlist, album,
+  /// artist or Liked Songs the music is playing from. Folders never are.
+  bool isPlayingFrom(PlayContext? c) {
+    if (c == null) return false;
+    return switch (e.kind) {
+      LibraryEntryKind.liked => c.contextType == ContextType.liked,
+      LibraryEntryKind.playlist => c.contextType == ContextType.playlist && c.contextId == id,
+      LibraryEntryKind.album => c.contextType == ContextType.album && c.contextId == id,
+      LibraryEntryKind.artist => c.contextType == ContextType.artist && c.contextId == id,
+      LibraryEntryKind.folder => false,
+    };
   }
 
   bool get downloaded => e.kind == LibraryEntryKind.playlist && ready.contains(id);
@@ -83,7 +96,7 @@ class LibraryItem {
       case LibraryEntryKind.album:
         openAlbum(c, id);
       case LibraryEntryKind.artist:
-        openArtist(c, id);
+        openArtist(c, id, name: title);
     }
   }
 }

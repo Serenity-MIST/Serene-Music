@@ -1,6 +1,8 @@
-/// Home (board 05): greeting with the blossom, filter chips, Daily Mix capsules,
-/// Recently played circles and the week's listening online; "Ready offline" and
-/// "Needs a connection" with an offline pill when there is no network.
+/// Home (round 2 polish; board 05 was a template). Online: the greeting, chips and a
+/// swipeable "Made for you" carousel over a backdrop that follows the card in view,
+/// then "Jump back in" (recent things, two per row), "More mixes" and the week's
+/// listening. A fresh install gets one starter card. Offline: "Ready offline" and
+/// "Needs a connection" with an offline pill, under the same backdrop.
 library;
 
 import 'package:flutter/material.dart';
@@ -8,14 +10,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
+import '../../extras/import/import.dart';
+import '../../you/sources_page.dart';
+import '../../you/you_common.dart' show pushYou;
+import '../actions.dart';
 import '../data.dart';
 import '../helpers.dart';
 import '../nav.dart';
+import '../playlist_cover.dart';
 import '../providers.dart';
+import '../features/home_extras.dart';
+import '../features/mood_mix.dart';
+import '../features/on_this_day.dart';
+import '../features/pins.dart';
 import '../widgets.dart';
+import 'home/home_polish.dart';
+import 'home/home_shelves.dart';
 import 'home/home_widgets.dart';
 
 const _homeChips = ['All', 'Mixes', 'Playlists', 'Albums', 'Artists'];
+
+/// How many mixes ride in the carousel; the rest go in "More mixes".
+const _carouselMixes = 4;
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -23,23 +39,44 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final offline = ref.watch(isOfflineProvider);
-    final greeting = greetingFor(ref.watch(homeClockProvider)());
-    return PageFrame(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(height: SereneSpace.screenTop),
-          // Logo 84 px with margin-left -8, then the greeting 16 px after it.
-          PageHeader(
-            title: greeting,
-            leading: SereneLogo(size: dp(84)),
-            padding: EdgeInsets.fromLTRB(SereneSpace.gutter - dp(8), 0, SereneSpace.gutter, 0),
-          ),
-          Expanded(child: offline ? const _OfflineHome() : const _OnlineHome()),
-        ],
-      ),
+    // The backdrop paints the tint, so there is no PageFrame fade here.
+    return Material(
+      color: SereneColors.ground,
+      child: SafeArea(bottom: false, child: SizedBox.expand(child: offline ? const _OfflineHome() : const _OnlineHome())),
     );
   }
+}
+
+/// Logo and greeting.
+class _Greeting extends ConsumerWidget {
+  const _Greeting();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final greeting = greetingFor(ref.watch(homeClockProvider)());
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(height: SereneSpace.screenTop),
+      // Logo 84 px with margin-left -8, then the greeting 16 px after it.
+      PageHeader(
+        title: greeting,
+        leading: SereneLogo(size: dp(84)),
+        padding: EdgeInsets.fromLTRB(SereneSpace.gutter - dp(8), 0, SereneSpace.gutter, 0),
+      ),
+    ]);
+  }
+}
+
+/// The backdrop's tint while nothing in view gives one: the playing song's.
+Color? _playingTint(WidgetRef ref) => ref.watch(nowPlayingIdProvider) != null ? ref.watch(currentTintProvider) : null;
+
+/// Greeting over the backdrop, then a state (loading, error) below it.
+class _HeaderThen extends ConsumerWidget {
+  const _HeaderThen(this.below);
+  final Widget below;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        HomeBackdrop(tint: _playingTint(ref), child: const _Greeting()),
+        Expanded(child: below),
+      ]);
 }
 
 void _refresh(WidgetRef ref) {
@@ -50,6 +87,9 @@ void _refresh(WidgetRef ref) {
   ref.invalidate(downloadedIdsProvider);
   ref.invalidate(downloadCountsProvider);
   ref.invalidate(weekListeningProvider);
+  ref.invalidate(homeLibraryEmptyProvider);
+  ref.invalidate(homePinsProvider);
+  ref.invalidate(onThisDayProvider);
 }
 
 bool _isDone(Map<String, DownloadCount> counts, String id) => counts[id]?.all ?? false;
@@ -85,6 +125,10 @@ class _OnlineHome extends ConsumerStatefulWidget {
 class _OnlineHomeState extends ConsumerState<_OnlineHome> {
   int _chip = 0;
 
+  /// The carousel card in view; until the user swipes, a playing song's colours win.
+  int _page = 0;
+  bool _swiped = false;
+
   Widget _gap(double px) => SizedBox(height: dp(px));
 
   Widget _recentCircle(RecentItem r, Map<String, DownloadCount> counts, {double size = 170}) {
@@ -110,36 +154,118 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
         onTap: () => openMix(context, m.id),
       );
 
+  bool _isCurrent(PlayContext? now, ContextType type, String id) =>
+      now != null && now.contextType == type && (type == ContextType.liked || now.contextId == id);
+
+  void _playMix(Mix m) => playCollection(
+        context,
+        ref,
+        tracks: m.tracks,
+        ctx: PlayContext(contextType: ContextType.mix, contextId: m.id, title: m.title),
+      );
+
+  MadeForYouItem _heroItem(Mix m, PlayContext? now, bool audible) {
+    final art = m.artworkUrls.firstOrNull;
+    final image = imageFor(art);
+    return MadeForYouItem(
+      title: m.title,
+      subtitle: m.subtitle ?? songsLabel(m.tracks.length),
+      label: 'Made for you',
+      image: image,
+      cover: image == null ? paintedCoverFor(art, m.id) : null,
+      playing: audible && _isCurrent(now, ContextType.mix, m.id),
+      heroTag: CoverHero.tag(m.id),
+      onTap: () => openMix(context, m.id),
+      onPlay: () => _playMix(m),
+    );
+  }
+
+  List<JumpBackInItem> _jumpItems(List<RecentItem> recent, List<Playlist> lists, PlayContext? now, int? likedCount) {
+    if (recent.isNotEmpty) {
+      return [
+        for (final r in recent)
+          JumpBackInItem(
+            title: r.title,
+            subtitle: jumpSubtitle(r, likedCount),
+            image: imageFor(r.artworkUrl),
+            cover: imageFor(r.artworkUrl) == null ? paintedCoverFor(r.artworkUrl, r.contextId, liked: r.contextType == ContextType.liked) : null,
+            art: r.contextType == ContextType.playlist ? PlaylistCover(id: r.contextId, coverUrl: r.artworkUrl, size: SereneFit.realDp(context, 52), grey: false, shadow: false) : null,
+            playing: _isCurrent(now, r.contextType, r.contextId),
+            onTap: () => openContext(context, r.contextType, r.contextId),
+          ),
+      ];
+    }
+    return [
+      for (final p in lists)
+        JumpBackInItem(
+          title: p.name,
+          subtitle: 'Playlist',
+          image: imageFor(p.coverUrl),
+          cover: imageFor(p.coverUrl) == null ? paintedCoverFor(p.coverUrl, p.id) : null,
+          art: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: SereneFit.realDp(context, 52), grey: false, shadow: false),
+          playing: _isCurrent(now, ContextType.playlist, p.id),
+          onTap: () => openPlaylist(context, p.id),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final recent = ref.watch(recentProvider);
     final mixes = ref.watch(homeMixesProvider);
     final lists = ref.watch(playlistsProvider);
     final counts = _ok(ref.watch(downloadCountsProvider)) ?? const <String, DownloadCount>{};
-    final week = _ok(ref.watch(weekListeningProvider));
+    final weekAsync = ref.watch(weekListeningProvider);
+    final week = _ok(weekAsync);
+    final now = ref.watch(playingContextProvider);
+    final audible = ref.watch(isPlayingProvider);
 
     // The first load shows one skeleton; after that each part fills in alone.
     if (!recent.hasValue && !recent.hasError && !mixes.hasValue && !mixes.hasError && !lists.hasValue && !lists.hasError) {
-      return const LoadingSkeleton();
+      return const _HeaderThen(LoadingSkeleton());
     }
+    // The saved shelf layout is read first (one cheap setting), so the shelves are laid
+    // out once, in their final order.
+    if (ref.watch(homeShelvesReadyProvider).isLoading) return const _HeaderThen(LoadingSkeleton());
     if (recent.hasError && mixes.hasError && lists.hasError) {
-      return ErrorState(
+      return _HeaderThen(ErrorState(
         title: "Couldn't load Home",
         message: 'Something went wrong talking to the core. Try again in a moment.',
         onRetry: () => _refresh(ref),
-      );
+      ));
     }
     final recentItems = recent.value ?? const <RecentItem>[];
     final mixList = mixes.value ?? const <Mix>[];
     final playlistList = lists.value ?? const <Playlist>[];
-    if (recentItems.isEmpty && mixList.isEmpty && playlistList.isEmpty) {
-      return EmptyState(
+    if (recentItems.isEmpty && mixList.isEmpty && playlistList.isEmpty && !recent.hasError && !mixes.hasError) {
+      final empty = ref.watch(homeLibraryEmptyProvider);
+      if (!empty.hasValue && !empty.hasError) return const _HeaderThen(LoadingSkeleton());
+      if (empty.value ?? true) {
+        // Fresh install: one calm card, three ways in.
+        return RefreshIndicator(
+          color: SereneColors.amber,
+          backgroundColor: SereneColors.surface,
+          onRefresh: () async => _refresh(ref),
+          child: ListView(padding: EdgeInsets.only(bottom: dp(40)), children: [
+            HomeBackdrop(tint: _playingTint(ref), child: const _Greeting()),
+            SizedBox(height: dp(48)),
+            HomeStarterCard(
+              onAddSource: () => pushYou<void>(context, const SourcesPage()),
+              // Music folders live inside Music sources.
+              onScanFiles: () => pushYou<void>(context, const SourcesPage()),
+              onImport: () => pushBrowse(context, const ImportPlaylistPage()),
+            ),
+          ]),
+        );
+      }
+      return _HeaderThen(EmptyState(
         title: 'Nothing here yet',
         message: 'Play something and your mixes and history will show up here.',
         primaryLabel: 'Refresh',
         primaryIcon: SereneIcons.refresh,
         onPrimary: () => _refresh(ref),
-      );
+        topGap: dp(60),
+      ));
     }
 
     // Daily mixes first, the other mixes after them.
@@ -148,41 +274,104 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
       for (final m in mixList) if (m.kind != MixKind.daily) m,
     ];
 
+    final heroMixes = orderedMixes.take(_carouselMixes).toList();
+    final heroes = [for (final m in heroMixes) _heroItem(m, now, audible)];
+    final page = _page.clamp(0, heroes.isEmpty ? 0 : heroes.length - 1);
+
+    // Backdrop: the playing song's colours until the user swipes, then the card in view.
+    Color? tint;
+    ImageProvider? bImage;
+    SereneCover? bCover;
+    final showCarousel = _chip == 0 && heroes.isNotEmpty;
+    if (showCarousel && (_swiped || ref.watch(nowPlayingIdProvider) == null)) {
+      final m = heroMixes[page];
+      final art = m.artworkUrls.firstOrNull;
+      bImage = imageFor(art);
+      bCover = paintedCoverFor(art, m.id);
+    } else {
+      tint = _playingTint(ref);
+    }
+
     final body = <Widget>[];
     switch (_chip) {
       case 0:
-        if (orderedMixes.isNotEmpty) {
-          body.addAll([
-            _gap(36),
-            const SectionHeader(title: 'Made for you'),
-            _gap(20),
-            HStrip(height: SereneSpace.capsuleH, gap: dp(30), children: [for (final m in orderedMixes) _capsule(m, counts)]),
-          ]);
+        final jump = _jumpItems(recentItems, playlistList, now, _ok(ref.watch(likedCountProvider)));
+        final more = orderedMixes.skip(_carouselMixes).toList();
+        // Each shelf is one list item: its content, or a calm "Couldn't load" pill in
+        // the same place when its data failed. Hidden shelves are left out.
+        final shelves = <String, (String, Widget)>{};
+        final pinsAsync = ref.watch(homePinsProvider);
+        if (pinsAsync.hasError && !pinsAsync.hasValue) {
+          shelves['pins'] = ('Pinned', ShelfFailedPill(onRetry: () => ref.invalidate(homePinsProvider)));
+        } else if (pinsAsync.hasValue && pinsAsync.requireValue.isNotEmpty) {
+          shelves['pins'] = ('Pinned', PinsShelf(pins: pinsAsync.requireValue));
         }
-        if (recentItems.isNotEmpty) {
-          body.addAll([
-            _gap(36),
-            const SectionHeader(title: 'Recently played'),
-            _gap(18),
-            HStrip(height: dp(218.4), gap: dp(40), children: [for (final r in recentItems) _recentCircle(r, counts)]),
-          ]);
+        shelves['mood'] = ('Mood mixes', const MoodShelf());
+        final dayAsync = ref.watch(onThisDayProvider);
+        if (dayAsync.hasError && !dayAsync.hasValue) {
+          shelves['onthisday'] = ('On this day', ShelfFailedPill(onRetry: () => ref.invalidate(onThisDayProvider)));
+        } else if (dayAsync.hasValue && dayAsync.requireValue.isNotEmpty) {
+          shelves['onthisday'] = ('On this day', OnThisDayShelf(items: dayAsync.requireValue));
         }
-        if (week != null) {
-          body.addAll([
-            _gap(36),
+        if (recent.hasError && !recent.hasValue) {
+          shelves['jump'] = ('Jump back in', ShelfFailedPill(onRetry: () => ref.invalidate(recentProvider)));
+        } else if (jump.isNotEmpty) {
+          shelves['jump'] = (
+            recentItems.isNotEmpty ? 'Jump back in' : 'Your playlists',
+            JumpBackInGrid(items: jump, maxItems: 8, animateIndicator: audible),
+          );
+        }
+        if (more.isNotEmpty) {
+          shelves['more'] = ('More mixes', HStrip(height: SereneSpace.capsuleH, gap: dp(30), children: [for (final m in more) _capsule(m, counts)]));
+        }
+        if (weekAsync.hasError && !weekAsync.hasValue) {
+          shelves['week'] = ('This week', ShelfFailedPill(onRetry: () => ref.invalidate(weekListeningProvider)));
+        } else if (week != null) {
+          shelves['week'] = (
+            'This week',
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
               child: StatPill(
                 label: 'This week',
                 value: week.total,
-                caption: week.split.isNotEmpty ? week.split : 'On this phone',
+                caption: week.split.isNotEmpty ? week.split : null, // all phones are one: no line when only phones listened
                 trailing: HomeWeekBars(minutes: week.days),
               ),
             ),
-          ]);
+          );
+        }
+        final prefs = ref.watch(homeShelvesProvider);
+        final shown = [for (final p in prefs) if (!p.hidden && shelves.containsKey(p.id)) p.id];
+        var n = 0;
+        for (final id in shown) {
+          final (title, content) = shelves[id]!;
+          final isWeek = id == 'week' && content is! ShelfFailedPill;
+          // The week pill carries its own title, so the long-press goes on the pill.
+          void menu() => _shelfMenu(id, title, shown);
+          body.add(HomeKeepAlive(
+            key: ValueKey('shelf-$id'),
+            child: SereneRise(
+              delay: SereneStagger.delayFor(3 + n++),
+              child: Padding(
+                padding: EdgeInsets.only(top: isWeek ? SereneSizes.gapSectionTop : 0),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (!isWeek) ...[
+                    GestureDetector(behavior: HitTestBehavior.opaque, onLongPress: menu, child: SectionHeader(title: title)),
+                    SizedBox(height: SereneSizes.gapSectionBottom),
+                  ],
+                  isWeek ? GestureDetector(behavior: HitTestBehavior.opaque, onLongPress: menu, child: content) : content,
+                ]),
+              ),
+            ),
+          ));
+        }
+        if (prefs.any((p) => p.hidden && shelves.containsKey(p.id))) {
+          body.add(Padding(
+            padding: EdgeInsets.only(top: dp(40)),
+            child: HomeQuietPill(label: 'Some shelves are hidden · Show all', onTap: () => ref.read(homeShelvesProvider.notifier).reset()),
+          ));
         }
       case 1:
-        body.add(_gap(36));
         body.add(const SectionHeader(title: 'Mixes'));
         body.add(_gap(20));
         body.add(orderedMixes.isEmpty
@@ -192,7 +381,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
                 child: Wrap(spacing: dp(30), runSpacing: dp(30), children: [for (final m in orderedMixes) _capsule(m, counts)]),
               ));
       case 2:
-        body.add(_gap(36));
         body.add(const SectionHeader(title: 'Your playlists'));
         body.add(_gap(18));
         body.add(playlistList.isEmpty
@@ -212,7 +400,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
       case 4:
         final type = _chip == 3 ? ContextType.album : ContextType.artist;
         final items = [for (final r in recentItems) if (r.contextType == type) r];
-        body.add(_gap(36));
         body.add(SectionHeader(title: _chip == 3 ? 'Albums' : 'Artists'));
         body.add(_gap(18));
         body.add(items.isEmpty
@@ -227,14 +414,59 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
       child: ListView(
         padding: EdgeInsets.only(bottom: dp(40)),
         children: [
-          _gap(28),
-          ChipRow(labels: _homeChips, selected: _chip, onSelected: (i) => setState(() => _chip = i)),
+          HomeKeepAlive(key: const ValueKey('home-top'), child: HomeBackdrop(
+            tint: tint,
+            image: bImage,
+            cover: bCover,
+            child: SereneStagger(children: [
+              const _Greeting(),
+              _gap(28),
+              ChipRow(labels: _homeChips, selected: _chip, onSelected: (i) => setState(() => _chip = i)),
+              if (showCarousel) ...[
+                _gap(36),
+                MadeForYouCarousel(
+                  items: heroes,
+                  initialPage: page,
+                  onPageChanged: (i) => setState(() {
+                    _page = i;
+                    _swiped = true;
+                  }),
+                ),
+              ],
+              // Made for you failed: it keeps its place as a calm pill.
+              if (_chip == 0 && mixes.hasError && !mixes.hasValue) ...[
+                const SectionHeader(title: 'Made for you'),
+                _gap(24),
+                ShelfFailedPill(onRetry: () => ref.invalidate(homeMixesProvider)),
+              ],
+            ]),
+          )),
+          const PinsWidgetSyncer(), // zero size: tells the pins widget once
           ...body,
         ],
       ),
     );
   }
+
+  /// Long-press on a shelf title: Hide, Move up, Move down, Reset Home layout.
+  Future<void> _shelfMenu(String id, String title, List<String> shown) async {
+    final i = shown.indexOf(id);
+    final choice = await showHomeShelfMenu(context, title: title, canMoveUp: i > 0, canMoveDown: i >= 0 && i < shown.length - 1);
+    if (choice == null || !mounted) return;
+    final n = ref.read(homeShelvesProvider.notifier);
+    switch (choice) {
+      case HomeShelfChoice.hide:
+        n.hide(id);
+      case HomeShelfChoice.up:
+        n.move(id, -1, shown);
+      case HomeShelfChoice.down:
+        n.move(id, 1, shown);
+      case HomeShelfChoice.reset:
+        n.reset();
+    }
+  }
 }
+
 
 class _OfflineHome extends ConsumerWidget {
   const _OfflineHome();
@@ -242,18 +474,20 @@ class _OfflineHome extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lists = ref.watch(playlistsProvider);
-    return AsyncView<List<Playlist>>(
-      value: lists,
-      onRetry: () => _refresh(ref),
-      errorTitle: "Couldn't load your playlists",
-      builder: (all) {
-        final mixList = ref.watch(homeMixesProvider).value ?? const <Mix>[];
-        final recentItems = ref.watch(recentProvider).value ?? const <RecentItem>[];
-        final counts = _ok(ref.watch(downloadCountsProvider)) ?? const <String, DownloadCount>{};
-        final readyIds = ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
-        return _offlineBody(context, ref, all, mixList, recentItems, counts, readyIds);
-      },
-    );
+    if (!lists.hasValue) {
+      return _HeaderThen(lists.hasError
+          ? ErrorState(
+              title: "Couldn't load your playlists",
+              message: 'Something went wrong talking to the core. Try again in a moment.',
+              onRetry: () => _refresh(ref),
+            )
+          : const LoadingSkeleton());
+    }
+    final mixList = ref.watch(homeMixesProvider).value ?? const <Mix>[];
+    final recentItems = ref.watch(recentProvider).value ?? const <RecentItem>[];
+    final counts = _ok(ref.watch(downloadCountsProvider)) ?? const <String, DownloadCount>{};
+    final readyIds = ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
+    return _offlineBody(context, ref, lists.requireValue, mixList, recentItems, counts, readyIds);
   }
 
   Widget _offlineBody(
@@ -340,8 +574,14 @@ class _OfflineHome extends ConsumerWidget {
     return ListView(
       padding: EdgeInsets.only(bottom: dp(40)),
       children: [
-        gap(24),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: OfflinePill(label: "Offline · showing what's on this phone")),
+        HomeBackdrop(
+          tint: _playingTint(ref),
+          child: SereneStagger(children: [
+            const _Greeting(),
+            gap(24),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: OfflinePill(label: "Offline · showing what's on this phone")),
+          ]),
+        ),
         if (items == 0)
           const Padding(
             padding: EdgeInsets.only(top: 40),
@@ -351,7 +591,6 @@ class _OfflineHome extends ConsumerWidget {
             ),
           )
         else ...[
-          gap(36),
           SectionHeader(title: 'Ready offline', trailingText: '$items ${items == 1 ? 'item' : 'items'}'),
           if (readyMixes.isNotEmpty) ...[
             gap(20),
@@ -376,10 +615,9 @@ class _OfflineHome extends ConsumerWidget {
           ],
         ],
         if (needs.isNotEmpty) ...[
-          gap(36),
           const SectionHeader(title: 'Needs a connection', dim: true),
           gap(18),
-          HStrip(height: dp(178.4), gap: dp(40), children: needs),
+          HStrip(height: dp(215), gap: dp(40), children: needs),
         ],
       ],
     );

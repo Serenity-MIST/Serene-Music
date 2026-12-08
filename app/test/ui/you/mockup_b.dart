@@ -7,12 +7,12 @@ import 'package:serene_music/core/state/private_session_provider.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/ui/mobile/you/alarm_settings.dart';
-import 'package:serene_music/ui/mobile/you/you_providers.dart';
 
 import 'fakes.dart';
 
-api.Track _track(String id, String title, String artist, [String? album]) => api.Track(
+api.Track _track(String id, String title, String artist, [String? album, String? art]) => api.Track(
   albumTitle: album,
+  artworkUrl: art,
   id: id,
   title: title,
   artists: [api.ArtistCredit(artistId: 'a-$id', name: artist, featured: false)],
@@ -106,7 +106,7 @@ class MockupBackend extends FakeBackend {
   @override
   Future<api.Track?> getTrack(String id) async {
     final s = mockSongs[id];
-    return s == null ? null : _track(id, s.$1, s.$2, id == 'first-light' ? 'Low Tide' : null);
+    return s == null ? null : _track(id, s.$1, s.$2, id == 'first-light' ? 'Low Tide' : null, 'cover://${s.$3.name}');
   }
 }
 
@@ -128,6 +128,5 @@ List<Override> mockupOverrides([MockupBackend? backend]) => [
   ...testStateOverrides,
   audioSettingsProvider.overrideWith(MockupAudio.new),
   privateSessionProvider.overrideWith(FakePrivate.new),
-  songCoverProvider.overrideWithValue(mockCover),
   alarmNowProvider.overrideWithValue(() => DateTime(2026, 12, 7, 21, 14)),
 ];

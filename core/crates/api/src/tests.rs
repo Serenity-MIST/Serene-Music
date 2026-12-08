@@ -73,10 +73,11 @@ async fn calls_before_init_fail_clearly() {
 async fn init_core_starts_once_and_reports_device() {
     let _l = LOCK.lock().await;
     state::uninstall_for_tests();
+    let root = temp_dir("init-core");
     let cfg = CoreConfig {
-        data_dir: "/d".into(),
-        download_dir: "/d/dl".into(),
-        cache_dir: "/d/c".into(),
+        data_dir: root.to_string_lossy().into_owned(),
+        download_dir: root.join("dl").to_string_lossy().into_owned(),
+        cache_dir: root.join("c").to_string_lossy().into_owned(),
         platform: DevicePlatform::Android,
         device_name: "Phone".into(),
         country: "GB".into(),
@@ -107,6 +108,42 @@ async fn search_finds_sample_songs() {
     assert!(offline.tracks.iter().any(|t| t.title == "Neon Tides"));
 }
 
+/// With the real catalog installed, `search` takes the budgeted path, and the
+/// streamed engine call ends on the same result (a `StreamSink` can't be built
+/// outside the bridge, so the stream is driven through the engine directly).
+#[tokio::test]
+async fn search_uses_the_budgeted_engine_and_the_stream_ends_on_the_same_result() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let s = state::services().unwrap();
+    let engine = std::sync::Arc::new(serene_catalog::CatalogService::new(
+        s.library.clone(),
+        s.sources.clone(),
+    ));
+    *core.search_engine.write() = Some(engine.clone());
+    let plain = search::search("Neon".into(), vec![], 10).await.unwrap();
+    assert!(plain.tracks.iter().any(|t| t.title == "Neon Tides"));
+    let mut updates: Vec<serene_catalog::SearchProgress> = Vec::new();
+    let mut emit = |p: serene_catalog::SearchProgress| {
+        updates.push(p);
+        true
+    };
+    let kinds = st::SearchKind::ALL.to_vec();
+    let (streamed, _) = engine
+        .search_progressive(
+            "Neon",
+            &kinds,
+            10,
+            Some(serene_catalog::INTERACTIVE_SEARCH_BUDGET),
+            Some(&mut emit),
+        )
+        .await
+        .unwrap();
+    assert!(updates.len() >= 2 && updates.last().unwrap().done);
+    assert!(updates[..updates.len() - 1].iter().all(|u| !u.done));
+    let streamed: SearchResults = streamed.into();
+    assert_eq!(plain, streamed);
+}
 #[tokio::test]
 async fn album_and_artist_pages() {
     let _l = LOCK.lock().await;
@@ -744,16 +781,46 @@ async fn email_sign_in_needs_the_real_engine_and_a_real_address() {
 #[tokio::test]
 async fn playlist_cover_and_move_to_folder() {
     let _l = LOCK.lock().await;
-    fresh();
+    let dir = std::env::temp_dir().join(format!("serene-cover-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut cfg = config();
+    cfg.data_dir = dir.to_string_lossy().into_owned();
+    state::install_for_tests(serene_types::fakes::services(), cfg);
+    // A picture file is copied into the app's folder; a web address is kept.
+    let picked = std::env::temp_dir().join("serene-test-picked-cover.jpg");
+    std::fs::write(&picked, [0xFF, 0xD8, 0xFF, 1, 2, 3]).unwrap();
     let p = library_api::set_playlist_cover(
         data::PLAYLIST_SUNDAY.into(),
-        Some("/storage/emulated/0/Pictures/cover.jpg".into()),
+        Some(picked.to_string_lossy().into_owned()),
+    )
+    .await
+    .unwrap();
+    let kept = p.cover_url.clone().unwrap();
+    assert!(
+        kept.replace('\\', "/")
+            .ends_with(&format!("playlist_covers/{}.jpg", data::PLAYLIST_SUNDAY))
+    );
+    assert_eq!(
+        std::fs::read(&kept).unwrap(),
+        vec![0xFF, 0xD8, 0xFF, 1, 2, 3]
+    );
+    let _ = std::fs::remove_file(&picked);
+    let p = library_api::set_playlist_cover(
+        data::PLAYLIST_SUNDAY.into(),
+        Some("cover://lantern".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(p.cover_url.as_deref(), Some("cover://lantern"));
+    let p = library_api::set_playlist_cover(
+        data::PLAYLIST_SUNDAY.into(),
+        Some("https://example.com/cover.jpg".into()),
     )
     .await
     .unwrap();
     assert_eq!(
         p.cover_url.as_deref(),
-        Some("/storage/emulated/0/Pictures/cover.jpg")
+        Some("https://example.com/cover.jpg")
     );
     let p = library_api::set_playlist_cover(data::PLAYLIST_SUNDAY.into(), None)
         .await
@@ -932,4 +999,1493 @@ async fn other_versions_offline_gives_an_empty_list_not_an_error() {
         .await
         .unwrap();
     assert!(v.len() <= 5);
+}
+
+// --- playlist tools: already imported, update, duplicates, covers ---------------
+
+async fn import_sample() -> String {
+    let got = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<ImportEvent>::new()));
+    let sink = got.clone();
+    library_api::run_import(data::SAMPLE_IMPORT_URL.into(), move |e| sink.lock().push(e)).await;
+    let events = got.lock().clone();
+    let last = events.last().expect("events");
+    assert_eq!(last.kind, ImportEventKind::Done, "{last:?}");
+    last.report.as_ref().unwrap().playlist_id.clone().unwrap()
+}
+
+#[tokio::test]
+async fn imported_playlist_is_found_again_and_updates_only_new_songs() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let none = playlist_tools_api::imported_playlist_for(
+        "x".into(),
+        None,
+        Some(data::SAMPLE_IMPORT_URL.into()),
+    )
+    .await
+    .unwrap();
+    assert!(none.is_none());
+
+    let pid = import_sample().await;
+    let by_url = playlist_tools_api::imported_playlist_for(
+        "any".into(),
+        None,
+        Some(format!("{}?si=zzz", data::SAMPLE_IMPORT_URL)),
+    )
+    .await
+    .unwrap()
+    .expect("found by link");
+    assert_eq!(by_url.playlist_id, pid);
+    assert!(by_url.song_count > 0);
+
+    let origin = playlist_tools_api::playlist_origin(pid.clone())
+        .await
+        .unwrap()
+        .expect("origin");
+    assert!(origin.url.contains("37i9dQZF1DXcBWIGoYBM5M"));
+    let by_id = playlist_tools_api::imported_playlist_for(
+        origin.plugin_id.clone(),
+        Some("37i9dQZF1DXcBWIGoYBM5M".into()),
+        None,
+    )
+    .await
+    .unwrap()
+    .expect("found by id");
+    assert_eq!(by_id.playlist_id, pid);
+
+    let batch = playlist_tools_api::imported_playlists_for(vec![
+        playlist_tools_api::PlaylistSourceRef {
+            plugin_id: "any".into(),
+            source_id: None,
+            url: Some(data::SAMPLE_IMPORT_URL.into()),
+        },
+        playlist_tools_api::PlaylistSourceRef {
+            plugin_id: "any".into(),
+            source_id: Some("nope".into()),
+            url: None,
+        },
+    ])
+    .await
+    .unwrap();
+    assert!(batch[0].is_some() && batch[1].is_none());
+
+    // Nothing new: everything is skipped.
+    let before = library_api::playlist_items(pid.clone()).await.unwrap();
+    let r = playlist_tools_api::update_imported_playlist(pid.clone())
+        .await
+        .unwrap();
+    assert_eq!(r.added, 0);
+    assert_eq!(r.skipped_existing as usize, before.len());
+
+    // Remove one song: update brings back exactly that one.
+    library_api::remove_playlist_items(vec![before[0].id.clone()])
+        .await
+        .unwrap();
+    let r = playlist_tools_api::update_imported_playlist(pid.clone())
+        .await
+        .unwrap();
+    assert_eq!(r.added, 1);
+    assert_eq!(r.skipped_existing as usize, before.len() - 1);
+    assert_eq!(
+        library_api::playlist_items(pid.clone())
+            .await
+            .unwrap()
+            .len(),
+        before.len()
+    );
+
+    // A deleted playlist is no longer "already imported".
+    library_api::delete_playlist(pid).await.unwrap();
+    assert!(
+        playlist_tools_api::imported_playlist_for(
+            "any".into(),
+            None,
+            Some(data::SAMPLE_IMPORT_URL.into())
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+}
+
+#[tokio::test]
+async fn update_of_a_hand_made_playlist_fails_clearly() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let p = library_api::create_playlist("Mine".into(), None)
+        .await
+        .unwrap();
+    assert!(
+        playlist_tools_api::playlist_origin(p.id.clone())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let err = playlist_tools_api::update_imported_playlist(p.id)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not imported"), "{err}");
+}
+
+#[tokio::test]
+async fn duplicate_checks_and_covers() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let a = library_api::create_playlist("A".into(), None)
+        .await
+        .unwrap();
+    let b = library_api::create_playlist("B".into(), None)
+        .await
+        .unwrap();
+    let empty = library_api::create_playlist("Empty".into(), None)
+        .await
+        .unwrap();
+    library_api::add_to_playlist(
+        a.id.clone(),
+        ids(&[data::TRACK_01, data::TRACK_02]),
+        end_of_list(),
+    )
+    .await
+    .unwrap();
+    library_api::add_to_playlist(b.id.clone(), ids(&[data::TRACK_02]), end_of_list())
+        .await
+        .unwrap();
+
+    let present = playlist_tools_api::songs_already_in_playlist(
+        a.id.clone(),
+        ids(&[
+            data::TRACK_02,
+            data::TRACK_03,
+            data::TRACK_02,
+            data::TRACK_01,
+        ]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(present, ids(&[data::TRACK_02, data::TRACK_01]));
+    let mut has2 = playlist_tools_api::playlists_containing(data::TRACK_02.into())
+        .await
+        .unwrap();
+    has2.sort();
+    // The sample library has "Sunday Morning", which holds TRACK_02 (see
+    // `data::SUNDAY_TRACKS`); no sample playlist holds TRACK_03.
+    let mut want = vec![
+        data::PLAYLIST_SUNDAY.to_string(),
+        a.id.clone(),
+        b.id.clone(),
+    ];
+    want.sort();
+    assert_eq!(has2, want);
+    assert!(
+        playlist_tools_api::playlists_containing(data::TRACK_03.into())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let covers = playlist_tools_api::playlist_cover_urls(a.id.clone())
+        .await
+        .unwrap();
+    assert!(covers.len() <= 4);
+    let mut uniq = covers.clone();
+    uniq.dedup();
+    assert_eq!(uniq, covers);
+    assert!(covers.iter().all(|u| !u.trim().is_empty()));
+    assert!(
+        playlist_tools_api::playlist_cover_urls(empty.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn profile_name_and_picture_are_kept_locally() {
+    let _l = LOCK.lock().await;
+    let dir = std::env::temp_dir().join(format!("serene-profile-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut cfg = config();
+    cfg.data_dir = dir.to_string_lossy().into_owned();
+    let core = state::install_for_tests(serene_types::fakes::services(), cfg);
+    let mut changes = core.changes.subscribe();
+
+    let p = profile_api::get_profile().await.unwrap();
+    assert_eq!(p.display_name, None);
+    assert_eq!(p.avatar_path, None);
+
+    profile_api::set_display_name(Some(format!("  {}  ", "x".repeat(60))))
+        .await
+        .unwrap();
+    let p = profile_api::get_profile().await.unwrap();
+    assert_eq!(p.display_name.as_deref(), Some("x".repeat(40).as_str()));
+    let change = changes.recv().await.unwrap();
+    assert_eq!(change.kind, changes_api::LibraryChangeKind::Profile);
+
+    let src = dir.join("pick.bin");
+    std::fs::write(&src, [0x89u8, 0x50, 0x4E, 0x47, 2, 3]).unwrap();
+    profile_api::set_avatar(Some(src.to_string_lossy().into_owned()))
+        .await
+        .unwrap();
+    let p = profile_api::get_profile().await.unwrap();
+    let saved = p.avatar_path.expect("picture saved");
+    assert!(
+        saved.ends_with("avatar.png"),
+        "the format comes from the bytes: {saved}"
+    );
+    assert_eq!(
+        std::fs::read(&saved).unwrap(),
+        vec![0x89, 0x50, 0x4E, 0x47, 2, 3]
+    );
+
+    // A JPEG replaces the PNG: only one avatar file is left.
+    std::fs::write(&src, [0xFFu8, 0xD8, 0xFF, 1]).unwrap();
+    profile_api::set_avatar(Some(src.to_string_lossy().into_owned()))
+        .await
+        .unwrap();
+    assert!(!dir.join("avatar.png").exists());
+    assert!(dir.join("avatar.jpg").exists());
+    // Not a picture: refused, and the old one stays.
+    std::fs::write(&src, b"hello").unwrap();
+    assert!(
+        profile_api::set_avatar(Some(src.to_string_lossy().into_owned()))
+            .await
+            .is_err()
+    );
+    assert!(dir.join("avatar.jpg").exists());
+
+    profile_api::clear_avatar().await.unwrap();
+    profile_api::set_display_name(Some("   ".into()))
+        .await
+        .unwrap();
+    let p = profile_api::get_profile().await.unwrap();
+    assert_eq!((p.display_name, p.avatar_path), (None, None));
+    state::uninstall_for_tests();
+}
+
+fn end_of_list() -> InsertAt {
+    InsertAt {
+        kind: InsertAtKind::End,
+        id: None,
+    }
+}
+
+// --- home extras: pins, on this day, snooze ----------------------------------------
+
+#[tokio::test]
+async fn home_pins_limit_order_and_titles() {
+    use home_extras_api::*;
+    let _l = LOCK.lock().await;
+    fresh();
+    let p = library_api::create_playlist("Gym".into(), None)
+        .await
+        .unwrap();
+    pin_to_home(PinKind::Playlist, p.id.clone()).await.unwrap();
+    pin_to_home(PinKind::Playlist, p.id.clone()).await.unwrap(); // twice: no-op
+    pin_to_home(PinKind::Song, data::TRACK_01.into())
+        .await
+        .unwrap();
+    pin_to_home(PinKind::Album, data::ALBUM_NEON.into())
+        .await
+        .unwrap();
+    pin_to_home(PinKind::Artist, data::ARTIST_NOVA.into())
+        .await
+        .unwrap();
+    let pins = home_pins().await.unwrap();
+    assert_eq!(pins.len(), 4);
+    assert_eq!(pins[0].title, "Gym");
+    assert_eq!(pins[1].kind, PinKind::Song);
+    assert!(pins.iter().all(|p| !p.title.is_empty()));
+
+    reorder_home_pins(vec![HomePinRef {
+        kind: PinKind::Artist,
+        id: data::ARTIST_NOVA.into(),
+    }])
+    .await
+    .unwrap();
+    let pins = home_pins().await.unwrap();
+    assert_eq!(pins[0].kind, PinKind::Artist);
+    assert_eq!(pins.len(), 4);
+
+    pin_to_home(PinKind::Song, data::TRACK_02.into())
+        .await
+        .unwrap();
+    pin_to_home(PinKind::Song, data::TRACK_03.into())
+        .await
+        .unwrap();
+    let err = pin_to_home(PinKind::Song, data::TRACK_04.into())
+        .await
+        .unwrap_err();
+    assert_eq!(err.to_string(), "You can pin up to 6.");
+
+    unpin_from_home(PinKind::Song, data::TRACK_03.into())
+        .await
+        .unwrap();
+    assert_eq!(home_pins().await.unwrap().len(), 5);
+    pin_to_home(PinKind::Song, data::TRACK_04.into())
+        .await
+        .unwrap();
+    // A deleted playlist drops out of the list.
+    library_api::delete_playlist(p.id).await.unwrap();
+    assert_eq!(home_pins().await.unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn on_this_day_counts_earlier_years_only() {
+    use chrono::NaiveDate;
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let at = |y: i32, m: u32, d: u32| {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis()
+    };
+    let ev = |track: &str, when: i64, private: bool| st::PlayEvent {
+        id: st::SereneId::from(format!("e{when}{track}{private}").as_str()),
+        track_id: st::SereneId::from(track),
+        device_id: st::DeviceId("dev".into()),
+        started_at: when,
+        seconds_played: 120,
+        track_duration_ms: Some(200_000),
+        completed: true,
+        skipped: false,
+        private,
+        context_type: None,
+        context_id: None,
+        plugin_id: None,
+        tz_offset_min: 0,
+    };
+    let lib = &core.services.library;
+    for e in [
+        ev(data::TRACK_01, at(2024, 6, 15), false),
+        ev(data::TRACK_01, at(2025, 6, 15), false),
+        ev(data::TRACK_02, at(2025, 6, 15), false),
+        ev(data::TRACK_03, at(2025, 6, 16), false), // other day
+        ev(data::TRACK_04, at(2025, 6, 15), true),  // private
+        ev(data::TRACK_05, at(2026, 6, 15), false), // this year
+    ] {
+        lib.record_play(&e).await.unwrap();
+    }
+    let got = home_extras_api::on_this_day_at(at(2026, 6, 15), 0, 10)
+        .await
+        .unwrap();
+    let ids: Vec<&str> = got.iter().map(|i| i.track.id.as_str()).collect();
+    assert_eq!(ids, vec![data::TRACK_01, data::TRACK_02]);
+    assert_eq!((got[0].play_count, got[0].year), (2, 2025));
+    assert_eq!(got[1].play_count, 1);
+    assert_eq!(
+        home_extras_api::on_this_day_at(at(2026, 6, 15), 0, 1)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        home_extras_api::on_this_day_at(at(2026, 3, 1), 0, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn snooze_round_trip_and_mixes_skip_it() {
+    let _l = LOCK.lock().await;
+    fresh();
+    assert!(home_extras_api::snoozed_tracks().await.unwrap().is_empty());
+    home_extras_api::snooze_track(data::TRACK_01.into(), 30)
+        .await
+        .unwrap();
+    home_extras_api::snooze_track(data::TRACK_02.into(), 0)
+        .await
+        .unwrap(); // 0 = the 30 day default
+    let list = home_extras_api::snoozed_tracks().await.unwrap();
+    assert_eq!(list.len(), 2);
+    let now = st::now_ms();
+    for s in &list {
+        let days = (s.until_ms - now) / 86_400_000;
+        assert!((29..=30).contains(&days), "{days}");
+    }
+    // (That the mixes skip them is tested in the mixes crate: the api fakes
+    // use a fake mixes module.) Playing one on purpose still works.
+    assert!(
+        player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+            .await
+            .is_ok()
+    );
+
+    home_extras_api::unsnooze_track(data::TRACK_01.into())
+        .await
+        .unwrap();
+    let list = home_extras_api::snoozed_tracks().await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].track.id, data::TRACK_02);
+}
+
+#[tokio::test]
+async fn bookmarks_are_saved_listed_in_order_and_removed() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let a = bookmarks_api::add_bookmark(data::TRACK_01.into(), 90_000, Some("  chorus  ".into()))
+        .await
+        .unwrap();
+    bookmarks_api::add_bookmark(data::TRACK_01.into(), 10_000, None)
+        .await
+        .unwrap();
+    bookmarks_api::add_bookmark(data::TRACK_02.into(), 5_000, Some("   ".into()))
+        .await
+        .unwrap();
+    assert_eq!(a.label.as_deref(), Some("chorus"));
+    let list = bookmarks_api::bookmarks(data::TRACK_01.into())
+        .await
+        .unwrap();
+    assert_eq!(
+        list.iter().map(|b| b.position_ms).collect::<Vec<_>>(),
+        vec![10_000, 90_000]
+    );
+    assert_eq!(
+        bookmarks_api::bookmarks(data::TRACK_02.into())
+            .await
+            .unwrap()[0]
+            .label,
+        None
+    );
+    bookmarks_api::remove_bookmark(a.id.clone()).await.unwrap();
+    bookmarks_api::remove_bookmark("nope".into()).await.unwrap();
+    let list = bookmarks_api::bookmarks(data::TRACK_01.into())
+        .await
+        .unwrap();
+    assert_eq!(list.len(), 1);
+    state::uninstall_for_tests();
+}
+
+// --- library tools: skip, ratings, smart playlists, age, history, m3u ----------------
+
+#[tokio::test]
+async fn skip_in_playlist_and_ratings() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let p = library_api::create_playlist("P".into(), None)
+        .await
+        .unwrap();
+    assert!(
+        library_tools_api::skipped_in_playlist(p.id.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    library_tools_api::set_skipped_in_playlist(p.id.clone(), data::TRACK_02.into(), true)
+        .await
+        .unwrap();
+    library_tools_api::set_skipped_in_playlist(p.id.clone(), data::TRACK_02.into(), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        library_tools_api::skipped_in_playlist(p.id.clone())
+            .await
+            .unwrap(),
+        ids(&[data::TRACK_02])
+    );
+    // The player helper keeps the tapped song even when it is skipped.
+    let all = ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03]);
+    let (q, start) =
+        library_tools_api::without_skipped(&core.services, &p.id, all.clone(), 2).await;
+    assert_eq!((q, start), (ids(&[data::TRACK_01, data::TRACK_03]), 1));
+    let (q, start) =
+        library_tools_api::without_skipped(&core.services, &p.id, all.clone(), 1).await;
+    assert_eq!((q.len(), start), (3, 1));
+    library_tools_api::set_skipped_in_playlist(p.id.clone(), data::TRACK_02.into(), false)
+        .await
+        .unwrap();
+    assert!(
+        library_tools_api::skipped_in_playlist(p.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    assert_eq!(
+        library_tools_api::rating(EntityType::Track, data::TRACK_01.into())
+            .await
+            .unwrap(),
+        None
+    );
+    library_tools_api::set_rating(EntityType::Track, data::TRACK_01.into(), Some(4))
+        .await
+        .unwrap();
+    library_tools_api::set_rating(EntityType::Album, data::ALBUM_NEON.into(), Some(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        library_tools_api::rating(EntityType::Track, data::TRACK_01.into())
+            .await
+            .unwrap(),
+        Some(4)
+    );
+    let r = library_tools_api::ratings(EntityType::Track).await.unwrap();
+    assert_eq!(
+        r,
+        vec![library_tools_api::RatingEntry {
+            id: data::TRACK_01.into(),
+            stars: 4
+        }]
+    );
+    assert!(
+        library_tools_api::set_rating(EntityType::Track, data::TRACK_01.into(), Some(6))
+            .await
+            .is_err()
+    );
+    assert!(
+        library_tools_api::set_rating(EntityType::Artist, "x".into(), Some(3))
+            .await
+            .is_err()
+    );
+    library_tools_api::set_rating(EntityType::Track, data::TRACK_01.into(), None)
+        .await
+        .unwrap();
+    assert!(
+        library_tools_api::ratings(EntityType::Track)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn smart_playlist_rules_pick_songs() {
+    use library_tools_api::{SmartRule, SmartRuleField as F};
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let lib = &core.services.library;
+    let rule = |field, value: &str| SmartRule {
+        field,
+        value: value.into(),
+    };
+    assert!(
+        library_tools_api::create_smart_playlist("Bad".into(), vec![rule(F::DurationOverS, "abc")])
+            .await
+            .is_err()
+    );
+    assert!(
+        library_tools_api::create_smart_playlist("None".into(), vec![])
+            .await
+            .is_err()
+    );
+
+    lib.like_track(&st::SereneId::from(data::TRACK_01))
+        .await
+        .unwrap();
+    lib.like_track(&st::SereneId::from(data::TRACK_02))
+        .await
+        .unwrap();
+    library_tools_api::set_rating(EntityType::Track, data::TRACK_01.into(), Some(5))
+        .await
+        .unwrap();
+    library_tools_api::set_rating(EntityType::Track, data::TRACK_02.into(), Some(2))
+        .await
+        .unwrap();
+
+    let p = library_tools_api::create_smart_playlist(
+        "Loved".into(),
+        vec![rule(F::Liked, ""), rule(F::RatingAtLeast, "4")],
+    )
+    .await
+    .unwrap();
+    let got = library_tools_api::smart_playlist_tracks(p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        got.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
+        vec![data::TRACK_01.to_string()]
+    );
+
+    // Change the rules: the same playlist now picks both liked songs.
+    library_tools_api::update_smart_playlist(p.id.clone(), vec![rule(F::Liked, "")])
+        .await
+        .unwrap();
+    let got = library_tools_api::smart_playlist_tracks(p.id.clone())
+        .await
+        .unwrap();
+    // The sample library likes `data::LIKED_TRACKS` (5 songs, TRACK_01 among
+    // them); we liked TRACK_02 on top, so the playlist holds exactly those 6.
+    let sorted_ids = |v: Vec<Track>| {
+        let mut x: Vec<String> = v.into_iter().map(|t| t.id).collect();
+        x.sort();
+        x
+    };
+    let mut liked_all: Vec<String> = data::LIKED_TRACKS.iter().map(|s| s.to_string()).collect();
+    liked_all.push(data::TRACK_02.to_string());
+    liked_all.sort();
+    assert_eq!(sorted_ids(got), liked_all);
+    let stored = library_tools_api::smart_playlist_rules(p.id.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, vec![rule(F::Liked, "")]);
+
+    // Not played in 30 days: nothing was played, so the liked songs qualify.
+    library_tools_api::update_smart_playlist(
+        p.id.clone(),
+        vec![rule(F::Liked, ""), rule(F::NotPlayedWithinDays, "30")],
+    )
+    .await
+    .unwrap();
+    // The sample plays (non-private ones count) all fall in the last 30 days.
+    let played_set: std::collections::HashSet<String> = data::sample_play_events()
+        .iter()
+        .filter(|e| !e.private)
+        .map(|e| e.track_id.0.clone())
+        .collect();
+    let want_not: Vec<String> = liked_all
+        .iter()
+        .filter(|t| !played_set.contains(*t))
+        .cloned()
+        .collect();
+    let want_played: Vec<String> = liked_all
+        .iter()
+        .filter(|t| played_set.contains(*t))
+        .cloned()
+        .collect();
+    let not_played = library_tools_api::smart_playlist_tracks(p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(sorted_ids(not_played), want_not);
+    // Played within 30 days: the other half of the liked songs.
+    library_tools_api::update_smart_playlist(
+        p.id.clone(),
+        vec![rule(F::Liked, ""), rule(F::PlayedWithinDays, "30")],
+    )
+    .await
+    .unwrap();
+    let played = library_tools_api::smart_playlist_tracks(p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(sorted_ids(played), want_played);
+
+    // Ordinary playlists are not smart.
+    let plain = library_api::create_playlist("Plain".into(), None)
+        .await
+        .unwrap();
+    assert!(
+        library_tools_api::smart_playlist_rules(plain.id.clone())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        library_tools_api::smart_playlist_tracks(plain.id)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn listening_age_and_genres() {
+    use chrono::NaiveDate;
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let lib = &core.services.library;
+    assert!(
+        library_tools_api::listening_age(2025)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(library_tools_api::genres_explored(2025).await.unwrap(), 0);
+
+    let mut a = lib
+        .track(&st::SereneId::from(data::TRACK_01))
+        .await
+        .unwrap()
+        .unwrap();
+    a.release_date = Some("1994-05-01".into());
+    a.genres = vec!["Rock".into(), "Grunge".into()];
+    lib.upsert_track(&a).await.unwrap();
+    let mut b = lib
+        .track(&st::SereneId::from(data::TRACK_02))
+        .await
+        .unwrap()
+        .unwrap();
+    b.release_date = Some("1998".into());
+    b.genres = vec!["rock".into()];
+    lib.upsert_track(&b).await.unwrap();
+    let mut c = lib
+        .track(&st::SereneId::from(data::TRACK_03))
+        .await
+        .unwrap()
+        .unwrap();
+    c.release_date = Some("2021-01-01".into());
+    c.genres = vec!["Pop".into()];
+    lib.upsert_track(&c).await.unwrap();
+    let at = NaiveDate::from_ymd_opt(2025, 3, 3)
+        .unwrap()
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp_millis();
+    for (i, t) in [
+        data::TRACK_01,
+        data::TRACK_01,
+        data::TRACK_02,
+        data::TRACK_03,
+    ]
+    .iter()
+    .enumerate()
+    {
+        lib.record_play(&st::PlayEvent {
+            id: st::SereneId::from(format!("age{i}").as_str()),
+            track_id: st::SereneId::from(*t),
+            device_id: st::DeviceId("dev".into()),
+            started_at: at + i as i64,
+            seconds_played: 100,
+            track_duration_ms: None,
+            completed: true,
+            skipped: false,
+            private: false,
+            context_type: None,
+            context_id: None,
+            plugin_id: None,
+            tz_offset_min: 0,
+        })
+        .await
+        .unwrap();
+    }
+    let age = library_tools_api::listening_age(2025)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(age.peak_decade, 1990);
+    assert_eq!(age.median_release_year, 1998);
+    let total: f32 = age.share_by_decade.iter().map(|d| d.share).sum();
+    assert!((total - 1.0).abs() < 0.001);
+    assert_eq!(age.share_by_decade[0].decade, 1990);
+    assert!(
+        library_tools_api::listening_age(2024)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    assert_eq!(library_tools_api::genres_explored(2025).await.unwrap(), 3);
+    let top = library_tools_api::year_top_genres(2025, 2).await.unwrap();
+    assert_eq!(top.len(), 2);
+    assert_eq!((top[0].genre.as_str(), top[0].plays), ("Rock", 3));
+}
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("serene-test-{tag}-{}", st::now_ms()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[tokio::test]
+async fn import_listening_history_matches_and_does_not_double_count() {
+    let _l = LOCK.lock().await;
+    fresh();
+    // The sample library already holds its own play events (private ones too).
+    let before = play_events_now().await.len();
+    assert_eq!(before, data::sample_play_events().len());
+    let dir = temp_dir("hist");
+    let file = dir.join("StreamingHistory0.json");
+    std::fs::write(
+        &file,
+        r#"[
+ {"endTime":"2023-05-01 12:30","artistName":"Nova Lights","trackName":"Neon Tides","msPlayed":200000},
+ {"endTime":"2023-05-02 12:30","artistName":"Nova Lights","trackName":"Neon Tides","msPlayed":5000},
+ {"endTime":"2023-05-03 12:30","artistName":"Nobody Real","trackName":"Not A Song At All","msPlayed":200000}
+]"#,
+    )
+    .unwrap();
+    let r = library_tools_api::import_listening_history(file.to_string_lossy().into())
+        .await
+        .unwrap();
+    assert_eq!((r.added, r.skipped, r.unmatched), (1, 1, 1));
+    // Again: the play is already there.
+    let r = library_tools_api::import_listening_history(dir.to_string_lossy().into())
+        .await
+        .unwrap();
+    assert_eq!((r.added, r.skipped, r.unmatched), (0, 2, 1));
+    assert_eq!(play_events_now().await.len(), before + 1);
+    assert!(
+        library_tools_api::import_listening_history(
+            dir.join("missing.json").to_string_lossy().into()
+        )
+        .await
+        .is_err()
+    );
+    std::fs::write(&file, "not json").unwrap();
+    assert!(
+        library_tools_api::import_listening_history(file.to_string_lossy().into())
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn import_m3u_and_watch_folder() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let dir = temp_dir("m3u");
+    std::fs::write(
+        dir.join("Road Trip.m3u"),
+        "#EXTM3U\n#EXTINF:200,Nova Lights - Neon Tides\nsongs/missing.mp3\nhttp://example.com/x.mp3\n#EXTINF:1,Nobody - Nothing Here\nnone.mp3\n",
+    )
+    .unwrap();
+    let p = library_tools_api::import_m3u(dir.join("Road Trip.m3u").to_string_lossy().into())
+        .await
+        .unwrap();
+    assert_eq!(p.name, "Road Trip");
+    assert_eq!(p.track_count, 1);
+    assert!(
+        library_tools_api::import_m3u(dir.join("nope.m3u").to_string_lossy().into())
+            .await
+            .is_err()
+    );
+
+    // Folder watching imports each file once.
+    let watched = temp_dir("watch");
+    std::fs::write(
+        watched.join("A.m3u8"),
+        "#EXTINF:1,Nova Lights - Neon Tides\nx.mp3\n",
+    )
+    .unwrap();
+    std::fs::write(watched.join("notes.txt"), "no").unwrap();
+    let made = library_tools_api::watch_playlist_folder(Some(watched.to_string_lossy().into()))
+        .await
+        .unwrap();
+    assert_eq!(made.len(), 1);
+    assert!(
+        library_tools_api::watch_playlist_folder(None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::write(
+        watched.join("B.m3u"),
+        "#EXTINF:1,Nova Lights - Neon Tides\ny.mp3\n",
+    )
+    .unwrap();
+    assert_eq!(
+        library_tools_api::watch_playlist_folder(None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        library_tools_api::watch_playlist_folder(Some(String::new()))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&watched);
+}
+
+#[tokio::test]
+async fn local_tracks_and_folder_tree() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let dev = &core.services.device_store;
+    let lib = &core.services.library;
+    assert!(
+        library_tools_api::local_tracks(None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let put = |path: &str, track: &str| {
+        let dev = dev.clone();
+        let (path, track) = (path.to_string(), track.to_string());
+        async move {
+            dev.upsert_local_file(&st::LocalFile {
+                path,
+                folder_path: "/music".into(),
+                track_id: Some(st::SereneId::from(track.as_str())),
+                size: 1,
+                mtime: 1,
+                tags: Default::default(),
+            })
+            .await
+            .unwrap();
+        }
+    };
+    put("/music/rock/a.mp3", data::TRACK_01).await;
+    put("/music/rock/live/b.mp3", data::TRACK_02).await;
+    put("/music/pop/c.mp3", data::TRACK_03).await;
+    let _ = lib; // tracks come from the sample library
+
+    let all = library_tools_api::local_tracks(None).await.unwrap();
+    assert_eq!(
+        all.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
+        vec![
+            "/music/pop/c.mp3",
+            "/music/rock/a.mp3",
+            "/music/rock/live/b.mp3"
+        ]
+    );
+    assert_eq!(all[1].folder_path, "/music/rock");
+    let rock = library_tools_api::local_tracks(Some("/music/rock".into()))
+        .await
+        .unwrap();
+    assert_eq!(rock.len(), 2); // subfolder included
+    assert_eq!(
+        library_tools_api::local_tracks(Some("/music/ro".into()))
+            .await
+            .unwrap()
+            .len(),
+        0
+    );
+
+    let tree = library_tools_api::local_folders_tree().await.unwrap();
+    let get = |p: &str| {
+        tree.iter()
+            .find(|n| n.path == p)
+            .map(|n| (n.name.clone(), n.track_count))
+    };
+    assert_eq!(get("/music"), Some(("music".into(), 3)));
+    assert_eq!(get("/music/rock"), Some(("rock".into(), 2)));
+    assert_eq!(get("/music/rock/live"), Some(("live".into(), 1)));
+    assert_eq!(get("/music/pop"), Some(("pop".into(), 1)));
+    assert_eq!(tree.len(), 4);
+}
+
+#[tokio::test]
+async fn history_edit_pages_removes_and_groups_by_day() {
+    use chrono::NaiveDate;
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let lib = &core.services.library;
+    let at = |d: u32, h: u32| {
+        NaiveDate::from_ymd_opt(2030, 1, d)
+            .unwrap()
+            .and_hms_opt(h, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis()
+    };
+    let ev = |id: &str, track: &str, when: i64, private: bool, tz: i32, secs: u32| st::PlayEvent {
+        id: st::SereneId::from(id),
+        track_id: st::SereneId::from(track),
+        device_id: st::DeviceId("dev".into()),
+        started_at: when,
+        seconds_played: secs,
+        track_duration_ms: None,
+        completed: true,
+        skipped: false,
+        private,
+        context_type: None,
+        context_id: None,
+        plugin_id: None,
+        tz_offset_min: tz,
+    };
+    // Far in the future, so the sample plays never mix in.
+    for e in [
+        ev("h1", data::TRACK_01, at(10, 12), false, 0, 100),
+        ev("h2", data::TRACK_02, at(11, 12), false, 0, 50),
+        ev("h3", data::TRACK_03, at(12, 12), false, 0, 20),
+        ev("h4", data::TRACK_04, at(13, 12), true, 0, 999), // private
+        // 23:30 UTC on the 14th is already the 15th at +60 minutes.
+        ev(
+            "h5",
+            data::TRACK_05,
+            at(14, 23) + 30 * 60_000,
+            false,
+            60,
+            10,
+        ),
+    ] {
+        lib.record_play(&e).await.unwrap();
+    }
+    let from = at(1, 0);
+    let page1 = history_edit_api::recent_plays(2, Some(at(30, 0)))
+        .await
+        .unwrap();
+    assert_eq!(
+        page1.iter().map(|p| p.play_id.as_str()).collect::<Vec<_>>(),
+        vec!["h5", "h3"]
+    );
+    assert!(!page1[0].title.is_empty());
+    let page2 = history_edit_api::recent_plays(2, Some(page1[1].played_at_ms))
+        .await
+        .unwrap();
+    assert_eq!(
+        page2.iter().map(|p| p.play_id.as_str()).collect::<Vec<_>>(),
+        vec!["h2", "h1"]
+    );
+    // Older than h1 there are only the sample library's own plays.
+    let page3 = history_edit_api::recent_plays(2, Some(page2[1].played_at_ms))
+        .await
+        .unwrap();
+    assert_eq!(page3.len(), 2);
+    assert!(
+        page3
+            .iter()
+            .all(|p| p.played_at_ms < page2[1].played_at_ms && !p.play_id.starts_with('h'))
+    );
+
+    let days = history_edit_api::plays_by_day(from, at(30, 0))
+        .await
+        .unwrap();
+    assert_eq!(
+        days,
+        vec![
+            history_edit_api::DayPlays {
+                day: "2030-01-10".into(),
+                plays: 1,
+                seconds: 100
+            },
+            history_edit_api::DayPlays {
+                day: "2030-01-11".into(),
+                plays: 1,
+                seconds: 50
+            },
+            history_edit_api::DayPlays {
+                day: "2030-01-12".into(),
+                plays: 1,
+                seconds: 20
+            },
+            history_edit_api::DayPlays {
+                day: "2030-01-15".into(),
+                plays: 1,
+                seconds: 10
+            },
+        ]
+    );
+
+    history_edit_api::delete_play("h3".into()).await.unwrap();
+    history_edit_api::delete_play("h3".into()).await.unwrap(); // twice is fine
+    let page = history_edit_api::recent_plays(3, Some(at(30, 0)))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.iter().map(|p| p.play_id.as_str()).collect::<Vec<_>>(),
+        vec!["h5", "h2", "h1"]
+    );
+    let days = history_edit_api::plays_by_day(from, at(30, 0))
+        .await
+        .unwrap();
+    assert_eq!(days.len(), 3);
+    assert!(days.iter().all(|d| d.day != "2030-01-12"));
+}
+
+fn queue_ids(q: &QueueState) -> Vec<String> {
+    q.items.iter().map(|i| i.track_id.clone()).collect()
+}
+
+#[tokio::test]
+async fn playing_a_playlist_leaves_out_its_skipped_songs() {
+    let _l = LOCK.lock().await;
+    fresh();
+    library_tools_api::set_skipped_in_playlist("pl-1".into(), data::TRACK_02.into(), true)
+        .await
+        .unwrap();
+    let ctx = PlayContext {
+        context_type: ContextType::Playlist,
+        context_id: Some("pl-1".into()),
+        title: None,
+    };
+    let q = player::play_tracks(
+        ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03]),
+        0,
+        Some(ctx),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(queue_ids(&q), ids(&[data::TRACK_01, data::TRACK_03]));
+    state::uninstall_for_tests();
+}
+
+#[tokio::test]
+async fn several_play_next_songs_stay_in_the_order_added() {
+    let _l = LOCK.lock().await;
+    fresh();
+    player::play_tracks(
+        ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03]),
+        0,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    player::play_next(ids(&[data::TRACK_05])).await.unwrap();
+    player::play_next(ids(&[data::TRACK_06])).await.unwrap();
+    let q = player::play_next(ids(&[data::TRACK_07, data::TRACK_08]))
+        .await
+        .unwrap();
+    assert_eq!(
+        queue_ids(&q),
+        ids(&[
+            data::TRACK_01,
+            data::TRACK_05,
+            data::TRACK_06,
+            data::TRACK_07,
+            data::TRACK_08,
+            data::TRACK_02,
+            data::TRACK_03
+        ])
+    );
+    state::uninstall_for_tests();
+}
+
+#[tokio::test]
+async fn repeat_count_replays_the_song_then_moves_on() {
+    let _l = LOCK.lock().await;
+    fresh();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    player::set_repeat_count(Some(2)).await.unwrap();
+    for round in 0..3 {
+        player::report_player_state(PlayerStatus::Playing, 5_000, Some(222_000))
+            .await
+            .unwrap();
+        player::report_player_state(PlayerStatus::Ended, 222_000, Some(222_000))
+            .await
+            .unwrap();
+        let q = player::queue_state().await.unwrap();
+        let want = if round < 2 { 0 } else { 1 };
+        assert_eq!(q.index, want, "after ending round {round}");
+    }
+    state::uninstall_for_tests();
+}
+
+#[tokio::test]
+async fn skipping_clears_the_repeat_count() {
+    let _l = LOCK.lock().await;
+    fresh();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    player::set_repeat_count(Some(3)).await.unwrap();
+    player::skip_next().await.unwrap();
+    assert_eq!(state::core().unwrap().player.lock().repeat_remaining, None);
+    state::uninstall_for_tests();
+}
+
+#[test]
+fn play_count_rule_decides_what_counts_as_a_skip() {
+    use player::PlayCountRule as R;
+    let v = |s: &str| serde_json::json!(s);
+    assert_eq!(R::parse(None), R::Seconds(30));
+    assert_eq!(R::parse(Some(&v("seconds:10"))), R::Seconds(10));
+    assert_eq!(R::parse(Some(&v("percent:50"))), R::Percent(50));
+    assert_eq!(R::parse(Some(&v("percent:0"))), R::Seconds(30));
+    assert_eq!(R::parse(Some(&v("nonsense"))), R::Seconds(30));
+    let l = state::Listen {
+        track_id: st::SereneId::from("t"),
+        started_at: 0,
+        duration_ms: Some(200_000),
+        plugin_id: None,
+        context: None,
+        listened_ms: 40_000,
+        last_position_ms: 40_000,
+    };
+    let dev = st::DeviceId("d".into());
+    let with = |rule| player::play_event_with_rule(&l, false, false, dev.clone(), rule).unwrap();
+    assert!(!with(R::Seconds(30)).skipped);
+    assert!(with(R::Seconds(60)).skipped, "40 s is under 60 s");
+    assert!(with(R::Percent(50)).skipped, "40 s is 20% of 200 s");
+    assert!(!with(R::Percent(10)).skipped);
+}
+
+#[tokio::test]
+async fn suggested_after_queue_does_not_touch_the_queue() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let q = player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    let suggested = player::suggested_after_queue(5).await.unwrap();
+    assert!(suggested.len() <= 5);
+    assert!(suggested.iter().all(|t| t.id != data::TRACK_01));
+    assert_eq!(
+        player::queue_state().await.unwrap().items.len(),
+        q.items.len()
+    );
+    state::uninstall_for_tests();
+}
+
+// --- start-up delays -------------------------------------------------------
+
+#[tokio::test]
+async fn first_mix_rebuild_waits_for_its_start_delay() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let mut rx = core.changes.subscribe();
+    let began = std::time::Instant::now();
+    changes_api::schedule_mix_rebuild_after(&core, true, Duration::from_millis(400));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(rx.try_recv().is_err(), "rebuilt before its delay");
+    let change = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .expect("rebuild never finished")
+        .unwrap();
+    assert_eq!(change.kind, changes_api::LibraryChangeKind::Mixes);
+    assert!(began.elapsed() >= Duration::from_millis(400));
+}
+
+#[test]
+fn start_delays_are_about_ten_and_eight_seconds() {
+    let d = core_api::StartDelays::default();
+    assert_eq!(d.mix_rebuild, Duration::from_secs(10));
+    assert_eq!(d.first_sync, Duration::from_secs(8));
+}
+
+// --- on this day: SQL-light lookup matches the old full scan --------------
+
+/// The old way: every event, filtered in memory.
+async fn on_this_day_full_scan(
+    lib: &dyn st::traits::LibraryStore,
+    today: chrono::NaiveDate,
+) -> std::collections::HashMap<String, (u32, i32)> {
+    use chrono::{DateTime, Datelike};
+    let mut by_track = std::collections::HashMap::new();
+    for e in lib.play_events(st::TimeRange::all(), false).await.unwrap() {
+        if e.private {
+            continue;
+        }
+        let d = DateTime::from_timestamp_millis(e.started_at + i64::from(e.tz_offset_min) * 60_000)
+            .unwrap_or_default()
+            .naive_utc()
+            .date();
+        if d.month() == today.month() && d.day() == today.day() && d.year() < today.year() {
+            let x: &mut (u32, i32) = by_track
+                .entry(e.track_id.0.clone())
+                .or_insert((0, d.year()));
+            x.0 += 1;
+            x.1 = x.1.max(d.year());
+        }
+    }
+    by_track
+}
+
+#[tokio::test]
+async fn on_this_day_narrow_lookup_matches_the_full_scan() {
+    use chrono::NaiveDate;
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let lib = &core.services.library;
+    let tracks = [
+        data::TRACK_01,
+        data::TRACK_02,
+        data::TRACK_03,
+        data::TRACK_04,
+    ];
+    // Events around 15 June and 29 February, at the edges of the day and in
+    // far-apart time zones, in many years, some private.
+    let mut n = 0u32;
+    let mut add = |lib_events: &mut Vec<st::PlayEvent>, track: &str, ms: i64, tz: i32, private| {
+        n += 1;
+        lib_events.push(st::PlayEvent {
+            id: st::SereneId::from(format!("od{n}").as_str()),
+            track_id: st::SereneId::from(track),
+            device_id: st::DeviceId("dev".into()),
+            started_at: ms,
+            seconds_played: 100,
+            track_duration_ms: Some(200_000),
+            completed: true,
+            skipped: false,
+            private,
+            context_type: None,
+            context_id: None,
+            plugin_id: None,
+            tz_offset_min: tz,
+        });
+    };
+    let utc = |y: i32, m: u32, d: u32, h: u32, mi: u32| {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(h, mi, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis()
+    };
+    let mut events = Vec::new();
+    let mut i = 0usize;
+    for year in [2019, 2020, 2022, 2024, 2025] {
+        for (m, d) in [(6, 15), (6, 14), (6, 16), (2, 29), (2, 28), (3, 1)] {
+            if NaiveDate::from_ymd_opt(year, m, d).is_none() {
+                continue;
+            }
+            for (h, mi, tz) in [
+                (0, 5, 0),
+                (23, 50, 0),
+                (23, 30, 840),
+                (0, 30, -720),
+                (12, 0, 60),
+            ] {
+                i += 1;
+                add(
+                    &mut events,
+                    tracks[i % 4],
+                    utc(year, m, d, h, mi),
+                    tz,
+                    i % 7 == 0,
+                );
+            }
+        }
+    }
+    for e in &events {
+        lib.record_play(e).await.unwrap();
+    }
+    for today in [
+        NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
+        NaiveDate::from_ymd_opt(2026, 6, 14).unwrap(),
+        NaiveDate::from_ymd_opt(2028, 2, 29).unwrap(),
+        NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+        NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
+        NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+    ] {
+        let want = on_this_day_full_scan(lib.as_ref(), today).await;
+        let got = home_extras_api::plays_on_day_of_earlier_years(lib.as_ref(), today)
+            .await
+            .unwrap();
+        assert_eq!(got, want, "for {today}");
+    }
+    // The fixture really exercises the lookup.
+    let busy = home_extras_api::plays_on_day_of_earlier_years(
+        lib.as_ref(),
+        NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(busy.values().map(|v| v.0).sum::<u32>() > 10);
+}
+
+/// A retry must not get the link the source cached before the stall: the
+/// cached entries for that stream are dropped, other songs' are kept.
+#[tokio::test]
+async fn dropping_a_cached_stream_link_forces_a_fresh_one() {
+    let _l = LOCK.lock().await;
+    let s = serene_types::fakes::services();
+    let stream = |origin| st::ResolvedStream {
+        track_id: data::TRACK_01.into(),
+        url: "https://old.example/a".into(),
+        origin,
+        plugin_id: data::PLUGIN_DEEZER.into(),
+        source_ref: "vid1".into(),
+        format: None,
+        bitrate_kbps: None,
+        sample_rate_hz: None,
+        expires_at: None,
+        headers: Default::default(),
+        loudness_lufs: None,
+        quality: st::StreamQuality::High,
+    };
+    let old = serde_json::json!({"url": "https://old.example/a"});
+    for key in ["stream:vid1:normal", "stream:vid1:high", "stream:vid2:high"] {
+        s.plugin_store
+            .cache_set(data::PLUGIN_DEEZER, key, &old, 3600)
+            .await
+            .unwrap();
+    }
+    // A local file has no plugin link to drop.
+    crate::player::drop_cached_stream(
+        s.plugin_store.as_ref(),
+        &stream(st::StreamOrigin::LocalFile),
+    )
+    .await;
+    assert!(
+        s.plugin_store
+            .cache_get(data::PLUGIN_DEEZER, "stream:vid1:high")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    crate::player::drop_cached_stream(s.plugin_store.as_ref(), &stream(st::StreamOrigin::Remote))
+        .await;
+    for key in ["stream:vid1:normal", "stream:vid1:high"] {
+        assert!(
+            s.plugin_store
+                .cache_get(data::PLUGIN_DEEZER, key)
+                .await
+                .unwrap()
+                .is_none(),
+            "{key}"
+        );
+    }
+    assert!(
+        s.plugin_store
+            .cache_get(data::PLUGIN_DEEZER, "stream:vid2:high")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+// --- changes pulled from other devices (sync) -------------------------------
+
+#[test]
+fn remote_tables_map_to_change_kinds() {
+    let fx = changes_api::remote_effects(&["play_events"]);
+    assert!(fx.plays && fx.rebuild_mixes && !fx.likes && !fx.profile);
+    let fx = changes_api::remote_effects(&["likes", "playlists"]);
+    assert!(fx.likes && fx.rebuild_mixes && !fx.plays);
+    let fx = changes_api::remote_effects(&["tracks"]);
+    assert!(fx.rebuild_mixes && !fx.plays && !fx.likes);
+    // Sources only: still a `Synced`, but no mix rebuild.
+    let fx = changes_api::remote_effects(&["repos", "plugins", "plugin_settings"]);
+    assert_eq!(fx, changes_api::RemoteEffects::default());
+}
+
+#[tokio::test]
+async fn burst_of_remote_changes_sends_one_synced_and_one_mixes() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let mut rx = core.changes.subscribe();
+    let tables = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let (debounce, mix) = (Duration::from_millis(200), Duration::from_millis(300));
+    for t in [&["play_events"][..], &["likes"], &["playlists", "tracks"]] {
+        changes_api::remote_changes(&core, &tables(t), debounce, mix);
+    }
+    let mut kinds = Vec::new();
+    let end = tokio::time::Instant::now() + Duration::from_secs(8);
+    while tokio::time::Instant::now() < end {
+        match tokio::time::timeout(Duration::from_millis(1500), rx.recv()).await {
+            Ok(Ok(c)) => {
+                if c.kind == changes_api::LibraryChangeKind::Synced {
+                    assert_eq!(
+                        c.tables,
+                        vec!["likes", "play_events", "playlists", "tracks"]
+                    );
+                }
+                kinds.push(c.kind);
+                if kinds.contains(&changes_api::LibraryChangeKind::Mixes) {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    use changes_api::LibraryChangeKind as K;
+    let count = |k: K| kinds.iter().filter(|x| **x == k).count();
+    assert_eq!(count(K::Synced), 1, "{kinds:?}");
+    assert_eq!(count(K::Plays), 1, "{kinds:?}");
+    assert_eq!(count(K::Likes), 1, "{kinds:?}");
+    assert_eq!(count(K::Mixes), 1, "{kinds:?}");
+    // Sources-only pull: Synced, and no rebuild.
+    changes_api::remote_changes(&core, &tables(&["repos"]), debounce, mix);
+    let c = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(c.kind, K::Synced);
+    assert_eq!(c.tables, vec!["repos"]);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(rx.try_recv().is_err(), "no mix rebuild for sources");
+}
+
+#[test]
+fn identical_library_changes_have_different_seq() {
+    use changes_api::{LibraryChange, LibraryChangeKind as K};
+    let a = LibraryChange::new(K::Synced, None, vec!["likes".into()]);
+    let b = LibraryChange::new(K::Synced, None, vec!["likes".into()]);
+    assert_eq!((a.kind, &a.tables), (b.kind, &b.tables));
+    assert_ne!(a.seq, b.seq);
+    assert!(b.seq > a.seq);
 }
