@@ -6,8 +6,11 @@
 // plugin to search for its title, artist and length, scores the results
 // itself, and calls resolveStream with the best video id.
 //
-// Search: YouTube Music's "Songs" results (official audio only), plus a lookup
-// by ISRC that is used only when its top song has the right title.
+// Search: YouTube Music's "Songs" results (official audio). A matcher search
+// (title + artist) also asks the "Videos" results at the same time and adds up
+// to 5 of them after the songs, for the "Switch source" screen. Every track
+// carries a `kind`: official_audio, music_video, live, lyric_video, remix, cover,
+// sped_up, extended or upload (see kindOf).
 // Audio: YouTube's player API as the Apple Vision Pro app (VISIONOS). It needs
 // no proof token and no player-script decoding, only an anonymous visitor id.
 // Client settings are taken from yt-dlp 2026.12.06 (public domain). When
@@ -127,8 +130,98 @@ function seconds(text) {
   return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
 }
 
-/** One YouTube Music "song" row into a Track, or null. */
-function musicTrack(item) {
+const MVT = (w) => w?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+
+/** YouTube's own label for a row (ATV, OMV, UGC, ...), or undefined. */
+function videoTypeOf(m) {
+  const fromPlay = MVT(
+    m.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint,
+  );
+  if (fromPlay) return fromPlay;
+  for (const r of runs(m.flexColumns?.[0])) {
+    const t = MVT(r?.navigationEndpoint?.watchEndpoint);
+    if (t) return t;
+  }
+  return undefined;
+}
+
+// Title rules for kindOf(), checked in this order.
+const LYRIC_VIDEO = /\blyrics?\s+video\b|[([]\s*lyrics?\s*[)\]]/i;
+const SPED_UP = /\bsped\s*up\b|\bspeed(?:ed)?\s*up\b|\bslowed\b|\bnightcore\b|\breverb\b/i;
+const EXTENDED = /\bextended\b|\b[1-9]\d\s*(?:minutes?|mins?)\b|\b\d+\s*hours?\b|\bloop(?:ed|able)?\b/i;
+const LIVE = /[([]\s*live\b|\blive\s+(?:at|from|in|on)\b|-\s*live\b|\blive\s*(?:$|[([])/i;
+const LIVE_WORD = /\blive\b/i;
+const REMIX =
+  /\bremix\b|\brmx\b|(?<!\b(?:single|radio|album|original|clean|explicit|short|video|tv|mono|stereo)\s)\bedit\s*[)\]]|\bbootleg\b|\bflip\b|\brework\b|\bmashup\b/i;
+const COVER_WORDS =
+  /\bkaraoke\b|\boriginally performed\b|\bmade (?:famous|popular) by\b|\bin the style of\b|\btribute\b|\bpiano version\b|\binstrumental version\b|[([][^)\]]*\bcover\b[^)\]]*[)\]]|\bcover\b[\s.!]*$|\bcover (?:by|version)\b/i;
+const OFFICIAL_VIDEO = /\bofficial (?:music )?video\b|\bmusic video\b|[([]\s*mv\s*[)\]]/i;
+const OFFICIAL_AUDIO = /\bofficial audio\b/i;
+
+/** "A & B feat. C" into normalized names. An "X - Topic" channel counts as X. */
+function nameList(s) {
+  return String(s ?? "")
+    .replace(/\s+-\s+topic\s*$/i, "")
+    .split(/\s*(?:,|&|\/|\band\b|\bfeat\b\.?|\bft\b\.?|\bfeaturing\b|\bwith\b)\s*/i)
+    .map(norm)
+    .filter(Boolean);
+}
+
+/** Does any row artist equal, or contain as whole words, any searched-for artist (or the reverse)? */
+function artistMatches(rowNames, queryArtist) {
+  const want = nameList(queryArtist);
+  const have = rowNames.flatMap(nameList);
+  return want.some((w) => have.some((h) => h === w || ` ${h} `.includes(` ${w} `) || ` ${w} `.includes(` ${h} `)));
+}
+
+/** Is the row's title the searched-for song (either title holds the other as whole words)? */
+function sameSong(rowTitle, queryTitle) {
+  const strip = (t) => norm(cleanQueryTitle(t).replace(/\s+(?:feat|ft)\b\.?.*$/i, ""));
+  const want = strip(queryTitle);
+  if (!want) return true;
+  const have = strip(rowTitle);
+  return ` ${have} `.includes(` ${want} `) || ` ${want} `.includes(` ${have} `);
+}
+
+/**
+ * official_audio | music_video | live | lyric_video | remix | cover | sped_up | extended | upload
+ *
+ * YouTube Music marks every "Songs" row ATV, even karaoke and other artists'
+ * recordings, so ATV alone is not proof of official audio. `x` is the row:
+ * title, albumTitle, videoType, hasAlbum, channel, channelType (the page type
+ * of the first subtitle run) and names (the row's artists). `queryArtist` is
+ * the artist searched for, or empty when unknown (search-box text).
+ */
+function kindOf(x, queryArtist, queryTitle = "") {
+  const { title, albumTitle, hasAlbum, channel, channelType, names } = x;
+  const known = nameList(queryArtist).length > 0;
+  const topic = /\s-\stopic\s*$/i.test(channel ?? "");
+  const match = known && (artistMatches(names, queryArtist) || (topic && artistMatches([channel], queryArtist)));
+  let type = x.videoType;
+  // A row with no or a new type but an album page is a song, as before.
+  if (!/^MUSIC_VIDEO_TYPE_(ATV|OMV|OFFICIAL_SOURCE_MUSIC|UGC)$/.test(type ?? "") && hasAlbum) type = "MUSIC_VIDEO_TYPE_ATV";
+  const atv = type === "MUSIC_VIDEO_TYPE_ATV";
+  const omv = type === "MUSIC_VIDEO_TYPE_OMV" || type === "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC";
+
+  const lastBracket = [...title.matchAll(/[([]([^)\]]*)[)\]]/g)].pop()?.[1] ?? "";
+  if (LYRIC_VIDEO.test(title) || /\blyrics?\b/i.test(lastBracket)) return "lyric_video";
+  if (SPED_UP.test(title)) return "sped_up";
+  if (EXTENDED.test(title)) return "extended";
+  if (LIVE.test(title) || LIVE_WORD.test(albumTitle ?? "")) return "live";
+  if (REMIX.test(title)) return "remix";
+  // A karaoke album is a karaoke record, even under the artist's own name.
+  if ((COVER_WORDS.test(title) && !match) || /\bkaraoke\b/i.test(albumTitle ?? "")) return "cover";
+  // Someone else's recording of the same song, sold as a song or a video.
+  // Another artist with another song's title is not a cover: it's an upload.
+  if (known && !match && (atv || omv)) return sameSong(title, queryTitle) ? "cover" : "upload";
+  const artistPage = channelType === "MUSIC_PAGE_TYPE_ARTIST";
+  if (artistPage && ((omv && (match || !known)) || OFFICIAL_VIDEO.test(title))) return "music_video";
+  if (atv && (!known || match || topic || OFFICIAL_AUDIO.test(title))) return "official_audio";
+  return "upload";
+}
+
+/** One YouTube Music "song" or "video" row into a Track, or null. */
+function musicTrack(item, queryArtist, queryTitle) {
   const m = item?.musicResponsiveListItemRenderer;
   if (!m) return null;
   const id =
@@ -138,20 +231,37 @@ function musicTrack(item) {
   const title = runs(m.flexColumns?.[0]).map((r) => r.text).join("").trim();
   if (!title) return null;
   const sub = runs(m.flexColumns?.[1]);
+  // Video rows lead with the channel: an artist page, or an uploader's channel.
   let artists = sub.filter((r) => pageType(r) === "MUSIC_PAGE_TYPE_ARTIST").map((r) => ({ name: r.text }));
   if (!artists.length && sub[0]?.text && !/^\s*•\s*$/.test(sub[0].text)) artists = [{ name: sub[0].text }];
   const albumRun = sub.find((r) => pageType(r) === "MUSIC_PAGE_TYPE_ALBUM");
-  const secs = seconds([...sub].reverse().find((r) => seconds(r.text))?.text);
+  // The "1M views" run is not a duration; only m:ss or h:mm:ss counts.
+  const secs = seconds([...sub].reverse().find((r) => !/views?\b/i.test(r.text ?? "") && seconds(r.text))?.text);
   const thumbs = m.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
   const big = thumbs[thumbs.length - 1];
+  const kind = kindOf(
+    {
+      title,
+      albumTitle: albumRun?.text,
+      videoType: videoTypeOf(m),
+      hasAlbum: Boolean(albumRun),
+      channel: artists[0]?.name,
+      channelType: pageType(sub[0]),
+      names: artists.map((a) => a.name),
+    },
+    queryArtist,
+    queryTitle,
+  );
+  const withAlbum = albumRun && (kind === "official_audio" || kind === "live");
   return {
     id,
     title,
     artists: artists.length ? artists : [{ name: "Unknown artist" }],
-    album: albumRun ? { id: albumRun.navigationEndpoint.browseEndpoint.browseId, title: albumRun.text } : undefined,
+    album: withAlbum ? { id: albumRun.navigationEndpoint.browseEndpoint.browseId, title: albumRun.text } : undefined,
     durationMs: secs ? secs * 1000 : undefined,
     artwork: artworkOf(big, id),
     url: `https://music.youtube.com/watch?v=${id}`,
+    kind,
   };
 }
 
@@ -165,7 +275,7 @@ function artworkOf(thumb, id) {
 }
 
 /** YouTube Music search with the "Songs" (default) or "Videos" filter. */
-async function musicSearch(text, params = SONGS_FILTER) {
+async function musicSearch(text, params = SONGS_FILTER, queryArtist = "", queryTitle = "") {
   const body = await postJson(
     "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
     {
@@ -185,7 +295,7 @@ async function musicSearch(text, params = SONGS_FILTER) {
   const seen = new Set();
   return sections
     .flatMap((s) => s.musicShelfRenderer?.contents ?? [])
-    .map(musicTrack)
+    .map((item) => musicTrack(item, queryArtist, queryTitle))
     .filter((t) => t && !seen.has(t.id) && seen.add(t.id));
 }
 
@@ -222,7 +332,7 @@ async function otherVersions(query) {
       [`${base} live acoustic`, SONGS_FILTER],
       [`${base} slowed reverb`, VIDEOS_FILTER],
       [`${base} sped up`, VIDEOS_FILTER],
-    ].map(([text, params]) => musicSearch(text, params).catch(() => [])),
+    ].map(([text, params]) => musicSearch(text, params, artist, title).catch(() => [])),
   );
   const keep = (t) => {
     if (!` ${norm(t.title)} `.includes(` ${want} `)) return false;
@@ -277,23 +387,20 @@ export async function search(query) {
     out.tracks = [];
     return out;
   }
-  const isrc = query.isrc && query.title ? String(query.isrc).toUpperCase() : "";
-  const key = `search:${text.toLowerCase()}|${isrc}`;
+  // Search-box text stays one Songs request. A matcher search (title + artist)
+  // also asks the Videos results, for the "Switch source" screen.
+  const matcher = !(query.text && query.text.trim());
+  const key = `search2:${matcher ? "m" : "t"}:${text.toLowerCase()}`;
   let tracks = host.cache.get(key);
   if (tracks === undefined) {
-    // YouTube Music's ISRC lookup is hit and miss, so it runs alongside the
-    // normal search and only counts when its top song has the right title.
-    const [results, byIsrc] = await Promise.all([
-      musicSearch(text),
-      isrc ? musicSearch(isrc).catch(() => []) : Promise.resolve([]),
+    const [songs, videos] = await Promise.all([
+      musicSearch(text, SONGS_FILTER, query.artist, query.title),
+      matcher ? musicSearch(text, VIDEOS_FILTER, query.artist, query.title).catch(() => []) : Promise.resolve([]),
     ]);
-    tracks = results;
-    const top = byIsrc[0];
-    const want = norm(cleanQueryTitle(query.title));
-    const got = norm(top?.title);
-    if (top && want && got && (got.includes(want) || want.includes(got))) {
-      tracks = [{ ...top, isrc }, ...results.filter((t) => t.id !== top.id)];
-    }
+    const have = new Set(songs.map((t) => t.id));
+    // The core usually asks for about 10: the first 5 songs, then the videos, then the other songs.
+    const extra = videos.filter((t) => !have.has(t.id)).slice(0, 5);
+    tracks = [...songs.slice(0, 5), ...extra, ...songs.slice(5)];
     host.cache.set(key, tracks, tracks.length ? SEARCH_TTL : EMPTY_TTL);
   }
   out.tracks = tracks.slice(offset, offset + limit);
