@@ -126,7 +126,6 @@ pub fn featured_text(title: &str) -> String {
     found.join(" ")
 }
 
-
 static FEAT_INNER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\s*(?:feat\.?|ft\.?|featuring)\s+(.+?)\s*$").expect("feat inner regex")
 });

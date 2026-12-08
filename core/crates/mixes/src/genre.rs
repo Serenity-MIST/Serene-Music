@@ -37,36 +37,86 @@ impl Mood {
         match self {
             Mood::Calm => (
                 &[
-                    "ambient", "chill", "acoustic", "classical", "folk", "lo-fi", "lofi", "piano",
-                    "sleep", "new age", "easy listening", "jazz", "downtempo",
+                    "ambient",
+                    "chill",
+                    "acoustic",
+                    "classical",
+                    "folk",
+                    "lo-fi",
+                    "lofi",
+                    "piano",
+                    "sleep",
+                    "new age",
+                    "easy listening",
+                    "jazz",
+                    "downtempo",
                 ],
                 (40, 100),
             ),
             Mood::Focus => (
                 &[
-                    "instrumental", "lo-fi", "lofi", "classical", "ambient", "post-rock", "jazz",
-                    "electronic", "study", "minimal", "downtempo",
+                    "instrumental",
+                    "lo-fi",
+                    "lofi",
+                    "classical",
+                    "ambient",
+                    "post-rock",
+                    "jazz",
+                    "electronic",
+                    "study",
+                    "minimal",
+                    "downtempo",
                 ],
                 (70, 125),
             ),
             Mood::Energy => (
                 &[
-                    "rock", "metal", "punk", "dance", "edm", "electronic", "drum and bass", "hip hop",
-                    "hip-hop", "rap", "hardcore", "techno", "workout",
+                    "rock",
+                    "metal",
+                    "punk",
+                    "dance",
+                    "edm",
+                    "electronic",
+                    "drum and bass",
+                    "hip hop",
+                    "hip-hop",
+                    "rap",
+                    "hardcore",
+                    "techno",
+                    "workout",
                 ],
                 (120, 220),
             ),
             Mood::Sad => (
                 &[
-                    "blues", "soul", "singer-songwriter", "ballad", "emo", "sad", "indie folk",
-                    "melancholic", "slowcore", "torch",
+                    "blues",
+                    "soul",
+                    "singer-songwriter",
+                    "ballad",
+                    "emo",
+                    "sad",
+                    "indie folk",
+                    "melancholic",
+                    "slowcore",
+                    "torch",
                 ],
                 (40, 100),
             ),
             Mood::Party => (
                 &[
-                    "pop", "dance", "edm", "hip hop", "hip-hop", "reggaeton", "disco", "house",
-                    "latin", "funk", "party", "club", "afrobeat",
+                    "pop",
+                    "dance",
+                    "edm",
+                    "hip hop",
+                    "hip-hop",
+                    "reggaeton",
+                    "disco",
+                    "house",
+                    "latin",
+                    "funk",
+                    "party",
+                    "club",
+                    "afrobeat",
                 ],
                 (105, 200),
             ),
@@ -139,7 +189,8 @@ pub async fn library_pool(lib: &dyn LibraryStore) -> Result<Vec<PoolTrack>> {
             continue;
         };
         p.plays = counts.get(&id).copied().unwrap_or(0);
-        if snoozed.iter().any(|s| s == id.as_str()) || lib.is_track_hidden(&id).await.unwrap_or(false)
+        if snoozed.iter().any(|s| s == id.as_str())
+            || lib.is_track_hidden(&id).await.unwrap_or(false)
         {
             continue;
         }

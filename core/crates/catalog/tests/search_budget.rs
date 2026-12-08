@@ -271,7 +271,10 @@ async fn failed_and_late_plugins_are_reported() {
     let b = FakeBundle::empty();
     let sources = Arc::new(Slow {
         inner: b.sources.clone(),
-        slow: vec![(data::PLUGIN_DEEZER.to_string(), Duration::from_millis(10_000))],
+        slow: vec![(
+            data::PLUGIN_DEEZER.to_string(),
+            Duration::from_millis(10_000),
+        )],
         fail: vec![data::PLUGIN_MUSICBRAINZ.to_string()],
     });
     let c = CatalogService::new(b.store.clone(), sources);
@@ -291,17 +294,33 @@ async fn failed_and_late_plugins_are_reported() {
     .unwrap();
     let last = updates.last().unwrap();
     assert!(last.done);
-    let mut ids: Vec<&str> = last.failed_plugins.iter().map(|f| f.plugin_id.as_str()).collect();
+    let mut ids: Vec<&str> = last
+        .failed_plugins
+        .iter()
+        .map(|f| f.plugin_id.as_str())
+        .collect();
     ids.sort();
     assert_eq!(ids, [data::PLUGIN_DEEZER, data::PLUGIN_MUSICBRAINZ]);
-    let deezer = last.failed_plugins.iter().find(|f| f.plugin_id == data::PLUGIN_DEEZER).unwrap();
+    let deezer = last
+        .failed_plugins
+        .iter()
+        .find(|f| f.plugin_id == data::PLUGIN_DEEZER)
+        .unwrap();
     assert_eq!(deezer.reason, "took too long to answer");
     assert!(!deezer.plugin_name.is_empty());
-    let mb = last.failed_plugins.iter().find(|f| f.plugin_id == data::PLUGIN_MUSICBRAINZ).unwrap();
+    let mb = last
+        .failed_plugins
+        .iter()
+        .find(|f| f.plugin_id == data::PLUGIN_MUSICBRAINZ)
+        .unwrap();
     assert!(mb.reason.contains("connection refused"), "{}", mb.reason);
     // Only grows, and the first (library) update has none.
     assert!(updates[0].failed_plugins.is_empty());
-    assert!(updates.windows(2).all(|w| w[1].failed_plugins.len() >= w[0].failed_plugins.len()));
+    assert!(
+        updates
+            .windows(2)
+            .all(|w| w[1].failed_plugins.len() >= w[0].failed_plugins.len())
+    );
 }
 
 #[tokio::test]
@@ -312,8 +331,14 @@ async fn a_healthy_search_reports_no_failures() {
         last = Some(p);
         true
     };
-    c.search_progressive("Neon Tides", &[SearchKind::Track], 20, None, Some(&mut emit))
-        .await
-        .unwrap();
+    c.search_progressive(
+        "Neon Tides",
+        &[SearchKind::Track],
+        20,
+        None,
+        Some(&mut emit),
+    )
+    .await
+    .unwrap();
     assert!(last.unwrap().failed_plugins.is_empty());
 }

@@ -337,8 +337,9 @@ class FolderPage extends ConsumerWidget {
       // The page holds the old name: go back to Library, which shows the new one.
       if (context.mounted) Navigator.of(context).maybePop();
     } catch (_) {
-      if (context.mounted)
+      if (context.mounted) {
         showSereneMessage(context, "Couldn't rename ${folder.name}.");
+      }
     }
   }
 
@@ -358,8 +359,9 @@ class FolderPage extends ConsumerWidget {
                 refreshBrowse(ref);
                 if (context.mounted) Navigator.of(context).maybePop();
               } catch (_) {
-                if (context.mounted)
+                if (context.mounted) {
                   showSereneMessage(context, "Couldn't delete ${folder.name}.");
+                }
               }
             }),
             SereneDialogAction(

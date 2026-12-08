@@ -22,7 +22,10 @@ fn env() -> Env {
     let store = Arc::new(FakeLibraryStore::new(DeviceId::new()));
     let scanner = LocalScanner::new(store.clone(), store.clone());
     // The fixtures are short clips; the real default (30 s) would skip them.
-    futures::executor::block_on(store.set_device_setting("min_local_file_seconds", &serde_json::json!("0"))).unwrap();
+    futures::executor::block_on(
+        store.set_device_setting("min_local_file_seconds", &serde_json::json!("0")),
+    )
+    .unwrap();
     Env {
         store,
         scanner,
@@ -247,7 +250,14 @@ async fn missing_folder_keeps_rows_and_reports_error() {
 async fn scan_skips_files_shorter_than_the_minimum() {
     let e = env();
     let root = e.dir.path();
-    write_mp3(&root.join("clip.mp3"), Some("Clip"), Some("Someone"), None, 1, false);
+    write_mp3(
+        &root.join("clip.mp3"),
+        Some("Clip"),
+        Some("Someone"),
+        None,
+        1,
+        false,
+    );
     e.scanner.add_folder(&e.path()).await.unwrap();
 
     // Default is a string like "30": a clip of under a second is left out.
@@ -257,7 +267,13 @@ async fn scan_skips_files_shorter_than_the_minimum() {
         .unwrap();
     let r = e.scanner.scan(None).await.unwrap();
     assert_eq!(r.added, 0);
-    assert!(e.store.local_files(Some(&e.path())).await.unwrap().is_empty());
+    assert!(
+        e.store
+            .local_files(Some(&e.path()))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     // Setting it to 0 (a number works too) keeps everything.
     e.store
@@ -272,7 +288,14 @@ async fn scan_skips_files_shorter_than_the_minimum() {
         .await
         .unwrap();
     std::fs::write(root.join("clip.mp3"), common::mp3_bytes(31)).unwrap(); // changes size
-    write_mp3(&root.join("clip.mp3"), Some("Clip"), Some("Someone"), None, 1, true);
+    write_mp3(
+        &root.join("clip.mp3"),
+        Some("Clip"),
+        Some("Someone"),
+        None,
+        1,
+        true,
+    );
     let r = e.scanner.scan(None).await.unwrap();
     assert_eq!(r.removed, 1);
 }

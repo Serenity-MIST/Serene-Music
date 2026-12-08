@@ -79,7 +79,10 @@ fn split_words(body: &str) -> (String, Vec<(u64, String)>) {
     let mut rest = body;
     while let Some(open) = rest.find('<') {
         let tail = &rest[open + 1..];
-        match tail.find('>').and_then(|c| parse_time(&tail[..c]).map(|t| (c, t))) {
+        match tail
+            .find('>')
+            .and_then(|c| parse_time(&tail[..c]).map(|t| (c, t)))
+        {
             Some((close, t)) => {
                 let before = &rest[..open];
                 clean.push_str(before);
@@ -115,7 +118,10 @@ fn split_words(body: &str) -> (String, Vec<(u64, String)>) {
         .map(|(t, w)| (t, w.trim().to_string()))
         .filter(|(_, w)| !w.is_empty())
         .collect();
-    (clean.split_whitespace().collect::<Vec<_>>().join(" "), words)
+    (
+        clean.split_whitespace().collect::<Vec<_>>().join(" "),
+        words,
+    )
 }
 
 /// Parse LRC text keeping word timings. Same lines, order and offset rules
@@ -201,7 +207,11 @@ mod tests {
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].start_ms, 11_500);
         assert_eq!(w[0].text, "Hello big world");
-        let got: Vec<(u64, &str)> = w[0].words.iter().map(|x| (x.start_ms, x.text.as_str())).collect();
+        let got: Vec<(u64, &str)> = w[0]
+            .words
+            .iter()
+            .map(|x| (x.start_ms, x.text.as_str()))
+            .collect();
         assert_eq!(got, [(11_500, "Hello"), (12_000, "big"), (12_700, "world")]);
         assert_eq!(parse_lrc(src)[0].text, "Hello big world");
     }

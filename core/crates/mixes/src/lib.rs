@@ -12,7 +12,9 @@ mod lists;
 mod radio;
 pub mod snooze;
 
-pub use genre::{Mood, PoolTrack, genre_mix, genre_mix_from, library_pool, mood_mix, mood_mix_from};
+pub use genre::{
+    Mood, PoolTrack, genre_mix, genre_mix_from, library_pool, mood_mix, mood_mix_from,
+};
 
 use async_trait::async_trait;
 use common::{is_empty, order_key};

@@ -252,7 +252,6 @@ impl CatalogService {
         Ok(out)
     }
 
-
     /// Device setting: split "(feat. X)" out of titles into artist credits.
     pub const SPLIT_FEAT_SETTING: &'static str = "split_feat_artists";
 
@@ -299,7 +298,8 @@ impl CatalogService {
             }
         }
         m.title = clean;
-        m.artist_display = display_names(&credits.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+        m.artist_display =
+            display_names(&credits.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
         m.artists = credits;
     }
 

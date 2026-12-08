@@ -16,11 +16,15 @@ pub struct LocalLyrics {
 fn looks_like_lrc(text: &str) -> bool {
     text.lines().any(|l| {
         let b = l.trim_start().as_bytes();
-        b.len() > 4 && b[0] == b'[' && b[1].is_ascii_digit() && l.contains(':')
+        b.len() > 4
+            && b[0] == b'['
+            && b[1].is_ascii_digit()
+            && l.contains(':')
             && l.trim_start()[1..].find(']').is_some_and(|e| {
-                l.trim_start()[1..=e].split(':').next().is_some_and(|m| {
-                    !m.is_empty() && m.bytes().all(|c| c.is_ascii_digit())
-                })
+                l.trim_start()[1..=e]
+                    .split(':')
+                    .next()
+                    .is_some_and(|m| !m.is_empty() && m.bytes().all(|c| c.is_ascii_digit()))
             })
     })
 }

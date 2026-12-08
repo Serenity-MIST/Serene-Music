@@ -42,7 +42,6 @@ pub(crate) fn synced_fits(lines: &[LrcLine], duration_ms: Option<u64>) -> bool {
     !(last * 4 < dur && dur - last > MAX_TRAILING_GAP_MS)
 }
 
-
 /// Cache key of a song's word timings (next to the lyrics under [`CACHE_PLUGIN_ID`]).
 pub fn words_key(track_id: &str) -> String {
     format!("words:{track_id}")

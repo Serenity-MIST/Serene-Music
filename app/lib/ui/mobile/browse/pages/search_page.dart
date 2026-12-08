@@ -634,8 +634,9 @@ class _Results extends ConsumerWidget {
               ),
         ];
         // The main results show 4 circles (the Albums / Playlists chips show them all).
-        if (chip == 0 && circles.length > maxMainCircles)
+        if (chip == 0 && circles.length > maxMainCircles) {
           circles.removeRange(maxMainCircles, circles.length);
+        }
         final circlesTitle = chip == 2
             ? 'Albums'
             : (chip == 4 ? 'Playlists' : 'Albums and playlists');

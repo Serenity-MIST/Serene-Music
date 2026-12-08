@@ -709,7 +709,11 @@ async fn a_song_never_keeps_the_playlists_picture_as_its_cover() {
             .iter()
             .all(|x| x.artwork_url.as_deref() != Some(playlist_art.as_str())),
         "{:?}",
-        again.tracks.iter().map(|x| &x.artwork_url).collect::<Vec<_>>()
+        again
+            .tracks
+            .iter()
+            .map(|x| &x.artwork_url)
+            .collect::<Vec<_>>()
     );
     let stored = b.store.track(&t.id).await.unwrap().unwrap();
     assert_ne!(stored.artwork_url.as_deref(), Some(playlist_art.as_str()));
@@ -743,15 +747,30 @@ async fn search_album_without_a_cover_borrows_one_from_its_songs() {
         .search("Quiet Harbour Sessions", &[SearchKind::Album], 10)
         .await
         .unwrap();
-    let a = r.albums.iter().find(|a| a.id == album.id).expect("album found");
-    assert_eq!(a.artwork_url.as_deref(), Some("https://img.example/harbour.jpg"));
+    let a = r
+        .albums
+        .iter()
+        .find(|a| a.id == album.id)
+        .expect("album found");
+    assert_eq!(
+        a.artwork_url.as_deref(),
+        Some("https://img.example/harbour.jpg")
+    );
 }
 
 #[tokio::test]
 async fn feat_credits_are_split_out_of_the_title_once() {
     let (c, b) = setup();
     let t = c
-        .ingest_track(&tref(A, pt("f1", "Night Drive (feat. Lena Moon & Kai)", "Solo Act", Some(200_000))))
+        .ingest_track(&tref(
+            A,
+            pt(
+                "f1",
+                "Night Drive (feat. Lena Moon & Kai)",
+                "Solo Act",
+                Some(200_000),
+            ),
+        ))
         .await
         .unwrap();
     assert_eq!(t.title, "Night Drive");
@@ -761,7 +780,15 @@ async fn feat_credits_are_split_out_of_the_title_once() {
     assert_eq!(t.artist_display, "Solo Act, Lena Moon & Kai");
     // The same song again (and a re-merge) changes nothing.
     let again = c
-        .ingest_track(&tref(A, pt("f1", "Night Drive (feat. Lena Moon & Kai)", "Solo Act", Some(200_000))))
+        .ingest_track(&tref(
+            A,
+            pt(
+                "f1",
+                "Night Drive (feat. Lena Moon & Kai)",
+                "Solo Act",
+                Some(200_000),
+            ),
+        ))
         .await
         .unwrap();
     assert_eq!(again.id, t.id);
@@ -779,7 +806,10 @@ async fn feat_split_can_be_turned_off_with_the_device_setting() {
         .await
         .unwrap();
     let t = c
-        .ingest_track(&tref(A, pt("f2", "Night Drive ft. Lena Moon", "Solo Act", Some(200_000))))
+        .ingest_track(&tref(
+            A,
+            pt("f2", "Night Drive ft. Lena Moon", "Solo Act", Some(200_000)),
+        ))
         .await
         .unwrap();
     assert_eq!(t.title, "Night Drive ft. Lena Moon");

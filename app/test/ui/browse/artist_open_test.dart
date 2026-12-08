@@ -31,7 +31,7 @@ Track credited(String id, String title, {String artistId = 'ar1', String name = 
 
 /// Core knows only 'ar1'; any other id gives no page, like an unknown or plugin id.
 class _Data extends FakeData {
-  _Data({super.tracks, super.searchResult, super.library, List<Track>? top}) : _top = top;
+  _Data({super.tracks, super.searchResult, super.library, this._top});
   final List<Track>? _top;
   final asked = <String>[];
   @override

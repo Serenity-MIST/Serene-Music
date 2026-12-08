@@ -741,16 +741,18 @@ async fn snoozed_songs_leave_every_mix_until_they_end() {
     after.extend(svc.on_repeat().await.unwrap().tracks);
     after.extend(svc.radio(&seed, &[], 50).await.unwrap());
     for t in &after {
-        assert!(!victims.contains(t.id.as_str()), "snoozed {} came back", t.title);
+        assert!(
+            !victims.contains(t.id.as_str()),
+            "snoozed {} came back",
+            t.title
+        );
     }
 
     // Once the snooze has ended they are allowed again.
     let later = service(&b, false, vec![], now + 2 * DAY);
     let radio_later = later.radio(&seed, &[], 50).await.unwrap();
     assert!(
-        radio_later
-            .iter()
-            .any(|t| victims.contains(t.id.as_str())),
+        radio_later.iter().any(|t| victims.contains(t.id.as_str())),
         "expired snoozes still block"
     );
 }

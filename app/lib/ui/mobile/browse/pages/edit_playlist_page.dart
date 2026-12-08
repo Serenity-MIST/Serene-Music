@@ -131,10 +131,12 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
       for (final (id, at) in _moves) {
         if (!_removed.contains(id)) await data.movePlaylistItem(id, at);
       }
-      if (_removed.isNotEmpty)
+      if (_removed.isNotEmpty) {
         await data.removePlaylistItems(_removed.toList());
-      if (_folderId != p.folderId)
+      }
+      if (_folderId != p.folderId) {
         await data.movePlaylistToFolder(p.id, _folderId);
+      }
       ref.invalidate(foldersProvider);
       refreshBrowse(ref);
       if (mounted) Navigator.of(context).pop();

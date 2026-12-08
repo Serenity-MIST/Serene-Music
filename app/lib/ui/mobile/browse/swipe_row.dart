@@ -43,12 +43,14 @@ class _SwipeSongRowState extends ConsumerState<SwipeSongRow> {
     try {
       await ref.read(browseDataProvider).addToQueue([track.id]);
       SereneHaptics.confirm();
-      if (context.mounted)
+      if (context.mounted) {
         showSereneMessage(context, 'Added ${track.title} to the queue');
+      }
     } catch (_) {
       SereneHaptics.reject();
-      if (context.mounted)
+      if (context.mounted) {
         showSereneMessage(context, "Couldn't add ${track.title} to the queue.");
+      }
     }
   }
 
@@ -69,11 +71,12 @@ class _SwipeSongRowState extends ConsumerState<SwipeSongRow> {
       }
     } catch (_) {
       SereneHaptics.reject();
-      if (context.mounted)
+      if (context.mounted) {
         showSereneMessage(
           context,
           "Couldn't ${liked ? 'unlike' : 'like'} ${track.title}.",
         );
+      }
     }
   }
 
