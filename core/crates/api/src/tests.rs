@@ -73,10 +73,11 @@ async fn calls_before_init_fail_clearly() {
 async fn init_core_starts_once_and_reports_device() {
     let _l = LOCK.lock().await;
     state::uninstall_for_tests();
+    let root = temp_dir("init-core");
     let cfg = CoreConfig {
-        data_dir: "/d".into(),
-        download_dir: "/d/dl".into(),
-        cache_dir: "/d/c".into(),
+        data_dir: root.to_string_lossy().into_owned(),
+        download_dir: root.join("dl").to_string_lossy().into_owned(),
+        cache_dir: root.join("c").to_string_lossy().into_owned(),
         platform: DevicePlatform::Android,
         device_name: "Phone".into(),
         country: "GB".into(),
