@@ -3,8 +3,9 @@
 # GitHub release. The app checks these releases for updates.
 #
 # Assumes (plan steps A1/B5, not created yet):
-# - app/ is a Flutter project whose Rust core is built by flutter_rust_bridge's
-#   cargokit integration during `flutter build` (it calls cargo / cargo-ndk itself).
+# - app/ is a Flutter project. `flutter build` does NOT compile the Rust core, so the
+#   Android job builds it first with cargo-ndk into app/android/app/src/main/jniLibs
+#   (same as scripts/build-android-core.ps1) and checks every APK holds libserene_api.so.
 # - app/windows/installer.iss is an Inno Setup script that packages
 #   app/build/windows/x64/runner/Release into dist/SereneMusic-Setup.exe.
 # - Repository secrets for APK signing:
@@ -117,6 +118,20 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
+      - name: Build the Rust core (libserene_api.so for each CPU type)
+        working-directory: core
+        run: |
+          # cargo-ndk reads ANDROID_NDK_HOME; the runner image also sets ANDROID_NDK_LATEST_HOME.
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          if [ ! -d "$ANDROID_NDK_HOME" ]; then echo "::error::Android NDK not found at '$ANDROID_NDK_HOME'"; exit 1; fi
+          echo "Using NDK $ANDROID_NDK_HOME"
+          # --platform 24 must match minSdk in app/android/app/build.gradle.kts
+          cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            -o ../app/android/app/src/main/jniLibs build -p serene-api --release
+          find ../app/android/app/src/main/jniLibs -name '*.so' -exec ls -l {} \;
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "../app/android/app/src/main/jniLibs/$abi/libserene_api.so" || { echo "::error::missing $abi/libserene_api.so"; exit 1; }
+          done
       - name: Build APKs (one per CPU type, plus a universal one)
         working-directory: app
         run: |
@@ -152,12 +167,12 @@ jobs:
         run: |
           export APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           bash scripts/sign-with-rotation.sh dist/*.apk
-      - name: Checksums of the final APKs
+      - name: Checksums of the final APKs (go in the release notes, not uploaded as files)
         run: |
-          cd dist
-          sha256sum *.apk > SereneMusic-Android-SHA256.txt
-          # One <apk>.sha256 per APK, which the in-app updater reads to check its download.
-          for f in *.apk; do sha256sum "$f" > "$f.sha256"; done
+          rm -f dist/*.idsig
+          mkdir -p checksums
+          (cd dist && sha256sum *.apk) > checksums/sha256.txt
+          cat checksums/sha256.txt
       - name: Check the APKs are signed with the release key
         env:
           NEW_KS: ${{ runner.temp }}/serene.jks
@@ -167,13 +182,20 @@ jobs:
         run: |
           export APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           bash scripts/check-apk-signer.sh dist/*.apk
+      - name: Check every APK contains the Rust core for its CPU type
+        run: bash scripts/check-apk-core.sh dist/*.apk
       - name: Remove signing files
         if: always()
         run: rm -f "$RUNNER_TEMP/serene.jks" "$RUNNER_TEMP/old.keystore" "$RUNNER_TEMP/serene.lineage" app/android/key.properties
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: dist/*
+          path: dist/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: checksums/sha256.txt
           if-no-files-found: error
 
   publish:
@@ -183,15 +205,46 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v4
         with:
+          name: android
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: checksums
+          path: checksums
+      - name: Release notes
+        run: |
+          rm -f dist/*.idsig
+          ver="${TAG#v}"
+          if [ -f "release-notes/${TAG}.md" ]; then
+            cat "release-notes/${TAG}.md" > notes.md
+          else
+            awk -v v="$ver" '
+              /^## \[/ { if (on) exit; if (index($0, "## [" v "]") == 1) { on = 1; next } }
+              on { print }
+            ' CHANGELOG.md > notes.md
+          fi
+          if [ ! -s notes.md ]; then echo "Serene Music $TAG" > notes.md; fi
+          {
+            echo
+            echo "<details>"
+            echo "<summary>Checksums (SHA-256)</summary>"
+            echo
+            echo '```'
+            sed -E 's/^([0-9a-f]{64})  /sha256: \1  /' checksums/sha256.txt
+            echo '```'
+            echo "</details>"
+          } >> notes.md
+          cat notes.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           name: Serene Music ${{ env.TAG }}
-          generate_release_notes: true
+          body_path: notes.md
           # Tags like v0.2.0-beta.1 are marked as pre-releases.
           prerelease: ${{ contains(env.TAG, '-') }}
-          files: dist/*
+          files: dist/*.apk

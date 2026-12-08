@@ -40,6 +40,7 @@ for apk in "$@"; do
     --ks "$NEW_KS" --ks-pass env:NEW_KS_PASS --ks-key-alias "$NEW_KEY_ALIAS" --key-pass env:NEW_KEY_PASS \
     --lineage "$LINEAGE" \
     --rotation-min-sdk-version "$MIN" \
+    --v4-signing-enabled false \
     "$apk"
 done
 echo "$LINEAGE"
