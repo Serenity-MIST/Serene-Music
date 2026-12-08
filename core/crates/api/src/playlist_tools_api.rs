@@ -241,7 +241,7 @@ async fn find_imported(
     url: Option<&str>,
 ) -> Option<ImportedPlaylistInfo> {
     let mut candidates: Vec<String> = Vec::new();
-    let mut read = |key: String| async move {
+    let read = |key: String| async move {
         lib.device_setting(&key)
             .await
             .ok()
@@ -430,7 +430,7 @@ pub async fn update_imported_playlist(playlist_id: String) -> anyhow::Result<Upd
     let mut songs: Vec<st::ImportedTrack> = source.tracks.clone();
     songs.sort_by_key(|t| t.position);
     let matcher = s.matcher.clone();
-    let mut results = futures::stream::iter(songs.into_iter())
+    let mut results = futures::stream::iter(songs)
         .map(|it| {
             let matcher = matcher.clone();
             async move { matcher.match_imported(&it).await }

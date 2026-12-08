@@ -2,6 +2,7 @@
 /// test app wrapper shared by `playing_test.dart` and `screens_test.dart`.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
@@ -327,4 +328,17 @@ Future<void> loadInter() async {
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+}
+
+/// Loads the real Lucide icon font, found through `.dart_tool/package_config.json`
+/// so it works on any machine.
+Future<void> loadLucide() async {
+  final config = File('.dart_tool/package_config.json');
+  final json = jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
+  final pkg = (json['packages'] as List).cast<Map<String, dynamic>>().firstWhere((p) => p['name'] == 'lucide_icons_flutter');
+  var root = config.absolute.uri.resolve(pkg['rootUri'] as String);
+  if (!root.path.endsWith('/')) root = root.replace(path: '${root.path}/');
+  final ttf = File.fromUri(root.resolve('assets/lucide.ttf')).readAsBytesSync();
+  final l = FontLoader('packages/lucide_icons_flutter/Lucide')..addFont(Future.value(ByteData.view(ttf.buffer)));
+  await l.load();
 }

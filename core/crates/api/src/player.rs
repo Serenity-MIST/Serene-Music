@@ -788,6 +788,7 @@ async fn finish_listen(core: &Arc<Core>, ended: bool) {
 /// The play event for a finished listen, or None if nothing was heard.
 /// `completed`: ended, or stopped within 5 s of the end. `skipped`: not
 /// completed and under 30 s heard.
+#[cfg(test)]
 pub(crate) fn play_event_for(
     l: &Listen,
     ended: bool,
@@ -1539,6 +1540,45 @@ pub(crate) async fn with_album_art(s: &st::traits::Services, mut track: st::Trac
     track
 }
 
+/// Play the current song `n` more times, then move on (None or 0 turns it
+/// off). Skipping, picking another song or starting a new queue also turns
+/// it off. Used by: Now Playing "Repeat this song".
+pub async fn set_repeat_count(n: Option<u32>) -> anyhow::Result<()> {
+    let core = state::core()?;
+    core.player.lock().repeat_remaining = n.filter(|n| *n > 0);
+    Ok(())
+}
+
+/// The songs the core would add when the queue ends (smart radio from the
+/// last song), without adding them. Empty when "keep playing similar songs"
+/// is off or nothing is queued. `limit` 0 = 10. Used by: Now Playing "Suggested".
+pub async fn suggested_after_queue(limit: u32) -> anyhow::Result<Vec<Track>> {
+    let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
+    let s = &core.services;
+    if !keep_similar_on(s).await {
+        return Ok(Vec::new());
+    }
+    let q = s.queue.state();
+    let Some(seed) = q.items.last().map(|i| i.track_id.clone()) else {
+        return Ok(Vec::new());
+    };
+    let mut exclude: Vec<st::SereneId> = q.items.iter().map(|i| i.track_id.clone()).collect();
+    exclude.extend(q.history.iter().cloned());
+    let limit = if limit == 0 { 10 } else { limit };
+    match s
+        .mixes
+        .radio(&st::RadioSeed::Track(seed), &exclude, limit)
+        .await
+    {
+        Ok(tracks) => Ok(convert::vec(tracks)),
+        Err(e) => {
+            tracing::debug!(error = %e, "suggested songs failed");
+            Ok(Vec::new())
+        }
+    }
+}
+
 #[cfg(test)]
 mod switch_source_tests {
     use super::*;
@@ -1613,44 +1653,5 @@ mod switch_source_tests {
         assert!(list.iter().all(|c| !c.playing));
         mark_playing(&mut list, None);
         assert!(list.iter().all(|c| !c.playing));
-    }
-}
-
-/// Play the current song `n` more times, then move on (None or 0 turns it
-/// off). Skipping, picking another song or starting a new queue also turns
-/// it off. Used by: Now Playing "Repeat this song".
-pub async fn set_repeat_count(n: Option<u32>) -> anyhow::Result<()> {
-    let core = state::core()?;
-    core.player.lock().repeat_remaining = n.filter(|n| *n > 0);
-    Ok(())
-}
-
-/// The songs the core would add when the queue ends (smart radio from the
-/// last song), without adding them. Empty when "keep playing similar songs"
-/// is off or nothing is queued. `limit` 0 = 10. Used by: Now Playing "Suggested".
-pub async fn suggested_after_queue(limit: u32) -> anyhow::Result<Vec<Track>> {
-    let core = state::core()?;
-    state::wait_plugins_ready(&core).await;
-    let s = &core.services;
-    if !keep_similar_on(s).await {
-        return Ok(Vec::new());
-    }
-    let q = s.queue.state();
-    let Some(seed) = q.items.last().map(|i| i.track_id.clone()) else {
-        return Ok(Vec::new());
-    };
-    let mut exclude: Vec<st::SereneId> = q.items.iter().map(|i| i.track_id.clone()).collect();
-    exclude.extend(q.history.iter().cloned());
-    let limit = if limit == 0 { 10 } else { limit };
-    match s
-        .mixes
-        .radio(&st::RadioSeed::Track(seed), &exclude, limit)
-        .await
-    {
-        Ok(tracks) => Ok(convert::vec(tracks)),
-        Err(e) => {
-            tracing::debug!(error = %e, "suggested songs failed");
-            Ok(Vec::new())
-        }
     }
 }

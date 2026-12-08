@@ -1,10 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart';
 import 'package:serene_music/design/design.dart';
@@ -50,9 +48,7 @@ void main() {
   setUpAll(() async {
     await loadInter();
     // The repeat glyph is a Lucide font icon; load the real font so it draws.
-    final ttf = File('${Platform.environment['LOCALAPPDATA']}/Pub/Cache/hosted/pub.dev/lucide_icons_flutter-4.0.5/assets/lucide.ttf').readAsBytesSync();
-    final l = FontLoader('packages/lucide_icons_flutter/Lucide')..addFont(Future.value(ByteData.view(ttf.buffer)));
-    await l.load();
+    await loadLucide();
   });
 
   testWidgets('every repeat state: colour, number inside, no corner badge, same button size', (t) async {

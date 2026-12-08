@@ -105,45 +105,44 @@ async fn search_finds_sample_songs() {
     );
     let offline = search::search_offline("neon".into(), 10).await.unwrap();
     assert!(offline.tracks.iter().any(|t| t.title == "Neon Tides"));
-
-    /// With the real catalog installed, `search` takes the budgeted path, and the
-    /// streamed engine call ends on the same result (a `StreamSink` can't be built
-    /// outside the bridge, so the stream is driven through the engine directly).
-    #[tokio::test]
-    async fn search_uses_the_budgeted_engine_and_the_stream_ends_on_the_same_result() {
-        let _l = LOCK.lock().await;
-        let core = fresh();
-        let s = state::services().unwrap();
-        let engine = std::sync::Arc::new(serene_catalog::CatalogService::new(
-            s.library.clone(),
-            s.sources.clone(),
-        ));
-        *core.search_engine.write() = Some(engine.clone());
-        let plain = search::search("Neon".into(), vec![], 10).await.unwrap();
-        assert!(plain.tracks.iter().any(|t| t.title == "Neon Tides"));
-        let mut updates: Vec<serene_catalog::SearchProgress> = Vec::new();
-        let mut emit = |p: serene_catalog::SearchProgress| {
-            updates.push(p);
-            true
-        };
-        let kinds = st::SearchKind::ALL.to_vec();
-        let (streamed, _) = engine
-            .search_progressive(
-                "Neon",
-                &kinds,
-                10,
-                Some(serene_catalog::INTERACTIVE_SEARCH_BUDGET),
-                Some(&mut emit),
-            )
-            .await
-            .unwrap();
-        assert!(updates.len() >= 2 && updates.last().unwrap().done);
-        assert!(updates[..updates.len() - 1].iter().all(|u| !u.done));
-        let streamed: SearchResults = streamed.into();
-        assert_eq!(plain, streamed);
-    }
 }
 
+/// With the real catalog installed, `search` takes the budgeted path, and the
+/// streamed engine call ends on the same result (a `StreamSink` can't be built
+/// outside the bridge, so the stream is driven through the engine directly).
+#[tokio::test]
+async fn search_uses_the_budgeted_engine_and_the_stream_ends_on_the_same_result() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let s = state::services().unwrap();
+    let engine = std::sync::Arc::new(serene_catalog::CatalogService::new(
+        s.library.clone(),
+        s.sources.clone(),
+    ));
+    *core.search_engine.write() = Some(engine.clone());
+    let plain = search::search("Neon".into(), vec![], 10).await.unwrap();
+    assert!(plain.tracks.iter().any(|t| t.title == "Neon Tides"));
+    let mut updates: Vec<serene_catalog::SearchProgress> = Vec::new();
+    let mut emit = |p: serene_catalog::SearchProgress| {
+        updates.push(p);
+        true
+    };
+    let kinds = st::SearchKind::ALL.to_vec();
+    let (streamed, _) = engine
+        .search_progressive(
+            "Neon",
+            &kinds,
+            10,
+            Some(serene_catalog::INTERACTIVE_SEARCH_BUDGET),
+            Some(&mut emit),
+        )
+        .await
+        .unwrap();
+    assert!(updates.len() >= 2 && updates.last().unwrap().done);
+    assert!(updates[..updates.len() - 1].iter().all(|u| !u.done));
+    let streamed: SearchResults = streamed.into();
+    assert_eq!(plain, streamed);
+}
 #[tokio::test]
 async fn album_and_artist_pages() {
     let _l = LOCK.lock().await;
@@ -1887,7 +1886,6 @@ async fn import_m3u_and_watch_folder() {
 
 #[tokio::test]
 async fn local_tracks_and_folder_tree() {
-    use st::traits::DeviceStore;
     let _l = LOCK.lock().await;
     let core = fresh();
     let dev = &core.services.device_store;
@@ -1898,7 +1896,7 @@ async fn local_tracks_and_folder_tree() {
             .unwrap()
             .is_empty()
     );
-    let mut put = |path: &str, track: &str| {
+    let put = |path: &str, track: &str| {
         let dev = dev.clone();
         let (path, track) = (path.to_string(), track.to_string());
         async move {

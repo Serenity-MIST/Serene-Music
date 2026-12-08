@@ -86,9 +86,8 @@ fn split_words(body: &str) -> (String, Vec<(u64, String)>) {
             Some((close, t)) => {
                 let before = &rest[..open];
                 clean.push_str(before);
-                match cur.as_mut() {
-                    Some((_, w)) => w.push_str(before),
-                    None => {}
+                if let Some((_, w)) = cur.as_mut() {
+                    w.push_str(before);
                 }
                 if let Some(done) = cur.take() {
                     words.push(done);
@@ -128,7 +127,8 @@ fn split_words(body: &str) -> (String, Vec<(u64, String)>) {
 /// as [`parse_lrc`].
 pub fn parse_lrc_words(text: &str) -> Vec<LineWords> {
     let mut offset: i64 = 0;
-    let mut raw: Vec<(u64, String, Vec<(u64, String)>)> = Vec::new();
+    type RawLine = (u64, String, Vec<(u64, String)>);
+    let mut raw: Vec<RawLine> = Vec::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
         let mut rest = line.trim();
         let mut times: Vec<u64> = Vec::new();

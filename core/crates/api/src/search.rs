@@ -55,34 +55,6 @@ impl From<SearchProgress> for SearchUpdate {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_plugins_reach_the_update() {
-        let p = SearchProgress {
-            done: true,
-            failed_plugins: vec![serene_catalog::PluginFailure {
-                plugin_id: "serene.deezer".into(),
-                plugin_name: "Deezer".into(),
-                reason: "took too long to answer".into(),
-            }],
-            ..Default::default()
-        };
-        let u = SearchUpdate::from(p);
-        assert!(u.done);
-        assert_eq!(
-            u.failed_plugins,
-            vec![PluginFailure {
-                plugin_id: "serene.deezer".into(),
-                plugin_name: "Deezer".into(),
-                reason: "took too long to answer".into(),
-            }]
-        );
-    }
-}
-
 fn kinds_or_all(kinds: Vec<SearchKind>) -> Vec<st::SearchKind> {
     if kinds.is_empty() {
         st::SearchKind::ALL.to_vec()
@@ -188,8 +160,7 @@ pub fn search_stream(
                         failed_plugins: Vec::new(),
                     });
                     (r, 0)
-                })
-                .map_err(Into::into),
+                }),
         };
         match outcome {
             Ok((r, plugins)) => tracing::info!(
@@ -215,4 +186,32 @@ pub async fn search_offline(text: String, limit: u32) -> anyhow::Result<LibraryS
     let services = state::services()?;
     let limit = if limit == 0 { 20 } else { limit };
     Ok(services.library.search(text.trim(), limit).await?.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_plugins_reach_the_update() {
+        let p = SearchProgress {
+            done: true,
+            failed_plugins: vec![serene_catalog::PluginFailure {
+                plugin_id: "serene.deezer".into(),
+                plugin_name: "Deezer".into(),
+                reason: "took too long to answer".into(),
+            }],
+            ..Default::default()
+        };
+        let u = SearchUpdate::from(p);
+        assert!(u.done);
+        assert_eq!(
+            u.failed_plugins,
+            vec![PluginFailure {
+                plugin_id: "serene.deezer".into(),
+                plugin_name: "Deezer".into(),
+                reason: "took too long to answer".into(),
+            }]
+        );
+    }
 }

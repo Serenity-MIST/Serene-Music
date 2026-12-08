@@ -9,17 +9,15 @@ library;
 /// Run alone:  flutter test test/ui/playing/repeat_badge_options_test.dart --concurrency=2
 
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/playing/icons.dart' show PIcon, PIcons;
 
-import 'fixtures.dart' show loadInter, useMockupView;
+import 'fixtures.dart' show loadInter, loadLucide, useMockupView;
 
 const _dpr = 2.7;
 const _outDir = 'build/screens/playing/repeat-options';
@@ -139,9 +137,7 @@ void main() {
   setUpAll(() async {
     await loadInter();
     // The repeat glyph is a Lucide font icon; load the real font so it draws.
-    final ttf = File('${Platform.environment['LOCALAPPDATA']}/Pub/Cache/hosted/pub.dev/lucide_icons_flutter-4.0.5/assets/lucide.ttf').readAsBytesSync();
-    final l = FontLoader('packages/lucide_icons_flutter/Lucide')..addFont(Future.value(ByteData.view(ttf.buffer)));
-    await l.load();
+    await loadLucide();
   });
 
   Future<void> shoot(WidgetTester t, Widget w, String name) async {
