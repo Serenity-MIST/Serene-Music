@@ -5,11 +5,12 @@ use crate::common::{DAY_MS, local_date, make_mix, soft};
 use chrono::{Datelike, Duration};
 use serene_types::{Album, Mix, MixKind, Result, SereneId, TimeRange, Track};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 impl MixService {
     pub(crate) async fn top_songs_impl(&self, year: i32) -> Result<Mix> {
         let now = self.now();
-        let hist = self.load_history(TimeRange::all()).await?;
+        let hist = Arc::new(self.load_history(TimeRange::all()).await?);
         // Each event counts in its own local calendar year.
         let tracks: Vec<Track> = hist
             .played(now, |e| {
@@ -28,11 +29,15 @@ impl MixService {
             now,
         );
         self.library.save_mixes(std::slice::from_ref(&mix)).await?;
+        if let Some(shared) = &self.shared {
+            shared.put(hist);
+        }
         Ok(mix)
     }
 
     pub(crate) async fn on_repeat_impl(&self) -> Result<Mix> {
         let now = self.now();
+        let snoozed = self.snoozed_now().await;
         let hist = self
             .load_history(TimeRange {
                 from: Some(now - 30 * DAY_MS),
@@ -42,7 +47,7 @@ impl MixService {
         let tracks: Vec<Track> = hist
             .played(now, |_| true)
             .into_iter()
-            .filter(|p| p.count >= 2)
+            .filter(|p| p.count >= 2 && !snoozed.contains(&p.track.id))
             .take(30)
             .map(|p| p.track)
             .collect();
@@ -60,7 +65,9 @@ impl MixService {
 
     pub(crate) async fn release_radar_impl(&self) -> Result<Mix> {
         let now = self.now();
+        let snoozed = self.snoozed_now().await;
         let tz = self.tz_offset().await?;
+        let hidden = self.hidden_set().await?;
         let followed: Vec<SereneId> = self
             .library
             .followed_artists()
@@ -104,7 +111,7 @@ impl MixService {
             let had_any = !all.is_empty();
             let mut visible = Vec::new();
             for t in all {
-                if !self.library.is_track_hidden(&t.id).await? {
+                if !snoozed.contains(&t.id) && !hidden.is_hidden(&t) {
                     visible.push(t);
                 }
             }

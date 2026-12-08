@@ -2,14 +2,15 @@
 //! discovery from the catalog.
 
 use crate::MixService;
-use crate::common::{is_empty, local_date, main_artist, make_mix, order_key, soft};
-use crate::history::{History, Played};
+use crate::common::{DAY_MS, is_empty, local_date, main_artist, make_mix, order_key, soft};
+use crate::history::{HiddenSet, History, Played};
 use chrono::Datelike;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use serene_types::{Mix, MixKind, Page, Result, SereneId, Track, UnixMs};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 const MIX_SIZE: usize = 50;
 const MAX_MIXES: usize = 6;
@@ -46,9 +47,6 @@ fn group_key(t: &Track, artist_genre: &HashMap<SereneId, String>) -> String {
 impl MixService {
     pub(crate) async fn daily_impl(&self, force: bool) -> Result<Vec<Mix>> {
         let now = self.now();
-        let hist = self.load_history(serene_types::TimeRange::all()).await?;
-        let today = local_date(now, hist.tz);
-
         let existing: Vec<Mix> = self
             .library
             .mixes()
@@ -58,6 +56,24 @@ impl MixService {
             .collect();
         let mut cached: Vec<Mix> = existing.iter().filter(|m| !is_empty(m)).cloned().collect();
         cached.sort_by_key(|m| order_key(&m.id));
+        // Today's mixes already exist: answer before loading the whole history.
+        if !force && !cached.is_empty() {
+            if let Some(tz) = self.recent_tz().await? {
+                let today = local_date(now, tz);
+                if cached
+                    .iter()
+                    .all(|m| local_date(m.generated_at, tz) == today)
+                {
+                    return Ok(cached);
+                }
+            }
+        }
+
+        let hist: Arc<History> = match self.shared.as_ref().and_then(|s| s.take()) {
+            Some(h) => h,
+            None => Arc::new(self.load_history(serene_types::TimeRange::all()).await?),
+        };
+        let today = local_date(now, hist.tz);
         let fresh = !cached.is_empty()
             && cached
                 .iter()
@@ -84,6 +100,25 @@ impl MixService {
             self.library.save_mixes(&mixes).await?;
         }
         Ok(mixes)
+    }
+
+    /// The UTC offset of the latest play (what "today" is measured in), found
+    /// from recent plays only so the whole history isn't loaded. None when
+    /// there are no plays in the last 90 days (the caller then loads it all).
+    async fn recent_tz(&self) -> Result<Option<i32>> {
+        let now = self.now();
+        for days in [7, 90] {
+            let recent = self
+                .load_history(serene_types::TimeRange {
+                    from: Some(now - days * DAY_MS),
+                    to: None,
+                })
+                .await?;
+            if !recent.events.is_empty() {
+                return Ok(Some(recent.tz));
+            }
+        }
+        Ok(None)
     }
 
     async fn artist_genres(&self, tracks: &[&Track]) -> HashMap<SereneId, String> {
@@ -130,7 +165,7 @@ impl MixService {
         map
     }
 
-    async fn liked_visible(&self) -> Result<Vec<Track>> {
+    async fn liked_visible(&self, hidden: &HiddenSet) -> Result<Vec<Track>> {
         let liked = self
             .library
             .liked_tracks(Page {
@@ -138,9 +173,10 @@ impl MixService {
                 offset: 0,
             })
             .await?;
+        let snoozed = self.snoozed_now().await;
         let mut out = Vec::new();
         for l in liked {
-            if !self.library.is_track_hidden(&l.track.id).await? {
+            if !snoozed.contains(&l.track.id) && !hidden.is_hidden(&l.track) {
                 out.push(l.track);
             }
         }
@@ -148,8 +184,11 @@ impl MixService {
     }
 
     async fn build_daily(&self, now: UnixMs, day_seed: i32, hist: &History) -> Result<Vec<Mix>> {
-        let liked = self.liked_visible().await?;
+        let hidden = self.hidden_set().await?;
+        let liked = self.liked_visible(&hidden).await?;
+        let snoozed = self.snoozed_now().await;
         let mut played: Vec<Played> = hist.played(now, |_| true);
+        played.retain(|p| !snoozed.contains(&p.track.id));
         if played.is_empty() {
             // No history yet: treat each liked song as one play, so the mixes
             // are built from likes alone.
@@ -225,7 +264,9 @@ impl MixService {
                 .filter(|t| owner.get(&t.id) == Some(&i) && !used.contains(&t.id))
                 .cloned()
                 .collect();
-            let discovery = self.discovery_for(g, &owner, i, &used, &familiar).await?;
+            let discovery = self
+                .discovery_for(g, &owner, i, &used, &familiar, &hidden)
+                .await?;
 
             let disc_target = discovery.len().min(DISCOVERY_MAX);
             let fam_take = familiar.len().min(MIX_SIZE - disc_target);
@@ -265,7 +306,9 @@ impl MixService {
         me: usize,
         used: &HashSet<SereneId>,
         familiar: &[Track],
+        hidden: &HiddenSet,
     ) -> Result<Vec<Track>> {
+        let snoozed = self.snoozed_now().await;
         let mut out: Vec<Track> = Vec::new();
         let mut seen: HashSet<SereneId> = familiar.iter().map(|t| t.id.clone()).collect();
         let tops: Vec<&Track> = g.played.iter().take(3).collect();
@@ -292,7 +335,8 @@ impl MixService {
             if used.contains(&t.id)
                 || owner.get(&t.id).is_some_and(|o| *o != me)
                 || !seen.insert(t.id.clone())
-                || self.library.is_track_hidden(&t.id).await?
+                || snoozed.contains(&t.id)
+                || hidden.is_hidden(&t)
             {
                 continue;
             }
@@ -322,4 +366,56 @@ fn interleave(fam: Vec<Track>, disc: Vec<Track>) -> Vec<Track> {
         out.extend(next);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::MixService;
+    use serene_types::fakes::FakeBundle;
+    use serene_types::now_ms;
+    use serene_types::traits::Mixes;
+    use std::sync::Arc;
+
+    fn service(b: &FakeBundle, now: i64, shared: bool) -> MixService {
+        let s =
+            MixService::new(b.store.clone(), b.catalog.clone()).with_clock(Arc::new(move || now));
+        if shared { s.with_shared_history() } else { s }
+    }
+
+    /// Fresh mixes for today are returned without taking the shared history
+    /// (the history is only loaded when mixes are really rebuilt).
+    #[tokio::test]
+    async fn fresh_daily_mixes_skip_the_history_load() {
+        let now = now_ms();
+        let b = FakeBundle::sample();
+        let svc = service(&b, now, true);
+        let built = svc.daily_mixes(false).await.unwrap();
+        assert!(!built.is_empty());
+        // Top Songs loads the history and leaves it for the daily mixes.
+        svc.top_songs(2026).await.unwrap();
+        assert!(svc.shared.as_ref().unwrap().holds_history());
+        // Today's mixes exist: answered from the cache, history untouched.
+        let again = svc.daily_mixes(false).await.unwrap();
+        assert_eq!(built, again);
+        assert!(svc.shared.as_ref().unwrap().holds_history());
+        // A forced rebuild uses (and uses up) the shared history.
+        let forced = svc.daily_mixes(true).await.unwrap();
+        assert!(!svc.shared.as_ref().unwrap().holds_history());
+        assert_eq!(built.len(), forced.len());
+    }
+
+    /// Sharing the history changes nothing about the mixes.
+    #[tokio::test]
+    async fn shared_history_gives_the_same_mixes() {
+        let now = now_ms();
+        let b1 = FakeBundle::sample();
+        let b2 = FakeBundle::sample();
+        let plain = service(&b1, now, false);
+        plain.top_songs(2026).await.unwrap();
+        let want = plain.daily_mixes(true).await.unwrap();
+        let shared = service(&b2, now, true);
+        shared.top_songs(2026).await.unwrap();
+        let got = shared.daily_mixes(true).await.unwrap();
+        assert_eq!(want, got);
+    }
 }

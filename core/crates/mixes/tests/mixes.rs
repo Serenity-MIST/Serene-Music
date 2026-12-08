@@ -699,3 +699,58 @@ async fn merged_track_ids_count_together() {
     let after = service(&b, false, vec![], now).on_repeat().await.unwrap();
     assert_eq!(ids(&after.tracks), vec![data::TRACK_01.to_string()]);
 }
+
+// ------------------------------------------------------------- snooze
+
+async fn snooze(b: &FakeBundle, id: &str, until: i64) {
+    let mut map = serene_mixes::snooze::read_snoozes(b.store.as_ref())
+        .await
+        .unwrap();
+    map.insert(id.to_string(), until);
+    serene_mixes::snooze::write_snoozes(b.store.as_ref(), map, 0)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn snoozed_songs_leave_every_mix_until_they_end() {
+    let now = sample_now();
+    let b = FakeBundle::sample();
+    let svc = service(&b, false, vec![], now);
+    // Pick songs that really show up today.
+    let mut before: Vec<Track> = Vec::new();
+    for m in svc.refresh_all().await.unwrap() {
+        before.extend(m.tracks);
+    }
+    let seed = RadioSeed::Track(sid(data::TRACK_01));
+    let radio_before = svc.radio(&seed, &[], 50).await.unwrap();
+    before.extend(radio_before.clone());
+    assert!(!before.is_empty());
+    let victims: HashSet<String> = before.iter().map(|t| t.id.to_string()).collect();
+    for v in &victims {
+        snooze(&b, v, now + DAY).await;
+    }
+
+    let mut after: Vec<Track> = Vec::new();
+    for m in svc.all().await.unwrap() {
+        after.extend(m.tracks); // cached mixes are filtered too
+    }
+    for m in svc.refresh_all().await.unwrap() {
+        after.extend(m.tracks);
+    }
+    after.extend(svc.on_repeat().await.unwrap().tracks);
+    after.extend(svc.radio(&seed, &[], 50).await.unwrap());
+    for t in &after {
+        assert!(!victims.contains(t.id.as_str()), "snoozed {} came back", t.title);
+    }
+
+    // Once the snooze has ended they are allowed again.
+    let later = service(&b, false, vec![], now + 2 * DAY);
+    let radio_later = later.radio(&seed, &[], 50).await.unwrap();
+    assert!(
+        radio_later
+            .iter()
+            .any(|t| victims.contains(t.id.as_str())),
+        "expired snoozes still block"
+    );
+}

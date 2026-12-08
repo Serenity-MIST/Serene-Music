@@ -12,18 +12,41 @@ pub fn friendly_error(raw: String) -> String {
 
 /// (words that must appear in the lower-cased text, plain sentence). First match wins.
 const KNOWN: &[(&[&str], &str)] = &[
+    (&["invalid login credentials"], "Wrong email or password."),
+    (&["invalid_credentials"], "Wrong email or password."),
+    (&["invalid_grant"], "Wrong email or password."),
+    (&["wrong email or password"], "Wrong email or password."),
     (
-        &["invalid login credentials"],
-        "That email or password isn't right.",
+        &["email not confirmed"],
+        "Confirm your email first. Check your inbox.",
     ),
     (
-        &["invalid_credentials"],
-        "That email or password isn't right.",
+        &["email_not_confirmed"],
+        "Confirm your email first. Check your inbox.",
     ),
-    (&["invalid_grant"], "That email or password isn't right."),
     (
-        &["wrong email or password"],
-        "That email or password isn't right.",
+        &["user_already_exists"],
+        "That email already has an account. Sign in instead.",
+    ),
+    (
+        &["signup_disabled"],
+        "New accounts are turned off for this server.",
+    ),
+    (
+        &["validation_failed"],
+        "That email address doesn't look right.",
+    ),
+    (
+        &["email_address_invalid"],
+        "That email address doesn't look right.",
+    ),
+    (
+        &["invalid format"],
+        "That email address doesn't look right.",
+    ),
+    (
+        &["over_email_send_rate_limit"],
+        "Too many tries. Wait a minute and try again.",
     ),
     (
         &["token has expired or is invalid"],
@@ -39,19 +62,19 @@ const KNOWN: &[(&[&str], &str)] = &[
     ),
     (
         &["already registered"],
-        "That email already has an account. Try signing in.",
+        "That email already has an account. Sign in instead.",
     ),
     (
         &["already been registered"],
-        "That email already has an account. Try signing in.",
+        "That email already has an account. Sign in instead.",
     ),
     (
         &["signups not allowed"],
-        "New accounts aren't allowed on this project.",
+        "New accounts are turned off for this server.",
     ),
     (
         &["signup is disabled"],
-        "New accounts aren't allowed on this project.",
+        "New accounts are turned off for this server.",
     ),
     (
         &["too many requests"],
@@ -122,6 +145,19 @@ pub(crate) fn friendly(raw: &str) -> String {
     let lower = raw.to_lowercase();
     // Only look at the message, not at the backtrace under it.
     let head = lower.split("stack backtrace").next().unwrap_or(&lower);
+    if head.contains("weak_password") || head.contains("password should be at least") {
+        let n = head
+            .split_once("at least ")
+            .and_then(|(_, r)| {
+                r.chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse::<u32>()
+                    .ok()
+            })
+            .unwrap_or(6);
+        return format!("Use a longer password: at least {n} characters.");
+    }
     for (words, sentence) in KNOWN {
         if words.iter().all(|w| head.contains(w)) {
             return (*sentence).to_string();
@@ -219,7 +255,7 @@ mod tests {
         );
         assert_eq!(
             friendly("not signed in: Invalid login credentials"),
-            "That email or password isn't right."
+            "Wrong email or password."
         );
         assert_eq!(
             friendly("not found: album 123"),
@@ -236,6 +272,43 @@ mod tests {
         assert_eq!(
             friendly("not signed in: Token has expired or is invalid"),
             "That code isn't right, or it has run out. Ask for a new one."
+        );
+    }
+
+    #[test]
+    fn sign_up_problems_get_plain_sentences() {
+        let exists = "That email already has an account. Sign in instead.";
+        assert_eq!(friendly("auth: User already registered"), exists);
+        assert_eq!(friendly("auth: user_already_exists"), exists);
+        assert_eq!(
+            friendly("auth: Password should be at least 8 characters."),
+            "Use a longer password: at least 8 characters."
+        );
+        assert_eq!(
+            friendly("auth: weak_password"),
+            "Use a longer password: at least 6 characters."
+        );
+        let email = "That email address doesn't look right.";
+        assert_eq!(friendly("auth: validation_failed"), email);
+        assert_eq!(
+            friendly("auth: Unable to validate email address: invalid format"),
+            email
+        );
+        assert_eq!(friendly("auth: email_address_invalid"), email);
+        let rate = "Too many tries. Wait a minute and try again.";
+        assert_eq!(friendly("auth: over_email_send_rate_limit"), rate);
+        assert_eq!(friendly("auth: Email rate limit exceeded"), rate);
+        assert_eq!(
+            friendly("auth: Email not confirmed"),
+            "Confirm your email first. Check your inbox."
+        );
+        assert_eq!(
+            friendly("auth: signup_disabled"),
+            "New accounts are turned off for this server."
+        );
+        assert_eq!(
+            friendly("auth: invalid_credentials"),
+            "Wrong email or password."
         );
     }
 

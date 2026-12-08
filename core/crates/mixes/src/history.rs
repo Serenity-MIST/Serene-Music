@@ -2,8 +2,52 @@
 
 use crate::MixService;
 use crate::common::DAY_MS;
-use serene_types::{PlayEvent, Result, SereneId, TimeRange, Track, UnixMs};
+use serene_types::{EntityType, PlayEvent, Result, SereneId, TimeRange, Track, UnixMs};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long a history kept for sharing stays usable.
+const SHARE_TTL: Duration = Duration::from_secs(5);
+
+/// One-slot hand-over of the full history from Top Songs to the daily mixes
+/// in the same rebuild, so it is loaded once. Only used when the service is
+/// built with `with_shared_history`.
+#[derive(Default)]
+pub(crate) struct SharedHistory {
+    slot: Mutex<Option<(Instant, Arc<History>)>>,
+}
+
+impl SharedHistory {
+    pub(crate) fn put(&self, h: Arc<History>) {
+        if let Ok(mut s) = self.slot.lock() {
+            *s = Some((Instant::now(), h));
+        }
+    }
+
+    /// Takes the stored history (it is used once), if still fresh.
+    pub(crate) fn take(&self) -> Option<Arc<History>> {
+        let (at, h) = self.slot.lock().ok()?.take()?;
+        (at.elapsed() < SHARE_TTL).then_some(h)
+    }
+}
+
+/// Hidden songs and blocked artists, read once (instead of one
+/// `is_track_hidden` query per song).
+pub(crate) struct HiddenSet {
+    tracks: HashSet<SereneId>,
+    artists: HashSet<SereneId>,
+}
+
+impl HiddenSet {
+    /// true if the song is hidden or any of its artists is blocked.
+    pub(crate) fn is_hidden(&self, t: &Track) -> bool {
+        self.tracks.contains(&t.id)
+            || t.artists
+                .iter()
+                .any(|c| self.artists.contains(&c.artist_id))
+    }
+}
 
 /// One song's play summary.
 #[derive(Clone)]
@@ -61,6 +105,21 @@ impl History {
 }
 
 impl MixService {
+    /// Every hidden song and blocked artist, in one read.
+    pub(crate) async fn hidden_set(&self) -> Result<HiddenSet> {
+        let mut set = HiddenSet {
+            tracks: HashSet::new(),
+            artists: HashSet::new(),
+        };
+        for h in self.library.hidden().await? {
+            match h.entity_type {
+                EntityType::Artist => set.artists.insert(h.entity_id),
+                _ => set.tracks.insert(h.entity_id),
+            };
+        }
+        Ok(set)
+    }
+
     /// Load non-private history in `range` (private events are dropped again
     /// here in case a store hands them over), without hidden songs.
     pub(crate) async fn load_history(&self, range: TimeRange) -> Result<History> {
@@ -96,18 +155,10 @@ impl MixService {
             }
             v
         };
-        let mut hidden: HashMap<SereneId, bool> = HashMap::new();
+        let hidden = self.hidden_set().await?;
         let mut tracks = HashMap::new();
         for (id, t) in resolved {
-            let h = match hidden.get(&t.id) {
-                Some(h) => *h,
-                None => {
-                    let h = self.library.is_track_hidden(&t.id).await?;
-                    hidden.insert(t.id.clone(), h);
-                    h
-                }
-            };
-            if !h {
+            if !hidden.is_hidden(&t) {
                 tracks.insert(id, t);
             }
         }
@@ -126,5 +177,12 @@ impl MixService {
             .max_by_key(|e| e.started_at)
             .map(|e| e.tz_offset_min)
             .unwrap_or(0))
+    }
+}
+
+#[cfg(test)]
+impl SharedHistory {
+    pub(crate) fn holds_history(&self) -> bool {
+        self.slot.lock().unwrap().is_some()
     }
 }

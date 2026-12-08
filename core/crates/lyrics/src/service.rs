@@ -42,6 +42,61 @@ pub(crate) fn synced_fits(lines: &[LrcLine], duration_ms: Option<u64>) -> bool {
     !(last * 4 < dur && dur - last > MAX_TRAILING_GAP_MS)
 }
 
+
+/// Cache key of a song's word timings (next to the lyrics under [`CACHE_PLUGIN_ID`]).
+pub fn words_key(track_id: &str) -> String {
+    format!("words:{track_id}")
+}
+
+/// Word timings as stored: `[{"start_ms", "text", "words": [{"start_ms", "text"}]}]`.
+pub fn words_to_json(lines: &[lrc::LineWords]) -> serde_json::Value {
+    serde_json::Value::Array(
+        lines
+            .iter()
+            .map(|l| {
+                serde_json::json!({
+                    "start_ms": l.start_ms,
+                    "text": l.text,
+                    "words": l.words.iter().map(|w| serde_json::json!({"start_ms": w.start_ms, "text": w.text})).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Read word timings written by [`words_to_json`].
+pub fn words_from_json(v: &serde_json::Value) -> Vec<lrc::LineWords> {
+    let num = |x: &serde_json::Value| x.get("start_ms").and_then(|n| n.as_u64()).unwrap_or(0);
+    let text = |x: &serde_json::Value| {
+        x.get("text")
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|l| lrc::LineWords {
+                    start_ms: num(l),
+                    text: text(l),
+                    words: l
+                        .get("words")
+                        .and_then(|w| w.as_array())
+                        .map(|w| {
+                            w.iter()
+                                .map(|x| lrc::LyricWord {
+                                    start_ms: num(x),
+                                    text: text(x),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 struct MemEntry {
     value: Option<Lyrics>,
     expires_at: i64,
@@ -126,6 +181,18 @@ impl LyricsService {
                 }
             }
             Err(e) => tracing::warn!("lyrics not serialisable: {e}"),
+        }
+    }
+
+    /// Keep the word timings of a synced result next to the lyrics.
+    async fn remember_words(&self, key: &str, lines: &[lrc::LineWords]) {
+        let j = words_to_json(lines);
+        if let Err(e) = self
+            .store
+            .cache_set(CACHE_PLUGIN_ID, &words_key(key), &j, FOUND_TTL_SECS)
+            .await
+        {
+            tracing::warn!("lyrics word timings not saved: {e}");
         }
     }
 
@@ -234,6 +301,7 @@ impl LyricsProvider for LyricsService {
         let query = build_query(track);
         let runtime = self.sources.runtime();
         let mut best: Option<Lyrics> = None;
+        let mut best_words: Option<Vec<lrc::LineWords>> = None;
         let mut any_error = false;
         let mut asked = 0usize;
         for id in providers {
@@ -250,11 +318,17 @@ impl LyricsProvider for LyricsService {
                     continue;
                 }
             };
+            let words = raw
+                .synced
+                .as_deref()
+                .map(lrc::parse_lrc_words)
+                .filter(|w| w.iter().any(|l| !l.words.is_empty()));
             let Some(found) = to_lyrics(track, &id, raw) else {
                 continue;
             };
             if found.is_synced() {
                 best = Some(found);
+                best_words = words;
                 break;
             }
             if best.is_none() {
@@ -263,7 +337,12 @@ impl LyricsProvider for LyricsService {
         }
 
         match &best {
-            Some(_) => self.remember(&key, best.clone(), FOUND_TTL_SECS).await,
+            Some(_) => {
+                self.remember(&key, best.clone(), FOUND_TTL_SECS).await;
+                if let Some(w) = &best_words {
+                    self.remember_words(&key, w).await;
+                }
+            }
             // Only remember "none found" when every provider answered; an
             // outage must not hide lyrics for a day.
             None if asked > 0 && !any_error => self.remember(&key, None, MISSING_TTL_SECS).await,
@@ -357,5 +436,17 @@ mod tests {
             ..Default::default()
         }];
         assert_eq!(build_query(&t).artist, "A");
+    }
+}
+
+#[cfg(test)]
+mod word_tests {
+    use super::*;
+
+    #[test]
+    fn word_timings_round_trip_through_json() {
+        let l = lrc::parse_lrc_words("[00:01.00]<00:01.00>Hi <00:01.40>you");
+        assert_eq!(words_from_json(&words_to_json(&l)), l);
+        assert_eq!(words_key("t1"), "words:t1");
     }
 }

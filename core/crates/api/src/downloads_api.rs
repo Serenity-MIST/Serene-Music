@@ -24,10 +24,13 @@ fn id(s: &str) -> st::SereneId {
 /// Work through the download queue in the background (safe to call often).
 fn kick_queue(core: &Arc<Core>) {
     let downloads = core.services.downloads.clone();
+    let services = core.services.clone();
     state::runtime().spawn(async move {
         if let Err(e) = downloads.process_queue().await {
             tracing::warn!(error = %e, "download queue stopped");
         }
+        // A downloaded song keeps its lyrics beside the file, so they show offline.
+        crate::features_api::save_lyrics_for_downloads(&services, 20).await;
     });
 }
 

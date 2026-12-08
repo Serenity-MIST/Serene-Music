@@ -1,0 +1,319 @@
+//! Budgeted and streamed search over the fakes. One plugin is made slow by a
+//! wrapper around the fake source manager.
+
+use async_trait::async_trait;
+use serene_catalog::{CatalogService, SearchProgress};
+use serene_types::fakes::{FakeBundle, data};
+use serene_types::traits::{Catalog, PluginRuntime, SourceManager};
+use serene_types::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Delegates everything; `search_all` for a slow plugin waits first.
+struct Slow {
+    inner: Arc<dyn SourceManager>,
+    slow: Vec<(String, Duration)>,
+    /// Plugins whose search always errors.
+    fail: Vec<String>,
+}
+
+#[async_trait]
+impl SourceManager for Slow {
+    async fn add_repo(&self, url: &str) -> Result<RepoInfo> {
+        self.inner.add_repo(url).await
+    }
+    async fn remove_repo(&self, url: &str) -> Result<()> {
+        self.inner.remove_repo(url).await
+    }
+    async fn list_repos(&self) -> Result<Vec<RepoInfo>> {
+        self.inner.list_repos().await
+    }
+    async fn refresh_repos(&self) -> Result<Vec<AvailablePlugin>> {
+        self.inner.refresh_repos().await
+    }
+    async fn available_plugins(&self) -> Result<Vec<AvailablePlugin>> {
+        self.inner.available_plugins().await
+    }
+    async fn install(&self, repo_url: &str, plugin_id: &str) -> Result<InstalledPlugin> {
+        self.inner.install(repo_url, plugin_id).await
+    }
+    async fn install_from_dir(&self, dir: &str) -> Result<InstalledPlugin> {
+        self.inner.install_from_dir(dir).await
+    }
+    async fn update(&self, plugin_id: &str) -> Result<InstalledPlugin> {
+        self.inner.update(plugin_id).await
+    }
+    async fn update_all(&self) -> Result<Vec<InstalledPlugin>> {
+        self.inner.update_all().await
+    }
+    async fn uninstall(&self, plugin_id: &str) -> Result<()> {
+        self.inner.uninstall(plugin_id).await
+    }
+    async fn set_enabled(&self, plugin_id: &str, enabled: bool) -> Result<()> {
+        self.inner.set_enabled(plugin_id, enabled).await
+    }
+    async fn installed(&self) -> Result<Vec<InstalledPlugin>> {
+        self.inner.installed().await
+    }
+    async fn load_all(&self) -> Result<Vec<(PluginId, String)>> {
+        self.inner.load_all().await
+    }
+    async fn settings(&self, plugin_id: &str) -> Result<BTreeMap<String, SettingValue>> {
+        self.inner.settings(plugin_id).await
+    }
+    async fn set_setting(&self, plugin_id: &str, key: &str, value: SettingValue) -> Result<()> {
+        self.inner.set_setting(plugin_id, key, value).await
+    }
+    async fn source_order(&self) -> Result<Vec<PluginId>> {
+        self.inner.source_order().await
+    }
+    async fn set_source_order(&self, order: Vec<PluginId>) -> Result<()> {
+        self.inner.set_source_order(order).await
+    }
+    async fn plugins_providing(&self, function: PluginFunction) -> Result<Vec<PluginId>> {
+        self.inner.plugins_providing(function).await
+    }
+    async fn health(&self) -> Result<Vec<SourceHealth>> {
+        self.inner.health().await
+    }
+    async fn record_call(&self, outcome: CallOutcome) -> Result<()> {
+        self.inner.record_call(outcome).await
+    }
+    async fn search_all(
+        &self,
+        query: &ProviderSearchQuery,
+        only: Option<Vec<PluginId>>,
+    ) -> Result<Vec<(PluginId, Result<ProviderSearchResults>)>> {
+        if let Some(only) = &only {
+            for (id, d) in &self.slow {
+                if only.contains(id) {
+                    tokio::time::sleep(*d).await;
+                }
+            }
+        }
+        let mut out = self.inner.search_all(query, only).await?;
+        for (id, r) in out.iter_mut() {
+            if self.fail.contains(id) {
+                *r = Err(SereneError::Network("connection refused".into()));
+            }
+        }
+        Ok(out)
+    }
+    async fn resolve_stream(
+        &self,
+        plugin_id: &str,
+        request: &StreamRequest,
+    ) -> Result<Option<ProviderStream>> {
+        self.inner.resolve_stream(plugin_id, request).await
+    }
+    fn runtime(&self) -> Arc<dyn PluginRuntime> {
+        self.inner.runtime()
+    }
+}
+
+fn slow_catalog(slow: &[(&str, u64)]) -> (CatalogService, FakeBundle) {
+    let b = FakeBundle::empty();
+    let sources = Arc::new(Slow {
+        inner: b.sources.clone(),
+        slow: slow
+            .iter()
+            .map(|(id, ms)| (id.to_string(), Duration::from_millis(*ms)))
+            .collect(),
+        fail: Vec::new(),
+    });
+    (CatalogService::new(b.store.clone(), sources), b)
+}
+
+#[tokio::test]
+async fn slow_plugin_is_left_out_at_the_budget_and_never_delays_the_rest() {
+    // Deezer takes 10 s; the budget is 300 ms.
+    let (c, b) = slow_catalog(&[(data::PLUGIN_DEEZER, 10_000)]);
+    let t = Instant::now();
+    let (r, stats) = c
+        .search_progressive(
+            "Neon Tides",
+            &[SearchKind::Track],
+            20,
+            Some(Duration::from_millis(300)),
+            None,
+        )
+        .await
+        .unwrap();
+    let ms = t.elapsed().as_millis();
+    println!(
+        "slow plugin, 300 ms budget: finished in {ms} ms, plugins asked {}",
+        stats.plugins
+    );
+    assert!(ms < 2_000, "took {ms} ms");
+    // The fast plugins still gave their results; Deezer's ("dz-") are not in.
+    assert!(r.tracks.iter().any(|t| t.title == "Neon Tides"));
+    let links = |id: &SereneId| {
+        let store = b.store.clone();
+        let id = id.clone();
+        async move {
+            use serene_types::traits::LibraryStore;
+            store.provider_links(EntityType::Track, &id).await.unwrap()
+        }
+    };
+    for t in &r.tracks {
+        assert!(
+            links(&t.id)
+                .await
+                .iter()
+                .all(|l| l.plugin_id != data::PLUGIN_DEEZER),
+            "{} came from the slow plugin",
+            t.title
+        );
+    }
+}
+
+#[tokio::test]
+async fn stream_emits_library_first_then_each_plugin_then_done() {
+    let (c, b) = slow_catalog(&[(data::PLUGIN_DEEZER, 10_000)]);
+    // The library already has the song (stored by an earlier plain search), so
+    // the first update is not empty.
+    let plain = CatalogService::new(b.store.clone(), b.sources.clone());
+    plain
+        .search("Neon Tides", &[SearchKind::Track], 20)
+        .await
+        .unwrap();
+    let mut updates: Vec<(u128, SearchProgress)> = Vec::new();
+    let t = Instant::now();
+    let mut emit = |p: SearchProgress| {
+        updates.push((t.elapsed().as_millis(), p));
+        true
+    };
+    let (final_r, _) = c
+        .search_progressive(
+            "Neon Tides",
+            &[SearchKind::Track],
+            20,
+            Some(Duration::from_millis(400)),
+            Some(&mut emit),
+        )
+        .await
+        .unwrap();
+    let total = t.elapsed().as_millis();
+    for (ms, u) in &updates {
+        println!(
+            "update at {ms} ms: songs={} done={} pending={:?}",
+            u.results.tracks.len(),
+            u.done,
+            u.pending_plugins
+        );
+    }
+    println!("stream finished at {total} ms");
+    assert!(updates.len() >= 3, "{} updates", updates.len());
+    // 1: the library, at once, everything still pending.
+    let (first_ms, first) = &updates[0];
+    assert!(*first_ms < 200, "first update at {first_ms} ms");
+    assert!(!first.done);
+    assert!(!first.pending_plugins.is_empty());
+    assert!(first.results.tracks.iter().any(|t| t.title == "Neon Tides"));
+    // Pending shrinks; only the last is done, and it names nobody.
+    let last = &updates.last().unwrap().1;
+    assert!(last.done && last.pending_plugins.is_empty());
+    assert!(updates[..updates.len() - 1].iter().all(|(_, u)| !u.done));
+    assert!(
+        updates
+            .windows(2)
+            .all(|w| w[1].1.pending_plugins.len() <= w[0].1.pending_plugins.len())
+    );
+    assert_eq!(&last.results, &final_r);
+    assert!(total < 3_000, "took {total} ms");
+}
+
+#[tokio::test]
+async fn stream_result_equals_the_plain_search() {
+    let (c, _b) = slow_catalog(&[]);
+    let plain = c.search("Nova Lights", &[], 20).await.unwrap();
+    let mut last: Option<SearchProgress> = None;
+    let mut emit = |p: SearchProgress| {
+        last = Some(p);
+        true
+    };
+    let (streamed, _) = c
+        .search_progressive("Nova Lights", &[], 20, None, Some(&mut emit))
+        .await
+        .unwrap();
+    let last = last.unwrap();
+    assert!(last.done);
+    assert_eq!(plain, streamed);
+    assert_eq!(plain, last.results);
+    assert!(!plain.artists.is_empty());
+}
+
+#[tokio::test]
+async fn stream_stops_when_the_listener_goes() {
+    let (c, _b) = slow_catalog(&[]);
+    let mut n = 0;
+    let mut emit = |_: SearchProgress| {
+        n += 1;
+        false
+    };
+    c.search_progressive(
+        "Neon Tides",
+        &[SearchKind::Track],
+        20,
+        None,
+        Some(&mut emit),
+    )
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}
+
+/// A plugin that errors and one that misses the budget are both reported, once,
+/// by id and name, in every update after they finish and in the last one.
+#[tokio::test]
+async fn failed_and_late_plugins_are_reported() {
+    let b = FakeBundle::empty();
+    let sources = Arc::new(Slow {
+        inner: b.sources.clone(),
+        slow: vec![(data::PLUGIN_DEEZER.to_string(), Duration::from_millis(10_000))],
+        fail: vec![data::PLUGIN_MUSICBRAINZ.to_string()],
+    });
+    let c = CatalogService::new(b.store.clone(), sources);
+    let mut updates: Vec<SearchProgress> = Vec::new();
+    let mut emit = |p: SearchProgress| {
+        updates.push(p);
+        true
+    };
+    c.search_progressive(
+        "Neon Tides",
+        &[SearchKind::Track],
+        20,
+        Some(Duration::from_millis(300)),
+        Some(&mut emit),
+    )
+    .await
+    .unwrap();
+    let last = updates.last().unwrap();
+    assert!(last.done);
+    let mut ids: Vec<&str> = last.failed_plugins.iter().map(|f| f.plugin_id.as_str()).collect();
+    ids.sort();
+    assert_eq!(ids, [data::PLUGIN_DEEZER, data::PLUGIN_MUSICBRAINZ]);
+    let deezer = last.failed_plugins.iter().find(|f| f.plugin_id == data::PLUGIN_DEEZER).unwrap();
+    assert_eq!(deezer.reason, "took too long to answer");
+    assert!(!deezer.plugin_name.is_empty());
+    let mb = last.failed_plugins.iter().find(|f| f.plugin_id == data::PLUGIN_MUSICBRAINZ).unwrap();
+    assert!(mb.reason.contains("connection refused"), "{}", mb.reason);
+    // Only grows, and the first (library) update has none.
+    assert!(updates[0].failed_plugins.is_empty());
+    assert!(updates.windows(2).all(|w| w[1].failed_plugins.len() >= w[0].failed_plugins.len()));
+}
+
+#[tokio::test]
+async fn a_healthy_search_reports_no_failures() {
+    let (c, _b) = slow_catalog(&[]);
+    let mut last: Option<SearchProgress> = None;
+    let mut emit = |p: SearchProgress| {
+        last = Some(p);
+        true
+    };
+    c.search_progressive("Neon Tides", &[SearchKind::Track], 20, None, Some(&mut emit))
+        .await
+        .unwrap();
+    assert!(last.unwrap().failed_plugins.is_empty());
+}

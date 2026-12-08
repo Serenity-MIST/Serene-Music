@@ -11,6 +11,10 @@ use serene_types::traits::SyncStore;
 use serene_types::*;
 use std::collections::BTreeMap;
 
+/// Entries that failed this often are dead: not offered, not counted (the
+/// sync crate has the same number as `MAX_ATTEMPTS`). They stay stored.
+const MAX_OUTBOX_ATTEMPTS: i64 = 10;
+
 fn op_from(s: &str) -> Result<OutboxOp> {
     match s {
         "upsert" => Ok(OutboxOp::Upsert),
@@ -163,6 +167,53 @@ fn artist_exists(tx: &Transaction, id: &str) -> Result<bool> {
         .is_some())
 }
 
+/// What a pulled `plugins` row (which carries no manifest) writes into the
+/// local NOT NULL `manifest_json` / `kinds_json`: a placeholder built from the
+/// row's id and version, so the row inserts and shows up as "files missing"
+/// until the restore pass downloads the plugin and saves the real manifest.
+/// `None` when the row already exists with the same version (the stored
+/// manifest is still right and is kept).
+fn plugin_placeholder(
+    tx: &Transaction,
+    obj: &serde_json::Map<String, Value>,
+) -> Result<Option<(String, String)>> {
+    let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
+    let version = obj
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("0.0.0");
+    let stored: Option<String> = tx
+        .query_row("SELECT version FROM plugins WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()
+        .db()?;
+    if stored.as_deref() == Some(version) {
+        return Ok(None);
+    }
+    Ok(Some((
+        placeholder_manifest_json(id, version),
+        "[]".to_string(),
+    )))
+}
+
+/// The manifest JSON of a plugin known only by id and version (no kinds, no
+/// functions). Sources treat a manifest with no kinds and no functions as
+/// "not downloaded yet".
+pub fn placeholder_manifest_json(id: &str, version: &str) -> String {
+    serde_json::json!({
+        "sdk": 1,
+        "id": id,
+        "name": id,
+        "version": version,
+        "kinds": [],
+        "provides": [],
+        "domains": [],
+        "rateLimit": { "requests": 1, "perSeconds": 1.0 },
+    })
+    .to_string()
+}
+
 /// Apply wire rows to one table inside `tx`. Returns (applied, skipped).
 /// Never writes to the outbox.
 fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32)> {
@@ -200,19 +251,24 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
             }
         }
 
-        let present: Vec<&String> = columns
+        // The server never holds manifests: ignore them if an old row has one.
+        let mut pairs: Vec<(&str, Sql)> = columns
             .iter()
-            .filter(|c| obj.contains_key(c.as_str()))
+            .filter(|c| obj.contains_key(c.as_str()) && !wire::is_never_sent(table, c))
+            .map(|c| (c.as_str(), wire_to_sql(table, c, &obj[c.as_str()])))
             .collect();
-        let values: Vec<Sql> = present
+        if table == "plugins" {
+            if let Some((m, k)) = plugin_placeholder(tx, obj)? {
+                pairs.push(("manifest_json", Sql::Text(m)));
+                pairs.push(("kinds_json", Sql::Text(k)));
+            }
+        }
+        let values: Vec<Sql> = pairs.iter().map(|(_, v)| v.clone()).collect();
+        let placeholders: Vec<String> = (1..=pairs.len()).map(|i| format!("?{i}")).collect();
+        let updates: Vec<String> = pairs
             .iter()
-            .map(|c| wire_to_sql(table, c, &obj[c.as_str()]))
-            .collect();
-        let placeholders: Vec<String> = (1..=present.len()).map(|i| format!("?{i}")).collect();
-        let updates: Vec<String> = present
-            .iter()
-            .filter(|c| !key_cols.contains(&c.as_str()))
-            .map(|c| format!("{c} = excluded.{c}"))
+            .filter(|(c, _)| !key_cols.contains(c))
+            .map(|(c, _)| format!("{c} = excluded.{c}"))
             .collect();
         let conflict = if updates.is_empty() {
             "DO NOTHING".to_string()
@@ -221,11 +277,7 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
         };
         let sql = format!(
             "INSERT INTO {table} ({}) VALUES ({}) ON CONFLICT({}) {conflict}",
-            present
-                .iter()
-                .map(|c| c.as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
+            pairs.iter().map(|(c, _)| *c).collect::<Vec<_>>().join(", "),
             placeholders.join(", "),
             key_cols.join(", "),
         );
@@ -251,11 +303,11 @@ impl SyncStore for SqliteStore {
             let mut stmt = c
                 .prepare(
                     "SELECT seq, table_name, row_key_json, op, payload_json, created_at, attempts, last_error \
-                     FROM sync_outbox ORDER BY seq LIMIT ?1",
+                     FROM sync_outbox WHERE attempts < ?2 ORDER BY seq LIMIT ?1",
                 )
                 .db()?;
             let raws = stmt
-                .query_map([i64::from(limit)], |r| {
+                .query_map(params![i64::from(limit), MAX_OUTBOX_ATTEMPTS], |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
@@ -290,7 +342,11 @@ impl SyncStore for SqliteStore {
     async fn outbox_len(&self) -> Result<u32> {
         self.read(|c| {
             let n: i64 = c
-                .query_row("SELECT count(*) FROM sync_outbox", [], |r| r.get(0))
+                .query_row(
+                    "SELECT count(*) FROM sync_outbox WHERE attempts < ?1",
+                    [MAX_OUTBOX_ATTEMPTS],
+                    |r| r.get(0),
+                )
                 .db()?;
             Ok(n as u32)
         })
@@ -425,6 +481,64 @@ impl SyncStore for SqliteStore {
     }
 }
 
+/// Changes that could not be uploaded (kept, but out of the queue).
+impl SqliteStore {
+    /// How many outbox changes failed so often that sync gave up on them
+    /// (`outbox()` and `outbox_len()` hide these).
+    pub async fn failed_outbox_len(&self) -> Result<u32> {
+        self.read(|c| {
+            let n: i64 = c
+                .query_row(
+                    "SELECT count(*) FROM sync_outbox WHERE attempts >= ?1",
+                    [MAX_OUTBOX_ATTEMPTS],
+                    |r| r.get(0),
+                )
+                .db()?;
+            Ok(n as u32)
+        })
+    }
+
+    /// Give every failed change a fresh start (attempts back to 0, the last
+    /// error text kept). Returns how many there were.
+    pub async fn reset_failed_outbox(&self) -> Result<u32> {
+        self.write(|ctx| {
+            let n = ctx
+                .tx
+                .execute(
+                    "UPDATE sync_outbox SET attempts = 0 WHERE attempts >= ?1",
+                    [MAX_OUTBOX_ATTEMPTS],
+                )
+                .db()?;
+            Ok(n as u32)
+        })
+    }
+
+    /// For the start of a sync round: let each failed change have exactly one
+    /// more try (attempts set to one below the limit, so one more failure
+    /// puts it back out of the queue). Returns the sequence numbers revived.
+    pub async fn revive_failed_outbox(&self) -> Result<Vec<i64>> {
+        self.write(|ctx| {
+            let seqs: Vec<i64> = {
+                let mut stmt = ctx
+                    .tx
+                    .prepare("SELECT seq FROM sync_outbox WHERE attempts >= ?1 ORDER BY seq")
+                    .db()?;
+                stmt.query_map([MAX_OUTBOX_ATTEMPTS], |r| r.get(0))
+                    .db()?
+                    .collect::<rusqlite::Result<_>>()
+                    .db()?
+            };
+            ctx.tx
+                .execute(
+                    "UPDATE sync_outbox SET attempts = ?1 WHERE attempts >= ?2",
+                    params![MAX_OUTBOX_ATTEMPTS - 1, MAX_OUTBOX_ATTEMPTS],
+                )
+                .db()?;
+            Ok(seqs)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,6 +623,24 @@ mod tests {
             s.sync_state("cursor").await.unwrap(),
             Some(json!({"a": "2027"}))
         );
+    }
+
+    #[tokio::test]
+    async fn dead_outbox_rows_are_neither_offered_nor_counted() {
+        let s = store();
+        s.add_repo("https://a", None).await.unwrap();
+        s.add_repo("https://b", None).await.unwrap();
+        let all = s.outbox(10).await.unwrap();
+        for _ in 0..MAX_OUTBOX_ATTEMPTS {
+            s.fail_outbox(all[0].seq, "refused").await.unwrap();
+        }
+        let live = s.outbox(1).await.unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(
+            live[0].seq, all[1].seq,
+            "a dead row does not fill the window"
+        );
+        assert_eq!(s.outbox_len().await.unwrap(), 1);
     }
 
     #[tokio::test]

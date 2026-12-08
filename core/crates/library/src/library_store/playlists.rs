@@ -224,7 +224,7 @@ impl SqliteStore {
     }
 
     pub(super) fn playlists_sync(&self) -> Result<Vec<Playlist>> {
-        self.read(|c| {
+        self.read_only(|c| {
             query_playlists(
                 c,
                 "LEFT JOIN folders f ON f.id = p.folder_id WHERE p.deleted = 0 \

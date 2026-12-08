@@ -6,7 +6,7 @@ use serene_types::traits::Downloads;
 use serene_types::*;
 
 const HOUR: i64 = 3_600_000;
-const MB: u64 = 1024 * 1024;
+const MB: u64 = 1_000_000;
 
 fn done_bytes(list: &[DownloadItem]) -> u64 {
     list.iter()
@@ -330,4 +330,12 @@ async fn reasons_cover_albums_liked_and_daily_mixes() {
         .find(|t| !album_ids.iter().any(|a| a == **t))
         .expect("a liked song outside the album");
     assert_eq!(reason(liked_only), Some("liked".to_string()));
+}
+
+#[tokio::test]
+async fn storage_limit_is_decimal_megabytes() {
+    let env = smart_env().await;
+    env.rules(|r| r.storage_limit_mb = 4300).await;
+    let usage = env.mgr.storage().await.unwrap();
+    assert_eq!(usage.limit_bytes, 4_300_000_000);
 }

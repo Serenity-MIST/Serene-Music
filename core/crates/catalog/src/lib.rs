@@ -18,4 +18,5 @@ pub use merge::{
     DEFAULT_PROVIDER_ORDER, PRIORITY_BY_FIELD_SETTING, PRIORITY_SETTING, default_priority,
     priority_from_settings,
 };
+pub use search::{INTERACTIVE_SEARCH_BUDGET, PluginFailure, SearchProgress, SearchStats};
 pub use service::CatalogService;

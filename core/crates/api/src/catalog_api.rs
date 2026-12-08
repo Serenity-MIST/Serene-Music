@@ -26,12 +26,20 @@ pub async fn get_track(track_id: String) -> anyhow::Result<Option<Track>> {
 /// track list from providers the first time. None if unknown.
 /// Used by: Album screen.
 pub async fn album_page(album_id: String) -> anyhow::Result<Option<AlbumPage>> {
-    let s = state::services()?;
+    let s = state::services_with_plugins().await?;
+    let started = std::time::Instant::now();
     let aid = id(&album_id);
-    let Some(detail) = s.catalog.album(&aid).await? else {
+    // The saved flag is a quick local read; ask for it while the album loads.
+    let (detail, saved) = futures::join!(s.catalog.album(&aid), s.library.is_album_saved(&aid));
+    let Some(detail) = detail? else {
         return Ok(None);
     };
-    let saved = s.library.is_album_saved(&aid).await?;
+    let saved = saved?;
+    tracing::info!(
+        ms = started.elapsed().as_millis() as u64,
+        songs = detail.tracks.len(),
+        "api album_page"
+    );
     Ok(Some(AlbumPage {
         album: detail.album.into(),
         tracks: convert::vec(detail.tracks),
@@ -42,12 +50,20 @@ pub async fn album_page(album_id: String) -> anyhow::Result<Option<AlbumPage>> {
 /// An artist page: top songs, albums (newest first), similar artists and
 /// whether you follow them. None if unknown. Used by: Artist screen.
 pub async fn artist_page(artist_id: String) -> anyhow::Result<Option<ArtistPage>> {
-    let s = state::services()?;
+    let s = state::services_with_plugins().await?;
+    let started = std::time::Instant::now();
     let aid = id(&artist_id);
-    let Some(detail) = s.catalog.artist(&aid).await? else {
+    let (detail, following) = futures::join!(s.catalog.artist(&aid), s.library.is_following(&aid));
+    let Some(detail) = detail? else {
         return Ok(None);
     };
-    let following = s.library.is_following(&aid).await?;
+    let following = following?;
+    tracing::info!(
+        ms = started.elapsed().as_millis() as u64,
+        top = detail.top_tracks.len(),
+        albums = detail.albums.len(),
+        "api artist_page"
+    );
     Ok(Some(ArtistPage {
         artist: detail.artist.into(),
         top_tracks: convert::vec(detail.top_tracks),
@@ -63,11 +79,18 @@ pub async fn remote_playlist(
     plugin_id: String,
     provider_ref: String,
 ) -> anyhow::Result<RemotePlaylist> {
-    Ok(state::services()?
+    let services = state::services_with_plugins().await?;
+    let started = std::time::Instant::now();
+    let playlist = services
         .catalog
         .remote_playlist(&plugin_id, &provider_ref)
-        .await?
-        .into())
+        .await?;
+    tracing::info!(
+        ms = started.elapsed().as_millis() as u64,
+        songs = playlist.tracks.len(),
+        "api remote_playlist"
+    );
+    Ok(playlist.into())
 }
 
 /// Save a source's playlist into the library as a new playlist with the same
@@ -108,7 +131,8 @@ pub async fn save_remote_playlist(
 /// Ask metadata providers for more about a song (credits, genres, better
 /// cover) and return the updated song. Used by: song credits sheet.
 pub async fn enrich_track(track_id: String) -> anyhow::Result<Track> {
-    Ok(state::services()?
+    Ok(state::services_with_plugins()
+        .await?
         .catalog
         .enrich_track(&id(&track_id))
         .await?
@@ -119,7 +143,8 @@ pub async fn enrich_track(track_id: String) -> anyhow::Result<Track> {
 pub async fn related_tracks(track_id: String, limit: u32) -> anyhow::Result<Vec<Track>> {
     let limit = if limit == 0 { 20 } else { limit };
     Ok(convert::vec(
-        state::services()?
+        state::services_with_plugins()
+            .await?
             .catalog
             .related_tracks(&id(&track_id), limit)
             .await?,
@@ -130,7 +155,8 @@ pub async fn related_tracks(track_id: String, limit: u32) -> anyhow::Result<Vec<
 pub async fn similar_artists(artist_id: String, limit: u32) -> anyhow::Result<Vec<Artist>> {
     let limit = if limit == 0 { 20 } else { limit };
     Ok(convert::vec(
-        state::services()?
+        state::services_with_plugins()
+            .await?
             .catalog
             .similar_artists(&id(&artist_id), limit)
             .await?,

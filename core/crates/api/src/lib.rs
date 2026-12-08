@@ -21,15 +21,22 @@ pub mod simple;
 
 pub mod models;
 
+pub mod bookmarks_api;
 pub mod catalog_api;
 pub mod changes_api;
 pub mod core_api;
 pub mod downloads_api;
+pub mod features_api;
 pub mod friendly_api;
+pub mod history_edit_api;
+pub mod home_extras_api;
 pub mod library_api;
+pub mod library_tools_api;
 pub mod lyrics_api;
 pub mod mixes_api;
 pub mod player;
+pub mod playlist_tools_api;
+pub mod profile_api;
 pub mod search;
 pub mod secrets_api;
 pub mod settings_api;

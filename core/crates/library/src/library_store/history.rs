@@ -4,6 +4,24 @@ use super::*;
 use serde_json::json;
 use std::collections::HashSet;
 
+/// Ids of plays the user removed from their history (synced setting
+/// [`DELETED_PLAYS_KEY`]). The rows stay in the table and in sync; every
+/// read here hides them.
+fn deleted_play_ids(c: &Connection) -> Result<HashSet<String>> {
+    let v: Option<String> = c
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = ?1 AND deleted = 0",
+            [crate::DELETED_PLAYS_KEY],
+            |r| r.get(0),
+        )
+        .optional()
+        .db()?;
+    Ok(v.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect())
+}
+
 fn event_from_row(r: &Row) -> rusqlite::Result<PlayEvent> {
     Ok(PlayEvent {
         id: SereneId(r.get(0)?),
@@ -130,7 +148,7 @@ impl SqliteStore {
         range: TimeRange,
         include_private: bool,
     ) -> Result<Vec<PlayEvent>> {
-        self.read(|c| {
+        self.read_only(|c| {
             let mut stmt = c
                 .prepare_cached(
                     "SELECT id, track_id, device_id, started_at, seconds_played, track_duration_ms, \
@@ -146,19 +164,26 @@ impl SqliteStore {
                 .db()?
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .db()?;
+            let gone = deleted_play_ids(c)?;
+            let list = if gone.is_empty() {
+                list
+            } else {
+                list.into_iter().filter(|e| !gone.contains(&e.id.0)).collect()
+            };
             Ok(list)
         })
     }
 
     pub(super) fn recently_played_sync(&self, limit: u32) -> Result<Vec<RecentItem>> {
-        self.read(|c| {
+        self.read_only(|c| {
             let mut stmt = c
                 .prepare_cached(
-                    "SELECT track_id, started_at, context_type, context_id FROM play_events \
+                    "SELECT track_id, started_at, context_type, context_id, id FROM play_events \
                      WHERE private = 0 ORDER BY started_at DESC, id DESC",
                 )
                 .db()?;
             let mut rows = stmt.query([]).db()?;
+            let gone = deleted_play_ids(c)?;
             let mut seen: HashSet<(ContextType, String)> = HashSet::new();
             let mut out = Vec::new();
             while out.len() < limit as usize {
@@ -168,6 +193,10 @@ impl SqliteStore {
                 let ctype: Option<ContextType> =
                     r.get::<_, Option<String>>(2).db()?.and_then(|s| from_s(&s));
                 let cid: Option<String> = r.get(3).db()?;
+                let event_id: String = r.get(4).db()?;
+                if gone.contains(&event_id) {
+                    continue;
+                }
                 let (ct, cid) = match (ctype, cid) {
                     (Some(ContextType::Liked), _) => (ContextType::Liked, String::new()),
                     (Some(ct), Some(id)) if !id.is_empty() => (ct, id),
@@ -539,7 +568,7 @@ impl SqliteStore {
     }
 
     pub(super) fn mixes_sync(&self) -> Result<Vec<Mix>> {
-        self.read(|c| {
+        self.read_only(|c| {
             let mut stmt = c
                 .prepare_cached(
                     "SELECT id, kind, title, subtitle, items_json, generated_at FROM mixes ORDER BY id",

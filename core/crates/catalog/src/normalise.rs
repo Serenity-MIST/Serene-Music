@@ -126,6 +126,43 @@ pub fn featured_text(title: &str) -> String {
     found.join(" ")
 }
 
+
+static FEAT_INNER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:feat\.?|ft\.?|featuring)\s+(.+?)\s*$").expect("feat inner regex")
+});
+static NAME_SPLIT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s*(?:,|&|;)\s*").expect("name split regex"));
+
+/// Split "Song (feat. A & B)", "Song [ft. A]" and "Song ft. A" into the plain
+/// title and the featured names. `None` when the title has no "feat." part
+/// (so running it on its own output changes nothing).
+pub fn split_feat_title(title: &str) -> Option<(String, Vec<String>)> {
+    let mut raw: Vec<String> = Vec::new();
+    let without = BRACKETS.replace_all(title, |c: &Captures| match FEAT_INNER.captures(&c[1]) {
+        Some(m) => {
+            raw.push(m[1].to_string());
+            String::new()
+        }
+        None => c[0].to_string(),
+    });
+    let mut rest = without.trim().to_string();
+    if let Some(c) = FEAT_TAIL.captures(&rest) {
+        raw.push(c[1].to_string());
+        let cut = c.get(0).map_or(rest.len(), |m| m.start());
+        rest.truncate(cut);
+    }
+    let names: Vec<String> = raw
+        .iter()
+        .flat_map(|r| NAME_SPLIT.split(r).map(|s| s.trim().to_string()))
+        .filter(|n| !n.is_empty())
+        .collect();
+    let clean = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    if names.is_empty() || clean.is_empty() {
+        return None;
+    }
+    Some((clean, names))
+}
+
 fn digits(s: &str) -> Vec<&str> {
     s.split(|c: char| !c.is_ascii_digit())
         .filter(|p| !p.is_empty())
@@ -349,5 +386,21 @@ mod tests {
             "A, B & C"
         );
         assert_eq!(featured_text("X (feat. Some Body)"), "feat some body");
+        assert_eq!(
+            split_feat_title("Song (feat. A & B)"),
+            Some(("Song".into(), vec!["A".into(), "B".into()]))
+        );
+        assert_eq!(
+            split_feat_title("Song [ft. Some Body] (Live)"),
+            Some(("Song (Live)".into(), vec!["Some Body".into()]))
+        );
+        assert_eq!(
+            split_feat_title("Song ft. A, B"),
+            Some(("Song".into(), vec!["A".into(), "B".into()]))
+        );
+        assert_eq!(split_feat_title("Song (Live)"), None);
+        assert_eq!(split_feat_title("Song"), None);
+        // idempotent
+        assert_eq!(split_feat_title("Song (Live)"), None);
     }
 }

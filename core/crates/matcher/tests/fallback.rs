@@ -97,7 +97,11 @@ async fn source_link_is_offered_even_when_search_does_not_return_it() {
         .unwrap_or_else(|| panic!("link candidate missing: {c:?}"));
     assert_eq!(link.plugin_id, TEST_SOURCE);
     assert!((link.score - 0.97).abs() < 1e-4, "{}", link.score);
-    assert!(link.label.ends_with("Test Source"), "{}", link.label);
+    assert!(
+        link.label.starts_with("Test Source \u{b7} "),
+        "{}",
+        link.label
+    );
     // Search results are still there next to it.
     assert!(c.iter().any(|x| x.source_ref == "src-t0"));
 }

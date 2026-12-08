@@ -132,6 +132,9 @@ impl CatalogService {
                 }
             }
         }
+        if let Some((plugin_id, _)) = data.first() {
+            self.split_feat(&mut m, plugin_id).await;
+        }
         let ovs = self.library.overrides(EntityType::Track, &m.id).await?;
         m = apply_track(&m, &ovs);
         let mut same = m.clone();

@@ -58,6 +58,89 @@ pub(crate) fn mmss(ms: u64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// What a source's version of a song says it is, from its title, whether it
+/// belongs to an album (a streaming "Song" result, so official audio) and who
+/// uploaded it. Words count only on their own ("live", not "alive"). A plugin's
+/// `kind` (official_audio, music_video, live, lyric_video, upload, remix, cover,
+/// sped_up, extended) beats the title rule; "sped_up" reads the title for
+/// "Slowed" or "Nightcore".
+pub(crate) fn version_kind(
+    title: &str,
+    has_album: bool,
+    channel: &str,
+    kind: Option<&str>,
+) -> String {
+    let t = format!(
+        " {} ",
+        title
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+    );
+    let has = |w: &str| t.contains(&format!(" {w} "));
+    let channel = channel.trim();
+    let with_channel = |kind: &str| {
+        if channel.is_empty() {
+            kind.to_string()
+        } else {
+            format!("{kind} \u{b7} {channel}")
+        }
+    };
+    match kind.map(|k| k.trim().to_lowercase()).as_deref() {
+        Some("official_audio") => return "Official audio".to_string(),
+        Some("music_video") => return "Music video".to_string(),
+        Some("live") => return "Live".to_string(),
+        Some("lyric_video") => return "Lyric video".to_string(),
+        Some("upload") => return with_channel("Upload"),
+        Some("remix") => return "Remix".to_string(),
+        Some("cover") => return with_channel("Cover"),
+        Some("sped_up") => {
+            return if has("slowed") {
+                "Slowed"
+            } else if has("nightcore") {
+                "Nightcore"
+            } else {
+                "Sped up"
+            }
+            .to_string();
+        }
+        Some("extended") => return "Extended".to_string(),
+        _ => {} // unknown or missing: the title rule below
+    }
+    if has("lyric") || has("lyrics") {
+        with_channel("Lyric video")
+    } else if has("live") || has("concert") {
+        with_channel("Live")
+    } else if has("official video") || has("music video") {
+        with_channel("Official video")
+    } else if has_album {
+        "Official audio".to_string()
+    } else {
+        with_channel("Video")
+    }
+}
+
+/// The "switch source" label: "Serene DLP · Official audio · 4:41".
+pub(crate) fn candidate_label(
+    plugin_name: &str,
+    title: &str,
+    has_album: bool,
+    channel: &str,
+    kind: Option<&str>,
+    duration_ms: Option<u64>,
+) -> String {
+    let mut s = format!(
+        "{plugin_name} \u{b7} {}",
+        version_kind(title, has_album, channel, kind)
+    );
+    if let Some(d) = duration_ms {
+        s.push_str(" \u{b7} ");
+        s.push_str(&mmss(d));
+    }
+    s
+}
+
 async fn file_exists(path: &str) -> bool {
     path.contains("://") || tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file())
 }
@@ -209,10 +292,20 @@ impl StreamMatcher {
                 {
                     continue;
                 }
-                let label = match pt.duration_ms {
-                    Some(d) => format!("{} ({}) \u{b7} {name}", pt.title, mmss(d)),
-                    None => format!("{} \u{b7} {name}", pt.title),
-                };
+                let artist_display = pt
+                    .artists
+                    .iter()
+                    .map(|a| a.name.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let label = candidate_label(
+                    &name,
+                    &pt.title,
+                    pt.album.is_some(),
+                    pt.artists.first().map(|a| a.name.as_str()).unwrap_or(""),
+                    pt.kind.as_deref(),
+                    pt.duration_ms,
+                );
                 let picked = pick
                     .as_ref()
                     .is_some_and(|(p, r, _)| p == &plugin && r == &pt.id);
@@ -223,12 +316,7 @@ impl StreamMatcher {
                         plugin_id: plugin.clone(),
                         source_ref: pt.id.clone(),
                         title: pt.title.clone(),
-                        artist_display: pt
-                            .artists
-                            .iter()
-                            .map(|a| a.name.clone())
-                            .collect::<Vec<_>>()
-                            .join(", "),
+                        artist_display,
                         album_title: pt.album.as_ref().map(|a| a.title.clone()),
                         duration_ms: pt.duration_ms,
                         score: score(track, &pt),
@@ -261,10 +349,14 @@ impl StreamMatcher {
                 .get(&link.plugin_id)
                 .cloned()
                 .unwrap_or_else(|| link.plugin_id.clone());
-            let label = match track.duration_ms {
-                Some(d) => format!("{} ({}) \u{b7} {name}", track.title, mmss(d)),
-                None => format!("{} \u{b7} {name}", track.title),
-            };
+            let label = candidate_label(
+                &name,
+                &track.title,
+                track.album_title.is_some(),
+                "",
+                None,
+                track.duration_ms,
+            );
             let picked = pick
                 .as_ref()
                 .is_some_and(|(p, r, _)| p == &link.plugin_id && r == &link.provider_ref);
@@ -389,6 +481,21 @@ impl StreamMatcher {
                 });
             }
         }
+        // The user's source order. When it changed since the last song, the
+        // remembered "last good" sources were chosen under the old order.
+        let order = self.sources.source_order().await?;
+        {
+            let mut last = self.last_order.lock().unwrap_or_else(|e| e.into_inner());
+            if *last != order {
+                if !last.is_empty() {
+                    self.last_good
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clear();
+                }
+                *last = order.clone();
+            }
+        }
         // (c) the saved pick (kept if it fails)
         let pick = self.library.stream_pick(&track.id).await?;
         let mut tried: Vec<(String, String)> = exclude.to_vec();
@@ -422,7 +529,6 @@ impl StreamMatcher {
         // (c3) a sure link to an enabled source (the song came from that
         // source's search, or the catalog linked it): try it before searching
         // every source. Sources in the user's order.
-        let order = self.sources.source_order().await?;
         let rank = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
         let mut links: Vec<ProviderLink> = self
             .library
@@ -509,7 +615,82 @@ impl StreamMatcher {
 }
 #[cfg(test)]
 mod tests {
-    use super::file_url;
+    use super::{candidate_label, file_url, version_kind};
+
+    #[test]
+    fn source_kind_decides_the_label() {
+        let k =
+            |title: &str, album: bool, kind: Option<&str>| version_kind(title, album, "Chan", kind);
+        assert_eq!(k("X", false, Some("official_audio")), "Official audio");
+        assert_eq!(k("X", false, Some("music_video")), "Music video");
+        assert_eq!(k("X", false, Some("live")), "Live");
+        assert_eq!(k("X", false, Some("lyric_video")), "Lyric video");
+        assert_eq!(k("X", true, Some("upload")), "Upload \u{b7} Chan");
+        // A kind beats what the title says.
+        assert_eq!(
+            k("X (Live)", false, Some("official_audio")),
+            "Official audio"
+        );
+        // The 0.3.1 kinds.
+        assert_eq!(k("X", false, Some("remix")), "Remix");
+        assert_eq!(k("X", false, Some("cover")), "Cover \u{b7} Chan");
+        assert_eq!(k("X", true, Some("cover")), "Cover \u{b7} Chan");
+        assert_eq!(k("X", false, Some("extended")), "Extended");
+        assert_eq!(k("X", false, Some("sped_up")), "Sped up");
+        assert_eq!(k("X (Slowed + Reverb)", false, Some("sped_up")), "Slowed");
+        assert_eq!(k("X nightcore", false, Some("sped_up")), "Nightcore");
+        // Unknown or missing: the old title rule.
+        assert_eq!(k("X (Live)", false, Some("unknown")), "Live \u{b7} Chan");
+        assert_eq!(k("X", true, None), "Official audio");
+        assert_eq!(k("X", false, None), "Video \u{b7} Chan");
+        assert_eq!(
+            candidate_label(
+                "Serene DLP",
+                "X",
+                false,
+                "Chan",
+                Some("live"),
+                Some(281_000)
+            ),
+            "Serene DLP \u{b7} Live \u{b7} 4:41"
+        );
+    }
+
+    /// Plugin JSON (the shape serene-dlp 0.3.0 returns) to the switch-source label.
+    #[test]
+    fn a_plugin_kind_survives_to_the_label() {
+        let json = |kind: &str| {
+            format!(
+                r#"{{"id":"abc","title":"X","artists":[{{"name":"Chan"}}],"album":{{"id":"b","title":"Alb"}},"durationMs":281000,"kind":"{kind}"}}"#
+            )
+        };
+        let label = |kind: &str| {
+            let pt: serene_types::ProviderTrack = serde_json::from_str(&json(kind)).unwrap();
+            assert_eq!(pt.kind.as_deref(), Some(kind));
+            candidate_label(
+                "Serene DLP",
+                &pt.title,
+                pt.album.is_some(),
+                pt.artists.first().map(|a| a.name.as_str()).unwrap_or(""),
+                pt.kind.as_deref(),
+                pt.duration_ms,
+            )
+        };
+        // Even with an album present, the kind decides, not "Official audio".
+        assert_eq!(label("music_video"), "Serene DLP · Music video · 4:41");
+        assert_eq!(label("live"), "Serene DLP · Live · 4:41");
+        assert_eq!(label("lyric_video"), "Serene DLP · Lyric video · 4:41");
+        assert_eq!(label("upload"), "Serene DLP · Upload · Chan · 4:41");
+        assert_eq!(
+            label("official_audio"),
+            "Serene DLP · Official audio · 4:41"
+        );
+        // The 0.3.1 kinds.
+        assert_eq!(label("remix"), "Serene DLP · Remix · 4:41");
+        assert_eq!(label("cover"), "Serene DLP · Cover · Chan · 4:41");
+        assert_eq!(label("sped_up"), "Serene DLP · Sped up · 4:41");
+        assert_eq!(label("extended"), "Serene DLP · Extended · 4:41");
+    }
 
     #[test]
     fn file_urls() {

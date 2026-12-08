@@ -373,6 +373,11 @@ pub struct ProviderTrack {
     pub mbid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upc: Option<String>,
+    /// What the source says this result is: "official_audio", "music_video",
+    /// "live", "lyric_video", "upload" or "unknown". Plugins that do not say
+    /// leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 /// `Album` in the SDK.

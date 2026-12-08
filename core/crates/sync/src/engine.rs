@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use parking_lot::Mutex;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use tokio::sync::{Notify, broadcast};
@@ -16,6 +16,12 @@ use tokio::task::JoinHandle;
 const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 pub(crate) const TICK: Duration = Duration::from_secs(30);
+
+/// Revives the given-up outbox changes for one more try and returns their
+/// sequence numbers. The library store provides it (the `SyncStore` trait
+/// hides given-up changes); the api wires it in with
+/// [`SupabaseSync::set_failed_retry`].
+pub type FailedRetry = Arc<dyn Fn() -> futures::future::BoxFuture<'static, Vec<i64>> + Send + Sync>;
 
 /// Sync with the user's own Supabase project. Build one with [`SupabaseSync::new`].
 ///
@@ -39,6 +45,13 @@ pub struct SupabaseSync {
     pub(crate) me: Weak<SupabaseSync>,
     /// A catch-up round is already scheduled (see `pull_again_soon`).
     pub(crate) repull_pending: std::sync::atomic::AtomicBool,
+    /// The app's data folder (cover pictures live under it). None = covers are not synced.
+    pub(crate) data_dir: Mutex<Option<std::path::PathBuf>>,
+    /// Cover pictures sent / received since the round began (for the log line).
+    pub(crate) covers_up: std::sync::atomic::AtomicU32,
+    pub(crate) covers_down: std::sync::atomic::AtomicU32,
+    /// Gives each given-up outbox change one more try per round (see [`SupabaseSync::set_failed_retry`]).
+    pub(crate) failed_retry: Mutex<Option<FailedRetry>>,
 }
 
 impl SupabaseSync {
@@ -71,9 +84,31 @@ impl SupabaseSync {
             session_lock: tokio::sync::Mutex::new(()),
             me: me.clone(),
             repull_pending: std::sync::atomic::AtomicBool::new(false),
+            data_dir: Mutex::new(None),
+            covers_up: std::sync::atomic::AtomicU32::new(0),
+            covers_down: std::sync::atomic::AtomicU32::new(0),
+            failed_retry: Mutex::new(None),
         });
         crate::register_engine(&engine);
         engine
+    }
+
+    /// Wire in the way to give given-up changes (failed 10 times) one more
+    /// try at the start of every round. Without it they stay parked until
+    /// the app resets them.
+    pub fn set_failed_retry(&self, retry: FailedRetry) {
+        *self.failed_retry.lock() = Some(retry);
+    }
+
+    /// Start of a round: revive the given-up changes once. A change that
+    /// fails again goes back out of the queue and is not reported as a new
+    /// failure (status stays calm).
+    pub(crate) async fn revive_failed(&self) -> HashSet<i64> {
+        let retry = self.failed_retry.lock().clone();
+        match retry {
+            Some(f) => f().await.into_iter().collect(),
+            None => HashSet::new(),
+        }
     }
 
     pub(crate) fn emit(&self, ev: SyncEvent) {
@@ -169,15 +204,75 @@ impl SupabaseSync {
         });
     }
 
-    /// Upload then pull. Serialised with other rounds.
+    /// Upload then pull. Serialised with other rounds. Logs one line at the
+    /// start and one at the end (they reach `core-log.txt`).
     pub(crate) async fn round(&self) -> Result<SyncReport> {
+        use std::sync::atomic::Ordering::Relaxed;
         let _g = self.round_lock.lock().await;
-        let (api, session) = self.connect().await?;
+        let started = std::time::Instant::now();
+        let (api, session) = match self.connect().await {
+            Ok(x) => x,
+            Err(e) => {
+                tracing::info!(
+                    "sync round: first=false secs={:.1} pushed=0 uploaded=0 downloaded=0 covers_up=0 covers_down=0 parked=0 result=err:{}",
+                    started.elapsed().as_secs_f32(),
+                    short_error(&e)
+                );
+                return Err(e);
+            }
+        };
+        let first = self
+            .sync_store
+            .sync_state(&format!("full_push.v1.{}", session.user_id))
+            .await
+            .ok()
+            .flatten()
+            .is_none();
+        tracing::info!("sync round: start first={first}");
+        self.covers_up.store(0, Relaxed);
+        self.covers_down.store(0, Relaxed);
+        let mut stats = RoundStats::default();
+        let r = self.round_inner(&api, &session.user_id, &mut stats).await;
+        let result = match &r {
+            Ok(_) => "ok".to_string(),
+            Err(e) => format!("err:{}", short_error(e)),
+        };
+        tracing::info!(
+            "sync round: first={first} secs={:.1} pushed={} uploaded={} downloaded={} covers_up={} covers_down={} parked={} result={result}",
+            started.elapsed().as_secs_f32(),
+            stats.pushed,
+            stats.uploaded,
+            stats.downloaded,
+            self.covers_up.load(Relaxed),
+            self.covers_down.load(Relaxed),
+            self.parked_total().await,
+        );
+        r
+    }
+
+    async fn round_inner(
+        &self,
+        api: &Api,
+        user_id: &str,
+        stats: &mut RoundStats,
+    ) -> Result<SyncReport> {
         self.update_status(|s| s.phase = SyncPhase::Syncing);
         let mut tables: BTreeSet<String> = BTreeSet::new();
-        let up = self.upload_outbox(&api, &session.user_id).await?;
+        // Plugins first, so the app can set its sources up while the long
+        // part runs (the event goes out as soon as these tables are in).
+        let all = self.sync_store.synced_tables();
+        let (plugin_tables, other_tables): (Vec<String>, Vec<String>) = all
+            .into_iter()
+            .partition(|t| PLUGIN_TABLES.contains(&t.as_str()));
+        let mut pulled = self.pull_tables(api, plugin_tables, false).await?;
+        // First use of this account on this phone: send everything it holds.
+        stats.pushed = self.ensure_full_push(api, user_id).await?;
+        let revived = self.revive_failed().await;
+        let up = self.upload_outbox(api, user_id, &revived).await?;
+        stats.uploaded = up.uploaded;
         tables.extend(up.tables.iter().cloned());
-        let pulled = self.pull_all(&api, false).await?;
+        pulled.extend(self.pull_tables(api, other_tables, false).await?);
+        self.pull_covers(api, user_id).await;
         let mut report = SyncReport {
             uploaded: up.uploaded,
             ..Default::default()
@@ -189,9 +284,11 @@ impl SupabaseSync {
                 tables.insert(t);
             }
         }
+        stats.downloaded = report.downloaded;
         report.tables = tables.into_iter().collect();
         report.finished_at = now_ms();
         let pending = self.sync_store.outbox_len().await?;
+        let parked = self.parked_total().await;
         self.update_status(|s| {
             s.pending_changes = pending;
             s.last_synced_at = Some(report.finished_at);
@@ -204,7 +301,8 @@ impl SupabaseSync {
                 } else {
                     SyncPhase::Syncing
                 };
-                s.last_error = None;
+                s.last_error = (parked > 0)
+                    .then(|| "Some changes could not be saved on this phone".to_string());
             }
         });
         Ok(report)
@@ -214,7 +312,9 @@ impl SupabaseSync {
     pub(crate) async fn upload_only(&self) -> Result<()> {
         let _g = self.round_lock.lock().await;
         let (api, session) = self.connect().await?;
-        let up = self.upload_outbox(&api, &session.user_id).await?;
+        let up = self
+            .upload_outbox(&api, &session.user_id, &HashSet::new())
+            .await?;
         let pending = self.sync_store.outbox_len().await?;
         self.update_status(|s| {
             s.pending_changes = pending;
@@ -471,4 +571,21 @@ impl SyncEngine for SupabaseSync {
     async fn restore_everything(&self) -> Result<RestoreReport> {
         self.do_restore_everything().await
     }
+}
+
+/// Plugin tables are pulled before anything else.
+const PLUGIN_TABLES: [&str; 3] = ["repos", "plugins", "plugin_settings"];
+
+/// Numbers for the one-line round summary in the log.
+#[derive(Default)]
+struct RoundStats {
+    pushed: u32,
+    uploaded: u32,
+    downloaded: u32,
+}
+
+/// An error as one short log-friendly phrase.
+fn short_error(e: &SereneError) -> String {
+    let s: String = e.to_string().replace(['\n', '\r'], " ");
+    s.chars().take(60).collect()
 }

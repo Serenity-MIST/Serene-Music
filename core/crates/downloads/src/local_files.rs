@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 const AUDIO_EXT: [&str; 6] = ["mp3", "m4a", "flac", "ogg", "opus", "wav"];
 const LOCAL_PLUGIN: &str = "local";
+/// Device setting: shortest local file (seconds) the scan keeps.
+pub const MIN_SECONDS_KEY: &str = "min_local_file_seconds";
+const DEFAULT_MIN_SECONDS: f64 = 30.0;
 
 /// What the blocking walk found in one folder.
 struct Walked {
@@ -222,8 +225,20 @@ impl LocalScanner {
         Ok(id)
     }
 
+    /// Shortest file the scan keeps, in ms: device setting
+    /// `min_local_file_seconds` (a number or a numeric string), default 30.
+    async fn min_file_ms(&self) -> u64 {
+        let secs = match self.library.device_setting(MIN_SECONDS_KEY).await {
+            Ok(Some(serde_json::Value::String(s))) => s.trim().parse::<f64>().ok(),
+            Ok(Some(serde_json::Value::Number(n))) => n.as_f64(),
+            _ => None,
+        };
+        (secs.unwrap_or(DEFAULT_MIN_SECONDS).max(0.0) * 1000.0) as u64
+    }
+
     async fn scan_folder(&self, folder: &LocalFolder, report: &mut ScanReport) -> Result<()> {
         report.folders += 1;
+        let min_ms = self.min_file_ms().await;
         let root = PathBuf::from(&folder.path);
         let walked = {
             let r = root.clone();
@@ -261,6 +276,14 @@ impl LocalScanner {
                     continue;
                 }
             };
+            // Too short to be a song (voice notes, ringtones): leave it out.
+            if min_ms > 0 && tags.duration_ms.is_some_and(|d| d < min_ms) {
+                if old.is_some() {
+                    self.devices.remove_local_file(&path_str).await?;
+                    report.removed += 1;
+                }
+                continue;
+            }
             let track_id = self
                 .save_track(&path, &tags, old.and_then(|o| o.track_id.as_ref()))
                 .await?;

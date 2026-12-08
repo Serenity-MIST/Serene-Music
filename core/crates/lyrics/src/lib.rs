@@ -4,5 +4,7 @@
 mod lrc;
 mod service;
 
-pub use lrc::{line_at, parse_lrc};
-pub use service::{CACHE_PLUGIN_ID, LRCLIB_ID, LyricsService};
+pub use lrc::{LineWords, LyricWord, line_at, parse_lrc, parse_lrc_words};
+pub use service::{
+    CACHE_PLUGIN_ID, LRCLIB_ID, LyricsService, words_from_json, words_key, words_to_json,
+};

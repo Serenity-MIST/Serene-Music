@@ -54,6 +54,12 @@ async fn signed_in(b: &FakeBundle, url: &str) -> Arc<SupabaseSync> {
         .set_device_setting(SETTING_SESSION, &session_json(now_ms() + 3_600_000))
         .await
         .unwrap();
+    // These tests look at the queued uploads; the first upload of everything
+    // has its own tests (tests_devices.rs).
+    b.store
+        .set_sync_state("full_push.v1.user-1", &json!(1))
+        .await
+        .unwrap();
     e
 }
 
@@ -928,4 +934,437 @@ async fn sync_now_and_snapshots_fail_fast_when_not_ready() {
     ));
     assert!(e.snapshots().await.unwrap().is_empty());
     assert!(t.elapsed() < Duration::from_secs(2));
+}
+
+// ---- create account (sign-up) ----
+
+async fn signup_engine(server: &MockServer) -> Arc<SupabaseSync> {
+    let b = bundle(false, "dev-a");
+    let e = engine_for(&b);
+    e.configure(SupabaseConfig {
+        url: server.uri(),
+        anon_key: KEY.into(),
+    })
+    .await
+    .unwrap();
+    e
+}
+
+fn signup_mock(response: ResponseTemplate) -> Mock {
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/signup"))
+        .and(query_param("redirect_to", "serene://auth"))
+        .respond_with(response)
+}
+
+#[tokio::test]
+async fn create_account_with_a_session_signs_in() {
+    let server = MockServer::start().await;
+    let body = json!({"access_token": "tok", "refresh_token": "ref", "expires_in": 3600,
+        "user": {"id": "u-9", "email": "me@x.com", "identities": [{"id": "1"}]}});
+    signup_mock(ResponseTemplate::new(200).set_body_json(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let e = signup_engine(&server).await;
+    match e.create_account("me@x.com", "hunter22").await.unwrap() {
+        SignUpResult::SignedIn(s) => {
+            assert_eq!(s.user_id, "u-9");
+            assert_eq!(s.email.as_deref(), Some("me@x.com"));
+        }
+        other => panic!("expected SignedIn, got {other:?}"),
+    }
+    let sent = &server.received_requests().await.unwrap()[0];
+    assert_eq!(body_json(sent)["email"], "me@x.com");
+    assert!(e.session().await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn create_account_without_a_session_asks_to_confirm_email() {
+    let server = MockServer::start().await;
+    let body = json!({"id": "u-1", "email": "me@x.com", "identities": [{"id": "1"}]});
+    signup_mock(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    let e = signup_engine(&server).await;
+    assert_eq!(
+        e.create_account("me@x.com", "hunter22").await.unwrap(),
+        SignUpResult::ConfirmEmailSent
+    );
+    assert!(e.session().await.unwrap().is_none());
+    // The old call says the same thing as an error.
+    let err = e.sign_up("me@x.com", "hunter22").await.unwrap_err();
+    assert_eq!(
+        err,
+        SereneError::Auth("Check your email to confirm your account, then sign in.".into())
+    );
+}
+
+#[tokio::test]
+async fn create_account_for_an_existing_email_fails_politely() {
+    let server = MockServer::start().await;
+    let body = json!({"id": "u-1", "email": "me@x.com", "identities": []});
+    signup_mock(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    let e = signup_engine(&server).await;
+    assert_eq!(
+        e.create_account("me@x.com", "hunter22").await.unwrap(),
+        SignUpResult::Failed("That email already has an account. Sign in instead.".into())
+    );
+}
+
+#[tokio::test]
+async fn create_account_maps_server_refusals() {
+    let cases = [
+        (
+            422,
+            json!({"error_code": "weak_password", "msg": "Password should be at least 8 characters."}),
+            "Use a longer password: at least 8 characters.",
+        ),
+        (
+            422,
+            json!({"error_code": "user_already_exists", "msg": "User already registered"}),
+            "That email already has an account. Sign in instead.",
+        ),
+        (
+            400,
+            json!({"error_code": "validation_failed", "msg": "Unable to validate email address: invalid format"}),
+            "That email address doesn't look right.",
+        ),
+        (
+            429,
+            json!({"error_code": "over_email_send_rate_limit", "msg": "email rate limit exceeded"}),
+            "Too many tries. Wait a minute and try again.",
+        ),
+        (
+            422,
+            json!({"error_code": "signup_disabled", "msg": "Signups not allowed for this instance"}),
+            "New accounts are turned off for this server.",
+        ),
+    ];
+    for (status, body, want) in cases {
+        let server = MockServer::start().await;
+        signup_mock(ResponseTemplate::new(status).set_body_json(body))
+            .mount(&server)
+            .await;
+        let e = signup_engine(&server).await;
+        assert_eq!(
+            e.create_account("me@x.com", "pw").await.unwrap(),
+            SignUpResult::Failed(want.into())
+        );
+    }
+}
+
+#[tokio::test]
+async fn create_account_needs_sync_set_up() {
+    let b = bundle(false, "dev-a");
+    let e = engine_for(&b);
+    assert_eq!(
+        e.create_account("a@b.c", "pw").await.unwrap_err(),
+        SereneError::SyncNotConfigured
+    );
+}
+
+#[tokio::test]
+async fn resend_confirmation_posts_the_right_body_and_redirect() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/resend"))
+        .and(query_param("redirect_to", "serene://auth"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let e = signup_engine(&server).await;
+    e.resend_confirmation("me@x.com").await.unwrap();
+    let sent = &server.received_requests().await.unwrap()[0];
+    assert_eq!(
+        body_json(sent),
+        json!({"type": "signup", "email": "me@x.com"})
+    );
+    assert!(
+        sent.url
+            .query()
+            .unwrap()
+            .contains("redirect_to=serene%3A%2F%2Fauth")
+    );
+}
+
+#[tokio::test]
+async fn resend_confirmation_failure_is_friendly() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/resend"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .set_body_json(json!({"error_code": "over_email_send_rate_limit"})),
+        )
+        .mount(&server)
+        .await;
+    let e = signup_engine(&server).await;
+    assert_eq!(
+        e.resend_confirmation("me@x.com").await.unwrap_err(),
+        SereneError::Auth("Too many tries. Wait a minute and try again.".into())
+    );
+}
+
+#[test]
+fn confirmation_links_parse() {
+    let ok = "serene://auth#access_token=a1&refresh_token=r1&expires_in=3600&token_type=bearer&type=signup";
+    let (a, r, ei, _) = crate::auth::parse_link_tokens(ok).unwrap();
+    assert_eq!((a.as_str(), r.as_str(), ei), ("a1", "r1", Some(3600)));
+    let rec = "serene://auth#access_token=a2&refresh_token=r2&expires_in=3600&type=recovery";
+    assert!(crate::auth::parse_link_tokens(rec).is_ok());
+    let bad = "serene://auth#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired";
+    let err = crate::auth::parse_link_tokens(bad).unwrap_err();
+    assert!(
+        err.to_string()
+            .to_lowercase()
+            .contains("sign-in link is not valid")
+    );
+}
+
+// ---- profile: display name and picture ----
+
+fn temp_avatar(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("serene-avatar-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn profile_name_put_and_avatar_upload_use_the_right_requests() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/auth/v1/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "user-1"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/storage/v1/object/covers/user-1/avatar.jpg"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"Key": "x"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let b = bundle(false, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    e.push_display_name(Some("Mist")).await.unwrap();
+    e.upload_avatar(vec![1, 2, 3], "jpg").await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    let put = &reqs[0];
+    assert_eq!(body_json(put), json!({"data": {"display_name": "Mist"}}));
+    assert_eq!(
+        put.headers.get("authorization").unwrap(),
+        "Bearer user-token"
+    );
+    let up = reqs
+        .iter()
+        .find(|r| r.url.path().starts_with("/storage/"))
+        .unwrap();
+    assert_eq!(up.headers.get("x-upsert").unwrap(), "true");
+    assert_eq!(
+        up.headers.get("authorization").unwrap(),
+        "Bearer user-token"
+    );
+    assert_eq!(up.body, vec![1, 2, 3]);
+    // The picture's place is recorded in the metadata too.
+    let meta = reqs.iter().rfind(|r| r.method.as_str() == "PUT").unwrap();
+    assert_eq!(
+        body_json(meta),
+        json!({"data": {"avatar": "covers/user-1/avatar.jpg", "avatar_ext": "jpg"}})
+    );
+}
+
+#[tokio::test]
+async fn sign_in_pulls_name_and_picture_into_an_empty_phone() {
+    let server = MockServer::start().await;
+    let user = json!({"id": "user-1", "email": "me@x.com",
+        "user_metadata": {"display_name": "Mist", "avatar": "covers/user-1/avatar.jpg"}});
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"access_token": "t", "refresh_token": "r", "expires_in": 3600, "user": user}),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/auth/v1/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(user))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/storage/v1/object/authenticated/covers/user-1/avatar.jpg",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![9u8, 8, 7]))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let b = bundle(false, "dev-a");
+    let e = engine_for(&b);
+    e.configure(SupabaseConfig {
+        url: server.uri(),
+        anon_key: KEY.into(),
+    })
+    .await
+    .unwrap();
+    e.sign_in("me@x.com", "pw").await.unwrap();
+    // The name is already here from the login answer.
+    let name = b
+        .store
+        .device_setting(PROFILE_NAME_KEY)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(name, json!("Mist"));
+    let dir = temp_avatar("pull");
+    assert!(e.sync_profile(&dir, true).await.unwrap());
+    assert_eq!(
+        std::fs::read(dir.join("avatar.jpg")).unwrap(),
+        vec![9, 8, 7]
+    );
+}
+
+#[tokio::test]
+async fn a_failed_avatar_upload_stays_pending_and_retries() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/auth/v1/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "user-1"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/auth/v1/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "user-1"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/storage/v1/object/covers/user-1/avatar.jpg"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("down"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/storage/v1/object/covers/user-1/avatar.jpg"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"Key": "x"})))
+        .mount(&server)
+        .await;
+    let b = bundle(false, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let dir = temp_avatar("retry");
+    std::fs::write(dir.join("avatar.jpg"), [5u8, 5, 5]).unwrap();
+    b.store
+        .set_device_setting(PROFILE_AVATAR_DIRTY_KEY, &json!(true))
+        .await
+        .unwrap();
+    assert!(e.sync_profile(&dir, false).await.is_err());
+    let dirty = b
+        .store
+        .device_setting(PROFILE_AVATAR_DIRTY_KEY)
+        .await
+        .unwrap();
+    assert_eq!(dirty, Some(json!(true)));
+    e.sync_profile(&dir, false).await.unwrap();
+    let dirty = b
+        .store
+        .device_setting(PROFILE_AVATAR_DIRTY_KEY)
+        .await
+        .unwrap();
+    assert_eq!(dirty, Some(json!(false)));
+}
+
+#[test]
+fn picture_formats_are_told_from_the_first_bytes() {
+    use crate::detect_image_ext as d;
+    assert_eq!(d(&[0x89, 0x50, 0x4E, 0x47, 0x0D]), Some("png"));
+    assert_eq!(d(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
+    assert_eq!(d(b"RIFF\x10\0\0\0WEBPVP8 "), Some("webp"));
+    assert_eq!(d(b"RIFF\x10\0\0\0WAVEfmt "), None);
+    assert_eq!(d(b"GIF89a"), None);
+    assert_eq!(d(&[]), None);
+}
+
+#[tokio::test]
+async fn a_png_is_uploaded_as_png_and_the_old_jpg_object_goes() {
+    let server = MockServer::start().await;
+    // The account currently holds a jpg.
+    Mock::given(method("GET"))
+        .and(path("/auth/v1/user"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"id": "user-1",
+            "user_metadata": {"avatar": "covers/user-1/avatar.jpg", "avatar_ext": "jpg"}})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/auth/v1/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "user-1"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/storage/v1/object/covers/user-1/avatar.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"Key": "x"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/storage/v1/object/covers/user-1/avatar.jpg"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let b = bundle(false, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let dir = temp_avatar("png");
+    let png = [0x89u8, 0x50, 0x4E, 0x47, 1, 2, 3];
+    std::fs::write(dir.join("avatar.png"), png).unwrap();
+    b.store
+        .set_device_setting(PROFILE_AVATAR_DIRTY_KEY, &json!(true))
+        .await
+        .unwrap();
+    e.sync_profile(&dir, false).await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    let up = reqs
+        .iter()
+        .find(|r| r.url.path() == "/storage/v1/object/covers/user-1/avatar.png")
+        .expect("png uploaded");
+    assert_eq!(up.headers.get("content-type").unwrap(), "image/png");
+    assert_eq!(up.headers.get("x-upsert").unwrap(), "true");
+    let meta = reqs.iter().rfind(|r| r.method.as_str() == "PUT").unwrap();
+    assert_eq!(
+        body_json(meta),
+        json!({"data": {"avatar": "covers/user-1/avatar.png", "avatar_ext": "png"}})
+    );
+}
+
+#[tokio::test]
+async fn a_new_phone_downloads_the_extension_the_account_names() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/auth/v1/user"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"id": "user-1",
+            "user_metadata": {"avatar_ext": "webp"}})),
+        )
+        .mount(&server)
+        .await;
+    let webp = b"RIFF\x10\0\0\0WEBPVP8 ".to_vec();
+    Mock::given(method("GET"))
+        .and(path(
+            "/storage/v1/object/authenticated/covers/user-1/avatar.webp",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(webp.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let b = bundle(false, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let dir = temp_avatar("webp");
+    // An old picture of another type is replaced, not left beside it.
+    std::fs::write(dir.join("avatar.jpg"), [1u8]).unwrap();
+    assert!(e.sync_profile(&dir, true).await.unwrap());
+    assert_eq!(std::fs::read(dir.join("avatar.webp")).unwrap(), webp);
+    assert!(!dir.join("avatar.jpg").exists());
 }

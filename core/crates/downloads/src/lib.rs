@@ -9,6 +9,7 @@ mod tags;
 mod util;
 
 pub mod local_files;
+pub mod local_lyrics;
 
 pub use local_files::LocalScanner;
 pub use manager::DownloadManager;

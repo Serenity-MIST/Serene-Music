@@ -325,6 +325,7 @@ pub(crate) fn credits_of(track: st::Track) -> Vec<Credit> {
         .artists
         .into_iter()
         .map(|a| Credit {
+            person_id: crate::convert::person_id(&a.name, None),
             name: a.name,
             role: if a.featured { "featured" } else { "performer" }.into(),
             detail: None,
