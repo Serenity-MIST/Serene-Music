@@ -1,0 +1,91 @@
+# Changelog
+
+All notable changes to Serene Music. Newest first.
+
+## [0.2.0] (8 Dec 2026)
+
+Fix round 2, feature batches 1 and 2, the design refresh and two phone-checked fix rounds. Everything here was checked on the phone (Honor), by the phone pass or by the user, unless it says otherwise.
+
+### Added
+- **Streaming search:** songs on your phone show at once, and online results join below as each source answers, without moving the rows. A "Couldn't reach … · Try again" note shows when a source fails.
+- **Home:** pins, On this day, mood and genre mixes, and Jump back in.
+- **Library:** snooze songs for 30 days, 1–5 star ratings, smart playlists with a rules editor, Skip in this playlist, and Pin to Home.
+- **Queue:** a Suggested preview after the queue, and repeat a song 2, 3 or 5 times.
+- **Now Playing:** bookmarks for long tracks, word-by-word lyrics, a lyric preview under the cover, and a time-left toggle.
+- **Listening history:** your real plays, with Remove from history, and real per-day bars in Stats.
+- **Download marks:** song rows show queued, a percentage while downloading, then done.
+- **App updates:** Serene checks GitHub releases once a day, shows an "Update available" card with the notes, and downloads and installs with one tap.
+- **"Waiting for connection…"** shows when the network drops, instead of a raw error.
+- **A message when no music source is installed,** with a button to add one.
+- **Serene Dev:** test builds have their own name and an amber band on the icon, so they can't be mixed up with the real app.
+
+### Changed
+- **Start-up:** a cold start takes 0.69–0.87 s (release), down from 9.2 s (debug) this morning. Coming back to the app takes 0.12–0.19 s. Work that isn't needed for the first screen waits until Home has drawn.
+- **The launch bloom** is Serene's signature. A cold start plays the full bloom with "Serene Music"; it always plays to the end and no longer fades the whole app.
+- **Smoothness** on the release build: Calm, the ring drag, skipping and lyrics drop 0–0.8% of frames, down from 23–88% this morning.
+- **Design system:** one set of motion, haptics, dialogs, messages and loading states across every screen. Hand-rolled toasts went from 29 to 0, haptics from 8 to 0 and curves from 12 to 1.
+- **Big controls:** buttons, chips and rows are large and visible, and pop-ups are centred on screen, never bottom sheets.
+- **Text:** button labels shrink to fit on one line and never get cut off. Song, album and playlist names scroll when they're too long, and stop scrolling while paused.
+- **The bottom dock and mini player** always stay on screen.
+- **The repeat button** shows its number inside the icon.
+- **The notification's Stop button** is a thin outline square, matching the other icons.
+- **The alarm** has one page with two rows of big day circles.
+- **Tapping a song in Search** plays just that song.
+- **Now Playing** goes fully idle when paused, which saves battery.
+
+### Fixed
+- **A network drop no longer skips the song.** The player waits, fetches a fresh stream link and carries on from the same spot. Music already loaded keeps playing.
+- **Sync:** playlist covers now upload and come back on other phones. Painted covers sync as they are. A one-time full upload runs at the first sign-in, and nothing is ever deleted or overwritten with older data.
+- **Artists** always open a page with their songs and albums, even for songs with no artist link.
+- **Playlist covers:** a cover you set is always kept, and Spotify playlists show their songs' covers instead of plain discs.
+- **Covers that fail to load** show a coloured stand-in instead of a blank disc.
+- **Messages** now show on every tab, including the expired sign-in link message.
+- **One swipe** closes Now Playing, including from the lyrics.
+- **The song length** is no longer hidden under the play button.
+- **Back on Home** leaves the app, and Back on other tabs goes to Home first.
+- **Home shelves** no longer jump around after loading.
+- **Raw errors** like "tcp: ffurl_read…" are never shown.
+- **Calm** no longer stutters.
+- **Sync on a second phone is faster and never stalls.** A first sync of 2,000 songs, 30 covers and 3,000 plays took 14.6–17.8 s on the test server and now takes 8.1 s. One bad row no longer freezes a list, nothing is sent twice at the first sign-in, covers move 4 at a time, and progress is kept if sync stops partway.
+- **Screens refresh after sync** without restarting the app: Library, Home, playlists, Profile, Stats, Recap and Music sources.
+- **Music sources come with you.** The server keeps only the links. A new phone downloads your switched-on sources from their repos as soon as sync starts, shows "Getting your sources…" meanwhile, and tries again later if a download fails.
+- **Changes that can't sync** are kept and retried, and Settings shows "N changes waiting" instead of a green "synced".
+- **Profile counts all your phones as one.** One listening total, one sync status in place of the device cards, and the same on Home, Stats and Recap. "Listening since December …" is now "Since Dec 2026" and no longer cut off.
+- **Switch source labels** tell versions apart: covers, remixes, sped-up and extended versions are no longer called "Official audio" (with Serene DLP 0.3.1).
+
+### Removed
+- **Bottom sheets:** every pop-up is now a centred dialog.
+- **Hide-on-scroll** for the bottom dock.
+- **The second alarm page** that saved Sunday as Saturday.
+
+## [0.1.0] (8 Dec 2026)
+
+The first full build plus fix round 1, merged in Serenity-MIST/Serene-Music#1.
+
+### Added
+- **Core:** the Rust core with library, player, lyrics, song matching, sync and the plugin host.
+- **Screens:** the Android app with Home, Search, Library, Now Playing, Calm, Profile, Settings, Stats and Recap, downloads, alarm, sleep timer and car mode.
+- **Plugins:** the plugin SDK, the bundled metadata plugins, and Serene DLP for YouTube Music playback.
+- **Better picks:** ListenBrainz with no key needed, and Last.fm with your own key.
+- **Sign-in:** forgot password, email-link sign-in, and a tappable Profile card with a sign-in panel.
+- **Other versions in Search:** remixes, live, slowed and instrumental.
+- **Library tools:** editing song, album and artist info, credits, playlist covers from a photo, and playlist folders.
+- **Music folders:** Android's folder picker and the permission prompt.
+- **Covers:** real covers, saved on the phone so they show offline.
+- **Launch:** the launch bloom animation and the blossom app icon.
+
+### Changed
+- **Supabase is hidden from users;** sync is built in from `.env`.
+- **Home** builds its mixes, Recently played and This week from your plays, and refreshes live.
+- **Song start** went from 10–24 s down to about 1–2.5 s.
+- **Colours** now come from the design tokens everywhere.
+- **Rows** are at least 48 dp tall.
+
+### Fixed
+- **Seeking:** drag the ring to seek, and lyrics scroll by finger.
+- **Calm with lyrics** no longer animates oddly.
+- **Artist taps** open the artist page from songs, the mini player and Now Playing.
+- **Add to playlist** is easy to find.
+- **Sync errors** show plain messages instead of raw core errors.
+- **Weekly backups** no longer spins forever.
+- **Live songs** no longer get the studio version's lyrics.
