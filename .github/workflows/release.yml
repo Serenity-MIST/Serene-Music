@@ -13,6 +13,10 @@
 #     ANDROID_KEYSTORE_PASSWORD
 #     ANDROID_KEY_ALIAS
 #     ANDROID_KEY_PASSWORD
+#   Required, so the APKs can sync (compiled in with --dart-define-from-file; the job
+#   fails if either is empty, because a release without sync must not ship):
+#     SUPABASE_URL        the Supabase project URL
+#     SUPABASE_ANON_KEY   the Supabase anon (public) key, never the service-role key
 #   Optional, for phones that still have the app signed with the OLD (debug) key:
 #     ANDROID_OLD_KEYSTORE_BASE64    base64 of the old debug.keystore
 #     ANDROID_OLD_KEY_ALIAS          default androiddebugkey
@@ -118,6 +122,17 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
+      - name: Supabase defines (sync is compiled into the app)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ]; then echo "::error::SUPABASE_URL secret is not set (a release without sync must not ship)"; exit 1; fi
+          if [ -z "$SUPABASE_ANON_KEY" ]; then echo "::error::SUPABASE_ANON_KEY secret is not set (a release without sync must not ship)"; exit 1; fi
+          umask 077
+          jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" \
+            '{SERENE_SUPABASE_URL: $url, SERENE_SUPABASE_ANON_KEY: $key}' > "$RUNNER_TEMP/serene-defines.json"
+          echo "Wrote $RUNNER_TEMP/serene-defines.json (values not shown)"
       - name: Build the Rust core (libserene_api.so for each CPU type)
         working-directory: core
         run: |
@@ -136,8 +151,8 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "${{ github.run_number }}"
-          flutter build apk --release --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "${{ github.run_number }}"
+          flutter build apk --release --split-per-abi --dart-define-from-file="$RUNNER_TEMP/serene-defines.json" --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "${{ github.run_number }}"
+          flutter build apk --release --dart-define-from-file="$RUNNER_TEMP/serene-defines.json" --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "${{ github.run_number }}"
           mkdir -p ../dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../dist/SereneMusic-$VERSION-arm64.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "../dist/SereneMusic-$VERSION-armv7.apk"
@@ -186,7 +201,7 @@ jobs:
         run: bash scripts/check-apk-core.sh dist/*.apk
       - name: Remove signing files
         if: always()
-        run: rm -f "$RUNNER_TEMP/serene.jks" "$RUNNER_TEMP/old.keystore" "$RUNNER_TEMP/serene.lineage" app/android/key.properties
+        run: rm -f "$RUNNER_TEMP/serene.jks" "$RUNNER_TEMP/old.keystore" "$RUNNER_TEMP/serene.lineage" "$RUNNER_TEMP/serene-defines.json" app/android/key.properties
       - uses: actions/upload-artifact@v4
         with:
           name: android
