@@ -42,7 +42,21 @@ double sleepFadeFactor({required int remainingMs, required int windowMs}) {
 /// The mpv `af` property value for mono and/or left-right balance.
 /// Empty string = no filter (clears any earlier one).
 /// [balance] is -1.0 (left) .. 1.0 (right).
-String buildAudioFilter({required bool mono, required double balance}) {
+String buildAudioFilter({
+  required bool mono,
+  required double balance,
+  bool skipSilence = false,
+}) {
+  final pan = _panFilter(mono: mono, balance: balance);
+  if (!skipSilence) return pan;
+  // Trims silence at the start of a song only (the quiet bits inside or at
+  // the end are left alone, so the song keeps its length and the clock).
+  const trim =
+      'lavfi=[silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB]';
+  return pan.isEmpty ? trim : '$pan,$trim';
+}
+
+String _panFilter({required bool mono, required double balance}) {
   final b = balance.clamp(-1.0, 1.0).toDouble();
   final hasBalance = b.abs() >= 0.005;
   if (!mono && !hasBalance) return '';

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -5,11 +7,28 @@ plugins {
 }
 
 // Test builds install as their own app next to anything else on the phone:
-//   debug   -> music.serene.app.debug  ("Serene Debug")
+//   debug   -> music.serene.app.debug  ("Serene Dev", amber-band icon from src/debug/res)
+//   profile -> music.serene.app         ("Serene Dev", same icon; Flutter copies debug before the
+//                                        suffix below is set, so it keeps the plain id)
 //   release -> music.serene.app.test   ("Serene Test")   (default during testing)
 //   release -> music.serene.app        ("Serene")        with -PsereneProd=true
 // flutter build apk --release -PsereneProd=true   (or put sereneProd=true in gradle.properties)
 val sereneProd: Boolean = (project.findProperty("sereneProd") as String?)?.toBoolean() ?: false
+
+// Release signing. Reads app/android/key.properties (gitignored; CI writes it from
+// GitHub secrets) or, failing that, the SERENE_KEYSTORE_* environment variables.
+// With neither, release falls back to the debug key so local builds still install.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(prop: String, env: String): String? =
+    (keyProps.getProperty(prop) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
+val releaseStoreFile = signingValue("storeFile", "SERENE_KEYSTORE_FILE")
+val releaseStorePassword = signingValue("storePassword", "SERENE_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "SERENE_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "SERENE_KEY_PASSWORD")
+val haveReleaseKey = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { it != null }
 
 android {
     namespace = "music.serene.serene_music"
@@ -36,16 +55,34 @@ android {
         resValue("string", "app_name", "Serene")
     }
 
+    signingConfigs {
+        if (haveReleaseKey) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    // Profile builds are debuggable too: same name and icon as debug.
+    sourceSets.matching { it.name == "profile" }.configureEach {
+        res.srcDir("src/debug/res")
+    }
+    buildTypes.matching { it.name == "profile" }.configureEach {
+        resValue("string", "app_name", "Serene Dev")
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            resValue("string", "app_name", "Serene Debug")
+            resValue("string", "app_name", "Serene Dev")
         }
         release {
-            // No release keystore yet: sign with the debug key so the APK installs.
-            // Wave 4 replaces this with a real signing config (never commit a keystore).
-            signingConfig = signingConfigs.getByName("debug")
+            // One release key (GitHub secrets in CI). Debug key only when no key is given.
+            signingConfig = if (haveReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             if (!sereneProd) {
                 applicationIdSuffix = ".test"
                 versionNameSuffix = "-test"

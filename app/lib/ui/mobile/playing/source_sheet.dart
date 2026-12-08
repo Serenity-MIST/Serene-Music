@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api show HealthStatus;
@@ -23,7 +25,9 @@ class SourceSheet extends ConsumerWidget {
     final list = ref.watch(candidatesProvider);
     final infos = ref.watch(_sourceInfoProvider).value ?? const <String, SourceInfo>{};
     final backend = ref.read(playingBackendProvider);
-    final items = list.value;
+    final raw = list.value;
+    // The version playing now first, the rest in core order.
+    final items = raw == null ? null : [...raw.where((c) => c.playing), ...raw.where((c) => !c.playing)];
 
     Future<void> done() async => ref.invalidate(candidatesProvider);
 
@@ -90,38 +94,65 @@ class _CandidateRow extends StatelessWidget {
       api.HealthStatus.down => SereneColors.bad,
       api.HealthStatus.unknown => SereneColors.ink3,
     };
-    final dur = c.durationMs == null ? null : formatClock(Duration(milliseconds: c.durationMs!.toInt()));
-    final sub = [?dur, if (c.label.isNotEmpty) c.label, if (health == api.HealthStatus.slow) 'slow', if (health == api.HealthStatus.down) 'source down'].join(' · ');
+    // The label is the whole line ("Serene DLP · Official audio · 4:41"); the
+    // source's name only stands in when it is empty. Health words show only when relevant.
+    // The length is the one part that differs between versions, so it gets its own
+    // column; a " · m:ss" tail on the label would show it twice, so it is cut off.
+    final tail = RegExp(r' · (\d+:\d{2}(?::\d{2})?)$').firstMatch(c.label);
+    final label = tail == null ? c.label : c.label.substring(0, tail.start);
+    final title = label.isNotEmpty ? label : (info?.name ?? c.pluginId);
+    final length = c.durationMs != null ? sereneDuration(Duration(milliseconds: c.durationMs!.toInt())) : tail?.group(1);
+    final healthWords = switch (health) {
+      api.HealthStatus.slow => 'slow',
+      api.HealthStatus.down => 'source down',
+      _ => null,
+    };
+    final hasSub = healthWords != null || c.picked || c.playing;
     return Opacity(
       opacity: health == api.HealthStatus.down ? 0.5 : 1,
       child: Semantics(
         button: true,
-        selected: c.picked,
+        selected: c.playing,
         child: PressableSurface(
           onTap: onTap,
           color: SereneColors.surface,
-          borderColor: c.picked ? SereneColors.amber : null,
+          borderColor: c.playing ? SereneColors.amber : null,
           borderWidth: dp(3),
           padding: EdgeInsets.fromLTRB(dp(44), dp(12), dp(40), dp(12)),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: dp(96)),
+            constraints: BoxConstraints(minHeight: math.max(dp(96), SereneFit.realDp(context, SereneSizes.rowH))),
             child: Row(children: [
               Container(width: dp(24), height: dp(24), decoration: BoxDecoration(shape: BoxShape.circle, color: dot)),
               SizedBox(width: dp(28)),
               Expanded(
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: info?.name ?? c.pluginId),
-                      if (c.picked) TextSpan(text: ' · playing', style: SereneType.meta.copyWith(color: SereneColors.amber)),
-                    ]),
-                    maxLines: 1,
+                  Text(
+                    title,
+                    maxLines: 2, // wraps; the row grows to fit
                     overflow: TextOverflow.ellipsis,
                     style: SereneType.row,
                   ),
-                  Padding(padding: EdgeInsets.only(top: dp(2)), child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
+                  if (hasSub)
+                    Padding(
+                      padding: EdgeInsets.only(top: dp(2)),
+                      // Its own line so it is never cut: "Playing now", then the choice and health notes.
+                      child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: dp(16), runSpacing: dp(2), children: [
+                        if (c.playing) Text('Playing now', key: const ValueKey('source-playing'), style: SereneType.meta.copyWith(color: SereneColors.amber)),
+                        if (c.picked)
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            PIcon(PIcons.bookmark, size: dp(28), color: SereneColors.amber),
+                            SizedBox(width: dp(10)),
+                            Text('Your choice', style: SereneType.meta),
+                          ]),
+                        if (healthWords != null) Text(healthWords, style: SereneType.meta),
+                      ]),
+                    ),
                 ]),
               ),
+              if (length != null) ...[
+                SizedBox(width: dp(20)),
+                Text(length, key: const ValueKey('source-length'), textAlign: TextAlign.right, maxLines: 1, style: SereneType.row.copyWith(color: SereneColors.ink2).tabular),
+              ],
               SizedBox(width: dp(28)),
               Container(
                 width: dp(60),
@@ -129,10 +160,10 @@ class _CandidateRow extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: c.picked ? SereneColors.amber : null,
-                  border: c.picked ? null : Border.all(color: SereneColors.outline, width: dp(4)),
+                  color: c.playing ? SereneColors.amber : null,
+                  border: c.playing ? null : Border.all(color: SereneColors.outline, width: dp(4)),
                 ),
-                child: c.picked ? PIcon(PIcons.check, size: dp(36), color: SereneColors.ground) : null,
+                child: c.playing ? PIcon(PIcons.check, size: dp(36), color: SereneColors.ground) : null,
               ),
             ]),
           ),

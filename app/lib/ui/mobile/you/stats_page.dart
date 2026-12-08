@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import 'history_page.dart';
+import 'stats_motion.dart';
 import 'stats_widgets.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
 
-const statsPeriodLabels = ['Today', 'Week', 'Month', 'Year'];
+const statsPeriodLabels = ['Today', 'Week', 'Month', 'Year', 'Custom'];
+
+/// The index of the Custom chip.
+const statsCustomIndex = 4;
 const statsPeriodKinds = [
   api.StatsPeriodKind.today,
   api.StatsPeriodKind.thisWeek,
@@ -26,11 +31,60 @@ class StatsPage extends ConsumerStatefulWidget {
 class _StatsPageState extends ConsumerState<StatsPage> {
   late int _period = widget.initial.clamp(0, statsPeriodKinds.length - 1);
   int _top = 0;
+  DateTimeRange? _range;
+  api.StatsSummary? _last;
+  List<int> _lastBars = List<int>.filled(7, 0);
+
+  /// The days the chosen period covers, as unix ms [from, to) by the phone's clock.
+  ({int from, int to}) get _dayRange {
+    if (_period == statsCustomIndex && _range != null) {
+      final e = _range!.end;
+      return (from: DateTime(_range!.start.year, _range!.start.month, _range!.start.day).millisecondsSinceEpoch, to: DateTime(e.year, e.month, e.day + 1).millisecondsSinceEpoch);
+    }
+    final n = DateTime.now();
+    final today = DateTime(n.year, n.month, n.day);
+    final (a, b) = switch (_period) {
+      0 => (today, DateTime(n.year, n.month, n.day + 1)),
+      1 => (DateTime(n.year, n.month, n.day - (n.weekday - 1)), DateTime(n.year, n.month, n.day - (n.weekday - 1) + 7)),
+      2 => (DateTime(n.year, n.month), DateTime(n.year, n.month + 1)),
+      _ => (DateTime(n.year), DateTime(n.year + 1)),
+    };
+    return (from: a.millisecondsSinceEpoch, to: b.millisecondsSinceEpoch);
+  }
+
+  Future<void> _pick() async {
+    final r = await ref.read(dateRangePickerProvider)(context, _range);
+    if (r == null || !mounted) return;
+    setState(() {
+      _range = r;
+      _period = statsCustomIndex;
+    });
+  }
+
+  void _choose(int i) {
+    if (i == statsCustomIndex) {
+      if (_range == null) {
+        _pick();
+      } else {
+        setState(() => _period = i);
+      }
+      return;
+    }
+    setState(() => _period = i);
+  }
+
+  String get _title => _period == statsCustomIndex ? (_range == null ? 'Custom' : rangeLabel(_range!)) : _heading[_period];
 
   @override
   Widget build(BuildContext context) {
-    final kind = statsPeriodKinds[_period];
-    final stats = ref.watch(statsProvider(kind));
+    final custom = _period == statsCustomIndex && _range != null;
+    final AsyncValue<api.StatsSummary> stats = custom
+        ? ref.watch(statsRangeProvider((from: _range!.start.millisecondsSinceEpoch, to: _range!.end.add(const Duration(days: 1)).millisecondsSinceEpoch - 1)))
+        : ref.watch(statsProvider(statsPeriodKinds[_period.clamp(0, statsPeriodKinds.length - 1)]));
+    final days = ref.watch(playsByDayProvider(_dayRange)).value;
+    if (days != null) _lastBars = weekdayMinutes(days);
+    final fresh = stats.value;
+    if (fresh != null) _last = fresh;
     // Opens inside the Profile tab: the shell keeps the mini player and nav (board 03).
     return SereneScaffold(
       tint: SereneColors.tint,
@@ -42,10 +96,18 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             child: ListView(
               padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(28), SereneSpace.gutter, dp(24)),
               children: [
-                StaggerIn(index: 0, child: SegmentedChoice(options: statsPeriodLabels, selected: _period, onChanged: (i) => setState(() => _period = i))),
+                StaggerIn(index: 0, child: SegmentedChoice(options: statsPeriodLabels, selected: _period, onChanged: _choose)),
+                if (_period == statsCustomIndex && _range != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: dp(20)),
+                    child: Align(alignment: Alignment.centerLeft, child: SereneTag(rangeLabel(_range!), key: const Key('rangeChip'), icon: SereneIcons.edit, onTap: _pick)),
+                  ),
                 StaggerIn(
                   index: 1,
-                  child: asyncBody<api.StatsSummary>(stats, _content, loading: SizedBox(height: dp(600)), onRetry: () => ref.invalidate(statsProvider(kind))),
+                  // While the next period loads the last one stays, so numbers and bars glide to the new values.
+                  child: fresh == null && _last != null && stats.isLoading
+                      ? _content(_last!)
+                      : asyncBody<api.StatsSummary>(stats, _content, loading: SizedBox(height: dp(600)), onRetry: () => ref.invalidate(statsProvider(statsPeriodKinds[_period.clamp(0, statsPeriodKinds.length - 1)]))),
                 ),
               ],
             ),
@@ -60,17 +122,22 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(height: dp(34)),
-        SizedBox(
-          width: double.infinity,
-          height: dp(250),
+        ConstrainedBox(
+          constraints: BoxConstraints(minHeight: dp(250), minWidth: double.infinity),
           child: Stack(
             children: [
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_heading[_period], style: SereneType.meta),
+                Text(_title, style: SereneType.meta),
                 SizedBox(height: dp(4)),
-                Text(s.totals.total.text, key: const Key('statsTotal'), style: SereneType.hero),
+                CountUpText(
+                  key: const Key('statsTotal'),
+                  value: s.totals.total.ms.toInt(),
+                  format: (ms) => sereneLength(lengthFromMs(ms)),
+                  finalText: s.totals.total.text,
+                  style: SereneType.hero,
+                ),
                 SizedBox(height: dp(24)),
-                DeviceSplit(totals: s.totals),
+                DeviceSplit(totals: s.totals, devices: ref.watch(devicesProvider).value ?? const <api.Device>[]),
               ]),
               Positioned(right: 0, top: 0, child: StreakDisc(days: s.streaks.currentDays, size: dp(170))),
             ],
@@ -83,8 +150,12 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         ]),
         SizedBox(height: dp(14)),
         HeatmapGrid(heatmap: s.heatmap),
+        SizedBox(height: dp(30)),
+        Text('By weekday', style: SereneType.section),
+        SizedBox(height: dp(8)),
+        WeekdayBars(minutes: _lastBars),
         SizedBox(height: dp(26)),
-        Text('Top ${_heading[_period].toLowerCase()}', style: SereneType.section),
+        Text('Top ${_title.toLowerCase()}', style: SereneType.section),
         SizedBox(height: dp(18)),
         ChipRow(
           labels: const ['Songs', 'Artists', 'Albums', 'Genres'],
@@ -94,6 +165,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         ),
         SizedBox(height: dp(6)),
         ..._rows(s),
+        SizedBox(height: dp(30)),
+        SettingsGroup(children: [
+          NavRow(
+            key: const Key('historyRow'),
+            grouped: true,
+            icon: SereneIcons.clock,
+            title: 'Listening history',
+            subtitle: 'Recent plays. Remove one, or pause history',
+            onTap: () => pushYou<void>(context, const HistoryPage(), inTab: true),
+          ),
+        ]),
       ],
     );
   }
@@ -112,10 +194,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           rank: r.$1,
           title: r.$2,
           subtitle: r.$3,
-          cover: _top == 3 ? null : statCover(r.$5, id: r.$6, size: dp(88)),
+          cover: _top == 3 ? null : statCover(r.$5, id: r.$6),
           trailing: '${r.$4} ${r.$4 == 1 ? 'play' : 'plays'}',
         ),
     ];
   }
 }
 
+
+/// '12 Nov - 8 Dec' (the year too when it is not this year).
+String rangeLabel(DateTimeRange r) {
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  String d(DateTime t) => '${t.day} ${m[t.month - 1]}${t.year == DateTime.now().year ? '' : ' ${t.year}'}';
+  return '${d(r.start)} - ${d(r.end)}';
+}

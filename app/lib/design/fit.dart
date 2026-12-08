@@ -28,6 +28,16 @@ class SereneFit extends StatelessWidget {
   /// phone, 48 (130 px) at the mockup's own 400 dp.
   static double minTapOf(BuildContext context) => 48 / scaleOf(context);
 
+  /// Turns a size in REAL dp on the phone into layout units: realDp / scale. Use with
+  /// the `SereneSizes` tokens, e.g. `SereneFit.realDp(context, SereneSizes.pillButton)`.
+  static double realDp(BuildContext context, double v) => v / scaleOf(context);
+
+  /// Layout units, but never smaller than [realMin] real dp (a floor for tap targets).
+  static double atLeastReal(BuildContext context, double layout, double realMin) {
+    final m = realDp(context, realMin);
+    return layout > m ? layout : m;
+  }
+
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);

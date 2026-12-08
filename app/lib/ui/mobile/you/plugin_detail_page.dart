@@ -36,11 +36,11 @@ class PluginDetailPage extends ConsumerWidget {
       subtitle: 'v${plugin.version}${plugin.author == null ? '' : ' · ${plugin.author}'}${plugin.repoUrl == null ? ' · Built in' : ''}',
       children: [
         Row(children: [
-          SourceBadge(letter: pluginLetter(plugin.name), health: healthOf(health?.status), size: 120, fontSize: 48, ringColor: SereneColors.ground),
-          SizedBox(width: dp(28)),
+          SourceBadge(letter: pluginLetter(plugin.name), health: healthOf(health?.status), size: 72, ringColor: SereneColors.ground),
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
           Expanded(child: Text(plugin.description ?? healthWord(health?.status), style: SereneType.meta)),
         ]),
-        SizedBox(height: dp(24)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         SettingsGroup(children: [
           ToggleRow(
             title: 'Enabled',
@@ -85,21 +85,22 @@ class PluginDetailPage extends ConsumerWidget {
           if (logs.isEmpty) return const NoteLine('Nothing logged.');
           return Container(
             key: const Key('pluginLog'),
-            padding: EdgeInsets.all(dp(40)),
+            padding: EdgeInsets.all(SereneFit.realDp(context, 16)),
             decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               for (final l in logs.take(30))
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: dp(4)),
-                  child: Text('${l.level.toUpperCase()}  ${l.message}', style: SereneType.caption.copyWith(fontSize: dp(30))),
+                  child: Text('${l.level.toUpperCase()}  ${l.message}', style: SereneType.caption),
                 ),
             ]),
           );
         }),
-        SizedBox(height: dp(40)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
         SecondaryButton(
           label: 'Remove plugin',
           outlined: true,
+          expand: true,
           onPressed: () async {
             final nav = Navigator.of(context);
             final ok = await guarded(context, () => b.uninstallPlugin(plugin.id));
@@ -143,26 +144,28 @@ class _SettingRowState extends State<_SettingRow> {
       case api.SettingType.select:
         final sel = s.options.indexWhere((o) => o.value == widget.current);
         return Padding(
-          padding: EdgeInsets.symmetric(vertical: dp(12)),
+          padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
           child: ChoiceRow(title: s.label, subtitle: s.description, options: [for (final o in s.options) o.label], selected: sel < 0 ? 0 : sel, onChanged: (i) => widget.onSave(s.options[i].value)),
         );
       default:
         final secret = s.settingType == api.SettingType.secret;
         final number = s.settingType == api.SettingType.number;
         return Padding(
-          padding: EdgeInsets.fromLTRB(dp(44), dp(22), dp(44), dp(6)),
+          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), SereneFit.realDp(context, 12), SereneFit.realDp(context, 20), SereneFit.realDp(context, 6)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.label, style: SereneType.row),
             if (s.description != null) Text(s.description!, style: SereneType.meta),
-            SizedBox(height: dp(14)),
+            SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
             Row(children: [
               Expanded(child: FormField2(controller: _c, hint: secret ? 'Hidden · type to replace' : s.label, obscure: secret, keyboard: number ? TextInputType.number : null)),
-              SizedBox(width: dp(16)),
-              RowPill('Save', onTap: () {
+              Padding(
+                padding: EdgeInsets.only(left: SereneFit.realDp(context, SereneSizes.gapInside), bottom: SereneFit.realDp(context, 8)),
+                child: SereneChip(label: 'Save', onTap: () {
                 final t = _c.text.trim();
                 if (t.isEmpty && secret) return;
                 widget.onSave(number ? api.SettingValue(numberValue: double.tryParse(t) ?? 0) : api.SettingValue(textValue: t));
-              }),
+                }),
+              ),
             ]),
           ]),
         );

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'data_parts.dart';
+import 'edit_profile.dart';
 import 'sync_page.dart' show refreshSync;
 import 'you_backend.dart';
 import 'you_common.dart';
@@ -14,11 +15,54 @@ import 'you_common.dart';
 Future<void> showAccountSheet(BuildContext context, WidgetRef ref, {required api.AuthSession? session, bool create = false}) {
   return showSereneSheet<void>(
     context,
-    builder: (_) => session == null ? SignInSheet(create: create) : AccountSheet(session: session),
+    builder: (_) => AccountPanel(session: session, create: create),
   ).then((_) => refreshSync(ref));
 }
 
-enum _Mode { password, emailLink, code }
+/// Supabase's default shortest password.
+const _minPassword = 6;
+
+/// The panel content: sign-in / create / check-your-email when signed out, the
+/// account view when signed in. Plain content, so the frame (sheet or dialog)
+/// is chosen only by [showAccountSheet].
+class AccountPanel extends StatelessWidget {
+  const AccountPanel({super.key, required this.session, this.create = false});
+  final api.AuthSession? session;
+  final bool create;
+  @override
+  Widget build(BuildContext context) => session == null ? SignInSheet(create: create) : AccountSheet(session: session!);
+}
+
+/// A text field 56 real dp tall, in the same look as the other fields.
+class _PanelField extends StatelessWidget {
+  const _PanelField({required this.controller, required this.hint, this.obscure = false, this.keyboard, this.onChanged});
+  final TextEditingController controller;
+  final String hint;
+  final bool obscure;
+  final TextInputType? keyboard;
+  final ValueChanged<String>? onChanged;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: EdgeInsets.only(bottom: dp(16)),
+    padding: EdgeInsets.symmetric(horizontal: dp(44)),
+    height: SereneFit.realDp(context, SereneSizes.searchField),
+    decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
+    alignment: Alignment.centerLeft,
+    child: TextField(
+      controller: controller,
+      obscureText: obscure,
+      keyboardType: keyboard,
+      onChanged: onChanged,
+      autocorrect: false,
+      enableSuggestions: !obscure,
+      style: SereneType.field,
+      cursorColor: SereneColors.amber,
+      decoration: InputDecoration(border: InputBorder.none, isCollapsed: true, hintText: hint, hintStyle: SereneType.field.copyWith(color: SereneColors.ink3)),
+    ),
+  );
+}
+
+enum _Mode { password, emailLink, code, checkEmail }
 
 /// Quick sign-in panel: email and password, with "Forgot password" and "Sign in with an
 /// email link" (send, then type the 6-digit code from the email). Tests use fakes.
@@ -35,6 +79,10 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
   final _code = TextEditingController();
   _Mode _mode = _Mode.password;
   bool _busy = false;
+  late bool _creating = widget.create;
+
+  /// Plain-words problem shown under the fields (validation or a core error).
+  String? _error;
 
   YouBackend get _b => ref.read(youBackendProvider);
 
@@ -60,20 +108,83 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     }
   }
 
+  void _clearError() {
+    if (_error != null) setState(() => _error = null);
+  }
+
+  /// What is wrong with the typed email and password, in plain words, or null.
+  String? _check() {
+    if (_mail.isEmpty && _pass.text.isEmpty) return 'Type your email and a password.';
+    if (_mail.isEmpty) return 'Type your email.';
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(_mail)) return "That doesn't look like an email address.";
+    if (_pass.text.isEmpty) return 'Type a password.';
+    if (_creating && _pass.text.length < _minPassword) return 'That password is too short. Use at least $_minPassword characters.';
+    return null;
+  }
+
   Future<void> _submit() async {
-    if (_mail.isEmpty || _pass.text.isEmpty) return;
-    await _run(() async {
-      widget.create ? await _b.signUp(_mail, _pass.text) : await _b.signIn(_mail, _pass.text);
-    }, close: true);
+    if (_busy) return;
+    final problem = _check();
+    if (problem != null) return setState(() => _error = problem);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final nav = Navigator.of(context);
+    try {
+      if (_creating) {
+        final r = await _b.createAccount(_mail, _pass.text);
+        if (!mounted) return;
+        switch (r.kind) {
+          case CreateKind.signedIn:
+            showSereneMessage(context, "You're signed in.");
+            nav.pop();
+          case CreateKind.confirmEmailSent:
+            setState(() {
+              _busy = false;
+              _mode = _Mode.checkEmail;
+            });
+          case CreateKind.failed:
+            setState(() {
+              _busy = false;
+              _error = r.message.isEmpty ? 'Could not create the account. Try again.' : r.message;
+            });
+        }
+      } else {
+        await _b.signIn(_mail, _pass.text);
+        if (!mounted) return;
+        showSereneMessage(context, "You're signed in.");
+        nav.pop();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = plainError(e);
+      });
+    }
+  }
+
+  void _switch(bool creating) => setState(() {
+    _creating = creating;
+    _error = null;
+    _mode = _Mode.password;
+  });
+
+  Future<void> _resend() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    await guarded(context, () => _b.resendConfirmation(_mail), done: 'Sent again. Check your email.');
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _forgot() async {
-    if (_mail.isEmpty) return toast(context, 'Type your email first.');
+    if (_mail.isEmpty) return showSereneMessage(context, 'Type your email first.');
     await _run(() => _b.sendPasswordReset(_mail), done: 'Check your email for a reset link.');
   }
 
   Future<void> _sendLink() async {
-    if (_mail.isEmpty) return toast(context, 'Type your email first.');
+    if (_mail.isEmpty) return showSereneMessage(context, 'Type your email first.');
     if (_busy) return;
     setState(() => _busy = true);
     final ok = await guarded(context, () => _b.sendSignInLink(_mail), done: 'Code sent. Check your email.');
@@ -86,7 +197,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
 
   Future<void> _verify() async {
     final code = _code.text.trim();
-    if (code.length != 6) return toast(context, 'Type the 6-digit code from the email.');
+    if (code.length != 6) return showSereneMessage(context, 'Type the 6-digit code from the email.');
     await _run(() async {
       await _b.verifySignInCode(_mail, code);
     }, close: true);
@@ -96,7 +207,8 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
   Widget build(BuildContext context) {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     final (title, subtitle) = switch (_mode) {
-      _Mode.password => (widget.create ? 'Create account' : 'Sign in', 'Keep your library on every device.'),
+      _Mode.password => (_creating ? 'Create account' : 'Sign in', 'Keep your library on every device.'),
+      _Mode.checkEmail => ('Check your email', 'We sent a link to $_mail. Open it on this phone to finish.'),
       _Mode.emailLink => ('Email link', 'We send a 6-digit code to your email.'),
       _Mode.code => ('Type your code', 'Sent to $_mail'),
     };
@@ -105,46 +217,44 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
       child: SheetScaffold(
         title: title,
         subtitle: subtitle,
+        scrollable: true,
         child: Column(children: [
           if (_mode == _Mode.password) ...[
-            FormField2(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress),
-            FormField2(controller: _pass, hint: 'Password', obscure: true),
-            PrimaryButton(label: widget.create ? 'Create account' : 'Sign in', expand: true, onPressed: _submit),
-            if (!widget.create) ...[
-              _TextLink('Forgot password', key: const Key('forgotPassword'), onTap: _forgot),
-              _TextLink('Sign in with an email link', key: const Key('emailLinkSignIn'), onTap: () => setState(() => _mode = _Mode.emailLink)),
+            _PanelField(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress, onChanged: (_) => _clearError()),
+            _PanelField(controller: _pass, hint: 'Password', obscure: true, onChanged: (_) => _clearError()),
+            if (_creating) Padding(
+              padding: EdgeInsets.only(bottom: dp(16)),
+              child: Text('At least $_minPassword characters', key: const Key('passwordHint'), style: SereneType.meta.copyWith(color: SereneColors.ink3)),
+            ),
+            if (_error != null) Padding(
+              padding: EdgeInsets.only(bottom: dp(16)),
+              child: Text(_error!, key: const Key('formError'), textAlign: TextAlign.center, style: SereneType.meta.copyWith(color: SereneColors.bad)),
+            ),
+            PrimaryButton(label: _creating ? 'Create account' : 'Sign in', expand: true, onPressed: _submit),
+            if (!_creating) ...[
+              SereneTextButton('Forgot password', key: const Key('forgotPassword'), tone: TextButtonTone.ink, strong: false, onPressed: _forgot),
+              SereneTextButton('Sign in with an email link', key: const Key('emailLinkSignIn'), tone: TextButtonTone.ink, strong: false, onPressed: () => setState(() => _mode = _Mode.emailLink)),
             ],
+            SereneTextButton(_creating ? 'Have an account? Sign in' : 'New here? Create an account', key: const Key('switchCreate'), onPressed: () => _switch(!_creating)),
+          ],
+          if (_mode == _Mode.checkEmail) ...[
+            if (_b.canResendConfirmation) PrimaryButton(label: 'Resend email', expand: true, onPressed: _resend),
+            SereneTextButton('Back to sign in', key: const Key('backToSignIn'), tone: TextButtonTone.ink, strong: false, onPressed: () => _switch(false)),
           ],
           if (_mode == _Mode.emailLink) ...[
-            FormField2(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress),
+            _PanelField(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress),
             PrimaryButton(label: 'Send me a code', expand: true, onPressed: _sendLink),
-            _TextLink('Use my password instead', onTap: () => setState(() => _mode = _Mode.password)),
+            SereneTextButton('Use my password instead', tone: TextButtonTone.ink, strong: false, onPressed: () => setState(() => _mode = _Mode.password)),
           ],
           if (_mode == _Mode.code) ...[
-            FormField2(controller: _code, hint: '6-digit code', keyboard: TextInputType.number),
+            _PanelField(controller: _code, hint: '6-digit code', keyboard: TextInputType.number),
             PrimaryButton(label: 'Sign in', expand: true, onPressed: _verify),
-            _TextLink('Send a new code', onTap: _sendLink),
+            SereneTextButton('Send a new code', tone: TextButtonTone.ink, strong: false, onPressed: _sendLink),
           ],
         ]),
       ),
     );
   }
-}
-
-/// A quiet text action under a button, with a finger-sized tap area.
-class _TextLink extends StatelessWidget {
-  const _TextLink(this.label, {super.key, required this.onTap});
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => PressDip(
-    onTap: onTap,
-    child: SizedBox(
-      height: dp(144),
-      width: double.infinity,
-      child: Center(child: Text(label, style: SereneType.meta.copyWith(color: SereneColors.ink2, decoration: TextDecoration.underline, decorationColor: SereneColors.ink2))),
-    ),
-  );
 }
 
 /// The small account sheet: who is signed in, Sync now, Sign out.
@@ -163,7 +273,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
     setState(() => _busy = true);
     await guarded(context, () async {
       final r = await ref.read(youBackendProvider).syncNow();
-      if (mounted) toast(context, 'Sent ${r.uploaded}, received ${r.downloaded}');
+      if (mounted) showSereneMessage(context, 'Sent ${r.uploaded}, received ${r.downloaded}');
     });
     if (mounted) setState(() => _busy = false);
   }
@@ -180,8 +290,14 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       title: 'Your account',
       subtitle: email == null ? 'Signed in' : 'Signed in as $email',
       child: Column(children: [
+        DataPillButton(key: const Key('editProfileRow'), label: 'Edit profile', icon: SereneIcons.edit, onTap: () {
+          final nav = Navigator.of(context);
+          nav.pop();
+          showEditProfile(nav.context);
+        }),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
         DataPillButton(label: _busy ? 'Syncing...' : 'Sync now', icon: SereneIcons.sync, primary: true, onTap: _syncNow),
-        SizedBox(height: dp(20)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
         DataPillButton(label: 'Sign out', icon: SereneIcons.logout, onTap: _signOut),
       ]),
     );

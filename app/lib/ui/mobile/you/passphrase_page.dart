@@ -51,8 +51,8 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
                 label: 'Set passphrase',
                 expand: true,
                 onPressed: () async {
-                  if (_a.text.length < 8) return toast(context, 'Use at least 8 characters');
-                  if (_a.text != _b.text) return toast(context, 'The two do not match');
+                  if (_a.text.length < 8) return showSereneMessage(context, 'Use at least 8 characters');
+                  if (_a.text != _b.text) return showSereneMessage(context, 'The two do not match');
                   if (await guarded(context, () => backend.setUpSecrets(_a.text), done: 'Passphrase set')) _done();
                 },
               ),
@@ -79,15 +79,15 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
                 label: 'Change passphrase',
                 expand: true,
                 onPressed: () async {
-                  if (_b.text.length < 8) return toast(context, 'Use at least 8 characters');
+                  if (_b.text.length < 8) return showSereneMessage(context, 'Use at least 8 characters');
                   if (await guarded(context, () => backend.changePassphrase(_a.text, _b.text), done: 'Passphrase changed')) {
                     _done();
                     if (mounted) setState(() => _changing = false);
                   }
                 },
               ),
-              SizedBox(height: dp(16)),
-              SecondaryButton(label: 'Cancel', onPressed: () => setState(() => _changing = false)),
+              SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
+              SecondaryButton(label: 'Cancel', expand: true, onPressed: () => setState(() => _changing = false)),
             ]);
           }
           return SettingsGroup(children: [

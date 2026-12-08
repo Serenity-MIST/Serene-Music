@@ -68,7 +68,7 @@ class ErrorMock extends StatelessWidget {
                       footer: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                         const DownloadedMark(),
                         SizedBox(width: dp(14)),
-                        Text('4 songs from it are on this phone and still play', style: SereneType.meta),
+                        Flexible(child: Text('4 songs from it are on this phone and still play', style: SereneType.meta)),
                       ]),
                     ),
                   ),

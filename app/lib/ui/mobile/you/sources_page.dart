@@ -44,22 +44,24 @@ class SourcesPage extends ConsumerWidget {
     final health = ref.watch(sourceHealthProvider).value ?? const <api.SourceHealth>[];
     final prio = ref.watch(providerPriorityProvider).value;
     final picks = ref.watch(betterPicksProvider).value ?? const <BetterPick>[];
-    final sources = (plugins.value ?? const <api.InstalledPlugin>[]).where(isSource).toList();
+    final pending = ref.watch(pendingSourcesProvider).value ?? const <String>[];
+    final sources = (plugins.value ?? const <api.InstalledPlugin>[]).where((p) => isSource(p) && !pending.contains(p.id)).toList();
 
     return DataFrame(
       title: 'Music sources',
       subtitle: 'Every source is a plugin. Serene ships with none.',
       children: [
-        DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}', top: 30),
-        asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(context, ref, sources, health), onRetry: () => refreshSources(ref)),
-        SizedBox(height: dp(16)),
+        PendingSourcesGroup(plugins: plugins.value ?? const <api.InstalledPlugin>[]),
+        if (!(sources.isEmpty && pending.isNotEmpty)) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
+        if (!(sources.isEmpty && pending.isNotEmpty)) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(context, ref, sources, health), onRetry: () => refreshSources(ref)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         const RepoUrlPill(),
         const AvailableGroup(),
-        const DataLabel('Provider priority'),
+        const DataLabel('Metadata sources'),
         DataGroup(children: [_priority(context, prio)]),
         const DataLabel('Better picks'),
         DataGroup(children: [for (final p in picks) _pick(context, ref, p)]),
-        SizedBox(height: dp(24)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
         DataGroup(children: [
           DataItem(
             leading: const DataIcon(SereneIcons.importTray),
@@ -82,35 +84,34 @@ class SourcesPage extends ConsumerWidget {
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(dp(34), dp(30), dp(34), dp(10)),
-          child: LayoutBuilder(builder: (context, c) {
-            // Five slots fit across exactly (the mockup's gap); fewer start at the left with that same gap; more wrap.
-            final slot = dp(170);
-            final gap = c.maxWidth.isFinite ? ((c.maxWidth - 5 * slot) / 4 - 0.01).clamp(0.0, double.infinity) : dp(40);
-            return SizedBox(width: double.infinity, child: Wrap(
-              alignment: WrapAlignment.start,
-              spacing: gap,
-              runSpacing: dp(24),
+          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), SereneFit.realDp(context, 16), SereneFit.realDp(context, 20), SereneFit.realDp(context, 4)),
+          child: SizedBox(
+            width: double.infinity,
+            // Big, tappable tiles: a 64 dp badge with the name under it, three to a row at 360 dp.
+            child: Wrap(
+              spacing: SereneFit.realDp(context, SereneSizes.gapGroup),
+              runSpacing: SereneFit.realDp(context, SereneSizes.gapInside),
               children: [
                 for (final p in sources)
                   PressDip(
                     key: ValueKey('source:${p.id}'),
                     onTap: () => pushYou<void>(context, const SourcesListPage()),
-                    child: SizedBox(
-                      width: slot,
+                    child: Container(
+                      width: SereneFit.realDp(context, 80),
+                      padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, SereneSizes.gapInside)),
                       child: Column(children: [
-                        SourceBadge(letter: pluginLetter(p.name), health: sourceHealthOf(p, health.where((h) => h.pluginId == p.id).firstOrNull), size: 104, fontSize: 40),
-                        SizedBox(height: dp(16)),
-                        Text(p.name, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Inter', fontSize: dp(28), height: 1.3, color: SereneColors.ink2)),
+                        SourceBadge(letter: pluginLetter(p.name), health: sourceHealthOf(p, health.where((h) => h.pluginId == p.id).firstOrNull), size: 64),
+                        SizedBox(height: SereneFit.realDp(context, 6)),
+                        Text(p.name, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: SereneType.caption.copyWith(color: SereneColors.ink2)),
                       ]),
                     ),
                   ),
               ],
-            ));
-          }),
+            ),
+          ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(dp(44), dp(12), dp(44), dp(30)),
+          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 16), SereneFit.realDp(context, 4), SereneFit.realDp(context, 16), SereneFit.realDp(context, 14)),
           child: AnimatedSwitcher(
             duration: SereneMotion.arriveShort,
             child: HealthText(note, key: ValueKey(note.map((e) => e.$1).join()), center: true),
@@ -121,7 +122,7 @@ class SourcesPage extends ConsumerWidget {
   }
 
   Widget _priority(BuildContext context, api.ProviderPriority? p) {
-    final (a, b) = p == null ? ('Provider priority', 'Loading') : prioritySummary(p);
+    final (a, b) = p == null ? ('Metadata sources', 'Loading') : prioritySummary(p);
     return DataItem(
       leading: const DataIcon(SereneIcons.layers),
       title: a,
@@ -158,7 +159,7 @@ class SourcesPage extends ConsumerWidget {
     if (id == null) {
       final from = p.repoPlugin;
       if (from == null) {
-        toast(context, 'Add a repo with the ${p.name} plugin first.');
+        showSereneMessage(context, 'Add a repo with the ${p.name} plugin first.');
         return;
       }
       final b = ref.read(youBackendProvider);

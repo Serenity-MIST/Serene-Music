@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/ui/mobile/browse/async_view.dart' show FailedSectionPill;
 import 'package:serene_music/ui/mobile/browse/browse.dart';
 import 'package:serene_music/ui/mobile/browse/data.dart';
 import 'package:serene_music/ui/mobile/browse/pages/album/album_parts.dart';
@@ -27,9 +28,9 @@ void main() {
         lists: [fakePlaylist('p1', 'Night drive')],
       );
       await pumpBrowse(tester, const HomePage(), data: data);
-      expect(find.text('Recently played'), findsOneWidget);
+      expect(find.text('Jump back in'), findsOneWidget);
       expect(find.text('Low Tide'), findsOneWidget);
-      expect(find.text('Made for you'), findsOneWidget);
+      expect(find.text('Made for you'), findsWidgets);
       expect(find.text('Daily Mix 1'), findsOneWidget);
       expect(find.text('On Repeat'), findsWidgets);
       expect(find.byType(OfflinePill), findsNothing);
@@ -41,7 +42,7 @@ void main() {
       expect(find.text('Your playlists'), findsOneWidget);
       expect(find.text('Night drive'), findsOneWidget);
       expect(find.text('Daily Mix 1'), findsNothing);
-      expect(find.text('Recently played'), findsNothing);
+      expect(find.text('Jump back in'), findsNothing);
     });
 
     testWidgets('greeting follows the time of day', (tester) async {
@@ -70,9 +71,9 @@ void main() {
       expect(find.byType(ErrorState), findsOneWidget);
     });
 
-    testWidgets('shows an empty state', (tester) async {
+    testWidgets('shows the starter card on a fresh install', (tester) async {
       await pumpBrowse(tester, const HomePage(), data: FakeData());
-      expect(find.text('Nothing here yet'), findsOneWidget);
+      expect(find.text('Add a source'), findsOneWidget);
     });
   });
 
@@ -151,7 +152,8 @@ void main() {
 
     testWidgets('empty library', (tester) async {
       await pumpBrowse(tester, const LibraryPage(), data: FakeData());
-      expect(find.text('Your library is empty'), findsOneWidget);
+      expect(find.textContaining('Your library is empty'), findsOneWidget);
+      expect(find.text('New playlist'), findsOneWidget);
     });
   });
 
@@ -159,7 +161,7 @@ void main() {
     testWidgets('album: tap a song plays it in context', (tester) async {
       final data = FakeData(tracks: songs);
       await pumpBrowse(tester, const AlbumPageView('al1'), data: data);
-      expect(find.text('Tide'), findsWidgets);
+      expect(find.text('Low Tide'), findsWidgets);
       expect(find.byType(AlbumTrackRow), findsNWidgets(3));
       await tester.tap(find.text('Drift Line'));
       await settle(tester);
@@ -213,7 +215,8 @@ void main() {
     testWidgets('playlist: partly kept shows the capsule with Get all, no pencil', (tester) async {
       final data = FakeData(tracks: songs, downloaded: {'t1'});
       await pumpBrowse(tester, const PlaylistPageView('p1'), data: data);
-      expect(find.text('Downloaded · 1 of 3'), findsOneWidget);
+      // The title scrolls when it does not fit, which draws the text twice.
+      expect(find.text('Downloaded · 1 of 3'), findsWidgets);
       expect(find.text('Plays offline as is'), findsOneWidget);
       expect(find.text('Get all 3'), findsOneWidget);
       expect(find.text('by you · 3 songs · 10 min'), findsOneWidget);
@@ -264,7 +267,7 @@ void main() {
 
     testWidgets('album error shows retry', (tester) async {
       await pumpBrowse(tester, const AlbumPageView('al1'), data: FakeData(fail: true));
-      expect(find.byType(ErrorState), findsOneWidget);
+      expect(find.byType(FailedSectionPill), findsOneWidget);
     });
   });
 

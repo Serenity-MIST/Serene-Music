@@ -8,15 +8,36 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `kinds_or_all`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`, `from`
+
 /// One search across every source and metadata provider, grouped into songs,
 /// albums, artists and playlists, duplicates merged. `kinds` empty = all
 /// groups. `limit` is per group (0 = 20). Hidden songs/artists are left out.
+/// A source that takes longer than about 4 seconds is left out of the
+/// result. Prefer [`search_stream`], which shows results as they arrive.
 /// Used by: Search screen (online).
 Future<SearchResults> search({
   required String text,
   required List<SearchKind> kinds,
   required int limit,
 }) => RustLib.instance.api.crateSearchSearch(
+  text: text,
+  kinds: kinds,
+  limit: limit,
+);
+
+/// The same search as [`search`], sent in steps. The first update comes at
+/// once from the library on this device. Then one more arrives each time a
+/// source finishes (sources that take over about 4 seconds are left out),
+/// every one holding the full merged list so far. The last has `done = true`
+/// and equals what [`search`] returns. The stream closes after it.
+/// Used by: Search screen (online).
+Stream<SearchUpdate> searchStream({
+  required String text,
+  required List<SearchKind> kinds,
+  required int limit,
+}) => RustLib.instance.api.crateSearchSearchStream(
   text: text,
   kinds: kinds,
   limit: limit,
@@ -29,3 +50,75 @@ Future<LibrarySearchResults> searchOffline({
   required String text,
   required int limit,
 }) => RustLib.instance.api.crateSearchSearchOffline(text: text, limit: limit);
+
+/// A source that gave no results to a search, and why.
+/// Used by: Search screen (failed source pill).
+class PluginFailure {
+  final String pluginId;
+
+  /// The name to show (the id when the plugin is not loaded).
+  final String pluginName;
+
+  /// "took too long to answer", or the error text.
+  final String reason;
+
+  const PluginFailure({
+    required this.pluginId,
+    required this.pluginName,
+    required this.reason,
+  });
+
+  @override
+  int get hashCode => pluginId.hashCode ^ pluginName.hashCode ^ reason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginFailure &&
+          runtimeType == other.runtimeType &&
+          pluginId == other.pluginId &&
+          pluginName == other.pluginName &&
+          reason == other.reason;
+}
+
+/// One step of a streamed search.
+/// Used by: Search screen.
+class SearchUpdate {
+  /// Everything found so far, merged and de-duplicated. Each update
+  /// replaces the one before it.
+  final SearchResults results;
+
+  /// `true` on the last update.
+  final bool done;
+
+  /// Plugin ids still being waited for (empty when `done`).
+  final List<String> pendingPlugins;
+
+  /// Sources that errored or missed the 4 s budget so far, each once, so
+  /// Browse can show a pill for one failed source. Grows; never shrinks.
+  final List<PluginFailure> failedPlugins;
+
+  const SearchUpdate({
+    required this.results,
+    required this.done,
+    required this.pendingPlugins,
+    required this.failedPlugins,
+  });
+
+  @override
+  int get hashCode =>
+      results.hashCode ^
+      done.hashCode ^
+      pendingPlugins.hashCode ^
+      failedPlugins.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchUpdate &&
+          runtimeType == other.runtimeType &&
+          results == other.results &&
+          done == other.done &&
+          pendingPlugins == other.pendingPlugins &&
+          failedPlugins == other.failedPlugins;
+}

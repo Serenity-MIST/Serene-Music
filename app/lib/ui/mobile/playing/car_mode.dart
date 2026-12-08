@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/design/design.dart';
 
 import 'icons.dart';
+import 'now_playing.dart' show plainPlaybackError;
 import 'parts.dart';
 import 'playing_backend.dart';
 
@@ -23,35 +26,23 @@ class PxPill extends StatelessWidget {
   final bool expand;
 
   @override
-  Widget build(BuildContext context) {
-    final (bg, pressed, fg, border) = switch (kind) {
-      ButtonKind.primary => (SereneColors.ink, SereneColors.inkPressed, SereneColors.ground, null),
-      ButtonKind.secondary => (SereneColors.surface, SereneColors.surface2, SereneColors.ink, null),
-      ButtonKind.outline => (Colors.transparent, SereneColors.fill, SereneColors.ink, SereneColors.outline),
-      ButtonKind.amber => (SereneColors.amber, SereneColors.amberPressed, SereneColors.ground, null),
-    };
-    return Semantics(
-      button: true,
-      label: label,
-      child: PressableSurface(
-        onTap: onTap,
-        color: bg,
-        pressed: pressed,
-        borderColor: border,
-        height: dp(height),
-        padding: EdgeInsets.symmetric(horizontal: dp(hPad) - (border == null ? 0 : 3 / 2.7)),
-        child: Row(mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-          if (icon != null) ...[PIcon(icon!, size: dp(iconPx), color: fg), SizedBox(width: dp(16))],
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pxText(fontPx, w: FontWeight.w700, height: 1.0, color: fg))),
-        ]),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SerenePillButton(
+        label: label,
+        icon: icon,
+        kind: kind,
+        expand: expand,
+        iconSize: dp(iconPx),
+        // At least a 56 dp button (MOTION.md section 11).
+        height: math.max(dp(height), SereneFit.realDp(context, SereneSizes.pillButton)),
+        sidePadding: dp(hPad),
+        onPressed: onTap,
+      );
 }
 
-/// The bottom sheet of the mockups (`.sheet`): #14171c, 80 px top curve,
-/// 120 x 12 grab, 60 px sides. With [height] it is fixed (Queue) and the body
-/// scrolls; otherwise it hugs its content.
+/// The body of a pop-up. Sheets open as centred dialogs now, and the dialog
+/// draws the card (colour, rounded corners), so this adds no container, top
+/// curve or grab handle of its own, only the 60 px sides. With [height] it is
+/// fixed (Queue) and the body scrolls; otherwise it hugs its content.
 class PxSheet extends StatelessWidget {
   const PxSheet({super.key, this.title, this.subtitle, this.trailing, required this.child, this.scrollable = false, this.height});
   final String? title, subtitle;
@@ -62,7 +53,6 @@ class PxSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
     final fixed = height != null;
     Widget body = child;
     if (scrollable || fixed) {
@@ -71,11 +61,8 @@ class PxSheet extends StatelessWidget {
     }
     return Container(
       height: height,
-      padding: EdgeInsets.fromLTRB(dp(60), dp(30), dp(60), (fixed ? 0 : dp(80)) + bottom),
-      decoration: const BoxDecoration(color: SereneColors.sheet, borderRadius: SereneRadii.sheet),
+      padding: EdgeInsets.fromLTRB(dp(60), dp(50), dp(60), fixed ? 0 : dp(60)),
       child: Column(mainAxisSize: fixed ? MainAxisSize.max : MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Center(child: Container(width: dp(120), height: dp(12), decoration: BoxDecoration(color: SereneColors.grabHandle, borderRadius: BorderRadius.circular(dp(6))))),
-        SizedBox(height: dp(40)),
         if (title != null)
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             Expanded(child: Text(title!, style: pxText(64, w: FontWeight.w700, track: -0.02, height: 1.1))),
@@ -120,13 +107,19 @@ class CarModePage extends ConsumerWidget {
             shadow: [BoxShadow(color: SereneColors.shadow40, offset: Offset(0, dp(30)), blurRadius: dp(60))],
           ),
           SizedBox(height: dp(44)),
-          Text(t?.title ?? 'Nothing playing', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: pxText(110, w: FontWeight.w900, track: -0.03, height: 1.02)),
+          SereneMarquee(t?.title ?? 'Nothing playing', active: s.playing || s.buffering, textAlign: TextAlign.center, style: pxText(110, w: FontWeight.w900, track: -0.03, height: 1.02)),
           SizedBox(height: dp(14)),
-          Text(t?.artistDisplay ?? '', textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pxText(46, height: 1.2, color: SereneColors.ink2)),
-          if (s.lastError != null) ...[
-            SizedBox(height: dp(20)),
-            Text(s.lastError!, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: SereneType.meta),
-          ],
+          SereneMarquee(t?.artistDisplay ?? '', active: s.playing || s.buffering, textAlign: TextAlign.center, style: pxText(46, height: 1.2, color: SereneColors.ink2)),
+          WaitingForNetwork(
+            builder: (context, waiting) {
+              final msg = waiting ? waitingForNetworkText : (s.lastError != null ? plainPlaybackError(s.lastError!) : null);
+              if (msg == null) return const SizedBox.shrink();
+              return Padding(
+                padding: EdgeInsets.only(top: dp(20)),
+                child: Text(msg, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: SereneType.meta),
+              );
+            },
+          ),
           SizedBox(height: dp(60)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             _CarButton(label: 'Previous', size: 230, icon: PIcons.previous, iconPx: 96, onTap: backend.previous),
@@ -181,20 +174,22 @@ class _CarPill extends StatelessWidget {
   final Color iconColor;
   final VoidCallback onTap;
 
+  /// A big pill (at least 56 dp high) in a third of the row: the icon sits above the label so the
+  /// label gets the whole width and is one line that shrinks to fit.
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) => PressableSurface(
+        onTap: onTap,
         button: true,
-        label: label,
-        child: PressableSurface(
-          height: dp(150),
-          color: SereneColors.surface,
-          alignment: Alignment.center,
-          onTap: onTap,
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            PIcon(icon, size: dp(48), color: iconColor),
-            SizedBox(width: dp(18)),
-            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pxText(40, w: FontWeight.w700, height: 1.0))),
-          ]),
-        ),
+        semanticLabel: label,
+        color: SereneColors.surface,
+        pressed: SereneColors.surface2,
+        height: math.max(dp(170), SereneFit.realDp(context, SereneSizes.pillButton)),
+        padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 6)),
+        alignment: Alignment.center,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          PIcon(icon, size: dp(48), color: iconColor),
+          SizedBox(height: dp(8)),
+          SereneFitLabel(label, style: pxText(40, w: FontWeight.w700, height: 1.0)),
+        ]),
       );
 }

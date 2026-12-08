@@ -25,13 +25,13 @@ void main() {
       expect(find.text('First Light'), findsOneWidget);
       expect(find.text('Mara Ellis'), findsOneWidget);
       expect(find.text('3:48'), findsOneWidget);
-      expect(find.byType(DownloadedMark), findsNothing);
+      expect(find.byType(SereneDownloadMark), findsNothing);
       expect(find.byType(NowPlayingBars), findsNothing);
     });
 
     testWidgets('downloaded + liked show marks', (t) async {
       await t.pumpWidget(_wrap(const TrackRow(title: 'A', artist: 'B', downloaded: true, liked: true)));
-      expect(find.byType(DownloadedMark), findsOneWidget);
+      expect(find.byType(SereneDownloadMark), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is SereneIcon && w.icon == SereneIcons.heartFilled), findsOneWidget);
     });
 
@@ -63,7 +63,8 @@ void main() {
   testWidgets('old Material icons passed to shared widgets draw the mockup SVG', (t) async {
     await t.pumpWidget(_wrap(IconCircleButton(icon: Icons.search_rounded, onPressed: () {})));
     expect(find.byWidgetPredicate((w) => w is SereneIcon && w.icon == SereneIcons.search), findsOneWidget);
-    expect(find.byType(Icon), findsNothing);
+    // The search icon is now a Lucide glyph (an Icon inside SereneIcon), not a Material one.
+    expect(find.descendant(of: find.byType(SereneIcon), matching: find.byType(Icon)), findsOneWidget);
   });
 
   testWidgets('old cover gradients draw the exact painted cover', (t) async {

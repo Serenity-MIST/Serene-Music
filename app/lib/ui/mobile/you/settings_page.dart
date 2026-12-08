@@ -6,17 +6,28 @@ import '../../../core/state/audio_settings_provider.dart';
 import '../../../design/design.dart';
 import 'downloads_page.dart';
 import 'stats_widgets.dart';
-import 'playback_page.dart';
+import 'profile_page.dart' show syncWaiting, syncWaitingText;
+import 'playback_page.dart' show MkGroup, MkItem, MkLabel, PlaybackPage;
+import 'settings_registry.dart';
+import 'settings_registry_page.dart';
 import 'sources_page.dart';
 import 'your_data_page.dart';
 import 'sources_data.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
 
+const _pageIcons = {
+  'lyrics': SereneIcons.lyrics,
+  'library': SereneIcons.library,
+  'history': SereneIcons.barChart,
+  'notifications': SereneIcons.bolt,
+  'look': SereneIcons.sparkles,
+};
+
 const qualityNames = ['Low', 'Normal', 'High', 'Very high'];
 String qualityName(api.StreamQuality q) => qualityNames[q.index];
 
-/// Settings home: four categories, each with a state line.
+/// Settings home: a big search over every setting, then the categories, each with a state line.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
   @override
@@ -34,6 +45,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   bool _show(String words) => _q.isEmpty || words.contains(_q);
+
+  /// Opens a registry page; from search it also glows the row.
+  void _openPage(String id, {String? highlight}) => _open(id == 'playback' ? PlaybackPage(highlight: highlight) : RegistryPage(pageId: id, highlight: highlight));
 
   void _open(Widget page) => pushYou<void>(context, page);
 
@@ -68,7 +82,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
 
     Widget dataLine() {
-      final dot = switch (sync?.phase) {
+      final dot = syncWaiting(sync) ? SereneColors.ink2 : switch (sync?.phase) {
         api.SyncPhase.upToDate || api.SyncPhase.syncing => SereneColors.ok,
         api.SyncPhase.error => SereneColors.bad,
         api.SyncPhase.offline || api.SyncPhase.signedOut || api.SyncPhase.notConfigured => SereneColors.warn,
@@ -77,6 +91,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       return dot == null ? Text(yourData, style: SereneType.meta) : _StateLine([(dot, yourData)]);
     }
 
+    final hits = searchSettings(_q);
     final cats = <Widget>[
       if (_show('playback quality wifi mobile data saver normalise mono balance volume sleep fade gapless'))
         _Category(icon: SereneIcons.playOutline, title: 'Playback', subtitle: playback, onTap: () => _open(const PlaybackPage())),
@@ -84,6 +99,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _Category(icon: SereneIcons.download, title: 'Downloads', subtitle: downloads, onTap: () => _open(const DownloadsPage())),
       if (_show('music sources plugins repo health order provider metadata'))
         _Category(icon: SereneIcons.crosshair, title: 'Music sources', line: sourcesLine(), onTap: () => _open(const SourcesPage())),
+      for (final p in settingPages.where((p) => p.id != 'playback'))
+        if (_show('${p.title} ${p.blurb}'.toLowerCase()))
+          _Category(icon: _pageIcons[p.id]!, title: p.title, subtitle: p.blurb, onTap: () => _openPage(p.id)),
       if (_show('your data sync restore backup private session passphrase hidden blocked account'))
         _Category(icon: SereneIcons.sync, title: 'Your data', line: dataLine(), onTap: () => _open(const YourDataPage())),
     ];
@@ -102,10 +120,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               children: [
                 StaggerIn(
                   index: 0,
-                  delay: const Duration(milliseconds: 250),
-                  offset: const Offset(80, 0),
-                  child: SizedBox(height: tapHeight(context, 110), child: SearchField(settings: true, controller: _search, hint: 'Search settings', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
+                  child: SizedBox(height: 64 / SereneFit.scaleOf(context), child: SearchField(key: const Key('settingsSearch'), settings: true, controller: _search, hint: 'Search settings', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
                 ),
+                if (hits.isNotEmpty) ...[
+                  MkLabel('Settings', top: 26, bottom: 12, bold: true),
+                  MkGroup(children: [
+                    for (final e in hits)
+                      MkItem(
+                        key: Key('hit:${e.id}'),
+                        title: e.title,
+                        subtitle: pageById(e.page).title,
+                        minHeight: 176,
+                        onTap: () => _openPage(e.page, highlight: e.id),
+                        trailing: SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
+                      ),
+                  ]),
+                ],
                 for (var i = 0; i < cats.length; i++) ...[
                   SizedBox(height: dp(22)),
                   StaggerIn(index: i, child: cats[i]),
@@ -137,7 +167,7 @@ class _StateLine extends StatelessWidget {
   );
 }
 
-String syncPhaseText2(api.SyncStatus? s) => switch (s?.phase) {
+String syncPhaseText2(api.SyncStatus? s) => syncWaiting(s) ? syncWaitingText(s!.failedChanges) : switch (s?.phase) {
   null => 'Sync',
   api.SyncPhase.notConfigured => 'Sync not set up',
   api.SyncPhase.signedOut => 'Signed out',

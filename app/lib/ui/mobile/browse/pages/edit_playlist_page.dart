@@ -8,7 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
-import '../actions.dart';
+import '../async_view.dart';
+import '../fold_away.dart';
 import '../helpers.dart';
 import '../providers.dart';
 import '../widgets.dart';
@@ -28,6 +29,13 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
   final _description = TextEditingController();
   List<PlaylistItem> _items = [];
   final _removed = <String>{};
+
+  /// Rows that are folding away (removed, closing over 200 ms) and are dropped when closed.
+  final _folding = <String>{};
+
+  /// The song list, to find which slot a dragged row is over.
+  final _listKey = GlobalKey();
+  int? _slot;
 
   /// Moves in the order they were made; replayed on Save.
   final _moves = <(String, InsertAt)>[];
@@ -71,10 +79,36 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
   }
 
   void _remove(PlaylistItem item) {
+    if (_folding.contains(item.id)) return;
     setState(() {
-      _items.removeWhere((i) => i.id == item.id);
+      _folding.add(item.id);
       _removed.add(item.id);
     });
+  }
+
+  /// The row has closed: now it can leave the list.
+  void _folded(PlaylistItem item) {
+    if (!mounted) return;
+    setState(() {
+      _items.removeWhere((i) => i.id == item.id);
+      _folding.remove(item.id);
+    });
+  }
+
+  /// A finger is dragging a row: one light tick each time it crosses into another slot.
+  void _dragMoved(PointerMoveEvent e) {
+    if (_slot == null) return;
+    final box = _listKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || _items.isEmpty) return;
+    final y = box.globalToLocal(e.position).dy;
+    final slot = (y / (box.size.height / _items.length)).floor().clamp(
+      0,
+      _items.length - 1,
+    );
+    if (slot != _slot) {
+      _slot = slot;
+      SereneHaptics.tick();
+    }
   }
 
   Future<void> _save() async {
@@ -97,15 +131,18 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
       for (final (id, at) in _moves) {
         if (!_removed.contains(id)) await data.movePlaylistItem(id, at);
       }
-      if (_removed.isNotEmpty) await data.removePlaylistItems(_removed.toList());
-      if (_folderId != p.folderId) await data.movePlaylistToFolder(p.id, _folderId);
+      if (_removed.isNotEmpty)
+        await data.removePlaylistItems(_removed.toList());
+      if (_folderId != p.folderId)
+        await data.movePlaylistToFolder(p.id, _folderId);
       ref.invalidate(foldersProvider);
       refreshBrowse(ref);
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showToast(context, "Couldn't save the changes.");
+      SereneHaptics.reject();
+      showSereneMessage(context, "Couldn't save the changes.");
     }
   }
 
@@ -153,21 +190,37 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
     if (!_loaded) {
       if (p.hasError || it.hasError) {
         return PageShell(
-          child: ErrorState(
-            title: "Couldn't load this playlist",
-            message: 'Something went wrong talking to the core. Try again in a moment.',
-            onRetry: () {
-              ref.invalidate(playlistProvider(id));
-              ref.invalidate(playlistItemsProvider(id));
-            },
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: EdgeInsets.only(top: dp(28)),
+              child: FailedSectionPill(
+                label: 'Couldn’t load this playlist · Try again',
+                onRetry: () {
+                  ref.invalidate(playlistProvider(id));
+                  ref.invalidate(playlistItemsProvider(id));
+                },
+              ),
+            ),
           ),
         );
       }
-      if (!p.hasValue || !it.hasValue) return const PageShell(child: LoadingSkeleton());
+      if (!p.hasValue || !it.hasValue) {
+        return PageShell(
+          child: SereneLoading<void>.flag(
+            loading: true,
+            builder: (_) => const SizedBox.shrink(),
+          ),
+        );
+      }
       final pl = p.value;
       if (pl == null) {
-        return const PageShell(
-          child: EmptyState(title: 'Playlist not found', message: 'It may have been deleted.'),
+        return PageShell(
+          child: SereneEmptyState(
+            message: 'Playlist not found. It may have been deleted.',
+            actionLabel: 'Go back',
+            onAction: () => Navigator.of(context).maybePop(),
+          ),
         );
       }
       _init(pl, it.value!);
@@ -176,7 +229,11 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
     final folders = fo.value ?? const <Folder>[];
     final folderName = _folderId == null
         ? 'None'
-        : folders.where((f) => f.id == _folderId).map((f) => f.name).firstOrNull ?? 'None';
+        : folders
+                  .where((f) => f.id == _folderId)
+                  .map((f) => f.name)
+                  .firstOrNull ??
+              'None';
     final cover = coverFor(_coverUrl, pl.id);
     void openPicker() => showCoverPicker(
       context,
@@ -213,14 +270,10 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
                 ),
                 Opacity(
                   opacity: _saving ? 0.6 : 1,
-                  child: PressableSurface(
-                    onTap: _saving ? null : _save,
+                  child: SerenePillButton(
+                    label: 'Save',
                     color: SereneColors.amber,
-                    pressed: SereneColors.amberPressed,
-                    height: SereneSpace.pillH,
-                    padding: EdgeInsets.symmetric(horizontal: dp(48)),
-                    alignment: Alignment.center,
-                    child: Text('Save', style: SereneType.button.copyWith(color: SereneColors.ground)),
+                    onPressed: _saving ? null : _save,
                   ),
                 ),
               ],
@@ -228,14 +281,21 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
           ),
           SizedBox(height: dp(34)),
           Center(
-            child: GestureDetector(
+            child: SerenePressable(
               onTap: openPicker,
+              shape: const CircleBorder(),
+              pressedColor: SereneColors.transparent,
+              semanticLabel: 'Change cover',
               child: SizedBox(
                 width: dp(260),
                 height: dp(260),
                 child: Stack(
                   children: [
-                    CoverArt(image: imageFor(_coverUrl), gradient: cover, size: dp(260)),
+                    CoverArt(
+                      image: imageFor(_coverUrl),
+                      gradient: cover,
+                      size: dp(260),
+                    ),
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -243,7 +303,11 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
                           color: SereneColors.ground.withValues(alpha: 0.5),
                         ),
                         child: Center(
-                          child: SereneIcon(SereneIcons.camera, size: dp(72), color: SereneColors.ink),
+                          child: SereneIcon(
+                            SereneIcons.camera,
+                            size: dp(72),
+                            color: SereneColors.ink,
+                          ),
                         ),
                       ),
                     ),
@@ -254,10 +318,14 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
           ),
           SizedBox(height: dp(14)),
           Center(
-            child: GestureDetector(onTap: openPicker, child: Text('Change cover', style: SereneType.meta)),
+            child: SereneTextButton('Change cover', onPressed: openPicker, tone: TextButtonTone.ink, strong: false),
           ),
           const _Label('Name'),
-          _Field(controller: _name, hint: 'Playlist name', fieldKey: const ValueKey('edit-name')),
+          _Field(
+            controller: _name,
+            hint: 'Playlist name',
+            fieldKey: const ValueKey('edit-name'),
+          ),
           const _Label('Description'),
           _Field(
             controller: _description,
@@ -268,26 +336,21 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
           SizedBox(height: dp(24)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-            child: PressableSurface(
+            child: NavRow(
               key: const ValueKey('edit-folder'),
+              icon: SereneIcons.folder,
+              title: 'Move to folder',
+              trailing: Flexible(child: Text(folderName, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
               onTap: () => _pickFolder(folders),
-              color: SereneColors.surface,
-              height: dp(110),
-              padding: EdgeInsets.symmetric(horizontal: dp(40)),
-              child: Row(
-                children: [
-                  SereneIcon(SereneIcons.folder, size: dp(44), color: SereneColors.ink),
-                  SizedBox(width: dp(22)),
-                  Expanded(child: Text('Move to folder', style: SereneType.row)),
-                  Text(folderName, style: SereneType.meta),
-                  SizedBox(width: dp(22)),
-                  SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
-                ],
-              ),
             ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(34), SereneSpace.gutter, 0),
+            padding: EdgeInsets.fromLTRB(
+              SereneSpace.gutter,
+              dp(34),
+              SereneSpace.gutter,
+              0,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -298,26 +361,49 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
             ),
           ),
           SizedBox(height: dp(8)),
-          ReorderableListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            padding: EdgeInsets.zero,
-            itemCount: _items.length,
-            onReorderItem: _reorder,
-            proxyDecorator: (child, index, animation) => _lifted(_items[index]),
-            itemBuilder: (context, i) {
-              final item = _items[i];
-              return Padding(
-                key: ValueKey(item.id),
-                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                child: _SongRow(
-                  item: item,
-                  index: i,
-                  onRemove: () => _remove(item),
+          Listener(
+            onPointerMove: _dragMoved,
+            child: ReorderableListView.builder(
+              key: _listKey,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              padding: EdgeInsets.zero,
+              itemCount: _items.length,
+              onReorderStart: (i) {
+                _slot = i;
+                SereneHaptics.dragStart();
+              },
+              onReorderEnd: (_) => _slot = null,
+              onReorderItem: _reorder,
+              // The lifted row grows to 103% as it leaves the list.
+              proxyDecorator: (child, index, animation) => AnimatedBuilder(
+                animation: animation,
+                builder: (_, _) => Transform.scale(
+                  scale:
+                      1 + 0.03 * SereneMotion.enter.transform(animation.value),
+                  child: _lifted(_items[index]),
                 ),
-              );
-            },
+              ),
+              itemBuilder: (context, i) {
+                final item = _items[i];
+                return Padding(
+                  key: ValueKey(item.id),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SereneSpace.gutter,
+                  ),
+                  child: FoldAway(
+                    folding: _folding.contains(item.id),
+                    onFolded: () => _folded(item),
+                    child: _SongRow(
+                      item: item,
+                      index: i,
+                      onRemove: () => _remove(item),
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -328,7 +414,10 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
   Widget _lifted(PlaylistItem item) => Material(
     type: MaterialType.transparency,
     child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter - dp(20), vertical: dp(4)),
+      padding: EdgeInsets.symmetric(
+        horizontal: SereneSpace.gutter - dp(20),
+        vertical: dp(4),
+      ),
       child: Container(
         padding: EdgeInsets.only(left: dp(20), right: dp(40)),
         decoration: BoxDecoration(
@@ -347,27 +436,42 @@ class _Label extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(SereneSpace.gutter + dp(44), dp(26), SereneSpace.gutter, dp(10)),
+    padding: EdgeInsets.fromLTRB(
+      SereneSpace.gutter + dp(44),
+      dp(26),
+      SereneSpace.gutter,
+      dp(10),
+    ),
     child: Text(text, style: SereneType.meta),
   );
 }
 
 /// Capsule text field (`.field`): 110 px, surface, 44 px padding, amber caret.
 class _Field extends StatelessWidget {
-  const _Field({required this.controller, required this.hint, this.dim = false, this.fieldKey});
+  const _Field({
+    required this.controller,
+    required this.hint,
+    this.dim = false,
+    this.fieldKey,
+  });
   final TextEditingController controller;
   final String hint;
   final bool dim;
   final Key? fieldKey;
   @override
   Widget build(BuildContext context) {
-    final style = SereneType.row.copyWith(color: dim ? SereneColors.ink2 : SereneColors.ink);
+    final style = SereneType.row.copyWith(
+      color: dim ? SereneColors.ink2 : SereneColors.ink,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       child: Container(
         height: dp(110),
         padding: EdgeInsets.symmetric(horizontal: dp(44)),
-        decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+        decoration: const BoxDecoration(
+          color: SereneColors.surface,
+          borderRadius: SereneRadii.pill,
+        ),
         alignment: Alignment.centerLeft,
         child: TextField(
           key: fieldKey,
@@ -392,7 +496,12 @@ class _Field extends StatelessWidget {
 
 /// One song: drag handle, cover, title and artist, round remove button.
 class _SongRow extends StatelessWidget {
-  const _SongRow({required this.item, required this.index, required this.onRemove, this.lifted = false});
+  const _SongRow({
+    required this.item,
+    required this.index,
+    required this.onRemove,
+    this.lifted = false,
+  });
   final PlaylistItem item;
   final int index;
   final VoidCallback onRemove;
@@ -415,13 +524,16 @@ class _SongRow extends StatelessWidget {
               : ReorderableDragStartListener(
                   key: ValueKey('drag-${item.id}'),
                   index: index,
-                  child: Semantics(label: 'Drag to reorder ${t.title}', child: handle),
+                  child: Semantics(
+                    label: 'Drag to reorder ${t.title}',
+                    child: handle,
+                  ),
                 ),
           SizedBox(width: dp(28)),
           CoverArt(
             image: imageFor(t.artworkUrl),
             gradient: coverFor(t.artworkUrl, t.albumId ?? t.id),
-            size: dp(88),
+            size: SereneSpace.rowCover,
           ),
           SizedBox(width: dp(28)),
           Expanded(
@@ -429,7 +541,12 @@ class _SongRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
+                Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: SereneType.row,
+                ),
                 Padding(
                   padding: EdgeInsets.only(top: dp(2)),
                   child: Text(

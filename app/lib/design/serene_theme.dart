@@ -43,7 +43,8 @@ ThemeData sereneTheme() {
     textSelectionTheme: const TextSelectionThemeData(cursorColor: SereneColors.amber, selectionColor: SereneColors.amberFaint, selectionHandleColor: SereneColors.amber),
     dividerColor: SereneColors.line,
     dividerTheme: const DividerThemeData(color: SereneColors.line, thickness: 0.75, space: 0.75),
-    iconTheme: const IconThemeData(color: SereneColors.ink, size: 24),
+    iconTheme: const IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
+    primaryIconTheme: const IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
     appBarTheme: const AppBarTheme(backgroundColor: SereneColors.transparent, elevation: 0, scrolledUnderElevation: 0),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: SereneColors.sheet,

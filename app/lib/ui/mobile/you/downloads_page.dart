@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'downloads_list_page.dart';
-import 'playback_page.dart' show MkGroup, MkLabel, MkNav, MkPage, MkSeg, MkSlider, MkSubtitle, MkToggle;
+import 'playback_page.dart' show MkGroup, MkLabel, MkNav, MkPage, MkSubtitle, MkToggle;
 import 'you_common.dart';
 import 'you_providers.dart';
 
@@ -32,9 +32,8 @@ class DownloadsPage extends ConsumerWidget {
       return [
         const MkSubtitle('What this phone keeps, and when. Rules stay on this phone.', top: 14),
         const MkLabel('Download over', top: 24, bottom: 10),
-        MkSeg(
-          options: const ['Wi-Fi only', 'Wi-Fi and mobile data'],
-          height: 78,
+        SereneSegmented<int>(
+          segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
         ),
@@ -45,7 +44,7 @@ class DownloadsPage extends ConsumerWidget {
             value: cap == null ? 'No limit' : formatMb(cap),
             fraction: (cap ?? _capScaleMb) / _capScaleMb,
             fillTo: usage == null ? 0 : usage.mobileBytesThisMonth / 1e6 / _capScaleMb,
-            used: usage == null ? '0 GB' : _gb(usage.mobileBytesThisMonth),
+            used: usage == null ? '0 GB' : formatDataGb(usage.mobileBytesThisMonth),
             usedRest: ' used this month',
             end: 'then waits for Wi-Fi',
             onChanged: (f) {
@@ -75,9 +74,8 @@ class DownloadsPage extends ConsumerWidget {
           MkToggle(title: 'Daily mixes', value: r.includeDailyMixes, onChanged: (v) => n.edit((c) => copyRules(c, includeDailyMixes: v))),
         ]),
         const MkLabel('Recent means the last', top: 22, bottom: 10),
-        MkSeg(
-          options: [for (final d in recentChoices) '$d days'],
-          height: 78,
+        SereneSegmented<int>(
+          segments: indexSegments([for (final d in recentChoices) '$d days']),
           selected: recentChoices.contains(r.recentDays) ? recentChoices.indexOf(r.recentDays) : 1,
           onChanged: (i) => n.edit((c) => copyRules(c, recentDays: recentChoices[i])),
         ),
@@ -127,19 +125,20 @@ class _LimitBlock extends StatelessWidget {
         Expanded(child: Text(title, style: SereneType.row)),
         Text(value, style: SereneType.value),
       ]),
-      SizedBox(height: dp(32 - MkSlider.overhang)),
-      MkSlider(fraction: fraction, fillTo: fillTo, capToKnob: true, onChanged: onChanged),
-      SizedBox(height: dp(26 - MkSlider.overhang)),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text.rich(TextSpan(children: [
-          TextSpan(text: used, style: const TextStyle(color: SereneColors.amber)),
-          TextSpan(text: usedRest),
-        ]), style: SereneType.meta),
-        Text(end, style: SereneType.meta),
+      SizedBox(height: dp(12)),
+      SereneSlider(value: fraction, used: fillTo, showValue: false, semanticLabel: title, semanticValue: value, onChanged: onChanged),
+      SizedBox(height: dp(10)),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Flexible(
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: used, style: const TextStyle(color: SereneColors.amber)),
+            TextSpan(text: usedRest),
+          ]), style: SereneType.meta),
+        ),
+        SizedBox(width: dp(16)),
+        Flexible(child: Text(end, textAlign: TextAlign.end, style: SereneType.meta)),
       ]),
     ]),
   );
 }
 
-/// "0.6 GB" (not "600 MB"): data use is counted in gigabytes from 0.1 up.
-String _gb(num bytes) => bytes >= 1e8 ? '${(bytes / 1e9).toStringAsFixed(1)} GB' : formatBytes(bytes);

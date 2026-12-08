@@ -19,8 +19,8 @@ import 'fakes.dart';
 
 Future<void> settle(WidgetTester t) async {
   await t.pump();
-  await t.pump(const Duration(milliseconds: 50));
-  await t.pump(const Duration(milliseconds: 50));
+  await t.pump(const Duration(milliseconds: 250));
+  await t.pump(const Duration(milliseconds: 250));
 }
 
 void main() {
@@ -33,11 +33,11 @@ void main() {
   }
 
 
-  testWidgets('settings home shows only the four categories', (t) async {
+  testWidgets('settings home shows the nine categories and search', (t) async {
     tall(t);
     await t.pumpWidget(host(const SettingsPage(), FakeBackend()));
     await settle(t);
-    for (final name in ['Playback', 'Downloads', 'Music sources', 'Your data']) {
+    for (final name in ['Playback', 'Downloads', 'Music sources', 'Lyrics', 'Library and files', 'Listening history and stats', 'Notifications and widgets', 'Look and feel', 'Your data']) {
       expect(find.text(name), findsOneWidget);
     }
     expect(find.textContaining('Wi-Fi Very high'), findsOneWidget);
@@ -45,16 +45,18 @@ void main() {
     await t.enterText(find.byType(TextField), 'sleep');
     await t.pump();
     expect(find.text('Downloads'), findsNothing);
-    expect(find.text('Playback'), findsOneWidget);
+    // The Sleep timer fade setting shows up as a result, naming its page.
+    expect(find.byKey(const Key('hit:sleep_fade_seconds')), findsOneWidget);
   });
 
   testWidgets('profile has the header, sync state and only Stats and Recap', (t) async {
     tall(t);
     await t.pumpWidget(host(const ProfilePage(), FakeBackend()));
     await settle(t);
-    expect(find.text('Test phone'), findsOneWidget);
-    expect(find.text('Synced now'), findsOneWidget);
-    expect(find.byType(NavRow), findsNWidgets(2));
+    expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
+    expect(t.widget<SereneFitLabel>(find.byKey(const Key('syncPillText'))).text, 'Sign in to sync');
+    expect(find.byType(NavRow), findsNWidgets(3)); // My activity, Stats, Recap
+    expect(find.text('My activity'), findsOneWidget);
     expect(find.text('Stats'), findsOneWidget);
     expect(find.textContaining('Recap'), findsOneWidget);
     expect(find.text('3 h 20 min'), findsOneWidget);
@@ -96,7 +98,7 @@ void main() {
     await t.tap(find.text('Data saver'));
     await t.pump();
     expect(audio.saved.single.dataSaver, isTrue);
-    await t.tap(find.text('Keep playing similar songs'));
+    await t.tap(find.text('Autoplay and suggestions'));
     await settle(t);
     expect(b.calls, contains('device:keep_playing_similar=false'));
   });

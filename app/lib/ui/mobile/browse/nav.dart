@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/bridge/bridge.dart';
 import '../../../design/design.dart';
+import 'motion/browse_route.dart';
 import 'pages/album_page.dart';
 import 'pages/artist_page.dart';
 import 'pages/collection_page.dart';
@@ -18,24 +19,7 @@ import 'pages/library_lists.dart';
 Future<T?> pushBrowse<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(browseRoute<T>(page));
 
-PageRouteBuilder<T> browseRoute<T>(Widget page) => PageRouteBuilder<T>(
-      pageBuilder: (_, _, _) => page,
-      transitionDuration: const Duration(milliseconds: 800),
-      reverseTransitionDuration: SereneMotion.exit,
-      transitionsBuilder: (_, a, s, child) => FadeTransition(
-        opacity: CurvedAnimation(
-          parent: a,
-          curve: const Interval(0.15, 0.75, curve: SereneMotion.power2InOut),
-          reverseCurve: SereneMotion.power3In,
-        ),
-        child: FadeTransition(
-          opacity: Tween<double>(begin: 1, end: 0).animate(
-            CurvedAnimation(parent: s, curve: const Interval(0, 0.375, curve: SereneMotion.power3In)),
-          ),
-          child: child,
-        ),
-      ),
-    );
+PageRouteBuilder<T> browseRoute<T>(Widget page) => SereneBrowseRoute<T>(page);
 
 /// A focused page (Edit playlist, Import report): pushed over the whole app,
 /// so the nav and mini player are hidden, with a back or close button.
@@ -43,8 +27,8 @@ Future<T?> pushFocused<T>(BuildContext context, Widget page) =>
     Navigator.of(context, rootNavigator: true).push<T>(browseRoute<T>(page));
 
 void openAlbum(BuildContext c, String id) => pushBrowse(c, AlbumPageView(id));
-void openArtist(BuildContext c, String id) =>
-    pushBrowse(c, ArtistPageView(id));
+void openArtist(BuildContext c, String id, {String name = ''}) =>
+    pushBrowse(c, ArtistPageView(id, name: name));
 void openPlaylist(BuildContext c, String id) =>
     pushBrowse(c, PlaylistPageView(id));
 void openMix(BuildContext c, String id) => pushBrowse(c, MixPageView(id));
@@ -80,15 +64,16 @@ void openContext(BuildContext c, ContextType type, String id) {
 Future<void> openTrackArtist(BuildContext context, Track t, {bool root = false}) async {
   final artists = [
     for (final a in t.artists)
-      if (a.artistId.isNotEmpty) a,
+      if (a.artistId.isNotEmpty || a.name.trim().isNotEmpty) a,
   ];
   if (artists.isEmpty) return;
-  var id = artists.first.artistId;
+  var pick = artists.first;
   if (artists.length > 1) {
-    final picked = await showSereneSheet<String>(
+    final picked = await showSereneSheet<ArtistCredit>(
       context,
       builder: (c) => SheetScaffold(
         title: 'Go to artist',
+        scrollable: true,
         child: SettingsGroup(
           children: [
             for (final a in artists)
@@ -96,15 +81,17 @@ Future<void> openTrackArtist(BuildContext context, Track t, {bool root = false})
                 grouped: true,
                 icon: SereneIcons.profile,
                 title: a.name,
-                onTap: () => Navigator.pop(c, a.artistId),
+                onTap: () => Navigator.pop(c, a),
               ),
           ],
         ),
       ),
     );
     if (picked == null) return;
-    id = picked;
+    pick = picked;
   }
   if (!context.mounted) return;
-  root ? pushFocused(context, ArtistPageView(id)) : openArtist(context, id);
+  root
+      ? pushFocused(context, ArtistPageView(pick.artistId, name: pick.name))
+      : openArtist(context, pick.artistId, name: pick.name);
 }

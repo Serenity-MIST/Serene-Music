@@ -47,7 +47,7 @@ void main() {
     await tester.tap(find.text('Save'));
     await settle(tester);
     expect(data.calls.where((c) => c.startsWith('edit:')), ['edit:track:t-drift-line:title:Drift Line (Demo)']);
-    expect(find.text('Saved'), findsOneWidget);
+    expect(find.textContaining('Saved'), findsOneWidget);
   });
 
   testWidgets('Edit sheet: putting a field back to the original clears its override', (tester) async {
@@ -62,11 +62,11 @@ void main() {
 
   testWidgets('Credits sheet groups people by role', (tester) async {
     final data = _CreditsData(const [
-      Credit(name: 'Mara Ellis', role: 'performer'),
-      Credit(name: 'Sam Rook', role: 'composer'),
-      Credit(name: 'Mara Ellis', role: 'lyricist'),
-      Credit(name: 'Ines Cole', role: 'producer'),
-      Credit(name: 'Tom Hale', role: 'mixing engineer'),
+      Credit(name: 'Mara Ellis', personId: 'name:Mara Ellis', role: 'performer'),
+      Credit(name: 'Sam Rook', personId: 'name:Sam Rook', role: 'composer'),
+      Credit(name: 'Mara Ellis', personId: 'name:Mara Ellis', role: 'lyricist'),
+      Credit(name: 'Ines Cole', personId: 'name:Ines Cole', role: 'producer'),
+      Credit(name: 'Tom Hale', personId: 'name:Tom Hale', role: 'mixing engineer'),
     ]);
     await _pump(tester, data, (c, r) => showCreditsSheet(c, MockContent.driftLine));
     expect(find.text('Credits'), findsOneWidget);

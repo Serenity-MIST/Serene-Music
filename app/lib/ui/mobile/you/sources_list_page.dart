@@ -32,7 +32,8 @@ class _SourcesListPageState extends ConsumerState<SourcesListPage> {
     final health = ref.watch(sourceHealthProvider).value ?? const <api.SourceHealth>[];
     final available = ref.watch(availablePluginsProvider).value ?? const <api.AvailablePlugin>[];
     final repos = ref.watch(reposProvider).value ?? const <api.RepoInfo>[];
-    var sources = (plugins.value ?? const <api.InstalledPlugin>[]).where(isSource).toList();
+    final pending = ref.watch(pendingSourcesProvider).value ?? const <String>[];
+    var sources = (plugins.value ?? const <api.InstalledPlugin>[]).where((p) => isSource(p) && !pending.contains(p.id)).toList();
     if (_order != null) {
       int rank(api.InstalledPlugin p) {
         final i = _order!.indexOf(p.id);
@@ -46,12 +47,12 @@ class _SourcesListPageState extends ConsumerState<SourcesListPage> {
     return DataFrame(
       title: 'Sources',
       subtitle: 'Every source is a plugin. Serene ships with none.',
-      subtitleTop: 18,
       children: [
-        SizedBox(height: dp(36)),
-        const RepoUrlPill(height: 120, rightPad: 16, circle: 88),
-        DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
-        asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(sources, health, available), onRetry: () => refreshSources(ref)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
+        PendingSourcesGroup(plugins: plugins.value ?? const <api.InstalledPlugin>[]),
+        const RepoUrlPill(),
+        if (!(sources.isEmpty && pending.isNotEmpty)) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
+        if (!(sources.isEmpty && pending.isNotEmpty)) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(sources, health, available), onRetry: () => refreshSources(ref)),
         if (builtIns.isNotEmpty) ...[
           const DataLabel('Built in'),
           DataGroup(children: [
@@ -71,13 +72,13 @@ class _SourcesListPageState extends ConsumerState<SourcesListPage> {
         DataGroup(children: [
           DataItem(
             leading: const DataIcon(SereneIcons.layers),
-            title: 'Provider priority',
-            subtitle: 'Which provider wins for covers, names, lyrics',
+            title: 'Metadata sources',
+            subtitle: 'Where covers, names and lyrics come from',
             chevron: true,
             onTap: () => showProviderPriority(context),
           ),
         ]),
-        const DataNote(icon: SereneIcons.sync, text: 'When a source is down, songs play from the next working one by themselves.', top: 32),
+        const DataNote(icon: SereneIcons.sync, text: 'When a source is down, songs play from the next working one by themselves.'),
         const AvailableGroup(label: 'Available', updates: false),
         if (repos.isNotEmpty) ...[
           const DataLabel('Repos'),
@@ -138,7 +139,7 @@ class _SourcesListPageState extends ConsumerState<SourcesListPage> {
     }
 
     return Container(
-      padding: EdgeInsets.symmetric(vertical: dp(10)),
+      padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: ReorderableListView(
         key: const Key('sourceOrderList'),

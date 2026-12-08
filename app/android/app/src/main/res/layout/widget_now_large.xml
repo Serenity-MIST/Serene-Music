@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_bg" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:padding="16dp">
+        <ImageView android:id="@+id/w_cover" android:layout_width="96dp" android:layout_height="96dp" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="16dp" android:orientation="vertical">
+            <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="17sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/w_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#B3FFFFFF" android:textSize="14sp"/>
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <ImageView android:id="@+id/w_prev" android:layout_width="44dp" android:layout_height="44dp" android:padding="10dp" android:src="@drawable/ic_w_prev" android:contentDescription="Previous"/>
+                <FrameLayout android:layout_width="52dp" android:layout_height="52dp" android:layout_marginStart="6dp" android:layout_marginEnd="6dp">
+                    <ImageView android:id="@+id/w_play_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_disc" android:importantForAccessibility="no"/>
+                    <ImageView android:id="@+id/w_play" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="13dp" android:src="@drawable/ic_w_play" android:contentDescription="Play"/>
+                </FrameLayout>
+                <ImageView android:id="@+id/w_next" android:layout_width="44dp" android:layout_height="44dp" android:padding="10dp" android:src="@drawable/ic_w_next" android:contentDescription="Next"/>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

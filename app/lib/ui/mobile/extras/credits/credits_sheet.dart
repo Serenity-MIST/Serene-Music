@@ -7,11 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
+import '../../browse/nav.dart';
 import '../../browse/providers.dart';
+import 'credit_tracks.dart';
 
 Future<void> showCreditsSheet(BuildContext context, Track track) => showSereneSheet<void>(
   context,
-  builder: (c) => CreditsSheet(track: track),
+  builder: (c) => CreditsSheet(track: track, host: context),
 );
 
 /// Display name of a credit role: the usual three first, the rest title-cased.
@@ -48,8 +50,11 @@ Map<String, List<Credit>> groupCredits(List<Credit> credits) {
 }
 
 class CreditsSheet extends ConsumerWidget {
-  const CreditsSheet({super.key, required this.track});
+  const CreditsSheet({super.key, required this.track, this.host});
   final Track track;
+
+  /// The page under the sheet: a tapped credit closes the sheet and opens their songs there.
+  final BuildContext? host;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -76,11 +81,28 @@ class CreditsSheet extends ConsumerWidget {
                 Text(e.key, style: SereneType.caption),
                 SizedBox(height: dp(10)),
                 for (final c in e.value)
-                  Padding(
-                    padding: EdgeInsets.only(bottom: dp(8)),
-                    child: Text(
-                      (c.detail ?? '').trim().isEmpty ? c.name : '${c.name} (${c.detail!.trim()})',
-                      style: SereneType.row,
+                  SerenePressable(
+                    key: ValueKey('credit-${c.personId}-${c.role}'),
+                    onTap: () {
+                      final h = host ?? context;
+                      Navigator.of(context).pop();
+                      if (h.mounted) pushBrowse(h, CreditTracksPage(credit: c));
+                    },
+                    pressedColor: SereneColors.fill,
+                    semanticLabel: 'Songs by ${c.name}',
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowHCompact)),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              (c.detail ?? '').trim().isEmpty ? c.name : '${c.name} (${c.detail!.trim()})',
+                              style: SereneType.row,
+                            ),
+                          ),
+                          SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
+                        ],
+                      ),
                     ),
                   ),
                 SizedBox(height: dp(26)),

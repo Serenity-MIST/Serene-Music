@@ -47,6 +47,12 @@ Future<void> loadSereneFonts() async {
     final icons = FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
     await icons.load();
   } catch (_) {/* not bundled: fine */}
+  // Lucide icon fonts (the package's fonts are not loaded by the test binding).
+  try {
+    const pkg = 'packages/lucide_icons_flutter';
+    await (FontLoader('$pkg/Lucide')..addFont(rootBundle.load('$pkg/assets/lucide.ttf'))).load();
+    await (FontLoader('$pkg/Lucide600')..addFont(rootBundle.load('$pkg/assets/build_font/LucideVariable-w600.ttf'))).load();
+  } catch (_) {/* package font missing: icons show as boxes */}
   _fontsLoaded = true;
 }
 

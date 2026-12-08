@@ -61,16 +61,17 @@ Future<T?> pushYou<T>(BuildContext context, Widget page, {bool inTab = false}) =
     Navigator.of(context, rootNavigator: !inTab).push<T>(YouRoute<T>(page));
 
 /// Settings video page move: forward, the new page slides in from the right
-/// (0.7 s expo out) while the old one eases 200 px left and darkens to 50 %;
-/// back, the page slides out right (0.4 s power3 in) and the old one returns.
+/// (SereneMotion.medium, enter curve) while the old one eases 200 px left and darkens
+/// to 50 %; back, the page slides out right (about 200 ms, leave curve) and the old one
+/// returns. With "remove animations" the page only fades.
 class YouRoute<T> extends PageRoute<T> {
   YouRoute(this.page, {super.settings});
   final Widget page;
 
   @override
-  Duration get transitionDuration => SereneMotion.arriveLong;
+  Duration get transitionDuration => SereneMotion.medium;
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 400);
+  Duration get reverseTransitionDuration => SereneMotion.leaveFor(SereneMotion.medium);
   @override
   bool get opaque => true;
   @override
@@ -85,7 +86,7 @@ class YouRoute<T> extends PageRoute<T> {
 
   @override
   Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
-      youCovered(context, secondaryAnimation, youEnter(animation, child));
+      SereneMotion.reduced(context) ? FadeTransition(opacity: animation, child: child) : youCovered(context, secondaryAnimation, youEnter(animation, child));
 
   /// The page below (the app shell, a plain route) gets the same ease-left-and-darken.
   @override
@@ -101,7 +102,7 @@ Widget youEnter(Animation<double> animation, Widget child) => AnimatedBuilder(
   child: child,
   builder: (context, child) {
     final reversing = animation.status == AnimationStatus.reverse;
-    final t = reversing ? SereneMotion.power3In.transform(animation.value) : SereneMotion.expoOut.transform(animation.value);
+    final t = reversing ? SereneMotion.leave.transform(animation.value) : SereneMotion.enter.transform(animation.value);
     final w = MediaQuery.sizeOf(context).width;
     return Transform.translate(offset: Offset((1 - t) * w, 0), child: child);
   },
@@ -114,7 +115,7 @@ Widget youCovered(BuildContext context, Animation<double> secondary, Widget chil
   builder: (context, child) {
     final v = secondary.value;
     if (v == 0) return child!;
-    final t = SereneMotion.expoOut.transform(v);
+    final t = SereneMotion.enter.transform(v);
     return Transform.translate(
       offset: Offset(-dp(200) * t, 0),
       child: Stack(fit: StackFit.passthrough, children: [
@@ -126,9 +127,10 @@ Widget youCovered(BuildContext context, Animation<double> secondary, Widget chil
 );
 
 /// Arrival used by every list on these pages: fades in and slides from
-/// [offset] (mockup px), 0.6 s expo out, after [delay] + [index] x 60 ms.
+/// [offset] (mockup px, 27 = 10 dp), SereneMotion.medium on the enter curve, after
+/// [delay] + [index] x SereneMotion.stagger. With "remove animations" rows just appear.
 class StaggerIn extends StatefulWidget {
-  const StaggerIn({super.key, required this.index, required this.child, this.delay = const Duration(milliseconds: 350), this.offset = const Offset(120, 0)});
+  const StaggerIn({super.key, required this.index, required this.child, this.delay = Duration.zero, this.offset = const Offset(0, 27)});
   final int index;
   final Widget child;
   final Duration delay;
@@ -144,13 +146,19 @@ class StaggerIn extends StatefulWidget {
 class _StaggerInState extends State<StaggerIn> with SingleTickerProviderStateMixin {
   // One controller covers the wait and the 0.6 s arrival (no timers, so tests stay clean).
   late final Duration _wait = widget.delay + SereneMotion.stagger * widget.index.clamp(0, 12);
-  late final AnimationController _c = AnimationController(vsync: this, duration: _wait + SereneMotion.arrive, value: StaggerIn.enabled ? 0 : 1);
-  late final double _start = _wait.inMicroseconds / (_wait + SereneMotion.arrive).inMicroseconds;
+  late final AnimationController _c = AnimationController(vsync: this, duration: _wait + SereneMotion.medium, value: StaggerIn.enabled ? 0 : 1);
+  late final double _start = _wait.inMicroseconds / (_wait + SereneMotion.medium).inMicroseconds;
 
   @override
   void initState() {
     super.initState();
     if (StaggerIn.enabled) _c.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (SereneMotion.reduced(context)) _c.value = 1;
   }
 
   @override
@@ -164,8 +172,8 @@ class _StaggerInState extends State<StaggerIn> with SingleTickerProviderStateMix
     animation: _c,
     child: widget.child,
     builder: (context, child) {
-      if (_c.value == 1) return child!;
-      final t = Interval(_start, 1, curve: SereneMotion.expoOut).transform(_c.value);
+      // Same widgets before and after the arrival, so a row keeps its state when it ends.
+      final t = Interval(_start, 1, curve: SereneMotion.enter).transform(_c.value);
       return Opacity(
         opacity: t,
         child: Transform.translate(offset: Offset(dp(widget.offset.dx) * (1 - t), dp(widget.offset.dy) * (1 - t)), child: child),
@@ -187,18 +195,20 @@ Widget asyncBody<T>(
   error: (e, _) => ErrorState(title: 'Could not load this', message: plainError(e), onRetry: onRetry),
 );
 
-/// Short message pop-up: the design system's pill, which also strips raw core
-/// wrappers from whatever it is given.
-void toast(BuildContext context, String message) => showSereneMessage(context, message.contains('AnyhowException') ? plainError(message) : message);
+/// Segments for a [SereneSegmented<int>] from plain labels (value = position).
+List<SereneSegment<int>> indexSegments(List<String> labels) => [for (var i = 0; i < labels.length; i++) SereneSegment(i, labels[i])];
+
+/// A length in ms as a [Duration] for display (data, not motion).
+Duration lengthFromMs(int ms) => Duration(microseconds: ms * 1000);
 
 /// Runs [job], reports a failure as a message, returns true if it worked.
 Future<bool> guarded(BuildContext context, Future<void> Function() job, {String? done}) async {
   try {
     await job();
-    if (done != null && context.mounted) toast(context, done);
+    if (done != null && context.mounted) showSereneMessage(context, done);
     return true;
   } catch (e) {
-    if (context.mounted) toast(context, plainError(e));
+    if (context.mounted) showSereneMessage(context, plainError(e));
     return false;
   }
 }
@@ -251,6 +261,11 @@ String formatBytes(num bytes) {
   return i == 0 ? '${v.round()} B' : '${v.toStringAsFixed(v >= 10 ? 0 : 1)} ${u[i]}';
 }
 
+/// "0.6 GB" (not "600 MB"): data use is counted in gigabytes from 0.1 up.
+/// All sizes are decimal (1 GB = 1,000,000,000 bytes), as the pickers write them.
+String formatDataGb(num bytes) => bytes >= 1e8 ? '${(bytes / 1e9).toStringAsFixed(1)} GB' : formatBytes(bytes);
+
+/// A limit the user picked, in decimal MB (4300 -> "4.3 GB", 512 -> "512 MB").
 String formatMb(int mb) => mb >= 1000 ? '${(mb / 1000).toStringAsFixed(mb % 1000 == 0 ? 0 : 1)} GB' : '$mb MB';
 
 String formatDate(int ms) {
@@ -305,9 +320,9 @@ class FormField2 extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   @override
   Widget build(BuildContext context) => Container(
-    margin: EdgeInsets.only(bottom: dp(16)),
+    margin: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapInside)),
     padding: EdgeInsets.symmetric(horizontal: dp(44)),
-    height: SereneSpace.pillH,
+    height: SereneFit.realDp(context, SereneSizes.pillButton),
     decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
     alignment: Alignment.centerLeft,
     child: TextField(
@@ -337,23 +352,35 @@ class FormField2 extends StatelessWidget {
 /// `excludeFromSemantics: true` inside it. Without [onTap] it only widens where
 /// touches land (sliders, buttons that carry their own semantics).
 class MinTap extends SingleChildRenderObjectWidget {
-  const MinTap({super.key, super.child, this.onTap, this.toggled});
+  const MinTap({super.key, super.child, this.onTap, this.toggled, this.reach = EdgeInsets.zero});
   final VoidCallback? onTap;
   final bool? toggled;
 
+  /// Extra touch area (layout dp) on each side of the child, on top of the 48 dp
+  /// minimum. Lets a row of tight neighbours split the gaps between them (fix #21).
+  final EdgeInsets reach;
+
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderMinTap(SereneFit.minTapOf(context), onTap, toggled);
+  RenderObject createRenderObject(BuildContext context) => _RenderMinTap(SereneFit.minTapOf(context), onTap, toggled, reach);
 
   @override
   void updateRenderObject(BuildContext context, covariant RenderObject renderObject) => (renderObject as _RenderMinTap)
     ..minSize = SereneFit.minTapOf(context)
     ..onTap = onTap
-    ..toggled = toggled;
+    ..toggled = toggled
+    ..reach = reach;
 }
 
 class _RenderMinTap extends RenderProxyBox {
-  _RenderMinTap(this._minSize, this._onTap, this._toggled);
+  _RenderMinTap(this._minSize, this._onTap, this._toggled, this._reach);
   double _minSize;
+  EdgeInsets _reach;
+
+  set reach(EdgeInsets v) {
+    if (v == _reach) return;
+    _reach = v;
+    markNeedsSemanticsUpdate();
+  }
   VoidCallback? _onTap;
   bool? _toggled;
 
@@ -374,11 +401,14 @@ class _RenderMinTap extends RenderProxyBox {
     markNeedsSemanticsUpdate();
   }
 
-  Rect get _target => Rect.fromCenter(
-    center: size.center(Offset.zero),
-    width: size.width < _minSize ? _minSize : size.width,
-    height: size.height < _minSize ? _minSize : size.height,
-  );
+  Rect get _target {
+    final r = _reach.inflateRect(Offset.zero & size);
+    return Rect.fromCenter(
+      center: r.center,
+      width: r.width < _minSize ? _minSize : r.width,
+      height: r.height < _minSize ? _minSize : r.height,
+    );
+  }
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
@@ -404,6 +434,38 @@ class _RenderMinTap extends RenderProxyBox {
       ..isButton = _toggled == null
       ..onTap = _onTap;
     if (_toggled != null) config.isToggled = _toggled;
+  }
+}
+
+/// Lets touches just outside this box (by [slop], layout dp) reach its children
+/// without changing its size or look. A tap in the slop is moved to the nearest
+/// point inside, so the [MinTap]s inside decide who owns it. Needed where the
+/// parent row is only as tall as its pills or circles (fix #21). Keep [slop] no
+/// bigger than the empty space around the row.
+class TapZone extends SingleChildRenderObjectWidget {
+  const TapZone({super.key, super.child, required this.slop});
+  final EdgeInsets slop;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderTapZone(slop);
+
+  @override
+  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) => (renderObject as _RenderTapZone).slop = slop;
+}
+
+class _RenderTapZone extends RenderProxyBox {
+  _RenderTapZone(this.slop);
+  EdgeInsets slop;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final c = child;
+    if (c == null || !slop.inflateRect(Offset.zero & size).contains(position)) return false;
+    final p = Offset(
+      position.dx.clamp(0.0, size.width > 0 ? size.width - 0.01 : 0.0),
+      position.dy.clamp(0.0, size.height > 0 ? size.height - 0.01 : 0.0),
+    );
+    return c.hitTest(result, position: p);
   }
 }
 

@@ -10,6 +10,9 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../browse/helpers.dart' show imageFor;
+import 'recap_cards.dart';
+import 'stats_motion.dart';
+import 'device_types.dart';
 import 'stats_widgets.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
@@ -17,14 +20,25 @@ import 'you_providers.dart';
 /// The year as a story card (board 03): total, top artist, top song, top genre.
 /// Laid out from the mockup's own positions, measured from under the status bar.
 class RecapPage extends ConsumerStatefulWidget {
-  const RecapPage({super.key, required this.year});
+  const RecapPage({super.key, required this.year, this.guessFirst = true});
   final int year;
+
+  /// Start on the "Guess first" card (when there are enough artists to guess from).
+  final bool guessFirst;
   @override
   ConsumerState<RecapPage> createState() => _RecapPageState();
 }
 
 class _RecapPageState extends ConsumerState<RecapPage> {
   final _card = GlobalKey();
+  final _pages = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
 
   Future<void> _share() async {
     try {
@@ -35,8 +49,52 @@ class _RecapPageState extends ConsumerState<RecapPage> {
       final file = File('${dir.path}/serene-recap-${widget.year}.png')..writeAsBytesSync(bytes.buffer.asUint8List());
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: 'My ${widget.year} in music'));
     } catch (e) {
-      if (mounted) toast(context, plainError(e));
+      if (mounted) showSereneMessage(context, plainError(e));
     }
+  }
+
+  /// One card at a time: Guess first, the story, listening age, genres explored.
+  Widget _cards(api.YearRecap r) {
+    void close() => Navigator.of(context).maybePop();
+    final age = ref.watch(listeningAgeProvider(widget.year)).value;
+    final genres = ref.watch(genresExploredProvider(widget.year)).value ?? 0;
+    final choices = widget.guessFirst ? guessChoices(r.topArtists, r.year) : const <api.TopArtist>[];
+    Widget closable(Widget card) => Stack(children: [
+      Positioned.fill(child: card),
+      Positioned(
+        top: dp(60),
+        right: dp(60),
+        child: PressableSurface(onTap: close, circle: true, color: SereneColors.fill, width: SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton), height: SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton), alignment: Alignment.center, child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink)),
+      ),
+    ]);
+    final pages = <Widget>[
+      if (choices.isNotEmpty) closable(GuessArtistCard(choices: choices, top: r.topArtists.first)),
+      SingleChildScrollView(child: RepaintBoundary(key: _card, child: _Story(r, devices: ref.watch(devicesProvider).value ?? const <api.Device>[], onShare: _share, onClose: close))),
+      if (age != null) closable(ListeningAgeCard(age: age)),
+      if (genres > 0) closable(GenresExploredCard(count: genres, topGenres: [for (final g in r.topGenres) g.name])),
+    ];
+    if (pages.length == 1) return pages.first;
+    return Stack(children: [
+      PageView(key: const Key('recapPages'), controller: _pages, onPageChanged: (i) => setState(() => _page = i), children: pages),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: dp(40),
+        child: IgnorePointer(
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < pages.length; i++)
+              AnimatedContainer(
+                duration: SereneMotion.reduced(context) ? Duration.zero : SereneMotion.short,
+                curve: SereneMotion.move,
+                margin: EdgeInsets.symmetric(horizontal: dp(8)),
+                width: i == _page ? dp(48) : dp(16),
+                height: dp(16),
+                decoration: BoxDecoration(color: i == _page ? SereneColors.amber : SereneColors.ink20, borderRadius: SereneRadii.pill),
+              ),
+          ]),
+        ),
+      ),
+    ]);
   }
 
   @override
@@ -58,7 +116,7 @@ class _RecapPageState extends ConsumerState<RecapPage> {
             recap,
             (r) => r.totals.plays == 0
                 ? Padding(padding: EdgeInsets.all(dp(60)), child: EmptyState(title: 'No recap yet', message: 'Nothing was played in ${r.year}.'))
-                : SingleChildScrollView(child: RepaintBoundary(key: _card, child: _Story(r, onShare: _share, onClose: () => Navigator.of(context).maybePop()))),
+                : _cards(r),
             loading: const SizedBox.shrink(),
             onRetry: () => ref.invalidate(recapProvider(widget.year)),
           ),
@@ -71,7 +129,8 @@ class _RecapPageState extends ConsumerState<RecapPage> {
 const _plum = SereneColors.recapPlum;
 
 class _Story extends StatelessWidget {
-  const _Story(this.r, {required this.onShare, required this.onClose});
+  const _Story(this.r, {required this.devices, required this.onShare, required this.onClose});
+  final List<api.Device> devices;
   final api.YearRecap r;
   final VoidCallback onShare, onClose;
 
@@ -85,11 +144,16 @@ class _Story extends StatelessWidget {
     final artist = r.topArtists.isEmpty ? null : r.topArtists.first;
     final song = r.topTracks.isEmpty ? null : r.topTracks.first;
     final genre = r.topGenres.isEmpty ? null : r.topGenres.first;
-    final split = [for (final d in r.totals.perDevice) '${d.deviceName} ${d.time.text}', if (r.longestStreakDays > 0) '${r.longestStreakDays}-day best streak'].join(' · ');
+    final types = typeBreakdownText(r.totals.perDevice, devices);
+    final split = [?types, if (r.longestStreakDays > 0) '${r.longestStreakDays}-day best streak'].join(' · ');
     final amberStrong = SereneType.rowStrong.copyWith(color: SereneColors.amber);
 
+    final capH = SereneFit.realDp(context, SereneSizes.rowH);
+    final coverS = SereneFit.realDp(context, SereneSizes.rowCover);
+    final tap = SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton);
+    final shareH = SereneFit.realDp(context, SereneSizes.pillButton);
     Widget capsule({required Widget lead, required String label, required String value, required String trailing}) => Container(
-      height: dp(150),
+      height: capH,
       padding: EdgeInsets.fromLTRB(dp(15), 0, dp(50), 0),
       decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
       child: Row(children: [
@@ -106,20 +170,22 @@ class _Story extends StatelessWidget {
     );
 
     return SizedBox(
-      height: dp(1840),
+      height: dp(1880),
       child: Stack(
         children: [
           // Story progress: round-capped strokes, third one filling.
           _at(20, SizedBox(height: dp(12), width: dp(960), child: const _StoryStrokes()), left: 60),
-          _at(60, PressDip(scale: 0.9, child: PressableSurface(onTap: onClose, circle: true, color: SereneColors.fill, width: dp(96), height: dp(96), alignment: Alignment.center, child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink))), right: 60),
+          _at(60, PressDip(scale: 0.9, child: PressableSurface(onTap: onClose, circle: true, color: SereneColors.fill, width: tap, height: tap, alignment: Alignment.center, child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink))), right: 60),
           _at(90, SereneLogo(size: dp(180)), left: 450),
           _centered(300, Text('Recap ${r.year}', style: SereneType.hero)),
           _centered(410, Text('Your year in music', style: SereneType.meta)),
           _centered(520, Text('You listened for', style: SereneType.meta.copyWith(color: SereneColors.ink))),
           _centered(
             560,
-            Text(
-              r.totals.total.text,
+            CountUpText(
+              value: r.totals.total.ms.toInt(),
+              format: (ms) => sereneLength(lengthFromMs(ms)),
+              finalText: r.totals.total.text,
               key: const Key('recapTotal'),
               style: SereneType.hero.copyWith(fontSize: dp(190), height: 1, letterSpacing: dp(190) * -0.04, color: SereneColors.amber),
             ),
@@ -140,13 +206,15 @@ class _Story extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: dp(44)),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text('Top artist', style: SereneType.meta),
-                  SizedBox(height: dp(6)),
-                  Text(artist.artist.name, style: SereneType.hero.copyWith(fontSize: dp(80), height: 1.05)),
-                  SizedBox(height: dp(10)),
-                  Text('${artist.plays} plays · ${artist.time.text}', style: SereneType.meta.copyWith(color: SereneColors.ink)),
-                ]),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text('Top artist', style: SereneType.meta),
+                    SizedBox(height: dp(6)),
+                    SereneMarquee(artist.artist.name, style: SereneType.hero.copyWith(fontSize: dp(80), height: 1.05)),
+                    SizedBox(height: dp(10)),
+                    Text('${artist.plays} plays · ${artist.time.text}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.copyWith(color: SereneColors.ink)),
+                  ]),
+                ),
               ]),
               left: 60,
               width: 960,
@@ -156,7 +224,7 @@ class _Story extends StatelessWidget {
             Column(children: [
               if (song != null)
                 capsule(
-                  lead: statCover(song.track.artworkUrl, id: song.track.id, size: dp(120)),
+                  lead: statCover(song.track.artworkUrl, id: song.track.id, size: coverS),
                   label: 'Top song',
                   value: song.track.title,
                   trailing: '${song.plays} ${song.plays == 1 ? 'play' : 'plays'}',
@@ -165,10 +233,10 @@ class _Story extends StatelessWidget {
               if (genre != null)
                 capsule(
                   lead: Container(
-                    width: dp(120),
-                    height: dp(120),
+                    width: coverS,
+                    height: coverS,
                     decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amberSoft),
-                    child: SereneIcon(SereneIcons.musicNote, size: dp(56), color: SereneColors.amber),
+                    child: SereneIcon(SereneIcons.musicNote, size: coverS * 0.46, color: SereneColors.amber),
                   ),
                   label: 'Top genre',
                   value: genre.name,
@@ -179,26 +247,13 @@ class _Story extends StatelessWidget {
             width: 960,
           ),
           _at(
-            1620,
+            1690,
             SizedBox(
-              height: dp(120),
-              child: PressDip(
-                child: PressableSurface(
-                  onTap: onShare,
-                  color: SereneColors.ink,
-                  pressed: SereneColors.inkPressed,
-                  height: dp(120),
-                  alignment: Alignment.center,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    SereneIcon(SereneIcons.share, size: dp(44), color: SereneColors.ground),
-                    SizedBox(width: dp(16)),
-                    Text('Share as image', style: SereneType.button.copyWith(fontSize: dp(36), color: SereneColors.ground)),
-                  ]),
-                ),
-              ),
+              height: shareH,
+              child: SerenePillButton(label: 'Share as image', icon: SereneIcons.share, iconSize: dp(44), expand: true, height: shareH, onPressed: onShare),
             ),
-            left: 240,
-            width: 600,
+            left: 140,
+            width: 800,
           ),
         ],
       ),

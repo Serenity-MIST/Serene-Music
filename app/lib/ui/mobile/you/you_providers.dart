@@ -3,26 +3,33 @@
 library;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart' show BuildContext, DateTimeRange, showDateRangePicker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/device/device_links.dart';
 import '../../../core/start_core.dart' show hasBuiltInSync;
 import '../../../core/state/library_changes_provider.dart';
-import '../../../design/design.dart' show SereneCover;
 import 'you_backend.dart';
 
 typedef _B = YouBackend;
 _B _b(Ref ref) => ref.watch(youBackendProvider);
 
+/// The backend, re-read after a sync brings changes from another device.
+_B _synced(Ref ref) {
+  ref.watch(syncedChangedProvider);
+  return _b(ref);
+}
+
 final deviceInfoProvider = FutureProvider.autoDispose<api.DeviceInfo>(
   (ref) => _b(ref).deviceInfo(),
 );
 final devicesProvider = FutureProvider.autoDispose<List<api.Device>>(
-  (ref) => _b(ref).devices(),
+  (ref) => _synced(ref).devices(),
 );
+/// Re-read on every sync event, so "Syncing…" and "Up to date" never go stale.
 final syncStatusProvider = FutureProvider.autoDispose<api.SyncStatus>(
-  (ref) => _b(ref).syncStatus(),
+  (ref) => _synced(ref).syncStatus(),
 );
 final authSessionProvider = FutureProvider.autoDispose<api.AuthSession?>(
   (ref) => _b(ref).authSession(),
@@ -42,7 +49,7 @@ final secretsStateProvider = FutureProvider.autoDispose<(bool, bool)>((
 });
 
 final hiddenItemsProvider = FutureProvider.autoDispose<List<api.HiddenItem>>(
-  (ref) => _b(ref).hiddenItems(),
+  (ref) => _synced(ref).hiddenItems(),
 );
 
 /// Periods the stats page offers.
@@ -50,6 +57,7 @@ final statsProvider = FutureProvider.autoDispose
     .family<api.StatsSummary, api.StatsPeriodKind>(
       (ref, kind) {
         ref.watch(playsChangedProvider); // re-run after each saved play
+        ref.watch(syncedChangedProvider);
         return _b(ref).statsSummary(api.StatsPeriod(kind: kind));
       },
     );
@@ -57,6 +65,7 @@ final statsProvider = FutureProvider.autoDispose
 final recapProvider = FutureProvider.autoDispose.family<api.YearRecap, int>(
   (ref, year) {
     ref.watch(playsChangedProvider);
+    ref.watch(syncedChangedProvider);
     return _b(ref).yearRecap(year);
   },
 );
@@ -92,26 +101,26 @@ final downloadsListProvider =
       (ref) => _b(ref).listDownloads(),
     );
 final localFoldersProvider = FutureProvider.autoDispose<List<api.LocalFolder>>(
-  (ref) => _b(ref).localFolders(),
+  (ref) => _synced(ref).localFolders(),
 );
 
 final installedPluginsProvider =
     FutureProvider.autoDispose<List<api.InstalledPlugin>>(
-      (ref) => _b(ref).installedPlugins(),
+      (ref) => _synced(ref).installedPlugins(),
     );
 final sourceHealthProvider =
     FutureProvider.autoDispose<List<api.SourceHealth>>(
-      (ref) => _b(ref).sourceHealth(),
+      (ref) => _synced(ref).sourceHealth(),
     );
 final reposProvider = FutureProvider.autoDispose<List<api.RepoInfo>>(
-  (ref) => _b(ref).listRepos(),
+  (ref) => _synced(ref).listRepos(),
 );
 final availablePluginsProvider =
     FutureProvider.autoDispose<List<api.AvailablePlugin>>(
       (ref) => _b(ref).availablePlugins(),
     );
 final providerPriorityProvider = FutureProvider.autoDispose<api.ProviderPriority>(
-  (ref) => _b(ref).providerPriority(),
+  (ref) => _synced(ref).providerPriority(),
 );
 
 /// Sleep timer fade default in seconds (device setting `sleep_fade_seconds`).
@@ -152,10 +161,15 @@ api.DownloadRules copyRules(
 
 const Object _keep = Object();
 
-/// Cover for a downloaded or hidden song, by track id. Real artwork is not
-/// wired into these pages yet, so the default picks one of the made-up
-/// covers from the id; tests override it to match a mockup.
-final songCoverProvider = Provider<SereneCover Function(String id)>((ref) => (id) => SereneCover.values[id.hashCode.abs() % SereneCover.values.length]);
+/// The track behind a downloaded, hidden or alarm song, by id, for its real cover.
+/// Null when the id is unknown or the lookup fails (the page then draws the calm default).
+final songCoverProvider = FutureProvider.autoDispose.family<api.Track?, String>((ref, id) async {
+  try {
+    return await _b(ref).getTrack(id);
+  } catch (_) {
+    return null;
+  }
+});
 
 final freeBytesProvider = FutureProvider.autoDispose<int?>((ref) => _b(ref).freeBytes());
 
@@ -176,15 +190,8 @@ final builtInSyncProvider = Provider<bool>((ref) => hasBuiltInSync);
 /// Asks Android for permission to read music. Tests swap it.
 final audioPermissionProvider = Provider<Future<AudioPermission> Function()>((ref) => requestAudioPermission);
 
-/// The sign-in link result that arrived before the You tab was open (returned once). Tests swap it.
-final takeSignInLinkResultProvider = Provider<String? Function()>((ref) => takeSignInLinkResult);
-
 /// Opens Serene's page in Android settings. Tests swap it.
 final openAppSettingsProvider = Provider<Future<void> Function()>((ref) => openAppSettings);
-
-/// What happened to a serene://auth sign-in link: 'signedIn' or a friendly
-/// error sentence. Tests swap the stream.
-final signInLinkResultsProvider = StreamProvider<String>((ref) => signInLinkResults);
 
 /// Picks a music folder and gives back its path (null = cancelled). Tests swap it.
 typedef FolderPicker = Future<String?> Function();
@@ -201,3 +208,51 @@ final folderPickerProvider = Provider<FolderPicker>((ref) => pickFolder);
 Future<String?> pickFolder() =>
     // ignore: deprecated_member_use
     FilePicker.getDirectoryPath(dialogTitle: 'Choose a music folder');
+
+/// The name and picture on Profile. Re-runs after sign-in and when the core says the profile changed.
+final profileProvider = FutureProvider.autoDispose<api.UserProfile>((ref) {
+  ref.watch(profileChangedProvider);
+  ref.watch(syncedChangedProvider);
+  ref.watch(authSessionProvider);
+  return _b(ref).getProfile();
+});
+
+/// Stats for a custom date range (unix ms, from and to).
+final statsRangeProvider = FutureProvider.autoDispose.family<api.StatsSummary, ({int from, int to})>((ref, r) {
+  ref.watch(playsChangedProvider);
+  ref.watch(syncedChangedProvider);
+  return _b(ref).statsSummary(api.StatsPeriod(kind: api.StatsPeriodKind.custom, from: r.from, to: r.to));
+});
+
+/// Recap: the decade the year's listening comes from (null when there is no usable history).
+final listeningAgeProvider = FutureProvider.autoDispose.family<api.ListeningAge?, int>((ref, year) {
+  ref.watch(playsChangedProvider);
+  ref.watch(syncedChangedProvider);
+  return _b(ref).listeningAge(year);
+});
+
+/// Recap: how many different genres were played in the year.
+final genresExploredProvider = FutureProvider.autoDispose.family<int, int>((ref, year) {
+  ref.watch(playsChangedProvider);
+  ref.watch(syncedChangedProvider);
+  return _b(ref).genresExplored(year);
+});
+
+/// Stats: plays and seconds per local day, from (included) to (not included), unix ms.
+final playsByDayProvider = FutureProvider.autoDispose.family<List<DayStat>, ({int from, int to})>((ref, r) {
+  ref.watch(playsChangedProvider);
+  ref.watch(syncedChangedProvider);
+  return _b(ref).playsByDay(r.from, r.to);
+});
+
+/// Picks the Custom range on Stats. Tests replace it.
+final dateRangePickerProvider = Provider<Future<DateTimeRange?> Function(BuildContext, DateTimeRange?)>((ref) => (context, current) {
+  final now = DateTime.now();
+  return showDateRangePicker(
+    context: context,
+    useRootNavigator: true,
+    firstDate: DateTime(2000),
+    lastDate: DateTime(now.year, now.month, now.day),
+    initialDateRange: current,
+  );
+});

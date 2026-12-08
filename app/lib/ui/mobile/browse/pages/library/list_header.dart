@@ -68,11 +68,13 @@ class ListHeader extends StatelessWidget {
       Text(meta, textAlign: TextAlign.center, style: SereneType.meta),
       if (showActions) ...[
         SizedBox(height: dp(26)),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: dp(18),
+          runSpacing: dp(18),
           children: [
             PrimaryButton(label: 'Play', icon: SereneIcons.play, onPressed: onPlay),
-            SizedBox(width: dp(18)),
             SecondaryButton(label: 'Shuffle', icon: SereneIcons.shuffle, outlined: true, onPressed: onShuffle),
           ],
         ),

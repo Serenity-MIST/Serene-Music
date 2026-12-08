@@ -44,13 +44,10 @@ class HomeMock extends StatelessWidget {
         SizedBox(height: dp(36)),
         const SectionHeader(title: 'Recently played'),
         SizedBox(height: dp(18)),
-        _g(Row(children: [
+        _g(Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           const AlbumCard(title: 'Low Tide', cover: SereneCover.lowTide, downloaded: true),
-          SizedBox(width: dp(40)),
           AlbumCard(title: 'Liked Songs', cover: SereneCover.liked, icon: SereneIcons.heartCover, iconSize: dp(60), iconColor: SereneColors.ink),
-          SizedBox(width: dp(40)),
           const AlbumCard(title: 'Mara Ellis', cover: SereneCover.artist),
-          SizedBox(width: dp(40)),
           const AlbumCard(title: 'Dust Songs', cover: SereneCover.dust, downloaded: true),
         ])),
         SizedBox(height: dp(36)),

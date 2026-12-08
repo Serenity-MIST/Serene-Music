@@ -9,22 +9,36 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../actions.dart';
+import '../async_view.dart';
+import '../feature_providers.dart';
+import '../list_tools.dart';
+import '../swipe_row.dart';
+import 'list_search_bar.dart';
 import '../helpers.dart';
 import '../nav.dart';
+import '../playlist_cover.dart';
 import '../providers.dart';
+import '../rise_once.dart';
 import '../widgets.dart';
+import 'search_page.dart';
 import 'library/library_parts.dart';
 import 'library/list_header.dart';
 
 /// Header, then one compact song row each. Shared by Liked and Downloaded.
-class _SongsPage extends ConsumerWidget {
+class _SongsPage extends ConsumerStatefulWidget {
   const _SongsPage({
+    required this.emptyMessage,
     required this.title,
     required this.meta,
     required this.cover,
     required this.tracks,
     required this.ctx,
+    required this.listKey,
+    this.canSaveAsPlaylist = false,
   });
+  final String listKey;
+  final bool canSaveAsPlaylist;
+  final String emptyMessage;
   final String title;
   final String meta;
   final Widget cover;
@@ -32,37 +46,93 @@ class _SongsPage extends ConsumerWidget {
   final PlayContext ctx;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SongsPage> createState() => _SongsPageState();
+}
+
+class _SongsPageState extends ConsumerState<_SongsPage> {
+  /// The first screenful of rows arrives with the stagger, once.
+  final _rise = RiseOnce();
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    final tracks = w.tracks;
+    final title = w.title;
+    final listKey = w.listKey;
+    final ctx = w.ctx;
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
-    return PageFrame(
-      child: ListView(
-        padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
-        children: [
-          ListHeader(
-            cover: cover,
-            title: title,
-            meta: meta,
-            onPlay: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
-            onShuffle: canPlay
-                ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
-                : null,
-          ),
-          if (tracks.isEmpty)
-            const EmptyState(title: 'No songs yet', message: 'Songs you add will show up here.')
-          else
-            for (var i = 0; i < tracks.length; i++)
+    final query = ref.watch(listSearchProvider(listKey));
+    final shown = filterTracks(tracks, query);
+    return ListView(
+      padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
+      children: [
+        ListHeader(
+          cover: w.cover,
+          title: title,
+          meta: w.meta,
+          onPlay: canPlay
+              ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
+              : null,
+          onShuffle: canPlay
+              ? () => playCollection(
+                  context,
+                  ref,
+                  tracks: tracks,
+                  ctx: ctx,
+                  shuffle: true,
+                )
+              : null,
+        ),
+        if (tracks.isNotEmpty) ...[
+          InListSearch(listKey: listKey),
+          if (w.canSaveAsPlaylist) ...[
+            SizedBox(height: dp(20)),
+            SaveAsPlaylistButton(
+              tracks: shown,
+              suggestedName: (query ?? '').trim().isEmpty
+                  ? title
+                  : '$title: ${query!.trim()}',
+            ),
+          ],
+          SizedBox(height: dp(20)),
+        ],
+        if (tracks.isEmpty)
+          SereneEmptyState(
+            message: w.emptyMessage,
+            actionLabel: 'Find songs',
+            onAction: () => pushBrowse(context, const SearchPage()),
+          )
+        else if (shown.isEmpty)
+          NoListMatches(
+            onClear: ref.read(listSearchProvider(listKey).notifier).close,
+          )
+        else
+          for (var i = 0; i < shown.length; i++)
+            _rise.item(
+              i,
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                child: BrowseTrackRow(
-                  key: ValueKey('${tracks[i].id}-$i'),
-                  track: tracks[i],
-                  onPlay: () => playCollection(context, ref, tracks: tracks, ctx: ctx, start: tracks[i]),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SereneSpace.gutter,
+                ),
+                child: SwipeSongRow(
+                  track: shown[i],
+                  child: BrowseTrackRow(
+                    key: ValueKey('${shown[i].id}-$i'),
+                    track: shown[i],
+                    onPlay: () => playCollection(
+                      context,
+                      ref,
+                      tracks: shown,
+                      ctx: ctx,
+                      start: shown[i],
+                    ),
+                  ),
                 ),
               ),
-        ],
-      ),
+            ),
+      ],
     );
   }
 }
@@ -72,25 +142,32 @@ class LikedSongsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(likedTracksProvider);
-    return t.ui(
-      loading: () => const PageFrame(child: LoadingSkeleton()),
-      error: (_, _) => PageFrame(
-        child: ErrorState(
-          title: "Couldn't load your liked songs",
-          message: 'Something went wrong talking to the core. Try again in a moment.',
-          onRetry: () => ref.invalidate(likedTracksProvider),
+    return PageFrame(
+      child: SereneAsyncView<List<Track>>(
+        value: t,
+        failedLabel: 'Couldn’t load your liked songs · Try again',
+        onRetry: () => ref.invalidate(likedTracksProvider),
+        builder: (tracks) => _SongsPage(
+          emptyMessage: 'No liked songs yet. Tap the heart on one you love.',
+          title: 'Liked Songs',
+          meta: sereneCount(tracks.length, 'song'),
+          cover: CoverArt(
+            gradient: SereneCovers.liked,
+            size: dp(260),
+            child: SereneIcon(
+              SereneIcons.heartCover,
+              size: dp(104),
+              color: SereneColors.ink,
+            ),
+          ),
+          tracks: tracks,
+          listKey: 'liked',
+          canSaveAsPlaylist: true,
+          ctx: const PlayContext(
+            contextType: ContextType.liked,
+            title: 'Liked Songs',
+          ),
         ),
-      ),
-      data: (tracks) => _SongsPage(
-        title: 'Liked Songs',
-        meta: songsLabel(tracks.length),
-        cover: CoverArt(
-          gradient: SereneCovers.liked,
-          size: dp(260),
-          child: SereneIcon(SereneIcons.heartCover, size: dp(104), color: SereneColors.ink),
-        ),
-        tracks: tracks,
-        ctx: const PlayContext(contextType: ContextType.liked, title: 'Liked Songs'),
       ),
     );
   }
@@ -101,27 +178,29 @@ class DownloadedSongsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(downloadedTracksProvider);
-    return t.ui(
-      loading: () => const PageFrame(child: LoadingSkeleton()),
-      error: (_, _) => PageFrame(
-        child: ErrorState(
-          title: "Couldn't load your downloads",
-          message: 'Something went wrong talking to the core. Try again in a moment.',
-          onRetry: () => ref.invalidate(downloadedTracksProvider),
+    return PageFrame(
+      child: SereneAsyncView<List<Track>>(
+        value: t,
+        failedLabel: 'Couldn’t load your downloads · Try again',
+        onRetry: () => ref.invalidate(downloadedTracksProvider),
+        builder: (tracks) => _SongsPage(
+          emptyMessage: 'No downloads yet. Find something to keep.',
+          title: 'Downloaded songs',
+          meta: '${sereneCount(tracks.length, 'song')} on this phone',
+          cover: CoverArt(
+            color: SereneColors.amberFaint,
+            size: dp(260),
+            icon: SereneIcons.download,
+            iconColor: SereneColors.amber,
+            iconSize: dp(114),
+          ),
+          tracks: tracks,
+          listKey: 'downloaded',
+          ctx: const PlayContext(
+            contextType: ContextType.other,
+            title: 'Downloaded songs',
+          ),
         ),
-      ),
-      data: (tracks) => _SongsPage(
-        title: 'Downloaded songs',
-        meta: '${songsLabel(tracks.length)} on this phone',
-        cover: CoverArt(
-          color: SereneColors.amberFaint,
-          size: dp(260),
-          icon: SereneIcons.download,
-          iconColor: SereneColors.amber,
-          iconSize: dp(114),
-        ),
-        tracks: tracks,
-        ctx: const PlayContext(contextType: ContextType.other, title: 'Downloaded songs'),
       ),
     );
   }
@@ -135,54 +214,67 @@ class FolderPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lists = ref.watch(playlistsProvider);
     final offline = ref.watch(isOfflineProvider);
-    final ready = ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
+    final ready =
+        ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
     return PageFrame(
       child: Stack(
         children: [
-          AsyncView<List<Playlist>>(
-        value: lists,
-        onRetry: () => ref.invalidate(playlistsProvider),
-        builder: (all) {
-          final inside = [for (final p in all) if (p.folderId == folder.id) p];
-          return ListView(
-            padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
-            children: [
-              ListHeader(
-                cover: FolderCover(inside.take(2).toList(), size: dp(260)),
-                title: folder.name,
-                meta: '${inside.length} ${inside.length == 1 ? 'playlist' : 'playlists'}',
-                showActions: false,
-              ),
-              if (inside.isEmpty)
-                const EmptyState(
-                  title: 'This folder is empty',
-                  message: 'Move playlists here from their page.',
-                )
-              else
-                for (final p in inside)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                    child: MediaRow(
-                      compact: true,
-                      title: p.name,
-                      subtitle: 'Playlist · ${songsLabel(p.trackCount)}',
-                      cover: CoverHero(
-                        id: p.id,
-                        child: CoverArt(
-                          image: imageFor(p.coverUrl),
-                          gradient: coverFor(p.coverUrl, p.id),
-                          size: dp(88),
-                          grey: offline && !ready.contains(p.id),
+          SereneAsyncView<List<Playlist>>(
+            value: lists,
+            failedLabel: 'Couldn’t load this folder · Try again',
+            onRetry: () => ref.invalidate(playlistsProvider),
+            builder: (all) {
+              final inside = [
+                for (final p in all)
+                  if (p.folderId == folder.id) p,
+              ];
+              return ListView(
+                padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
+                children: [
+                  ListHeader(
+                    cover: FolderCover(inside.take(2).toList(), size: dp(260)),
+                    title: folder.name,
+                    meta: sereneCount(inside.length, 'playlist'),
+                    showActions: false,
+                  ),
+                  if (inside.isEmpty)
+                    SereneEmptyState(
+                      message: 'This folder is empty. Move playlists here from their page.',
+                      actionLabel: 'Back to library',
+                      onAction: () => Navigator.of(context).maybePop(),
+                    )
+                  else
+                    for (final p in inside)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SereneSpace.gutter,
+                        ),
+                        child: MediaRow(
+                          compact: true,
+                          title: p.name,
+                          subtitle:
+                              'Playlist · ${sereneCount(p.trackCount, 'song')}',
+                          cover: CoverHero(
+                            id: p.id,
+                            child: PlaylistCover(
+                              id: p.id,
+                              coverUrl: p.coverUrl,
+                              size: dp(88),
+                              grey: offline && !ready.contains(p.id),
+                            ),
+                          ),
+                          trailing: ready.contains(p.id)
+                              ? const SereneDownloadMark(
+                                  status: SereneDownloadStatus.done,
+                                )
+                              : null,
+                          unavailable: offline && !ready.contains(p.id),
+                          onTap: () => openPlaylist(context, p.id),
                         ),
                       ),
-                      trailing: ready.contains(p.id) ? const DownloadedMark() : null,
-                      unavailable: offline && !ready.contains(p.id),
-                      onTap: () => openPlaylist(context, p.id),
-                    ),
-                  ),
-            ],
-          );
-        },
+                ],
+              );
+            },
           ),
           Positioned(
             top: dp(30),
@@ -202,6 +294,7 @@ class FolderPage extends ConsumerWidget {
     context,
     builder: (c) => SheetScaffold(
       title: folder.name,
+      scrollable: true,
       child: SettingsGroup(
         children: [
           NavRow(
@@ -230,7 +323,12 @@ class FolderPage extends ConsumerWidget {
   );
 
   Future<void> _rename(BuildContext context, WidgetRef ref) async {
-    final name = await promptName(context, title: 'Rename folder', initial: folder.name, action: 'Rename');
+    final name = await promptName(
+      context,
+      title: 'Rename folder',
+      initial: folder.name,
+      action: 'Rename',
+    );
     if (name == null || name.isEmpty || name == folder.name) return;
     try {
       await ref.read(browseDataProvider).renameFolder(folder.id, name);
@@ -239,39 +337,37 @@ class FolderPage extends ConsumerWidget {
       // The page holds the old name: go back to Library, which shows the new one.
       if (context.mounted) Navigator.of(context).maybePop();
     } catch (_) {
-      if (context.mounted) showToast(context, "Couldn't rename the folder.");
+      if (context.mounted)
+        showSereneMessage(context, "Couldn't rename ${folder.name}.");
     }
   }
 
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) => showSereneSheet<void>(
-    context,
-    builder: (c) => SheetScaffold(
-      title: "Delete '${folder.name}'?",
-      subtitle: 'Its playlists move back to your library.',
-      child: Row(
-        children: [
-          Expanded(
-            child: SecondaryButton(label: 'Cancel', outlined: true, onPressed: () => Navigator.pop(c)),
-          ),
-          SizedBox(width: dp(24)),
-          Expanded(
-            child: PrimaryButton(
-              label: 'Delete',
-              onPressed: () async {
-                Navigator.pop(c);
-                try {
-                  await ref.read(browseDataProvider).deleteFolder(folder.id);
-                  ref.invalidate(foldersProvider);
-                  refreshBrowse(ref);
-                  if (context.mounted) Navigator.of(context).maybePop();
-                } catch (_) {
-                  if (context.mounted) showToast(context, "Couldn't delete the folder.");
-                }
-              },
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) =>
+      showSereneSheet<void>(
+        context,
+        builder: (c) => SereneDialogScaffold(
+          title: "Delete '${folder.name}'?",
+          subtitle: 'Its playlists move back to your library.',
+          centered: false,
+          actions: [
+            SereneDialogAction('Delete', () async {
+              Navigator.pop(c);
+              try {
+                await ref.read(browseDataProvider).deleteFolder(folder.id);
+                ref.invalidate(foldersProvider);
+                refreshBrowse(ref);
+                if (context.mounted) Navigator.of(context).maybePop();
+              } catch (_) {
+                if (context.mounted)
+                  showSereneMessage(context, "Couldn't delete ${folder.name}.");
+              }
+            }),
+            SereneDialogAction(
+              'Cancel',
+              () => Navigator.pop(c),
+              kind: SereneDialogActionKind.secondary,
             ),
-          ),
-        ],
-      ),
-    ),
-  );
+          ],
+        ),
+      );
 }

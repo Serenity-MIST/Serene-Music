@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 
 import 'tokens.dart';
@@ -10,7 +13,9 @@ import 'tokens.dart';
 /// (feed it to `SereneScaffold(tint:)`, `SereneColors.tintBg`, `miniTint`), and the
 /// artwork's two light colours [accent] / [accent2] (Now Playing glow, Calm blobs).
 /// The tint always has the Low Tide tint's lightness (about 20%), so white text on
-/// it reads the same as in the mockups whatever the cover.
+/// it reads the same as in the mockups whatever the cover. Saturation is held down
+/// (#144) and the ink text contrast is checked: the tint is darkened until ink
+/// (#F4F1EA) on it reads at 4.5:1 or better (#150), so light covers stay readable.
 class SereneCoverColors {
   const SereneCoverColors({required this.tint, required this.accent, required this.accent2});
   final Color tint;
@@ -29,16 +34,58 @@ class SereneCoverColors {
 }
 
 final Map<Object, Future<SereneCoverColors>> _cache = {};
+final Map<Object, SereneCoverColors> _done = {};
 
-/// Reads [image] (any ImageProvider: network, file, memory) at 48 px and works out
-/// its [SereneCoverColors]. Cached per image, so calling it on every rebuild is
-/// fine. Falls back to [SereneCoverColors.fallback] if the image fails to load.
+/// Size of the tiny copy the colours are read from (#145).
+const int sereneCoverReadSize = 64;
+
+/// The colours for [image] if they have already been read, else null. Never starts
+/// a read, so it is safe to call in a build (the cover placeholder uses it, #147).
+SereneCoverColors? sereneCoverColorsCached(ImageProvider image) => _done[image];
+
+/// Reads [image] (any ImageProvider: network, file, memory) at 64 px and works out
+/// its [SereneCoverColors]. The decode is of a tiny copy and the pixel maths runs on
+/// another isolate, so no frame is blocked. Cached per image (the in-memory cache
+/// that #146 asks for), so calling it on every rebuild is fine. Falls back to
+/// [SereneCoverColors.fallback] if the image fails to load.
 Future<SereneCoverColors> sereneCoverColors(ImageProvider image) {
-  return _cache.putIfAbsent(image, () => _read(ResizeImage(image, width: 48, height: 48, policy: ResizeImagePolicy.fit)).catchError((_) {
-        _cache.remove(image);
-        return SereneCoverColors.fallback;
-      }));
+  return _cache.putIfAbsent(
+      image,
+      () => _read(ResizeImage(image, width: sereneCoverReadSize, height: sereneCoverReadSize, policy: ResizeImagePolicy.fit)).then((c) {
+            _done[image] = c;
+            return c;
+          }).catchError((_) {
+            _cache.remove(image);
+            return SereneCoverColors.fallback;
+          }));
 }
+
+/// Tests only: pretend [image] was already read.
+@visibleForTesting
+void debugSeedCoverColors(ImageProvider image, SereneCoverColors colors) {
+  _done[image] = colors;
+  _cache[image] = Future.value(colors);
+}
+
+/// Tests only: forget every cached read.
+@visibleForTesting
+void debugClearCoverColors() {
+  _cache.clear();
+  _done.clear();
+  debugLastCoverColorsIsolate = null;
+}
+
+/// Tests only: the debug name of the isolate the last pixel analysis ran on.
+@visibleForTesting
+String? debugLastCoverColorsIsolate;
+
+typedef _Analysis = (SereneCoverColors, String?);
+
+_Analysis _analyse(Uint8List px) => (sereneCoverColorsFromRgba(px), Isolate.current.debugName);
+
+// Its own function so the closure holds nothing but the pixels (nothing a
+// SendPort can't carry).
+Future<_Analysis> _analyseOffMain(Uint8List px) => Isolate.run(() => _analyse(px), debugName: 'serene-cover-colors');
 
 Future<SereneCoverColors> _read(ImageProvider image) async {
   final done = Completer<ui.Image>();
@@ -56,7 +103,9 @@ Future<SereneCoverColors> _read(ImageProvider image) async {
   try {
     final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (data == null) return SereneCoverColors.fallback;
-    return sereneCoverColorsFromRgba(data.buffer.asUint8List());
+    final (colors, isolate) = await _analyseOffMain(data.buffer.asUint8List());
+    debugLastCoverColorsIsolate = isolate;
+    return colors;
   } finally {
     img.dispose();
   }
@@ -118,7 +167,8 @@ SereneCoverColors sereneCoverColorsFromRgba(List<int> rgba) {
 
   final hue = hueOf(hx[best], hy[best]);
   final sat = weight[best] == 0 ? 0.6 : (satSum[best] / weight[best]);
-  final tint = HSLColor.fromAHSL(1, hue, sat.clamp(0.35, 0.72), 0.2).toColor();
+  // Saturation is held down (#144): never grey, never loud.
+  final tint = sereneInkSafeTint(HSLColor.fromAHSL(1, hue, sat.clamp(0.3, 0.58), 0.2).toColor());
 
   // Accents: the two strongest light hues (at least 40 degrees apart); fall back to
   // a lighter version of the main hue.
@@ -139,4 +189,25 @@ SereneCoverColors sereneCoverColorsFromRgba(List<int> rgba) {
     }
   }
   return SereneCoverColors(tint: tint, accent: accent, accent2: accent2);
+}
+
+/// Contrast ratio (1..21) of two opaque colours, as in WCAG.
+double sereneContrast(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
+
+/// Darkens [tint] (keeping its hue and saturation) until ink text (#F4F1EA) on it
+/// reads at [min]:1 or better (#144, #150). A tint that already passes is returned
+/// unchanged.
+Color sereneInkSafeTint(Color tint, {double min = 4.5}) {
+  if (sereneContrast(SereneColors.ink, tint) >= min) return tint;
+  final hsl = HSLColor.fromColor(tint);
+  var l = hsl.lightness;
+  var out = tint;
+  while (l > 0 && sereneContrast(SereneColors.ink, out) < min) {
+    l = math.max(0.0, l - 0.01);
+    out = hsl.withLightness(l).toColor();
+  }
+  return out;
 }

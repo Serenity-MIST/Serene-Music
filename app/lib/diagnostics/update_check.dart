@@ -22,26 +22,128 @@ class UpdateUpToDate extends UpdateResult {
   const UpdateUpToDate();
 }
 
+/// Where updates come from when the person types nothing.
+const defaultUpdateRepo = 'Serenity-MIST/Serene-Music';
+
+/// The repo to ask: the typed one, or the default when the setting is empty.
+String effectiveUpdateRepo(String setting) => setting.trim().isEmpty ? defaultUpdateRepo : setting.trim();
+
+/// One file attached to a release.
+class ReleaseAsset {
+  const ReleaseAsset({required this.name, required this.url, this.size});
+  final String name;
+  final String url;
+
+  /// Bytes, as GitHub reports it (null if unknown).
+  final int? size;
+
+  Map<String, Object?> toJson() => {'name': name, 'url': url, 'size': size};
+
+  static ReleaseAsset? tryFromJson(Object? m) {
+    if (m is! Map) return null;
+    final n = m['name'], u = m['url'];
+    if (n is! String || u is! String) return null;
+    final s = m['size'];
+    return ReleaseAsset(name: n, url: u, size: s is num ? s.toInt() : null);
+  }
+}
+
 class UpdateAvailable extends UpdateResult {
   const UpdateAvailable({
     required this.version,
     required this.notes,
     required this.htmlUrl,
     this.apkUrl,
+    this.assets = const [],
+    this.hashes = const {},
   });
   final String version;
   final String notes;
   final String htmlUrl;
   final String? apkUrl;
 
-  Map<String, Object?> toJson() => {'version': version, 'notes': notes, 'html_url': htmlUrl, 'apk_url': apkUrl};
+  /// Every file on the release.
+  final List<ReleaseAsset> assets;
+
+  /// sha256 values the release notes give: file name (or `*` for "all files") to hex.
+  final Map<String, String> hashes;
+
+  Map<String, Object?> toJson() => {
+    'version': version,
+    'notes': notes,
+    'html_url': htmlUrl,
+    'apk_url': apkUrl,
+    'assets': [for (final a in assets) a.toJson()],
+    'hashes': hashes,
+  };
 
   static UpdateAvailable? tryFromJson(Object? m) {
     if (m is! Map) return null;
     final v = m['version'], u = m['html_url'];
     if (v is! String || u is! String) return null;
-    return UpdateAvailable(version: v, notes: (m['notes'] ?? '') as String, htmlUrl: u, apkUrl: m['apk_url'] as String?);
+    final a = m['assets'], h = m['hashes'];
+    return UpdateAvailable(
+      version: v,
+      notes: (m['notes'] ?? '') as String,
+      htmlUrl: u,
+      apkUrl: m['apk_url'] as String?,
+      assets: a is List ? [for (final x in a) ?ReleaseAsset.tryFromJson(x)] : const [],
+      hashes: h is Map ? {for (final e in h.entries) if (e.key is String && e.value is String) e.key as String: e.value as String} : const {},
+    );
   }
+}
+
+/// Reads sha256 values out of release notes: `sha256: <hex>` (all files) or
+/// `<hex>  file.apk` / `sha256: <hex> file.apk` (one file).
+Map<String, String> parseNoteHashes(String body) {
+  final out = <String, String>{};
+  final tagged = RegExp(r'sha-?256\W{0,6}([0-9a-fA-F]{64})(?:[\s:*]+([^\s`]+\.apk))?', caseSensitive: false);
+  final plain = RegExp(r'^\s*([0-9a-fA-F]{64})\s+\*?([^\s`]+\.apk)\s*$', multiLine: true);
+  for (final m in tagged.allMatches(body)) {
+    out[m[2] ?? '*'] = m[1]!.toLowerCase();
+  }
+  for (final m in plain.allMatches(body)) {
+    out[m[2]!] = m[1]!.toLowerCase();
+  }
+  return out;
+}
+
+/// Picks the APK for this phone: its own ABI first, then universal, then any APK.
+/// [abi] is Android's name (`arm64-v8a`, `armeabi-v7a`, `x86_64`) or null if unknown.
+ReleaseAsset? pickApkAsset(List<ReleaseAsset> assets, String? abi) {
+  final apks = [for (final a in assets) if (a.name.toLowerCase().endsWith('.apk')) a];
+  if (apks.isEmpty) return null;
+  ReleaseAsset? has(String tag) => apks.where((a) => a.name.toLowerCase().contains(tag)).firstOrNull;
+  final want = switch ((abi ?? '').toLowerCase()) {
+    'arm64-v8a' || 'arm64' => 'arm64',
+    'armeabi-v7a' || 'armeabi' || 'armv7' => 'armv7',
+    _ => null,
+  };
+  return (want == null ? null : has(want)) ?? has('universal') ?? apks.first;
+}
+
+/// Release notes as calm plain text: no markdown symbols, tidy bullets.
+String plainReleaseNotes(String md) {
+  var s = md.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  s = s.replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '');
+  s = s.replaceAll(RegExp(r'<[^>\n]+>'), '');
+  s = s.replaceAll(RegExp(r'```[^\n]*\n?'), '');
+  s = s.replaceAllMapped(RegExp(r'!?\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
+  final lines = <String>[];
+  for (var line in s.split('\n')) {
+    line = line.trimRight();
+    // The checksum line is for the app, not for people.
+    if (RegExp(r'sha-?256', caseSensitive: false).hasMatch(line) && RegExp(r'[0-9a-fA-F]{64}').hasMatch(line)) continue;
+    line = line.replaceFirst(RegExp(r'^\s{0,3}#{1,6}\s*'), '');
+    line = line.replaceFirst(RegExp(r'^\s*>\s?'), '');
+    if (RegExp(r'^\s*([-*_]\s*){3,}$').hasMatch(line)) continue;
+    line = line.replaceFirstMapped(RegExp(r'^(\s*)[-*+]\s+'), (m) => '${m[1]}• ');
+    line = line.replaceAllMapped(RegExp(r'(\*\*|__)(.+?)\1'), (m) => m[2]!);
+    line = line.replaceAllMapped(RegExp(r'(?<![\w*])[*_](?!\s)(.+?)(?<!\s)[*_](?![\w*])'), (m) => m[1]!);
+    line = line.replaceAll('`', '').replaceAll('~~', '');
+    lines.add(line);
+  }
+  return lines.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 }
 
 class UpdateError extends UpdateResult {
@@ -126,21 +228,25 @@ UpdateResult parseRelease(String body, String currentVersion) {
       return const UpdateError('The latest release has no version number');
     }
     if (!isNewerVersion(tag, currentVersion)) return const UpdateUpToDate();
-    String? apk;
-    final assets = m['assets'];
-    if (assets is List) {
-      for (final a in assets) {
-        if (a is Map && (a['name'] as String? ?? '').toLowerCase().endsWith('.apk')) {
-          apk = a['browser_download_url'] as String?;
-          break;
-        }
+    final found = <ReleaseAsset>[];
+    final raw = m['assets'];
+    if (raw is List) {
+      for (final a in raw) {
+        if (a is! Map) continue;
+        final n = a['name'], u = a['browser_download_url'];
+        if (n is! String || u is! String) continue;
+        final sz = a['size'];
+        found.add(ReleaseAsset(name: n, url: u, size: sz is num ? sz.toInt() : null));
       }
     }
+    final notes = ((m['body'] ?? '') as String).trim();
     return UpdateAvailable(
       version: SemVer.tryParse(tag)!.toString(),
-      notes: ((m['body'] ?? '') as String).trim(),
+      notes: notes,
       htmlUrl: (m['html_url'] ?? '') as String,
-      apkUrl: apk,
+      apkUrl: pickApkAsset(found, null)?.url,
+      assets: found,
+      hashes: parseNoteHashes(notes),
     );
   } catch (_) {
     return const UpdateError('Could not read the answer from GitHub');
@@ -152,8 +258,7 @@ Future<UpdateResult> checkForUpdates({
   required String currentVersion,
   ReleaseFetcher fetch = httpFetch,
 }) async {
-  final r = repo.trim();
-  if (r.isEmpty) return const UpdateNotSetUp();
+  final r = effectiveUpdateRepo(repo);
   if (!isValidRepo(r)) return const UpdateError('Use the form owner/repo');
   try {
     return parseRelease(await fetch(releasesUri(r)), currentVersion);

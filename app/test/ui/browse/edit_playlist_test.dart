@@ -77,6 +77,8 @@ void main() {
     await _open(t, data);
     await t.tap(_byTip('Remove Green Hour'));
     await t.pump(const Duration(milliseconds: 300));
+    await t.pump(const Duration(milliseconds: 250)); // the row closes over 200 ms
+    await t.pump(const Duration(milliseconds: 50)); // then leaves the list
     expect(find.text('Green Hour'), findsNothing);
     expect(data.calls, isEmpty, reason: 'nothing is written before Save');
     await _save(t);

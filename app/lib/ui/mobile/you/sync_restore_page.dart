@@ -38,7 +38,7 @@ class _RestoreNewDevicePageState extends ConsumerState<RestoreNewDevicePage> {
     if (!await confirmSheet(context, 'Restore everything?', 'Sources, settings, library and where you left off come back from your account.', 'Restore everything')) return;
     if (!mounted) return;
     setState(() => _busy = true);
-    final ok = await guarded(context, () async => toast(context, describeRestore(await ref.read(youBackendProvider).restoreEverything())));
+    final ok = await guarded(context, () async => showSereneMessage(context, describeRestore(await ref.read(youBackendProvider).restoreEverything())));
     if (mounted) {
       setState(() {
         _busy = false;
@@ -50,7 +50,7 @@ class _RestoreNewDevicePageState extends ConsumerState<RestoreNewDevicePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!ref.watch(builtInSyncProvider)) return const DataFrame(title: 'Restore on a new device', children: [SyncOffNote(top: 40)]);
+    if (!ref.watch(builtInSyncProvider)) return const DataFrame(title: 'Restore on a new device', children: [SyncOffNote(top: 16)]);
     final session = ref.watch(authSessionProvider).value;
     final signedIn = session != null;
     Widget meta(String t, {Color? color, TextAlign align = TextAlign.center}) => Text(t, textAlign: align, style: SereneType.meta.copyWith(color: color));
@@ -102,8 +102,6 @@ class _RestoreNewDevicePageState extends ConsumerState<RestoreNewDevicePage> {
                 label: _busy ? 'Restoring...' : signedIn ? 'Restore everything' : 'Sign in',
                 icon: signedIn ? SereneIcons.refresh : SereneIcons.logout,
                 amber: true,
-                height: 150,
-                textStyle: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w900, fontSize: dp(44), height: 1.0, color: SereneColors.ground),
                 onTap: () => _restore(signedIn, session),
               ),
             ),

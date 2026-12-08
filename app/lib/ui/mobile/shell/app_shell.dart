@@ -10,7 +10,14 @@ import '../../../design/design.dart';
 import '../browse/browse.dart';
 import '../browse/widgets.dart' show PageFrame;
 import '../playing/playing.dart';
+import '../browse/motion/fade_through.dart';
+import '../browse/motion/scroll_stretch.dart';
+import '../playing/calm_mode.dart' show openCalm;
+import 'onboarding_page.dart';
+import 'quick_shortcuts.dart';
+import 'scroll_top.dart';
 import 'shell_frame.dart';
+import '../you/settings_registry_page.dart' show applyYouPrefs;
 import '../you/you.dart';
 
 /// True when the player has a song, so the mini player slot shows.
@@ -36,6 +43,31 @@ class _AppShellState extends ConsumerState<AppShell> {
   int _index = 0;
   final _keys = List.generate(4, (_) => GlobalKey<NavigatorState>());
   final _heroes = List.generate(4, (_) => HeroController());
+  // One per tab: the shell scrolls the tab root to the top when its tab is tapped again.
+  final _scrolls = List.generate(4, (_) => ScrollController());
+  late final _watches = List.generate(4, (_) => _StackWatch(_stackChanged));
+
+  @override
+  void initState() {
+    super.initState();
+    // Once, at start-up: apply the saved settings that act at once (Vibration). Never
+    // lets a missing store (tests, no core yet) stop the shell.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        applyYouPrefs(ProviderScope.containerOf(context, listen: false)).catchError((Object _) {});
+      } catch (_) {/* keep the defaults */}
+    });
+    installQuickShortcuts(_onShortcut);
+  }
+
+  @override
+  void dispose() {
+    for (final c in _scrolls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   late final List<Widget> _roots = widget.pages ??
       const [
@@ -46,12 +78,54 @@ class _AppShellState extends ConsumerState<AppShell> {
       ];
 
   void _select(int i) {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (i == _index) {
-      // Tapping the current tab goes back to its first page.
-      _keys[i].currentState?.popUntil((r) => r.isFirst);
+      // Tapping the current tab: on a pushed page, back to the tab's first page;
+      // already there, the main list glides to the top.
+      final nav = _keys[i].currentState;
+      if (nav != null && nav.canPop()) {
+        nav.popUntil((r) => r.isFirst);
+      } else {
+        scrollToTop(_scrolls[i]);
+      }
     } else {
       setState(() => _index = i);
     }
+  }
+
+  /// A long-press app-icon shortcut was used.
+  void _onShortcut(String type) {
+    if (!mounted) return;
+    switch (type) {
+      case QuickShortcut.search:
+        _openTab(1);
+      case QuickShortcut.liked:
+        _openTab(2);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final c = _keys[2].currentContext;
+          if (c != null && c.mounted) openLiked(c);
+        });
+      case QuickShortcut.resume:
+        ref.read(serenePlayerProvider).play();
+      case QuickShortcut.calm:
+        if (ref.read(shellHasTrackProvider)) openCalm(context);
+    }
+  }
+
+  /// Shows tab [i] at its first page.
+  void _openTab(int i) {
+    _keys[i].currentState?.popUntil((r) => r.isFirst);
+    setState(() => _index = i);
+  }
+
+  /// Home, on its first page: nothing left for the shell to do on Back.
+  bool get _canLeave => _index == 0 && !(_keys[0].currentState?.canPop() ?? false);
+
+  /// A page opened or closed in a tab: `canPop` may have changed.
+  void _stackChanged() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   void _onBack() {
@@ -66,31 +140,51 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
     final hasTrack = ref.watch(shellHasTrackProvider);
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _onBack();
-      },
-      child: ShellFrame(
-        body: IndexedStack(
-          index: _index,
-          children: [
-            for (var i = 0; i < 4; i++)
-              Navigator(
-                key: _keys[i],
-                // Nested navigators need their own controller for covers to fly (CoverHero).
-                observers: [_heroes[i]],
-                onGenerateRoute: (_) => MaterialPageRoute<void>(
-                  builder: (_) => _roots[i],
-                ),
-              ),
-          ],
+    return OnboardingGate(
+      child: ScrollConfiguration(
+        behavior: const SereneScrollBehavior(),
+        child: PopScope(
+          // Back leaves the app (with the system's back preview) only from Home's first
+          // page. Anywhere else the shell handles it: pop the page, or go to Home.
+          canPop: _canLeave,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _onBack();
+          },
+          child: ShellFrame(
+            body: FadeThroughIndexed(
+              index: _index,
+              children: [
+                for (var i = 0; i < 4; i++)
+                  Navigator(
+                    key: _keys[i],
+                    // Nested navigators need their own controller for covers to fly (CoverHero).
+                    observers: [_heroes[i], _watches[i]],
+                    onGenerateRoute: (_) => MaterialPageRoute<void>(
+                      builder: (_) => TabScroll(controller: _scrolls[i], child: _roots[i]),
+                    ),
+                  ),
+              ],
+            ),
+            // The mini player and the nav are always on screen; scrolling never moves them.
+            miniPlayer: hasTrack ? (widget.miniPlayer ?? const PlayingMiniPlayer()) : null,
+            nav: SereneNavBar(index: _index, onChanged: _select),
+          ),
         ),
-        miniPlayer: hasTrack ? (widget.miniPlayer ?? const PlayingMiniPlayer()) : null,
-        nav: SereneNavBar(index: _index, onChanged: _select),
       ),
     );
   }
+}
+
+/// Tells the shell when a tab's page stack changes.
+class _StackWatch extends NavigatorObserver {
+  _StackWatch(this.changed);
+  final VoidCallback changed;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => changed();
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => changed();
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => changed();
 }
 
 class _ProfileRoot extends StatelessWidget {

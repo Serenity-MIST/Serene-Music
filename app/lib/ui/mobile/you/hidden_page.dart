@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
-import 'playback_page.dart' show MkCollapse, MkGroup, MkLabel, MkPage, MkSeg, MkSubtitle;
+import 'playback_page.dart' show MkCollapse, MkGroup, MkLabel, MkPage, MkSubtitle;
+import 'data_parts.dart' show DataTag, DataTagTone;
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
+import 'song_cover.dart';
 
 /// Songs and artists you chose not to hear, with Unhide.
 class HiddenPage extends ConsumerStatefulWidget {
@@ -22,7 +24,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
   /// The row fades, the list closes up, then the item goes back to the library.
   Future<void> _unhide(api.HiddenItem h) async {
     setState(() => _gone.add(h.entityId));
-    await Future<void>.delayed(const Duration(milliseconds: 550));
+    await Future<void>.delayed(SereneMotion.long + SereneMotion.fast);
     if (!mounted) return;
     final ok = await guarded(context, () => ref.read(youBackendProvider).unhide(h.entityType, h.entityId));
     if (!mounted) return;
@@ -35,7 +37,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
   @override
   Widget build(BuildContext context) {
     final items = ref.watch(hiddenItemsProvider);
-    final cover = ref.watch(songCoverProvider);
+    final cover = SereneFit.realDp(context, SereneSizes.rowCover);
     return MkPage(
       title: 'Hidden',
       children: [
@@ -47,7 +49,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
             final shown = _tab == 0 ? songs : artists;
             return [
               SizedBox(height: dp(36)),
-              MkSeg(options: ['Songs · ${songs.length}', 'Artists · ${artists.length}'], selected: _tab, onChanged: (i) => setState(() => _tab = i)),
+              SereneSegmented<int>(segments: indexSegments(['Songs · ${songs.length}', 'Artists · ${artists.length}']), selected: _tab, onChanged: (i) => setState(() => _tab = i)),
               SizedBox(height: dp(30)),
               if (shown.isEmpty)
                 EmptyState(title: 'Nothing hidden', message: _tab == 0 ? 'Songs you hide show up here.' : 'Artists you block show up here.')
@@ -56,12 +58,12 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
                   for (final h in shown)
                     MkCollapse(
                       gone: _gone.contains(h.entityId),
-                      child: _HiddenRow(h, cover: _tab == 0 ? cover(h.entityId) : SereneCover.artist, onUnhide: () => _unhide(h)),
+                      child: _HiddenRow(h, cover: _tab == 0 ? SongCoverArt(id: h.entityId, size: cover) : CoverArt(cover: SereneCover.artist, size: cover), onUnhide: () => _unhide(h)),
                     ),
                 ]),
               if (_tab == 0 && songs.isNotEmpty) ...[
                 const MkLabel('In a playlist, a hidden song looks like this', top: 44),
-                _Sample(songs.first, cover: cover(songs.first.entityId)),
+                _Sample(songs.first, cover: SongCoverArt(id: songs.first.entityId, size: cover)),
               ],
               Padding(
                 padding: EdgeInsets.fromLTRB(dp(44), dp(36), dp(44), 0),
@@ -84,25 +86,26 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
 class _HiddenRow extends ConsumerWidget {
   const _HiddenRow(this.item, {required this.cover, required this.onUnhide});
   final api.HiddenItem item;
-  final SereneCover cover;
+  final Widget cover;
   final VoidCallback onUnhide;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final artist = item.entityType == api.EntityType.track ? ref.watch(trackLabelProvider(item.entityId)).value?.$2 : null;
     return Container(
-      constraints: BoxConstraints(minHeight: dp(110)),
-      padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(22)),
+      constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
+      padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 12), vertical: SereneFit.realDp(context, SereneSizes.gapInside)),
       child: Row(children: [
-        CoverArt(cover: cover, size: dp(96)),
-        SizedBox(width: dp(28)),
+        cover,
+        SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(item.display, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
             if (artist != null && artist.isNotEmpty) Padding(padding: EdgeInsets.only(top: dp(2)), child: Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
           ]),
         ),
-        SizedBox(width: dp(28)),
-        SereneTag('Unhide', tone: TagTone.outline, onTap: onUnhide),
+        SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
+        // A visible 48 dp button.
+        DataTag('Unhide', tone: DataTagTone.ghost, onTap: onUnhide),
       ]),
     );
   }
@@ -112,19 +115,19 @@ class _HiddenRow extends ConsumerWidget {
 class _Sample extends ConsumerWidget {
   const _Sample(this.item, {required this.cover});
   final api.HiddenItem item;
-  final SereneCover cover;
+  final Widget cover;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final artist = ref.watch(trackLabelProvider(item.entityId)).value?.$2;
     return Opacity(
       opacity: 0.35,
       child: Container(
-        constraints: BoxConstraints(minHeight: dp(120)),
-        padding: EdgeInsets.fromLTRB(dp(12), dp(12), dp(40), dp(12)),
+        constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
+        padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 8), SereneFit.realDp(context, 8), SereneFit.realDp(context, 20), SereneFit.realDp(context, 8)),
         decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
         child: Row(children: [
-          CoverArt(cover: cover, size: dp(96)),
-          SizedBox(width: dp(28)),
+          cover,
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(item.display, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),

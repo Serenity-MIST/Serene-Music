@@ -407,14 +407,24 @@ class CoreConfig {
 class Credit {
   final String name;
 
+  /// Stable id of the person: `mbid:<mbid>` when known, else `name:<normalised name>`.
+  /// Pass it to `tracks_by_credit` to list their other songs.
+  final String personId;
+
   /// composer, lyricist, writer, producer, performer, featured, engineer, ...
   final String role;
   final String? detail;
 
-  const Credit({required this.name, required this.role, this.detail});
+  const Credit({
+    required this.name,
+    required this.personId,
+    required this.role,
+    this.detail,
+  });
 
   @override
-  int get hashCode => name.hashCode ^ role.hashCode ^ detail.hashCode;
+  int get hashCode =>
+      name.hashCode ^ personId.hashCode ^ role.hashCode ^ detail.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -422,6 +432,7 @@ class Credit {
       other is Credit &&
           runtimeType == other.runtimeType &&
           name == other.name &&
+          personId == other.personId &&
           role == other.role &&
           detail == other.detail;
 }
@@ -1684,6 +1695,11 @@ enum PlaybackUpdateKind {
 
   /// Something failed; `message` is set. Show it as a small note.
   error,
+
+  /// The song that is playing got better details (a cover found in the
+  /// background): `track` is set. No playback change: just refresh the
+  /// song shown (mini player, Now Playing, lock screen).
+  trackUpdated,
 }
 
 /// What the Flutter player reports about the current song.
@@ -2826,6 +2842,10 @@ class StreamCandidate {
   /// true if this is the user's saved pick.
   final bool picked;
 
+  /// true if this is the version playing now (the player's current stream).
+  /// Set by `stream_candidates`; false elsewhere.
+  final bool playing;
+
   const StreamCandidate({
     required this.trackId,
     required this.pluginId,
@@ -2837,6 +2857,7 @@ class StreamCandidate {
     required this.score,
     required this.label,
     required this.picked,
+    required this.playing,
   });
 
   @override
@@ -2850,7 +2871,8 @@ class StreamCandidate {
       durationMs.hashCode ^
       score.hashCode ^
       label.hashCode ^
-      picked.hashCode;
+      picked.hashCode ^
+      playing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2866,7 +2888,8 @@ class StreamCandidate {
           durationMs == other.durationMs &&
           score == other.score &&
           label == other.label &&
-          picked == other.picked;
+          picked == other.picked &&
+          playing == other.playing;
 }
 
 /// Audio container/codec.
@@ -3020,12 +3043,17 @@ class SyncStatus {
   final String? lastError;
   final String? signedInAs;
 
+  /// Changes that could not be sent even after many tries (kept, retried
+  /// every sync round). Filled by `sync_status()`; 0 in live `SyncEvent` statuses.
+  final int failedChanges;
+
   const SyncStatus({
     required this.phase,
     required this.pendingChanges,
     this.lastSyncedAt,
     this.lastError,
     this.signedInAs,
+    required this.failedChanges,
   });
 
   @override
@@ -3034,7 +3062,8 @@ class SyncStatus {
       pendingChanges.hashCode ^
       lastSyncedAt.hashCode ^
       lastError.hashCode ^
-      signedInAs.hashCode;
+      signedInAs.hashCode ^
+      failedChanges.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3045,7 +3074,8 @@ class SyncStatus {
           pendingChanges == other.pendingChanges &&
           lastSyncedAt == other.lastSyncedAt &&
           lastError == other.lastError &&
-          signedInAs == other.signedInAs;
+          signedInAs == other.signedInAs &&
+          failedChanges == other.failedChanges;
 }
 
 /// Rows restored into one table.

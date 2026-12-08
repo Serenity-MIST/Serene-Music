@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart' show EntityType;
 import '../../../../design/design.dart';
-import '../../browse/actions.dart' show showToast;
 import '../extras_data.dart';
 
 /// Whether an artist is blocked right now.
@@ -19,30 +18,16 @@ final artistBlockedProvider = FutureProvider.autoDispose.family<bool, String>(
 Future<bool> confirmBlockArtist(BuildContext context, {required String name}) async {
   final ok = await showSereneSheet<bool>(
     context,
-    builder: (c) => SheetScaffold(
+    builder: (c) => SereneDialogScaffold(
       title: 'Block $name?',
+      centered: false,
       subtitle:
           "Serene won't play their songs, and they stay out of search and "
           'mixes. You can unblock them here or in Your data, under Hidden.',
-      child: Row(
-        children: [
-          Expanded(
-            child: SecondaryButton(
-              label: 'Cancel',
-              expand: true,
-              onPressed: () => Navigator.pop(c, false),
-            ),
-          ),
-          SizedBox(width: dp(24)),
-          Expanded(
-            child: PrimaryButton(
-              label: 'Block',
-              expand: true,
-              onPressed: () => Navigator.pop(c, true),
-            ),
-          ),
-        ],
-      ),
+      actions: [
+        SereneDialogAction('Block', () => Navigator.pop(c, true)),
+        SereneDialogAction('Cancel', () => Navigator.pop(c, false), kind: SereneDialogActionKind.secondary),
+      ],
     ),
   );
   return ok == true;
@@ -67,13 +52,28 @@ Future<bool?> setArtistBlocked(
     }
   } catch (_) {
     if (context.mounted) {
-      showToast(context, block ? "Couldn't block $name." : "Couldn't unblock $name.");
+      SereneHaptics.reject();
+      showSereneMessage(context, block ? "Couldn't block $name." : "Couldn't unblock $name.");
     }
     return null;
   }
   ref.invalidate(artistBlockedProvider(id));
   if (context.mounted) {
-    showToast(context, block ? '$name is blocked' : '$name is unblocked');
+    if (block) {
+      showSereneMessage(
+        context,
+        '$name is blocked',
+        action: 'Undo',
+        onAction: () async {
+          try {
+            await data.unhide(EntityType.artist, id);
+            ref.invalidate(artistBlockedProvider(id));
+          } catch (_) {}
+        },
+      );
+    } else {
+      showSereneMessage(context, '$name is unblocked');
+    }
   }
   return block;
 }

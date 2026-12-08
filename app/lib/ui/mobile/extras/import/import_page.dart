@@ -9,9 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart' show ImportEvent, ImportEventKind;
 import '../../../../design/design.dart';
-import '../../browse/actions.dart' show showToast;
 import '../extras_data.dart';
+import 'imported_card.dart';
+import 'imported_providers.dart';
 import 'import_report_page.dart';
+import 'progress_tracker.dart';
 
 final _link = RegExp(r'^https?://\S+$', caseSensitive: false);
 final _uri = RegExp(r'^spotify:(playlist|album):\S+$', caseSensitive: false);
@@ -38,8 +40,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
   StreamSubscription<ImportEvent>? _sub;
   _Phase _phase = _Phase.input;
   bool _invalid = false;
-  int _done = 0;
-  int _total = 0;
+  ImportProgressTracker _progress = ImportProgressTracker();
   String? _current;
   String? _error;
 
@@ -47,6 +48,9 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialUrl ?? '');
+    _controller.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -75,8 +79,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     setState(() {
       _phase = _Phase.running;
       _invalid = false;
-      _done = 0;
-      _total = 0;
+      _progress = ImportProgressTracker();
       _current = null;
       _error = null;
     });
@@ -105,8 +108,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     switch (e.kind) {
       case ImportEventKind.progress:
         setState(() {
-          _done = e.done;
-          _total = e.total;
+          _progress.update(e.done, e.total);
           _current = e.currentTitle;
         });
       case ImportEventKind.done:
@@ -134,30 +136,16 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     final nav = Navigator.of(context);
     final leave = await showSereneSheet<bool>(
       context,
-      builder: (c) => SheetScaffold(
+      builder: (c) => SereneDialogScaffold(
         title: 'Stop watching?',
+        centered: false,
         subtitle:
             'The import keeps going in the background. The playlist will '
             'appear in your Library when it is done.',
-        child: Row(
-          children: [
-            Expanded(
-              child: SecondaryButton(
-                label: 'Keep waiting',
-                expand: true,
-                onPressed: () => Navigator.pop(c, false),
-              ),
-            ),
-            SizedBox(width: dp(24)),
-            Expanded(
-              child: PrimaryButton(
-                label: 'Leave',
-                expand: true,
-                onPressed: () => Navigator.pop(c, true),
-              ),
-            ),
-          ],
-        ),
+        actions: [
+          SereneDialogAction('Leave', () => Navigator.pop(c, true)),
+          SereneDialogAction('Keep waiting', () => Navigator.pop(c, false), kind: SereneDialogActionKind.secondary),
+        ],
       ),
     );
     if (leave != true) return;
@@ -167,7 +155,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     final host = nav.context;
     nav.pop();
     if (host.mounted) {
-      showToast(host, 'Still importing. Check your Library in a moment.');
+      showSereneMessage(host, 'Still importing. Check your Library in a moment.');
     }
   }
 
@@ -204,7 +192,10 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     );
   }
 
-  Widget _inputBody() => SingleChildScrollView(
+  Widget _inputBody() {
+    final url = _controller.text.trim();
+    final imported = isImportLink(url) ? ref.watch(importedForLinkProvider(url)).value : null;
+    return SingleChildScrollView(
     padding: EdgeInsets.fromLTRB(
       SereneSpace.gutter,
       dp(40),
@@ -263,26 +254,30 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
             ),
           ),
         SizedBox(height: dp(40)),
-        PrimaryButton(label: 'Import', expand: true, onPressed: _start),
+        if (imported != null)
+          ImportedCard(key: ValueKey('imported-${imported.playlistId}'), url: url, info: imported)
+        else
+          PrimaryButton(label: 'Import', expand: true, onPressed: _start),
       ],
     ),
-  );
+    );
+  }
 
   Widget _runningBody() {
-    final known = _total > 0;
+    final known = _progress.known;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            known ? '$_done of $_total' : 'Reading the playlist...',
+            known ? '${_progress.done} of ${_progress.total}' : 'Reading the playlist...',
             key: const ValueKey('import-count'),
             style: SereneType.hero,
             textAlign: TextAlign.center,
           ),
           SizedBox(height: dp(30)),
-          _Bar(value: known ? _done / _total : null),
+          _Bar(value: _progress.target, duration: _progress.interval),
           SizedBox(height: dp(30)),
           SizedBox(
             height: dp(120),
@@ -314,8 +309,11 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
 
 /// Amber progress pill. A null value shows a quiet half bar.
 class _Bar extends StatelessWidget {
-  const _Bar({this.value});
+  const _Bar({this.value, this.duration = SereneMotion.colour});
   final double? value;
+
+  /// How long to glide to a new [value]; it only ever moves forward.
+  final Duration duration;
   @override
   Widget build(BuildContext context) {
     final h = dp(14);
@@ -326,8 +324,11 @@ class _Bar extends StatelessWidget {
         child: Stack(
           children: [
             const Positioned.fill(child: ColoredBox(color: SereneColors.track)),
-            FractionallySizedBox(
-              widthFactor: (value ?? 0.08).clamp(0.0, 1.0),
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: (value ?? 0.08).clamp(0.0, 1.0)),
+              duration: duration,
+              curve: SereneMotion.move,
+              builder: (_, v, child) => FractionallySizedBox(widthFactor: v, child: child),
               child: const ColoredBox(color: SereneColors.amber),
             ),
           ],

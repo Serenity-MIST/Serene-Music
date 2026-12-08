@@ -1,0 +1,33 @@
+/// Long-press app-icon shortcuts (plan #78): Search, Liked songs, Resume, Calm mode.
+/// Created at run time with `quick_actions` (no shortcuts.xml). Android only; a missing
+/// plugin (tests, other platforms) is ignored.
+library;
+
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+import 'package:quick_actions/quick_actions.dart';
+
+/// The shortcut types (what the plugin calls back with).
+abstract final class QuickShortcut {
+  static const search = 'search';
+  static const liked = 'liked';
+  static const resume = 'resume';
+  static const calm = 'calm';
+}
+
+/// Registers the four shortcuts and calls [onShortcut] with the type when one is used.
+/// Safe to call anywhere; does nothing where shortcuts aren't supported.
+Future<void> installQuickShortcuts(void Function(String type) onShortcut) async {
+  if (kIsWeb || !Platform.isAndroid) return;
+  try {
+    const qa = QuickActions();
+    await qa.initialize(onShortcut);
+    await qa.setShortcutItems(const [
+      ShortcutItem(type: QuickShortcut.search, localizedTitle: 'Search'),
+      ShortcutItem(type: QuickShortcut.liked, localizedTitle: 'Liked songs'),
+      ShortcutItem(type: QuickShortcut.resume, localizedTitle: 'Resume'),
+      ShortcutItem(type: QuickShortcut.calm, localizedTitle: 'Calm mode'),
+    ]);
+  } catch (_) {/* no plugin here: no shortcuts */}
+}

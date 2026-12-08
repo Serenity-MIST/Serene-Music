@@ -1,11 +1,35 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/design/icons.dart';
 
 void main() {
+  test('every icon has a Lucide glyph or an SVG asset', () {
+    for (final icon in SereneIcons.all) {
+      expect(icon.lucide != null || File(icon.asset).existsSync(), isTrue,
+          reason: icon.name);
+    }
+    final svgOnly =
+        SereneIcons.all.where((i) => i.lucide == null).map((i) => i.name);
+    expect(svgOnly.toSet(), {
+      'heart_cover',
+      'pause',
+      'play',
+      'skip_previous',
+      'skip_next',
+      'heart_filled',
+      'calm_wave',
+      'pin_filled',
+    });
+  });
+
+  test('the settings icon is Lucide', () {
+    expect(SereneIcons.settings.lucide, LucideIcons.settings);
+  });
+
   test('every icon has a unique name and an SVG file with currentColor', () {
     final names = SereneIcons.all.map((i) => i.name).toSet();
     expect(names.length, SereneIcons.all.length);
@@ -80,14 +104,31 @@ void main() {
     expect(loader.theme?.currentColor, const Color(0xFFF2A541));
   });
 
+  testWidgets('Lucide icon draws an Icon with size and colour', (tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: IconTheme(
+          data: IconThemeData(size: 40, color: Color(0xFFF2A541)),
+          child: SereneIcon(SereneIcons.settings),
+        ),
+      ),
+    );
+    expect(find.byType(SvgPicture), findsNothing);
+    final icon = tester.widget<Icon>(find.byType(Icon));
+    expect(icon.icon, LucideIcons.settings);
+    expect(icon.size, 40);
+    expect(icon.color, const Color(0xFFF2A541));
+  });
+
   testWidgets('SereneIcon explicit size and colour win, default is 24',
       (tester) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: Column(children: [
-          SereneIcon(SereneIcons.home),
-          SereneIcon(SereneIcons.home,
+          SereneIcon(SereneIcons.play),
+          SereneIcon(SereneIcons.play,
               size: 10, color: Color(0xFF112233), semanticLabel: 'Home'),
         ]),
       ),

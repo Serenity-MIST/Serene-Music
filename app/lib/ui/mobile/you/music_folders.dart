@@ -34,25 +34,9 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
     if (p == AudioPermission.granted) return true;
     if (!mounted) return false;
     if (p == AudioPermission.permanentlyDenied) {
-      final m = ScaffoldMessenger.maybeOf(context);
-      if (m != null) {
-        final bar = sereneMessageBar(context, musicAccessSettingsMessage, duration: const Duration(seconds: 6));
-        final open = ref.read(openAppSettingsProvider);
-        m.hideCurrentSnackBar();
-        m.showSnackBar(SnackBar(
-          content: bar.content,
-          backgroundColor: bar.backgroundColor,
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          shape: bar.shape,
-          padding: bar.padding,
-          margin: bar.margin,
-          duration: bar.duration,
-          action: SnackBarAction(label: 'Settings', textColor: SereneColors.amber, onPressed: () => open()),
-        ));
-      }
+      showSereneMessage(context, musicAccessSettingsMessage, action: 'Settings', onAction: ref.read(openAppSettingsProvider), duration: kSereneMessageLong);
     } else {
-      toast(context, musicAccessDeniedMessage);
+      showSereneMessage(context, musicAccessDeniedMessage);
     }
     return false;
   }
@@ -62,10 +46,10 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
     try {
       path = await ref.read(folderPickerProvider)();
     } on FolderPickerMissing {
-      if (mounted) toast(context, folderPickerMessage);
+      if (mounted) showSereneMessage(context, folderPickerMessage);
       return;
     } catch (e) {
-      if (mounted) toast(context, plainError(e));
+      if (mounted) showSereneMessage(context, plainError(e));
       return;
     }
     if (path == null || path.isEmpty || !mounted) return;
@@ -75,7 +59,7 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
     final ok = await guarded(context, () async {
       await _b.addLocalFolder(chosen);
       final r = await _b.scanLocalFolders();
-      if (mounted) toast(context, describeScan(r));
+      if (mounted) showSereneMessage(context, describeScan(r));
     });
     if (ok || mounted) ref.invalidate(localFoldersProvider);
   }
@@ -97,7 +81,7 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
     if (!mounted) return;
     await guarded(context, () async {
       final r = await _b.scanLocalFolders();
-      if (mounted) toast(context, describeScan(r));
+      if (mounted) showSereneMessage(context, describeScan(r));
     });
     if (mounted) setState(() => _scanning = false);
     ref.invalidate(localFoldersProvider);

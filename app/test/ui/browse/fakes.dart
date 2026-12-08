@@ -109,6 +109,8 @@ class FakeData implements BrowseData {
   @override
   Future<Set<String>> offlineReadyPlaylists() => _r(ready);
   @override
+  Stream<SearchView> searchUpdates(String text) => Stream.fromFuture(search(text, offline: false));
+  @override
   Future<SearchView> search(String text, {required bool offline}) {
     lastOffline = offline;
     return _r(searchResult);
@@ -182,6 +184,8 @@ Future<void> pumpBrowse(
   required FakeData data,
   bool offline = false,
   List<Override> extra = const [],
+  bool settleFirst = true,
+  Override? local,
 }) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.7;
@@ -193,12 +197,13 @@ Future<void> pumpBrowse(
         playsChangedProvider.overrideWithValue(0),
         mixesChangedProvider.overrideWithValue(0),
         networkKindProvider.overrideWith((ref) => Stream.value(offline ? NetworkKind.none : NetworkKind.wifi)),
+        local ?? searchLocalProvider.overrideWith((ref, q) async => const SearchView(offline: true)),
         ...extra,
       ],
       child: MaterialApp(theme: sereneTheme(), home: Scaffold(body: page)),
     ),
   );
-  await settle(tester);
+  if (settleFirst) await settle(tester);
 }
 
 Future<void> settle(WidgetTester tester) async {

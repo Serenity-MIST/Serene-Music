@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
 import '../tokens.dart';
+import 'fit_label.dart';
 
 enum SourceHealth { ok, slow, down }
 
@@ -19,8 +21,14 @@ class HealthDot extends StatelessWidget {
         SourceHealth.down => SereneColors.bad,
       };
   @override
-  Widget build(BuildContext context) =>
-      Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: colorOf(health)));
+  Widget build(BuildContext context) => Semantics(
+        label: switch (health) {
+          SourceHealth.ok => 'Working',
+          SourceHealth.slow => 'Slow',
+          SourceHealth.down => 'Down',
+        },
+        child: Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: colorOf(health))),
+      );
 }
 
 enum TagTone { neutral, ink, amber, ghost, outline }
@@ -49,18 +57,28 @@ class SereneTag extends StatelessWidget {
       TagTone.ghost => (SereneColors.transparent, SereneColors.ink2, SereneColors.ghostLine),
       TagTone.outline => (SereneColors.transparent, SereneColors.ink, SereneColors.outlineStrong),
     };
-    return GestureDetector(
+    return Semantics(
+      button: onTap != null,
+      container: onTap != null,
+      onTap: onTap,
+      child: GestureDetector(
+      excludeFromSemantics: true,
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: dp(small ? 56 : 64),
-        padding: EdgeInsets.symmetric(horizontal: dp(small ? 24 : 26)),
+        constraints: BoxConstraints(minHeight: SereneFit.realDp(context, small ? SereneSizes.tagSmall : SereneSizes.tag)),
+        alignment: Alignment.center,
+        padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, small ? 12 : 14)),
         decoration: ShapeDecoration(color: bg, shape: StadiumBorder(side: border == null ? BorderSide.none : BorderSide(color: border, width: dp(3)))),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[sereneGlyph(icon, size: dp(28), color: fg), SizedBox(width: dp(10))],
-          Text(label, style: SereneType.tag.copyWith(color: fg, fontWeight: tone == TagTone.ghost ? FontWeight.w400 : FontWeight.w700)),
-        ]),
+        child: LayoutBuilder(builder: (context, c) {
+          final text = SereneFitLabel(label, style: SereneType.tag.copyWith(color: fg, fontWeight: tone == TagTone.ghost ? FontWeight.w400 : FontWeight.w700));
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[sereneGlyph(icon, size: SereneFit.realDp(context, 16), color: fg), SizedBox(width: SereneFit.realDp(context, 6))],
+            if (c.hasBoundedWidth) Flexible(child: text) else text,
+          ]);
+        }),
       ),
+    ),
     );
   }
 }
@@ -69,7 +87,7 @@ class SereneTag extends StatelessWidget {
 /// badge. Settings > Music sources, provider priority. 84 px, or 104 px with a 40 px
 /// letter in the installed-sources block ([fontSize]).
 class PluginBadge extends StatelessWidget {
-  const PluginBadge({super.key, required this.letter, this.health, this.size = 84 / 2.7, this.ringColor = SereneColors.surface, this.fontSize});
+  const PluginBadge({super.key, required this.letter, this.health, this.size = 56 / SereneSizes.testScale, this.ringColor = SereneColors.surface, this.fontSize});
   final String letter;
   final SourceHealth? health;
   final double size;
@@ -130,11 +148,15 @@ class AvatarRing extends StatelessWidget {
 /// Radio mark for single-choice lists (switch source, sleep timer): 60 px ring, an amber
 /// disc with a dark tick when on.
 class RadioMark extends StatelessWidget {
-  const RadioMark({super.key, required this.on, this.size = 60 / 2.7});
+  const RadioMark({super.key, required this.on, this.size = 26 / SereneSizes.testScale});
   final bool on;
   final double size;
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
+  Widget build(BuildContext context) => Semantics(
+        // "selected" on a row, read as part of the row's own text.
+        inMutuallyExclusiveGroup: true,
+        checked: on,
+        child: AnimatedContainer(
         duration: SereneMotion.quick,
         width: size,
         height: size,
@@ -145,18 +167,28 @@ class RadioMark extends StatelessWidget {
           border: on ? null : Border.all(color: SereneColors.outline, width: dp(4)),
         ),
         child: on ? SereneIcon(SereneIcons.checkBold, size: size * 0.6, color: SereneColors.ground) : null,
+        ),
       );
 }
 
 /// Circle toggle for weekdays on the alarm (`.day`, 112 px; amber = on).
 class DayCircle extends StatelessWidget {
-  const DayCircle({super.key, required this.label, required this.on, this.onTap, this.size = 112 / 2.7});
+  const DayCircle({super.key, required this.label, required this.on, this.onTap, this.size = 44 / SereneSizes.testScale});
   final String label;
   final bool on;
   final VoidCallback? onTap;
   final double size;
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        button: true,
+        toggled: on,
+        enabled: onTap != null,
+        label: label,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: GestureDetector(
+        excludeFromSemantics: true,
         onTap: onTap,
         child: AnimatedContainer(
           duration: SereneMotion.quick,
@@ -165,6 +197,7 @@ class DayCircle extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(shape: BoxShape.circle, color: on ? SereneColors.amber : SereneColors.surface),
           child: Text(label, style: TextStyle(fontFamily: SereneType.family, fontWeight: FontWeight.w700, fontSize: size * 36 / 112, color: on ? SereneColors.ground : SereneColors.ink2)),
+        ),
         ),
       );
 }

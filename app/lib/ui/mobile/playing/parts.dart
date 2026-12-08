@@ -4,14 +4,17 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide RepeatMode;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:serene_music/core/bridge/bridge.dart' show RepeatMode;
+import 'package:serene_music/core/bridge/bridge.dart' show RepeatMode, Track;
 import 'package:serene_music/core/player/player_providers.dart';
 import 'package:serene_music/core/player/player_types.dart';
 import 'package:serene_music/design/design.dart';
 
 import 'icons.dart';
+import 'covers.dart' show demoCoverName;
 import 'playing_backend.dart';
 
 /// Latest snapshot or an empty one.
@@ -20,7 +23,7 @@ PlayerSnapshot snapshotOf(WidgetRef ref) =>
 
 /// Song length from the snapshot, else from the track.
 Duration? durationOf(PlayerSnapshot s) =>
-    s.duration ?? (s.track?.durationMs == null ? null : Duration(milliseconds: s.track!.durationMs!.toInt()));
+    s.duration ?? (s.track?.durationMs == null ? null : Duration(milliseconds: s.track!.durationMs!.toInt())); // a song length, not motion
 
 /// 0..1 through the song.
 double progressOf(PlayerSnapshot s) {
@@ -119,8 +122,17 @@ class RingPainter extends CustomPainter {
   final double knob;
   final Color track;
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  /// Draws one ring frame; shared with [SmoothRing].
+  static void draw(
+    Canvas canvas,
+    Size size, {
+    required double progress,
+    required double radius,
+    required double stroke,
+    Color track = SereneColors.ink14,
+    double opacity = 1,
+    double knob = 0,
+  }) {
     if (opacity <= 0) return;
     final c = size.center(Offset.zero);
     final p = Paint()
@@ -140,8 +152,175 @@ class RingPainter extends CustomPainter {
   }
 
   @override
+  void paint(Canvas canvas, Size size) =>
+      draw(canvas, size, progress: progress, radius: radius, stroke: stroke, track: track, opacity: opacity, knob: knob);
+
+  @override
   bool shouldRepaint(RingPainter old) =>
       old.progress != progress || old.radius != radius || old.stroke != stroke || old.opacity != opacity || old.track != track || old.knob != knob;
+}
+
+/// How much thicker the ring gets while it is dragged (10 to 18 mockup px).
+const double ringDragThickness = 18 / 10;
+
+/// The Now Playing ring. It moves every frame: a ticker runs the position on
+/// between player updates (at most 1.5 s, like Calm), and the painter repaints
+/// from a Listenable, so nothing rebuilds. While [drag] is true (the finger is
+/// on the ring) the stroke grows to [ringDragThickness] times [stroke], and
+/// settles back on release. [seek] (0..1) is where the finger is, shown instead
+/// of the song position until the player catches up. With "remove animations"
+/// on, the stroke changes at once.
+///
+/// There is no buffered arc: [PlayerSnapshot] has no buffered position.
+class SmoothRing extends StatefulWidget {
+  const SmoothRing({super.key, required this.snapshot, required this.radius, required this.stroke, this.opacity = 1, this.knob = 0, this.seek, this.drag});
+  final PlayerSnapshot snapshot;
+  final double radius;
+
+  /// Resting stroke, in px of this box.
+  final double stroke;
+  final double opacity;
+  final double knob;
+  final double? seek;
+  final ValueListenable<bool>? drag;
+
+  @override
+  State<SmoothRing> createState() => SmoothRingState();
+}
+
+class _RingTick extends ChangeNotifier {
+  void poke() => notifyListeners();
+}
+
+class SmoothRingState extends State<SmoothRing> with SingleTickerProviderStateMixin {
+  static const _runOn = Duration(milliseconds: 1500); // run-on cap of the position clock (a timer, not motion)
+
+  late final Ticker _ticker = createTicker(_onTick);
+  final _tick = _RingTick();
+  Duration? _last;
+  double _clock = 0; // seconds, own clock so a restarted ticker doesn't reset it
+  Duration _basePos = Duration.zero;
+  double _baseAt = 0;
+  double _thick = 0; // 0 resting .. 1 dragged (linear; eased when used)
+  bool _reduced = false;
+  double _progress = 0;
+
+  /// The ring's progress now, 0..1. For tests.
+  @visibleForTesting
+  double get shownProgress => _progress;
+
+  /// The stroke now, in px. For tests.
+  @visibleForTesting
+  double get shownStroke => _stroke;
+
+  double get _stroke => widget.stroke * (1 + (ringDragThickness - 1) * SereneMotion.enter.transform(_thick));
+  bool get _dragging => widget.drag?.value ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    _basePos = widget.snapshot.position;
+    widget.drag?.addListener(_wake);
+    _progress = _compute();
+    _wake();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = SereneMotion.reduced(context);
+  }
+
+  @override
+  void didUpdateWidget(SmoothRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.drag != widget.drag) {
+      oldWidget.drag?.removeListener(_wake);
+      widget.drag?.addListener(_wake);
+    }
+    final s = widget.snapshot, o = oldWidget.snapshot;
+    if (s.position != o.position || s.playing != o.playing || s.track?.id != o.track?.id || s.duration != o.duration) {
+      final shown = _position();
+      final ahead = shown - s.position;
+      final same = s.track?.id == o.track?.id;
+      // Our run-on is a little ahead of the report: keep going rather than step back.
+      if (s.playing && same && ahead > Duration.zero && ahead < const Duration(milliseconds: 400)) { // position tolerance, not motion
+        _basePos = shown;
+      } else {
+        _basePos = s.position;
+      }
+      _baseAt = _clock;
+    }
+    _progress = _compute();
+    _wake();
+    _tick.poke();
+  }
+
+  Duration _position() {
+    final s = widget.snapshot;
+    if (!s.playing) return _basePos;
+    final run = Duration(microseconds: ((_clock - _baseAt) * 1e6).round());
+    return _basePos + (run > _runOn ? _runOn : run);
+  }
+
+  double _compute() {
+    final total = durationOf(widget.snapshot)?.inMicroseconds ?? 0;
+    if (total <= 0) return 0;
+    return (_position().inMicroseconds / total).clamp(0.0, 1.0);
+  }
+
+  bool get _busy => widget.snapshot.playing || _dragging || (_dragging ? _thick < 1 : _thick > 0);
+
+  void _wake() {
+    if (_reduced) _thick = _dragging ? 1 : 0;
+    if (_busy && !_ticker.isActive) {
+      _last = null;
+      _ticker.start();
+    }
+    _tick.poke();
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt = _last == null ? 0.0 : (elapsed - _last!).inMicroseconds / 1e6;
+    _last = elapsed;
+    _clock += dt;
+    if (_reduced) {
+      _thick = _dragging ? 1 : 0;
+    } else if (_dragging) {
+      _thick = math.min(1, _thick + dt / (SereneMotion.short.inMicroseconds / 1e6));
+    } else {
+      _thick = math.max(0, _thick - dt / (SereneMotion.leaveFor(SereneMotion.short).inMicroseconds / 1e6));
+    }
+    _progress = _compute();
+    _tick.poke();
+    if (!_busy) _ticker.stop();
+  }
+
+  @override
+  void dispose() {
+    widget.drag?.removeListener(_wake);
+    _ticker.dispose();
+    _tick.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: _SmoothRingPainter(this, widget.radius, widget.opacity, widget.knob, widget.seek, widget.stroke));
+}
+
+class _SmoothRingPainter extends CustomPainter {
+  _SmoothRingPainter(this.state, this.radius, this.opacity, this.knob, this.seek, this.baseStroke) : super(repaint: state._tick);
+  final SmoothRingState state;
+  final double radius, opacity, knob, baseStroke;
+  final double? seek;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      RingPainter.draw(canvas, size, progress: seek ?? state._progress, radius: radius, stroke: state._stroke, opacity: opacity, knob: knob);
+
+  @override
+  bool shouldRepaint(_SmoothRingPainter old) =>
+      old.state != state || old.radius != radius || old.opacity != opacity || old.knob != knob || old.seek != seek || old.baseStroke != baseStroke;
 }
 
 /// Round cover inside the amber progress ring. [size] is the ring's box;
@@ -181,8 +360,12 @@ class RingCover extends StatelessWidget {
 /// Seek by touching the progress ring: drag round it (or tap a point on it).
 /// Only a band around the ring takes touches, so the cover's middle and the
 /// rest of the page keep their own gestures. Reports 0..1 from 12 o'clock.
+///
+/// Feel: a drag begins with [SereneHaptics.dragStart], then a tick at every
+/// whole 10 s of the song it crosses (when [durationMs] is given); a tap-seek
+/// gives one tick. While dragged, [drag] is true so [SmoothRing] thickens.
 class RingSeek extends StatefulWidget {
-  const RingSeek({super.key, required this.radius, required this.band, required this.onChanged, required this.onEnd, this.enabled = true});
+  const RingSeek({super.key, required this.radius, required this.band, required this.onChanged, required this.onEnd, this.enabled = true, this.durationMs, this.drag});
 
   /// Ring radius inside this box (the box is square, ring centred).
   final double radius;
@@ -193,12 +376,23 @@ class RingSeek extends StatefulWidget {
   final ValueChanged<double> onEnd;
   final bool enabled;
 
+  /// Song length, for the tick felt at every whole 10 s mark. Null: no ticks.
+  final int? durationMs;
+
+  /// Set true while the ring is being dragged, false on release.
+  final ValueNotifier<bool>? drag;
+
   @override
   State<RingSeek> createState() => _RingSeekState();
 }
 
+/// Which whole 10-second mark [p] (0..1) of a [durationMs] song is at.
+int tenSecondMark(double p, int durationMs) => (p * durationMs / 10000).floor();
+
 class _RingSeekState extends State<RingSeek> {
   double? _last;
+  bool _dragged = false;
+  int? _mark;
 
   double _at(Offset local, Size size) {
     final v = local - size.center(Offset.zero);
@@ -209,16 +403,53 @@ class _RingSeekState extends State<RingSeek> {
     return _last = p;
   }
 
+  void _release() => widget.drag?.value = false;
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return const SizedBox.expand();
     return LayoutBuilder(builder: (context, c) {
       final size = c.biggest;
-      void move(Offset o) => widget.onChanged(_at(o, size));
+      void move(Offset o) {
+        final p = _at(o, size);
+        final d = widget.durationMs;
+        if (d != null) {
+          final m = tenSecondMark(p, d);
+          if (_dragged && _mark != null && m != _mark) SereneHaptics.tick();
+          _mark = m;
+        }
+        widget.onChanged(p);
+      }
+
+      void dragStart(Offset o) {
+        _dragged = true;
+        _mark = null; // the first mark is where we start, not a crossing
+        widget.drag?.value = true;
+        SereneHaptics.dragStart();
+        move(o);
+      }
+
       void end() {
         final p = _last;
         _last = null;
-        if (p != null) widget.onEnd(p);
+        if (p != null) {
+          if (!_dragged) SereneHaptics.tick(); // a tap-seek
+          widget.onEnd(p);
+        }
+        _dragged = false;
+        _release();
+      }
+
+      void cancel() {
+        _last = null;
+        _dragged = false;
+        _release();
       }
 
       return _AnnulusHit(
@@ -235,14 +466,14 @@ class _RingSeekState extends State<RingSeek> {
             // Vertical and horizontal drags (not pan: Flutter ignores pan when
             // both exist). The vertical one must win against the page's
             // swipe-down.
-            onVerticalDragStart: (d) => move(d.localPosition),
+            onVerticalDragStart: (d) => dragStart(d.localPosition),
             onVerticalDragUpdate: (d) => move(d.localPosition),
             onVerticalDragEnd: (_) => end(),
-            onVerticalDragCancel: () => _last = null,
-            onHorizontalDragStart: (d) => move(d.localPosition),
+            onVerticalDragCancel: cancel,
+            onHorizontalDragStart: (d) => dragStart(d.localPosition),
             onHorizontalDragUpdate: (d) => move(d.localPosition),
             onHorizontalDragEnd: (_) => end(),
-            onHorizontalDragCancel: () => _last = null,
+            onHorizontalDragCancel: cancel,
             child: const SizedBox.expand(),
           ),
         ),
@@ -272,5 +503,276 @@ class _RenderAnnulusHit extends RenderProxyBox {
     final d = (position - size.center(Offset.zero)).distance;
     if (d < radius - band.$1 || d > radius + band.$2) return false;
     return super.hitTest(result, position: position);
+  }
+}
+
+// ------------------------------------------------------- cover flight sizes
+
+/// Logical size of the big Now Playing cover (open.html, 760 px).
+final double nowPlayingCoverLogical = dp(760);
+
+/// Logical size of the mini player's cover: exactly what the design MiniPlayer
+/// passes to its CoverArt (`SereneSizes.miniCover`, 52 real dp, in layout units),
+/// so the decode key matches and the flight's fallback picture is already cached.
+double miniCoverLogicalOf(BuildContext context) => SereneFit.realDp(context, SereneSizes.miniCover);
+
+/// The one place that decides how a cover is decoded at a logical size. The
+/// mini player, Now Playing and the pre-load all go through here, so the
+/// image cache key is the same on every side.
+ImageProvider coverDecodeAt(ImageProvider image, double logicalSize, double devicePixelRatio) =>
+    ResizeImage.resizeIfNeeded((logicalSize * devicePixelRatio).round(), null, image);
+
+/// Starts decoding a track's cover at the big Now Playing size, so the cover
+/// flight finds it ready. Safe to call often (the image cache dedups) and
+/// never throws.
+void precacheNowPlayingCover(BuildContext context, Track? t) {
+  if (t == null) return;
+  final image = coverImageFor(t);
+  if (image == null) return;
+  final dpr = MediaQuery.devicePixelRatioOf(context);
+  precacheImage(coverDecodeAt(image, nowPlayingCoverLogical, dpr), context, onError: (_, _) {}).catchError((_) {});
+}
+
+/// The Now Playing cover. It is always built at [nowPlayingCoverLogical] and
+/// scaled to whatever box it is given, so the decode never changes while the
+/// cover flies or shrinks. Until the big decode is ready, the mini player's
+/// already-cached picture is shown, scaled up, instead of a bare disc.
+///
+/// It looks like the design [CoverArt]: a flat disc in the cover's own colour
+/// while the picture loads (never a grey flash or a painted fake), a hairline
+/// ring, a colour disc with the title's first letter when there is no art, and
+/// with [shadow] the two-layer tinted cover shadow ([paused] softens it).
+/// Use [FlightCover.forTrack] to build it from a song.
+class FlightCover extends StatelessWidget {
+  const FlightCover({super.key, required this.image, this.cover, this.title, this.shadow = false, this.paused = false, this.fallbackCover});
+
+  /// The cover for [t]: its artwork, the painted preset for `cover://` demo
+  /// covers, or a letter disc from the title when it has no art at all.
+  factory FlightCover.forTrack(Track? t, {Key? key, bool shadow = false, bool paused = false}) => FlightCover(
+        key: key,
+        image: t == null ? null : coverImageFor(t),
+        cover: t != null && demoCoverName(t) != null ? coverPaintFor(t) : null,
+        title: t?.title,
+        shadow: shadow,
+        paused: paused,
+        fallbackCover: t == null ? null : coverPaintFor(t),
+      );
+
+  final ImageProvider? image;
+
+  /// A painted preset cover (demo covers). Null with no image: a letter disc.
+  final SereneCover? cover;
+
+  /// What shows when the picture cannot be loaded at all (a bad address, a broken file):
+  /// the same painted cover the mini player falls back to, else the letter disc.
+  final SereneCover? fallbackCover;
+  final String? title;
+  final bool shadow;
+  final bool paused;
+
+  @override
+  Widget build(BuildContext context) {
+    final big = nowPlayingCoverLogical;
+    final img = image;
+    final Widget art;
+    Color? tint;
+    if (img == null) {
+      art = CoverArt(cover: cover, title: title, size: big, shadow: shadow, paused: paused);
+    } else {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final reduced = SereneMotion.reduced(context);
+      tint = sereneCoverColorsCached(img)?.tint;
+      Widget decoded(ImageProvider p, {bool fade = false}) => Image(
+            image: p,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => fade ? CoverArt(cover: fallbackCover, title: title, size: big) : const SizedBox.shrink(),
+            frameBuilder: (context, child, frame, sync) {
+              if (sync) return child;
+              if (!fade) return frame == null ? const SizedBox.shrink() : child;
+              return AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: reduced ? SereneMotion.fast : SereneMotion.short, curve: SereneMotion.enter, child: child);
+            },
+          );
+      Widget disc = ClipOval(
+        child: SizedBox.square(
+          dimension: big,
+          child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(color: tint ?? SereneColors.surface2),
+            decoded(coverDecodeAt(img, miniCoverLogicalOf(context), dpr)),
+            decoded(coverDecodeAt(img, big, dpr), fade: true),
+            // The hairline ring, as on every CoverArt.
+            const DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
+            ),
+          ]),
+        ),
+      );
+      if (shadow) disc = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: coverShadows(tint, paused: paused)), child: disc);
+      art = disc;
+    }
+    return FittedBox(child: RepaintBoundary(child: art));
+  }
+}
+
+// ------------------------------------------------------------- up next peek
+
+/// How long before the end of a song the "Up next" peek shows.
+const upNextWindow = Duration(seconds: 20); // when to show the peek: a time before the end, not motion
+
+/// A small pill, "Up next · title · artist", that fades in over the last 20 s
+/// of a song when there is a next song and repeat-one is off. [show] is the
+/// page's own say (cover view, no flight, no ring seek). It listens to the
+/// player itself, so only a change of "inside the last 20 s" rebuilds it.
+class UpNextPeek extends ConsumerStatefulWidget {
+  const UpNextPeek({super.key, required this.show, required this.onTap});
+  final bool show;
+  final VoidCallback onTap;
+
+  @override
+  ConsumerState<UpNextPeek> createState() => _UpNextPeekState();
+}
+
+class _UpNextPeekState extends ConsumerState<UpNextPeek> {
+  // Kept while the pill fades out.
+  Track? _last;
+
+  @override
+  Widget build(BuildContext context) {
+    final awake = ref.watch(playerSnapshotProvider.select((a) => (a.value?.playing ?? false) || (a.value?.buffering ?? false)));
+    final soon = ref.watch(playerSnapshotProvider.select((a) {
+      final s = a.value;
+      if (s == null || s.track == null || s.queue?.repeat == RepeatMode.one) return false;
+      final d = durationOf(s);
+      if (d == null) return false;
+      final left = d - s.position;
+      return left > Duration.zero && left <= upNextWindow;
+    }));
+    final next = widget.show && soon ? ref.watch(queueViewProvider).value?.upcoming.firstOrNull?.track : null;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: next == null ? 0 : 1),
+      duration: SereneMotion.medium,
+      curve: SereneMotion.enter,
+      builder: (context, v, _) {
+        // Keep showing the last song while the pill fades out.
+        final t = next ?? _last;
+        if (next != null) _last = next;
+        if (v == 0 || t == null) return const SizedBox.shrink();
+        return IgnorePointer(
+          ignoring: next == null,
+          child: Opacity(
+            opacity: v,
+            child: Semantics(
+              button: true,
+              label: 'Up next, ${t.title}',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onTap,
+                child: DecoratedBox(
+                  decoration: const ShapeDecoration(color: SereneColors.ink7, shape: StadiumBorder()),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(dp(8), dp(6), dp(36), dp(6)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      CoverArt(image: coverImageFor(t), cover: coverPaintFor(t), size: SereneFit.realDp(context, SereneSizes.rowCoverCompact)),
+                      SizedBox(width: dp(20)),
+                      Flexible(
+                        child: SereneMarquee('Up next · ${t.title} · ${t.artistDisplay}', active: awake, style: SereneType.meta),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+
+// ------------------------------------------------------------ mode toggle
+
+/// The shuffle / repeat look (#123), shared by Now Playing and the queue page.
+/// Off: ink2 glyph. On: amber glyph with a small amber dot under it. Repeat
+/// instead sets [insideNumber] true: no dot, and [inside] ("1", or the count)
+/// is drawn in the middle of the loop, popping in over [SereneMotion.short] on
+/// [SereneMotion.enter]. [glyphScale] draws the glyph larger inside the same
+/// button (the button never changes size). The colour fades the same way; with
+/// "remove animations" on it changes at once. Vibrates ([SereneHaptics.toggle])
+/// on the user's tap only. [size] is the glyph size (default 56 mockup px); the
+/// touch target is at least 48 real dp.
+class ModeToggle extends StatelessWidget {
+  const ModeToggle({
+    super.key,
+    required this.icon,
+    required this.on,
+    required this.onTap,
+    required this.semanticLabel,
+    this.inside,
+    this.insideNumber = false,
+    this.glyphScale = 1,
+    this.size,
+  });
+  final Object icon;
+  final bool on;
+  final String? inside;
+  final bool insideNumber;
+  final double glyphScale;
+  final VoidCallback? onTap;
+  final String semanticLabel;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = size ?? dp(56);
+    // The button is sized from the base glyph, so a larger drawn glyph never changes it.
+    final target = math.max(base + dp(40), SereneFit.realDp(context, SereneSizes.iconButton));
+    final glyph = base * glyphScale;
+    final d = SereneMotion.reduced(context) ? Duration.zero : SereneMotion.short;
+    final dot = dp(10);
+    final text = inside;
+    return SerenePressable(
+      shape: const CircleBorder(),
+      semanticLabel: semanticLabel,
+      haptic: SereneHaptics.toggle,
+      onTap: onTap,
+      width: target,
+      height: target,
+      alignment: Alignment.center,
+      child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+        TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: on ? SereneColors.amber : SereneColors.ink2),
+          duration: d,
+          curve: SereneMotion.enter,
+          builder: (_, c, _) => PIcon(icon, size: glyph, color: c ?? SereneColors.ink2),
+        ),
+        if (!insideNumber)
+          Positioned(
+            bottom: (target - glyph) / 2 - dot - dp(4),
+            child: AnimatedScale(
+              scale: on ? 1 : 0,
+              duration: d,
+              curve: SereneMotion.enter,
+              child: Container(key: const ValueKey('mode-dot'), width: dot, height: dot, decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber)),
+            ),
+          ),
+        if (insideNumber && text != null)
+          // Tabular bold amber, small enough to sit in the loop without touching the arrows.
+          Transform.translate(
+            offset: Offset(0, -glyph * 0.045), // the loop's middle sits a touch above the box middle
+            child: AnimatedScale(
+              scale: on ? 1 : 0,
+              duration: d,
+              curve: SereneMotion.enter,
+              child: Text(
+                text,
+                key: const ValueKey('mode-inside'),
+                style: SereneType.caption.copyWith(color: SereneColors.amber, fontWeight: FontWeight.w700, fontSize: glyph * (text.length > 1 ? 0.24 : 0.3), height: 1).tabular,
+              ),
+            ),
+        ),
+      ]),
+    );
   }
 }

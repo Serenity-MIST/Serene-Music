@@ -111,3 +111,12 @@ Future<List<PluginLogLine>> pluginLogs({
   pluginId: pluginId,
   limit: limit,
 );
+
+/// Enabled sources that are installed (they came in by sync) but whose files
+/// are not on this phone yet. They are being downloaded; show them as
+/// "Getting your sources", not as errors. Empty when nothing is pending.
+/// Refresh when sync reports RemoteChanges for plugins and after a source call
+/// fails with a message starting "network error: getting your sources".
+/// Used by: Sources list, Search, Home.
+Future<List<String>> pendingSources() =>
+    RustLib.instance.api.crateSourcesApiPendingSources();

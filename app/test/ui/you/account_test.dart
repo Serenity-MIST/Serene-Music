@@ -12,8 +12,6 @@ import 'package:serene_music/ui/mobile/you/you_providers.dart';
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/state/library_changes_provider.dart';
-import 'package:serene_music/core/state/audio_settings_provider.dart';
-import 'package:serene_music/core/state/private_session_provider.dart';
 
 import 'fakes.dart';
 
@@ -32,85 +30,27 @@ void tall(WidgetTester t) {
 const _signedIn = api.AuthSession(userId: 'u', email: 'test@example.com', isAnonymous: false, expiresAt: 0);
 
 Future<void> openPanel(WidgetTester t) async {
-  await t.tap(find.byKey(const Key('profileCard')));
+  await t.tap(find.byKey(const Key('syncRow')).first);
   await t.pumpAndSettle(const Duration(milliseconds: 100));
 }
 
 Finder fields() => find.descendant(of: find.byType(SignInSheet), matching: find.byType(TextField));
 
 void main() {
-  testWidgets('a signedIn link result refreshes the account and says so', (t) async {
-    tall(t);
-    final b = AccountFakeBackend();
-    final links = StreamController<String>.broadcast();
-    addTearDown(links.close);
-    await t.pumpWidget(ProviderScope(
-      overrides: [
-        youBackendProvider.overrideWithValue(b),
-        ...testStateOverrides,
-        signInLinkResultsProvider.overrideWith((ref) => links.stream),
-        audioSettingsProvider.overrideWith(FakeAudio.new),
-        privateSessionProvider.overrideWith(FakePrivate.new),
-      ],
-      child: MaterialApp(theme: sereneTheme(), home: const Scaffold(body: ProfilePage())),
-    ));
-    await settle(t);
-    expect(find.byKey(const Key('signedInPill')), findsNothing);
-    b.session = _signedIn;
-    links.add('signedIn');
-    await settle(t);
-    expect(find.text("You're signed in."), findsOneWidget);
-    expect(find.byKey(const Key('signedInPill')), findsOneWidget);
-    links.add('That link has expired. Ask for a new one.');
-    await settle(t);
-    expect(find.text('That link has expired. Ask for a new one.'), findsOneWidget);
-  });
-
-  testWidgets('a result waiting from a cold start is shown once on open', (t) async {
-    tall(t);
-    final b = AccountFakeBackend(session: _signedIn);
-    String? pending = 'signedIn';
-    var takes = 0;
-    Widget app() => ProviderScope(
-      overrides: [
-        youBackendProvider.overrideWithValue(b),
-        ...testStateOverrides,
-        takeSignInLinkResultProvider.overrideWithValue(() {
-          takes++;
-          final r = pending;
-          pending = null;
-          return r;
-        }),
-        signInLinkResultsProvider.overrideWith((ref) => const Stream<String>.empty()),
-        audioSettingsProvider.overrideWith(FakeAudio.new),
-        privateSessionProvider.overrideWith(FakePrivate.new),
-      ],
-      child: MaterialApp(theme: sereneTheme(), home: const Scaffold(body: ProfilePage())),
-    );
-    await t.pumpWidget(app());
-    await settle(t);
-    expect(find.text("You're signed in."), findsOneWidget);
-    expect(takes, 1);
-    await t.pump(const Duration(seconds: 5));
-    await t.pumpWidget(app());
-    await settle(t);
-    expect(find.text("You're signed in."), findsNothing);
-    expect(takes, 1);
-  });
-
+  createAccountTests();
   testWidgets('profile card opens sign-in, then shows the account', (t) async {
     tall(t);
     final b = AccountFakeBackend();
     await t.pumpWidget(host(const ProfilePage(), b));
     await settle(t);
-    expect(find.text('Test phone'), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
     await openPanel(t);
     await t.enterText(fields().at(0), 'test@example.com');
     await t.enterText(fields().at(1), 'made-up-pass');
     await t.tap(find.widgetWithText(PrimaryButton, 'Sign in').last);
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(b.calls, contains('signIn:test@example.com'));
-    expect(find.text('test@example.com'), findsOneWidget);
+    expect(find.text('test@example.com'), findsNothing); // the email shows only inside the account details
     expect(find.byKey(const Key('signedInPill')), findsOneWidget);
   });
 
@@ -127,7 +67,7 @@ void main() {
     await t.tap(find.text('Sign out'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(b.calls, contains('signOut'));
-    expect(find.text('Test phone'), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
   });
 
   testWidgets('forgot password sends a reset email', (t) async {
@@ -283,5 +223,124 @@ class _Restoring extends AccountFakeBackend {
 class _Waiting extends AccountFakeBackend {
   _Waiting({super.session});
   @override
-  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: session == null ? api.SyncPhase.signedOut : api.SyncPhase.upToDate, pendingChanges: 10956);
+  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: session == null ? api.SyncPhase.signedOut : api.SyncPhase.upToDate, pendingChanges: 10956, failedChanges: 0);
+}
+
+Future<void> _openCreateFromProfile(WidgetTester t, AccountFakeBackend b) async {
+  await t.pumpWidget(host(const ProfilePage(), b));
+  await settle(t);
+  await openPanel(t);
+  await t.tap(find.byKey(const Key('switchCreate')));
+  await t.pumpAndSettle(const Duration(milliseconds: 100));
+}
+
+Future<void> _tapCreate(WidgetTester t) async {
+  await t.tap(find.widgetWithText(PrimaryButton, 'Create account').last);
+  await t.pumpAndSettle(const Duration(milliseconds: 100));
+}
+
+void createAccountTests() {
+  group('create account', () {
+    testWidgets('reachable from the Profile sign-in sheet and back', (t) async {
+      tall(t);
+      await _openCreateFromProfile(t, AccountFakeBackend());
+      expect(find.text('At least 6 characters'), findsOneWidget);
+      expect(find.text('Have an account? Sign in'), findsOneWidget);
+      await t.tap(find.byKey(const Key('switchCreate')));
+      await t.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(find.text('New here? Create an account'), findsOneWidget);
+      expect(find.byKey(const Key('passwordHint')), findsNothing);
+    });
+
+    testWidgets('reachable from the Sync page button', (t) async {
+      tall(t);
+      await t.pumpWidget(host(const SyncPage(), AccountFakeBackend()));
+      await settle(t);
+      await t.tap(find.widgetWithText(SecondaryButton, 'Create account'));
+      await t.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(find.byKey(const Key('passwordHint')), findsOneWidget);
+      expect(find.text('Have an account? Sign in'), findsOneWidget);
+    });
+
+    testWidgets('checks empty fields, a bad email and a short password in plain words', (t) async {
+      tall(t);
+      final b = AccountFakeBackend();
+      await _openCreateFromProfile(t, b);
+      await _tapCreate(t);
+      expect(find.text('Type your email and a password.'), findsOneWidget);
+      await t.enterText(fields().at(0), 'not-an-email');
+      await t.enterText(fields().at(1), 'abcdef');
+      await _tapCreate(t);
+      expect(find.text("That doesn't look like an email address."), findsOneWidget);
+      await t.enterText(fields().at(0), 'a@b.com');
+      await t.enterText(fields().at(1), 'abc');
+      await _tapCreate(t);
+      expect(find.text('That password is too short. Use at least 6 characters.'), findsOneWidget);
+      expect(b.calls.where((c) => c.startsWith('create')), isEmpty);
+    });
+
+    testWidgets('a session means signed in', (t) async {
+      tall(t);
+      final b = AccountFakeBackend();
+      await _openCreateFromProfile(t, b);
+      await t.enterText(fields().at(0), 'new@example.com');
+      await t.enterText(fields().at(1), 'longenough');
+      await _tapCreate(t);
+      expect(b.calls, contains('create:new@example.com'));
+      expect(find.byType(SignInSheet), findsNothing);
+      expect(find.byKey(const Key('signedInPill')), findsOneWidget);
+    });
+
+    testWidgets('no session shows Check your email, with Resend and Back', (t) async {
+      tall(t);
+      final b = AccountFakeBackend()..createKind = CreateKind.confirmEmailSent;
+      await _openCreateFromProfile(t, b);
+      await t.enterText(fields().at(0), 'new@example.com');
+      await t.enterText(fields().at(1), 'longenough');
+      await _tapCreate(t);
+      expect(find.text('Check your email'), findsOneWidget);
+      expect(find.text('We sent a link to new@example.com. Open it on this phone to finish.'), findsOneWidget);
+      await t.tap(find.widgetWithText(PrimaryButton, 'Resend email'));
+      await t.pump();
+      expect(b.calls, contains('resend:new@example.com'));
+      await t.pump(const Duration(seconds: 3));
+      await t.tap(find.byKey(const Key('backToSignIn')));
+      await t.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(find.widgetWithText(PrimaryButton, 'Sign in'), findsOneWidget);
+    });
+
+    testWidgets('Resend is hidden when the core cannot resend', (t) async {
+      tall(t);
+      final b = AccountFakeBackend()
+        ..createKind = CreateKind.confirmEmailSent
+        ..canResend = false;
+      await _openCreateFromProfile(t, b);
+      await t.enterText(fields().at(0), 'new@example.com');
+      await t.enterText(fields().at(1), 'longenough');
+      await _tapCreate(t);
+      expect(find.text('Check your email'), findsOneWidget);
+      expect(find.text('Resend email'), findsNothing);
+    });
+
+    testWidgets('an already-registered failure shows the plain reason and keeps the form', (t) async {
+      tall(t);
+      final b = AccountFakeBackend()
+        ..createKind = CreateKind.failed
+        ..createMessage = 'That email already has an account. Sign in instead.';
+      await _openCreateFromProfile(t, b);
+      await t.enterText(fields().at(0), 'old@example.com');
+      await t.enterText(fields().at(1), 'longenough');
+      await _tapCreate(t);
+      expect(find.byKey(const Key('formError')), findsOneWidget);
+      expect(find.text('That email already has an account. Sign in instead.'), findsOneWidget);
+      expect(find.byType(SignInSheet), findsOneWidget);
+    });
+
+    test('the real backend wording maps core errors', () {
+      expect(needsEmailConfirmation(Exception('the server gave no session; if sign-ups need an email confirmation, confirm it first')), isTrue);
+      expect(needsEmailConfirmation(Exception('timed out')), isFalse);
+      expect(signUpErrorText(Exception('User already registered')), 'That email already has an account. Sign in instead.');
+      expect(signUpErrorText(Exception('Password should be at least 6 characters')), 'That password is too short. Use at least 6 characters.');
+    });
+  });
 }

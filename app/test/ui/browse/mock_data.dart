@@ -250,6 +250,8 @@ class MockBrowseData implements BrowseData {
   Future<Set<String>> offlineReadyPlaylists() async => {MockContent.nightDrift.id};
 
   @override
+  Stream<SearchView> searchUpdates(String text) => Stream.fromFuture(search(text, offline: false));
+  @override
   Future<SearchView> search(String text, {required bool offline}) async =>
       offline ? MockContent.searchOffline : MockContent.searchOnline;
   @override

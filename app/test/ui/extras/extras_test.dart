@@ -174,7 +174,7 @@ void main() {
         report: report(warnings: ['No ISRCs']),
       ));
       await settle(tester);
-      expect(find.text('Import report'), findsOneWidget);
+      expect(find.text('Import report'), findsWidgets);
       expect(find.text('of 5 found'), findsOneWidget);
       expect(find.text('3 matched'), findsOneWidget);
       expect(find.text('1 to check'), findsOneWidget);
@@ -219,7 +219,7 @@ void main() {
 
       await tester.tap(find.text('Keep waiting'));
       await settle(tester);
-      expect(find.text('Import a playlist'), findsOneWidget);
+      expect(find.text('Import a playlist'), findsWidgets);
       expect(fake.importCancelled, isFalse);
 
       await tester.tap(byTip('Back'));

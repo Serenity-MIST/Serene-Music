@@ -50,7 +50,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     setState(() => _syncing = true);
     await guarded(context, () async {
       final r = await _b.syncNow();
-      if (mounted) toast(context, 'Sent ${r.uploaded}, received ${r.downloaded}');
+      if (mounted) showSereneMessage(context, 'Sent ${r.uploaded}, received ${r.downloaded}');
     });
     if (mounted) setState(() => _syncing = false);
     refreshSync(ref);
@@ -64,6 +64,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       parts.add('Last change ${clockText(s!.lastSyncedAt!.toInt())}$on');
     }
     if ((s?.pendingChanges ?? 0) > 0) parts.add(signedIn ? '${s!.pendingChanges} waiting to upload' : 'Ready to back up when you sign in');
+
     if (s?.lastError != null) parts.add(plainError(s!.lastError!));
     return parts.isEmpty ? 'Nothing waiting' : parts.join(' · ');
   }
@@ -80,14 +81,15 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     return DataFrame(
       title: 'Sync and restore',
       children: [
-        SizedBox(height: dp(36)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         if (!sync) const SyncOffNote(),
         if (sync) SyncCapsule(status: status, line: _line(status, devices, thisDevice, signedIn: session != null), large: true, onTap: session == null ? () => _signInSheet(false) : _syncNow),
+        if (sync && session != null && (status?.failedChanges ?? 0) > 0) _FailedLine(count: status!.failedChanges, onRetry: _syncNow),
         if (sync && session == null) ...[
-          SizedBox(height: dp(24)),
+          SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
           Row(children: [
             Expanded(child: PrimaryButton(label: 'Sign in', onPressed: () => _signInSheet(false))),
-            SizedBox(width: dp(16)),
+            SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
             Expanded(child: SecondaryButton(label: 'Create account', onPressed: () => _signInSheet(true))),
           ]),
         ],
@@ -102,7 +104,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               ? _emptyBackups(session != null)
               : Column(children: [
                   for (var i = 0; i < list.length; i++) ...[
-                    if (i > 0) SizedBox(height: dp(14)),
+                    if (i > 0) SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
                     _backup(list[i], latest: i == 0),
                   ],
                 ]),
@@ -110,9 +112,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           loading: () => const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]),
           error: (_, _) => _emptyBackups(session != null),
         ),
-        SizedBox(height: dp(36)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
         DataPillButton(label: 'Export backup file', icon: SereneIcons.upload, onTap: _export),
-        SizedBox(height: dp(20)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         if (sync) DataPillButton(label: 'Restore on a new device', icon: SereneIcons.refresh, primary: true, onTap: () => pushYou<void>(context, const RestoreNewDevicePage())),
         const DataLabel('More'),
         DataGroup(children: [
@@ -145,12 +147,12 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   /// One calm line instead of a loader or an error when there is nothing to show.
   Widget _emptyBackups(bool signedIn) => Container(
     key: const Key('noBackups'),
-    height: dp(110),
-    padding: EdgeInsets.symmetric(horizontal: dp(40)),
+    constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
+    padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 20)),
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
     child: Row(children: [
-      SereneIcon(SereneIcons.clock, size: dp(40), color: SereneColors.ink2),
-      SizedBox(width: dp(24)),
+      SereneIcon(SereneIcons.clock, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink2),
+      SizedBox(width: SereneFit.realDp(context, 14)),
       Expanded(child: Text(signedIn ? 'No backups yet' : 'Sign in to see your backups', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
     ]),
   );
@@ -158,18 +160,23 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   Widget _backup(api.SnapshotInfo s, {required bool latest}) {
     final date = weekdayDate(s.createdAt.toInt());
     return Container(
-      height: dp(110),
-      padding: EdgeInsets.only(left: dp(40), right: dp(24)),
+      constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
+      padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), SereneFit.realDp(context, 8), SereneFit.realDp(context, 12), SereneFit.realDp(context, 8)),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
       child: Row(children: [
-        SereneIcon(SereneIcons.clock, size: dp(40), color: SereneColors.ink2),
-        SizedBox(width: dp(24)),
-        Expanded(child: Text(date, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row)),
-        if (latest) ...[const DataTag('Latest'), SizedBox(width: dp(24))],
+        SereneIcon(SereneIcons.clock, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink2),
+        SizedBox(width: SereneFit.realDp(context, 14)),
+        Expanded(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(date, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
+            if (latest) Text('Latest', style: SereneType.meta),
+          ]),
+        ),
+        SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
         DataTag('Roll back', tone: DataTagTone.ghost, onTap: () async {
           if (!await confirmSheet(context, 'Roll back?', 'This replaces what is on this phone with the $date backup.', 'Roll back')) return;
           if (!mounted) return;
-          await guarded(context, () async => toast(context, describeRestore(await _b.restoreSnapshot(s.id))));
+          await guarded(context, () async => showSereneMessage(context, describeRestore(await _b.restoreSnapshot(s.id))));
           refreshSync(ref);
         }),
       ]),
@@ -179,7 +186,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   Future<void> _export() => guarded(context, () async {
     final path = await _b.backupPath();
     await _b.exportBackup(path);
-    if (mounted) toast(context, 'Saved to $path');
+    if (mounted) showSereneMessage(context, 'Saved to $path');
   });
 
   Future<void> _import() async {
@@ -187,10 +194,26 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     if (!mounted) return;
     await guarded(context, () async {
       final path = await _b.backupPath();
-      toast(context, describeRestore(await _b.importBackup(path)));
+      showSereneMessage(context, describeRestore(await _b.importBackup(path)));
     });
     refreshSync(ref);
   }
 
   void _signInSheet(bool create) => showAccountSheet(context, ref, session: null, create: create);
+}
+
+/// "3 changes couldn't sync · Retry": calm, no red; Retry runs a sync.
+class _FailedLine extends StatelessWidget {
+  const _FailedLine({required this.count, required this.onRetry});
+  final int count;
+  final VoidCallback onRetry;
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: const Key('failedChangesLine'),
+    padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapInside), left: dp(24)),
+    child: Row(children: [
+      Flexible(child: Text(count == 1 ? "1 change couldn't sync ·" : "$count changes couldn't sync ·", style: SereneType.meta.copyWith(color: SereneColors.ink2))),
+      SereneTextButton('Retry', tone: TextButtonTone.ink, onPressed: onRetry),
+    ]),
+  );
 }

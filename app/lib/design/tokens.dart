@@ -148,7 +148,10 @@ class SereneCovers {
   static const all = [lowTide, lantern, north, bloom, dust, liked, ember, mist, artist];
 }
 
-/// Type scale (Inter 400/700/900). Sizes are px/2.7; tracking is em * size. A null
+/// Type scale (Inter 400/700/900). Sizes are px/2.7. Round 2 (8 Dec): row, meta, chip,
+/// button, nav label, section and caption are raised so that on the 360 dp test phone
+/// (scale 0.9) they are real sp: row 17, meta 14, chip 15.5, button 17.5, nav label 11.7,
+/// section 17.4, caption 12.7. tracking is em * size. A null
 /// height is CSS "normal" (Inter: 1.21), used where the mockup sets no line height.
 class SereneType {
   SereneType._();
@@ -167,21 +170,21 @@ class SereneType {
 
   static final hero = _s(96, FontWeight.w900, 1.02, -0.03, SereneColors.ink);
   static final title = _s(64, FontWeight.w700, 1.1, -0.02, SereneColors.ink);
-  static final section = _s(40, FontWeight.w700, 1.2, -0.01, SereneColors.ink);
-  static final row = _s(36, FontWeight.w400, 1.25, 0, SereneColors.ink);
-  static final rowStrong = _s(34, FontWeight.w700, 1.25, 0, SereneColors.ink);
-  static final meta = _s(29, FontWeight.w400, 1.3, 0, SereneColors.ink2);
+  static final section = _s(52, FontWeight.w700, 1.2, -0.01, SereneColors.ink);
+  static final row = _s(51, FontWeight.w400, 1.25, 0, SereneColors.ink);
+  static final rowStrong = _s(50, FontWeight.w700, 1.25, 0, SereneColors.ink);
+  static final meta = _s(42, FontWeight.w400, 1.3, 0, SereneColors.ink2);
   static final lyrics = _s(68, FontWeight.w700, 1.2, 0, SereneColors.ink);
   static final wordmark = _s(150, FontWeight.w900, 1.0, -0.04, SereneColors.ink);
-  static final chip = _s(30, FontWeight.w400, null, 0, SereneColors.chipText);
-  static final chipOn = _s(30, FontWeight.w700, null, 0, SereneColors.ground);
-  static final navLabel = _s(28, FontWeight.w400, null, 0, SereneColors.ink3);
-  static final tag = _s(28, FontWeight.w700, null, 0, SereneColors.ink);
-  static final button = _s(34, FontWeight.w700, null, 0, SereneColors.ink);
-  static final buttonSmall = _s(30, FontWeight.w700, null, 0, SereneColors.ink);
-  static final field = _s(40, FontWeight.w400, 1.2, 0, SereneColors.ink);
-  static final value = _s(40, FontWeight.w700, 1.2, 0, SereneColors.ink);
-  static final caption = _s(28, FontWeight.w400, 1.25, 0, SereneColors.ink2);
+  static final chip = _s(47, FontWeight.w400, null, 0, SereneColors.chipText);
+  static final chipOn = _s(47, FontWeight.w700, null, 0, SereneColors.ground);
+  static final navLabel = _s(36, FontWeight.w400, null, 0, SereneColors.ink3);
+  static final tag = _s(36, FontWeight.w700, null, 0, SereneColors.ink);
+  static final button = _s(52, FontWeight.w700, null, 0, SereneColors.ink);
+  static final buttonSmall = _s(46, FontWeight.w700, null, 0, SereneColors.ink);
+  static final field = _s(48, FontWeight.w400, 1.2, 0, SereneColors.ink);
+  static final value = _s(48, FontWeight.w700, 1.2, 0, SereneColors.ink);
+  static final caption = _s(38, FontWeight.w400, 1.25, 0, SereneColors.ink2);
 }
 
 /// Spacing and sizes (from tokens.css and DESIGN.md "Shapes and sizes").
@@ -189,12 +192,12 @@ class SereneSpace {
   SereneSpace._();
   static const gutter = 60 / 2.7;
   static const gap = 24 / 2.7;
-  static const pillH = 110 / 2.7;
-  static const chipH = 96 / 2.7;
-  static const roundBtn = 96 / 2.7;
-  static const rowCover = 96 / 2.7;
-  static const rowH = 120 / 2.7;
-  static const compactRowH = 108 / 2.7;
+  static const pillH = SereneSizes.pillButton / SereneSizes.testScale;
+  static const chipH = SereneSizes.chip / SereneSizes.testScale;
+  static const roundBtn = SereneSizes.iconButton / SereneSizes.testScale;
+  static const rowCover = SereneSizes.rowCover / SereneSizes.testScale;
+  static const rowH = SereneSizes.rowH / SereneSizes.testScale;
+  static const compactRowH = SereneSizes.rowHCompact / SereneSizes.testScale;
   static const nowPlayingCover = 760 / 2.7;
   /// Mockup status bar height, and a screen's top padding under it (.screen).
   static const statusBar = 80 / 2.7;
@@ -204,27 +207,98 @@ class SereneSpace {
   /// Gap under the nav (1920 - 1870).
   static const navBottom = 50 / 2.7;
   static const ringStroke = 10 / 2.7;
-  static const capsuleW = 300 / 2.7;
-  static const capsuleH = 470 / 2.7;
-  static const capsuleCover = 260 / 2.7;
-  static const miniPlayerH = 120 / 2.7;
-  static const navH = 150 / 2.7;
-  static const navItemH = 120 / 2.7;
+  static const capsuleW = 124.0;
+  static const capsuleH = 184.0;
+  static const capsuleCover = 104.0;
+  static const miniPlayerH = SereneSizes.miniPlayer / SereneSizes.testScale;
+  static const navH = SereneSizes.nav / SereneSizes.testScale;
+  static const navItemH = (SereneSizes.nav - 12) / SereneSizes.testScale;
   static const floatSide = 40 / 2.7;
-  static const switchW = 104 / 2.7;
-  static const switchH = 60 / 2.7;
-  static const switchKnob = 48 / 2.7;
-  static const segH = 84 / 2.7;
-  static const sliderTrack = 14 / 2.7;
-  static const sliderKnob = 48 / 2.7;
+  static const switchW = SereneSizes.switchW / SereneSizes.testScale;
+  static const switchH = SereneSizes.switchH / SereneSizes.testScale;
+  static const switchKnob = SereneSizes.switchKnob / SereneSizes.testScale;
+  static const segH = SereneSizes.segH / SereneSizes.testScale;
+  static const sliderTrack = SereneSizes.sliderTrack / SereneSizes.testScale;
+  static const sliderKnob = SereneSizes.sliderKnob / SereneSizes.testScale;
   static const sheetTopRadius = 80 / 2.7;
   static const grabW = 120 / 2.7;
   static const grabH = 12 / 2.7;
-  static const downloadedMark = 34 / 2.7;
-  static const circleTileW = 210 / 2.7;
+  static const downloadedMark = 17.0;
+  static const circleTileW = 84.0;
   static const groupRadius = 60 / 2.7;
-  static const searchH = 110 / 2.7;
-  static const tagH = 56 / 2.7;
+  static const searchH = SereneSizes.searchField / SereneSizes.testScale;
+  static const tagH = SereneSizes.tag / SereneSizes.testScale;
+}
+
+/// Round 2 "big controls" sizes, in REAL dp on the phone (what a thumb and an eye
+/// see), not layout units. The app is laid out 400 units wide and scaled to the phone
+/// ([SereneFit]), so a widget turns a real size into layout units with
+/// `SereneFit.realDp(context, SereneSizes.x)`. [SereneSpace] holds the same sizes
+/// pre-divided by [testScale] (0.9, the 360 dp test phone), for places with no context.
+/// Text sizes are in [SereneType], also calibrated to scale 0.9.
+class SereneSizes {
+  SereneSizes._();
+
+  /// Scale on the 360 dp test phone (360 / 400).
+  static const testScale = 0.9;
+
+  // ---- Spacing: the 4 dp grid (batch-2 #159). ----
+  static const gapInside = 8.0; // inside a group
+  static const gapGroup = 16.0; // between groups
+  static const gapSectionTop = 28.0; // above a section title (24 to 32)
+  static const gapSectionBottom = 12.0; // below a section title
+  static const gutter = 20.0; // screen side padding
+
+  // ---- Buttons ----
+  static const pillButton = 56.0; // primary and secondary pills, tall
+  static const pillButtonSmall = 48.0; // the "small" pill
+  static const pillSidePad = 28.0;
+  static const pillIcon = 24.0;
+  static const playDisc = 56.0; // main play button
+  static const playDiscBig = 72.0; // top result and big play buttons
+  static const iconButton = 48.0; // IconCircleButton touch target
+  static const iconButtonGlyph = 24.0; // its glyph
+  static const iconButtonSmall = 40.0; // inline buttons inside a row (TrackRow "more", clear)
+  static const iconButtonSmallGlyph = 22.0;
+  /// Default icon size (IconTheme): 26.5 real dp.
+  static const themeIcon = 26.5;
+
+  // ---- Chips and filters ----
+  static const chip = 48.0;
+  static const chipSidePad = 22.0;
+  static const chipGap = 10.0;
+  static const chipIcon = 20.0;
+
+  // ---- Rows ----
+  static const rowH = 72.0; // MediaRow, TrackRow
+  static const rowHCompact = 64.0;
+  static const rowCover = 56.0;
+  static const rowCoverCompact = 52.0;
+  static const rowGap = 14.0; // cover to text
+  static const settingsRowH = 72.0; // ToggleRow, NavRow grouped
+  static const settingsRowHCompact = 64.0;
+  static const navPillH = 80.0; // Settings home category pill
+  static const navPillDisc = 56.0;
+  static const rowIcon = 26.0; // icon at the start of a settings row
+  static const chevron = 22.0;
+
+  // ---- Chrome ----
+  static const miniPlayer = 68.0;
+  static const miniCover = 52.0;
+  static const miniPlay = 52.0;
+  static const nav = 68.0;
+  static const navIcon = 28.0;
+  static const searchField = 56.0;
+
+  // ---- Controls ----
+  static const switchW = 52.0;
+  static const switchH = 32.0;
+  static const switchKnob = 24.0;
+  static const segH = 48.0; // each choice in a segmented control
+  static const sliderKnob = 26.0;
+  static const sliderTrack = 6.0;
+  static const tag = 32.0;
+  static const tagSmall = 28.0;
 }
 
 /// Radii. Rule: no rounded rectangles; use [pill] (stadium) or circles.
@@ -253,7 +327,7 @@ class SereneMotion {
   static const arrive = Duration(milliseconds: 600);
   static const arriveShort = Duration(milliseconds: 500);
   static const arriveLong = Duration(milliseconds: 700);
-  static const colour = Duration(milliseconds: 900);
+  static const colour = Duration(milliseconds: 800);
   static const exit = Duration(milliseconds: 350);
   static const stagger = Duration(milliseconds: 60);
   static const quick = Duration(milliseconds: 200);
@@ -261,6 +335,21 @@ class SereneMotion {
   static const expoOut = Cubic(0.16, 1, 0.3, 1);
   static const power2InOut = Cubic(0.455, 0.03, 0.515, 0.955);
   static const power3In = Cubic(0.55, 0.055, 0.675, 0.19);
+
+  // Additions (design/MOTION.md 1-3, 12).
+  static const enter = expoOut;
+  static const leave = power3In;
+  static const move = power2InOut;
+  static const fast = Duration(milliseconds: 100);
+  static const short = Duration(milliseconds: 200);
+  static const medium = Duration(milliseconds: 300);
+  static const long = Duration(milliseconds: 450);
+  static Duration leaveFor(Duration enter) => Duration(milliseconds: (enter.inMilliseconds * 2 / 3).round());
+  /// Damping ratio 0.9: 0.9 * 2 * sqrt(380) = 35.09.
+  static const springMove = SpringDescription(mass: 1, stiffness: 380, damping: 35.09);
+  /// Damping ratio 1.0: 2 * sqrt(1600) = 80.
+  static const springEffect = SpringDescription(mass: 1, stiffness: 1600, damping: 80);
+  static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 }
 
 /// Resizing a type token keeps its tracking in em, like CSS does:

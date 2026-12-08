@@ -8,7 +8,9 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `after_queue_edit`, `begin_current`, `cancel_sleep`, `context_title`, `continue_with_similar`, `emit_error`, `emit_queue`, `end_of_queue`, `fill_artwork_in_background`, `finish_listen`, `id`, `maybe_extend_radio`, `not_found`, `on_track_ended`, `parse_radio_context`, `play_event_for`, `play_ids`, `preload`, `radio_context_id`, `radio_seed`, `random_index`, `refresh_if_expiring`, `restore_saved_queue`, `retry_stream`, `save_state`, `skip_after_failure`, `subscribe`, `swap_stream`, `switch_if_current`
+// These functions are ignored because they are not marked as `pub`: `after_queue_edit`, `begin_current`, `cancel_sleep`, `context_title`, `continue_with_similar`, `drop_cached_stream`, `emit_error`, `emit_queue`, `end_of_queue`, `fill_artwork_in_background`, `finish_listen`, `id`, `is_network_failure`, `keep_similar_on`, `mark_playing`, `maybe_extend_radio`, `met`, `not_found`, `on_track_ended`, `parse_radio_context`, `parse`, `play_event_for`, `play_event_with_rule`, `play_ids`, `preload`, `radio_context_id`, `radio_seed`, `random_index`, `refresh_if_expiring`, `restore_saved_queue`, `retry_stream`, `save_state`, `skip_after_failure`, `skipped_message`, `subscribe`, `swap_stream`, `switch_if_current`, `with_album_art`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PlayCountRule`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Live playback updates: queue changes, the song to play now, the next song
 /// to preload, refreshed links, sleep timer and errors. Subscribe once at app
@@ -194,3 +196,15 @@ Future<void> setSleepTimerEndOfTrack() =>
 /// the volume if it was fading). Used by: Sleep timer sheet.
 Future<void> cancelSleepTimer() =>
     RustLib.instance.api.cratePlayerCancelSleepTimer();
+
+/// Play the current song `n` more times, then move on (None or 0 turns it
+/// off). Skipping, picking another song or starting a new queue also turns
+/// it off. Used by: Now Playing "Repeat this song".
+Future<void> setRepeatCount({int? n}) =>
+    RustLib.instance.api.cratePlayerSetRepeatCount(n: n);
+
+/// The songs the core would add when the queue ends (smart radio from the
+/// last song), without adding them. Empty when "keep playing similar songs"
+/// is off or nothing is queued. `limit` 0 = 10. Used by: Now Playing "Suggested".
+Future<List<Track>> suggestedAfterQueue({required int limit}) =>
+    RustLib.instance.api.cratePlayerSuggestedAfterQueue(limit: limit);

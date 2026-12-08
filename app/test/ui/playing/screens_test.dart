@@ -134,7 +134,7 @@ void main() {
   testWidgets('queue', (t) async {
     _setView(t);
     await _show(t, const NowPlayingPage(), _backend(), queueSnap());
-    await _open(t, (c) => showSereneSheet<void>(c, builder: (_) => const QueueSheet()));
+    await _open(t, (c) => showQueue(c));
     await _capture(t, 'queue');
   });
 

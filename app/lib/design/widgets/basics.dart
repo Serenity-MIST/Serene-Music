@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../cover_colors.dart';
 import '../covers.dart';
 import '../glyph.dart';
 import '../icons.dart';
@@ -15,13 +16,17 @@ SereneCover? coverForGradient(Gradient g) {
 
 /// Round cover art. Covers are always circles (tokens.css `.cover`).
 /// What fills the circle, first match wins: [image] (real art, decoded at the
-/// size shown via [ResizeImage]; it fades in over 250 ms once its first frame is
+/// size shown via [ResizeImage]; it fades in over 200 ms once its first frame is
 /// ready, or shows at once, no fade, if it was already in memory; the old image
 /// stays while a new one loads; with only [image] given the placeholder is a flat
-/// surface-2 disc, never a made-up cover; on error the placeholder stays), [color] (a flat disc such as the surface-2
+/// disc in the cover's own colour ([placeholderColor], else the colours already read
+/// for that image, else surface-2), never a grey flash or a made-up cover; on error
+/// the placeholder stays), [color] (a flat disc such as the surface-2
 /// folder or the amber 14% Downloaded songs disc), [cover] (a made-up cover drawn
 /// exactly as the mockup CSS), or [gradient] (old stand-ins; the made-up ones are
-/// swapped for their exact [SereneCover]). Nothing is drawn on top unless [icon]
+/// swapped for their exact [SereneCover]). With none of those but a [title], a calm
+/// colour disc picked from the title with its first letter (#151). Every cover has a
+/// 1 px hairline ring in ink at 8% (#149). Nothing else is drawn on top unless [icon]
 /// or [child] is given.
 /// Sizes in the mockups: 88/96 rows, 120/170/200 tiles, 160 top result, 260 page
 /// header and capsule, 760 Now Playing.
@@ -29,7 +34,7 @@ class CoverArt extends StatelessWidget {
   const CoverArt({
     super.key,
     this.image,
-    this.gradient = SereneCovers.lowTide,
+    this.gradient,
     this.cover,
     this.color,
     this.size = SereneSpace.rowCover,
@@ -40,16 +45,42 @@ class CoverArt extends StatelessWidget {
     this.iconSize,
     this.ring,
     this.child,
+    this.title,
+    this.placeholderColor,
+    this.paused = false,
+    this.semanticLabel,
   });
 
   final ImageProvider? image;
-  final Gradient gradient;
+
+  /// An old stand-in gradient. Null means "not given": with nothing at all given (and
+  /// no [title]) the Low Tide cover is the fallback. Passing `SereneCovers.lowTide`
+  /// yourself counts as given, so it never turns into the letter disc.
+  final Gradient? gradient;
+
+  /// What a screen reader says for the cover (the album name). Null (default) hides the
+  /// cover from screen readers: it is decoration next to the title that names it.
+  final String? semanticLabel;
   final SereneCover? cover;
   final Color? color;
   final double size;
 
-  /// Cover shadow 0 40 80 at 45% (the only shadow in the system).
+  /// The two-layer cover shadow (#148): a wide soft one plus a tight one close to
+  /// the cover, both lightly tinted by the cover's colour. Off by default so long
+  /// lists stay cheap; use it on big covers (headers, Now Playing).
   final bool shadow;
+
+  /// With [shadow]: the music is paused, so both shadow layers soften.
+  final bool paused;
+
+  /// The cover's title. With no [image], [color], [cover], [icon] or custom
+  /// [gradient], the cover becomes a colour disc picked from the title (the same
+  /// title always gives the same colour) with its first letter in ink (#151).
+  final String? title;
+
+  /// What the disc behind a loading [image] is painted in (#147). Null: the colours
+  /// already read for [image] by `sereneCoverColors`, else surface-2.
+  final Color? placeholderColor;
 
   /// Greyscale, for "can't play offline" (CSS `filter: grayscale(1)`).
   final bool grey;
@@ -70,18 +101,46 @@ class CoverArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = cover ?? coverForGradient(gradient);
-    Widget fill;
-    if (image != null && color == null && cover == null && identical(gradient, SereneCovers.lowTide)) {
-      // Real song, no painted cover asked for: a calm flat disc, never a fake cover.
-      fill = const ColoredBox(color: SereneColors.surface2);
-    } else if (color != null) {
-      fill = ColoredBox(color: color!);
-    } else if (c != null) {
-      fill = CustomPaint(painter: CoverPainter(c));
-    } else {
-      fill = DecoratedBox(decoration: BoxDecoration(gradient: gradient));
+    final given = gradient != null;
+    final g = gradient ?? SereneCovers.lowTide;
+    final c = cover ?? coverForGradient(g);
+    final reduced = SereneMotion.reduced(context);
+    final cached = image == null ? null : sereneCoverColorsCached(image!);
+    final plain = color == null && cover == null && !given;
+    final hasTitle = title?.trim().isNotEmpty ?? false;
+    final titleDisc = image == null && plain && icon == null && hasTitle;
+    // What fills the disc with no image showing (also the stand-in when an image fails).
+    (Widget, Color?) standIn(bool disc) {
+      if (disc) {
+        final d = sereneTitleDiscColor(title!);
+        return (_titleDisc(d, title!, size), d);
+      }
+      if (color != null) return (ColoredBox(color: color!), color);
+      if (c != null && icon != null) {
+        // An icon cover is a flat tint disc: the painted art (the north window, the
+        // lantern glow) would sit behind the glyph and swallow it.
+        return (ColoredBox(color: c.tint), c.tint);
+      }
+      if (c != null) return (CustomPaint(painter: CoverPainter(c)), c.tint);
+      return (DecoratedBox(decoration: BoxDecoration(gradient: g)), null);
     }
+
+    Widget fill;
+    Color? shadowTint;
+    if (image != null && plain) {
+      // Real song, no painted cover asked for: a calm flat disc in the cover's own
+      // colour (or surface-2 until it is known), never a fake cover or a grey flash.
+      final p = placeholderColor ?? cached?.tint;
+      fill = ColoredBox(color: p ?? SereneColors.surface2);
+      shadowTint = p;
+    } else {
+      final r = standIn(titleDisc);
+      fill = r.$1;
+      shadowTint = r.$2;
+    }
+    // On an image error: exactly what shows when there is no image.
+    final errorFill = image == null ? null : standIn(plain && icon == null && hasTitle).$1;
+    shadowTint ??= image != null ? (placeholderColor ?? cached?.tint) : null;
     Widget art = ClipOval(
       child: SizedBox(
         width: size,
@@ -93,19 +152,25 @@ class CoverArt extends StatelessWidget {
               image: ResizeImage.resizeIfNeeded((size * MediaQuery.devicePixelRatioOf(context)).round(), null, image!),
               fit: BoxFit.cover,
               gaplessPlayback: true,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              errorBuilder: (_, _, _) => errorFill!,
               frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
                 // Already in Flutter's memory cache: show at once, no flicker.
                 if (wasSynchronouslyLoaded) return child;
                 return AnimatedOpacity(
                   opacity: frame == null ? 0 : 1,
-                  duration: const Duration(milliseconds: 250),
-                  curve: SereneMotion.expoOut,
+                  duration: reduced ? SereneMotion.fast : SereneMotion.short,
+                  curve: SereneMotion.enter,
                   child: child,
                 );
               },
             ),
-          if (icon != null) Center(child: sereneGlyph(icon, size: iconSize ?? size * 44 / 96, color: iconColor ?? SereneColors.ink2)),
+          // The hairline ring (#149): ink at 8%, painted inside the clip over the art,
+          // so dark covers keep an edge. A border on the same stack: no extra layer.
+          const DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
+          ),
+          if (icon != null) Center(child: sereneGlyph(icon, size: iconSize ?? size * 44 / 96, color: iconColor ?? (color == null && c != null ? SereneColors.ink : SereneColors.ink2))),
           if (child != null) Center(child: child),
         ]),
       ),
@@ -123,13 +188,42 @@ class CoverArt extends StatelessWidget {
     }
     final shadows = <BoxShadow>[
       if (ring != null) BoxShadow(color: SereneColors.amber, spreadRadius: ring!),
-      if (shadow) ...SereneShadows.cover,
+      if (shadow) ...coverShadows(shadowTint, paused: paused),
     ];
     if (shadows.isNotEmpty) {
       art = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: shadows), child: art);
     }
+    final label = semanticLabel;
+    art = label == null ? ExcludeSemantics(child: art) : Semantics(label: label, image: true, excludeSemantics: true, child: art);
     return SizedBox(width: size, height: size, child: art);
   }
+}
+
+/// A title disc: the colour fill with the title's first letter in the middle.
+Widget _titleDisc(Color disc, String title, double size) => Stack(fit: StackFit.expand, children: [
+      ColoredBox(color: disc),
+      Center(
+        child: Text(
+          sereneTitleInitial(title),
+          maxLines: 1,
+          textScaler: TextScaler.noScaling,
+          style: SereneType.rowStrong.copyWith(fontSize: size * 0.44, height: 1, color: SereneColors.ink),
+        ),
+      ),
+    ]);
+
+/// The two-layer cover shadow (#148): a wide soft one (0 15 30) plus a tight one close
+/// to the cover (0 3 6), both mixed a little with [tint] (the cover's colour) so they
+/// are never pure black. [paused] softens both: weaker and a little tighter. Plain
+/// `BoxShadow`s, no save layer.
+List<BoxShadow> coverShadows(Color? tint, {bool paused = false}) {
+  final base = tint == null ? const Color(0xFF000000) : Color.lerp(const Color(0xFF000000), tint, 0.45)!;
+  final k = paused ? 0.5 : 1.0;
+  final s = paused ? 0.75 : 1.0;
+  return [
+    BoxShadow(color: base.withValues(alpha: 0.42 * k), offset: Offset(0, 40 / 2.7 * s), blurRadius: 80 / 2.7 * s),
+    BoxShadow(color: base.withValues(alpha: 0.34 * k), offset: Offset(0, 3 * s), blurRadius: 6 * s),
+  ];
 }
 
 /// A ring drawn round something circular: Now Playing progress (10 px, radius 412),

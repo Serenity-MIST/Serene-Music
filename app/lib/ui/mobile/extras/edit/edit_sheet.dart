@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
-import '../../browse/actions.dart';
 import '../../browse/providers.dart';
 
 /// One editable field of the sheet.
@@ -130,10 +129,10 @@ Future<void> showEditSheet(
       }
     }
     refreshBrowse(ref);
-    if (context.mounted) showToast(context, result.reset ? 'Back to the original' : 'Saved');
+    if (context.mounted) showSereneMessage(context, result.reset ? '$heading is back to the original' : 'Saved changes to $heading');
   } catch (e) {
     refreshBrowse(ref);
-    if (context.mounted) showToast(context, editErrorMessage(e));
+    if (context.mounted) showSereneMessage(context, editErrorMessage(e));
   }
 }
 
