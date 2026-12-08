@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:serene_music/core/bridge/bridge.dart' show RepeatMode, Track;
+import 'package:serene_music/core/bridge/bridge.dart' show ContextType, PlayContext, RepeatMode, Track;
 import 'package:serene_music/core/player/player_providers.dart';
 import 'package:serene_music/core/player/player_types.dart';
 import 'package:serene_music/design/design.dart';
@@ -615,6 +615,45 @@ class FlightCover extends StatelessWidget {
   }
 }
 
+// ------------------------------------------------------------ playing from
+
+/// What the "Playing from ..." line says: the real kind of the source, then its name, so a
+/// playlist named "Song ANIME and Random" never reads like a song. Null when nothing is
+/// known (the page then says "Now playing").
+///
+/// The kind comes from [PlayContext.contextType]; the core's `other` carries no kind (it is
+/// used for mood mixes, "On this day" and the like), so those show the bare name. A `search`
+/// context is either a tapped search result (the title already starts "Search: ") or an
+/// online playlist opened from a search, which is named as a playlist.
+String? playingFromLabel(PlayContext? c) {
+  if (c == null) return null;
+  final name = c.title?.trim() ?? '';
+  switch (c.contextType) {
+    case ContextType.liked:
+      return 'Playing from Liked songs';
+    case ContextType.search:
+      if (name.isEmpty) return 'Playing from search';
+      if (name.toLowerCase().startsWith('search:')) return 'Playing from search: ${name.substring(7).trim()}';
+      return 'Playing from playlist · $name';
+    case ContextType.album:
+      return _from('album', name);
+    case ContextType.playlist:
+      return _from('playlist', name);
+    case ContextType.artist:
+      return _from('artist', name);
+    case ContextType.mix:
+      return _from('mix', name);
+    case ContextType.radio:
+      return _from('radio', name);
+    case ContextType.local:
+      return name.isEmpty ? 'Playing from this phone' : 'Playing from folder · $name';
+    case ContextType.other:
+      return name.isEmpty ? null : 'Playing from $name';
+  }
+}
+
+String _from(String kind, String name) => name.isEmpty ? 'Playing from $kind' : 'Playing from $kind · $name';
+
 // ------------------------------------------------------------- up next peek
 
 /// How long before the end of a song the "Up next" peek shows.
@@ -628,6 +667,18 @@ class UpNextPeek extends ConsumerStatefulWidget {
   const UpNextPeek({super.key, required this.show, required this.onTap});
   final bool show;
   final VoidCallback onTap;
+
+  /// The clear space (real dp) between the chip row and the pill below it.
+  static const double gapBelowChips = 12;
+
+  /// How tall the pill is (layout dp): the compact cover plus its padding, or the one line
+  /// of text at the phone's text size if that is taller. Used to see if there is room for it.
+  static double heightOf(BuildContext context) {
+    final cover = SereneFit.realDp(context, SereneSizes.rowCoverCompact);
+    final fs = SereneType.meta.fontSize ?? 14;
+    final line = MediaQuery.textScalerOf(context).scale(fs) * (SereneType.meta.height ?? 1.4);
+    return (cover > line ? cover : line) + dp(12);
+  }
 
   @override
   ConsumerState<UpNextPeek> createState() => _UpNextPeekState();

@@ -113,6 +113,12 @@ class YouBackend {
       api.statsSummary(period: p);
   Future<api.YearRecap> yearRecap(int year) => api.yearRecap(year: year);
 
+  /// Most played songs in [p] (the story asks for a long list to find its clips).
+  Future<List<api.TopTrack>> topTracks(api.StatsPeriod p, {int limit = 10}) => api.topTracks(period: p, limit: limit);
+
+  /// Most played genres in [p].
+  Future<List<api.TopGenre>> topGenres(api.StatsPeriod p, {int limit = 10}) => api.topGenres(period: p, limit: limit);
+
   // Recap extras
   Future<api.ListeningAge?> listeningAge(int year) => api.listeningAge(year: year);
   Future<int> genresExplored(int year) => api.genresExplored(year: year);

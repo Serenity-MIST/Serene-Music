@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The sign-in (private/session.json in the files
+     folder) is never backed up, so a reinstall always asks to sign in. -->
+<full-backup-content>
+    <exclude domain="file" path="private/" />
+</full-backup-content>

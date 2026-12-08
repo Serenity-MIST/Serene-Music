@@ -47,6 +47,8 @@ pub struct SupabaseSync {
     pub(crate) repull_pending: std::sync::atomic::AtomicBool,
     /// The app's data folder (cover pictures live under it). None = covers are not synced.
     pub(crate) data_dir: Mutex<Option<std::path::PathBuf>>,
+    /// The session when there is no data folder (tests); never written to the DB.
+    pub(crate) mem_session: Mutex<Option<StoredSession>>,
     /// Cover pictures sent / received since the round began (for the log line).
     pub(crate) covers_up: std::sync::atomic::AtomicU32,
     pub(crate) covers_down: std::sync::atomic::AtomicU32,
@@ -85,6 +87,7 @@ impl SupabaseSync {
             me: me.clone(),
             repull_pending: std::sync::atomic::AtomicBool::new(false),
             data_dir: Mutex::new(None),
+            mem_session: Mutex::new(None),
             covers_up: std::sync::atomic::AtomicU32::new(0),
             covers_down: std::sync::atomic::AtomicU32::new(0),
             failed_retry: Mutex::new(None),

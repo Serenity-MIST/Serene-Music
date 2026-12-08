@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../design/design.dart';
 import '../../../diagnostics/app_version.dart';
 import '../../../diagnostics/update_check.dart';
-import '../../../design/design.dart';
 import 'data_parts.dart';
+import 'update_card.dart' show megabytesLine;
+import 'update_install.dart';
 import 'update_providers.dart';
 import 'you_common.dart';
 
-/// The version shown on Your data and About. Tests and screenshots override it.
-final appVersionProvider = Provider<String>((ref) => appVersion);
+/// Your data and About read the version from here; tests and screenshots override it.
+export '../../../diagnostics/app_version.dart' show appVersionProvider;
 
 /// Your data > About Serene: a page holding [AboutSection].
 class AboutPage extends StatelessWidget {
@@ -25,22 +27,59 @@ class AboutSection extends ConsumerStatefulWidget {
   ConsumerState<AboutSection> createState() => _AboutSectionState();
 }
 
-class _AboutSectionState extends ConsumerState<AboutSection> {
+class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBindingObserver {
   final _repo = TextEditingController();
   bool _filled = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _repo.dispose();
     super.dispose();
   }
 
-  String _status(UpdateResult? r, String repo) {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) ref.read(updateInstallProvider.notifier).resumed();
+  }
+
+  /// The row's second line: the update's progress while installing, else the check result.
+  String _status(UpdateResult? r, InstallState st) {
     if (r is UpdateChecking) return 'Checking...';
-    if (r is UpdateAvailable) return 'Version ${r.version} is available';
+    if (r is UpdateAvailable) {
+      return switch (st) {
+        InstallPreparing() => 'Getting ready...',
+        InstallDownloading() => st.fraction == null
+            ? 'Downloading · ${megabytesLine(st.received, st.total)}'
+            : 'Downloading ${(st.fraction! * 100).floor()}% · ${megabytesLine(st.received, st.total)}',
+        InstallVerifying() => 'Checking the file...',
+        InstallNeedsPermission() => 'Tap to allow installs, then come back here',
+        InstallWaitingForSwitch() => 'Turn the switch on, then come back here',
+        InstallHandedOff() => 'The installer is open. Confirm there to finish',
+        InstallFailed() => '${st.message}. Tap to retry',
+        InstallIdle() => 'Version ${r.version} is available · tap to install',
+      };
+    }
     if (r is UpdateUpToDate) return 'You are up to date';
     if (r is UpdateError) return 'Could not check: ${r.message}';
     return 'Tap to check';
+  }
+
+  VoidCallback? _tap(UpdateResult? r, InstallState st) {
+    if (r is UpdateChecking) return null;
+    if (r is! UpdateAvailable) return ref.read(updateProvider.notifier).check;
+    final n = ref.read(updateInstallProvider.notifier);
+    return switch (st) {
+      InstallPreparing() || InstallDownloading() || InstallVerifying() || InstallWaitingForSwitch() => null,
+      InstallNeedsPermission() => n.openSettings,
+      _ => n.start,
+    };
   }
 
   @override
@@ -50,8 +89,8 @@ class _AboutSectionState extends ConsumerState<AboutSection> {
       _filled = true;
       _repo.text = saved.value!;
     }
-    final repo = saved.value ?? '';
     final result = ref.watch(updateProvider);
+    final inst = ref.watch(updateInstallProvider);
     final core = ref.watch(coreVersionProvider);
     final notifier = ref.read(updateProvider.notifier);
     Widget info(String title, String value) => NavRow(grouped: true, title: title, trailing: Text(value, style: SereneType.meta), chevron: false);
@@ -62,13 +101,9 @@ class _AboutSectionState extends ConsumerState<AboutSection> {
           grouped: true,
           icon: SereneIcons.download,
           title: 'Check for updates',
-          subtitle: _status(result, repo),
+          subtitle: _status(result, inst),
           chevron: false,
-          onTap: result is UpdateChecking
-              ? null
-              : result is UpdateAvailable
-                  ? () => ref.read(urlOpenerProvider)(Uri.parse(result.htmlUrl))
-                  : notifier.check,
+          onTap: _tap(result, inst),
         ),
         info('App version', ref.watch(appVersionProvider)),
         info('Core version', core.value ?? (core.hasError ? 'unknown' : '...')),

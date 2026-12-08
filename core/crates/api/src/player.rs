@@ -148,19 +148,130 @@ fn emit_error(core: &Core, message: String) {
 pub const WAITING_FOR_NETWORK: &str = "Waiting for connection";
 
 /// Is this failure the connection's fault (so the song must wait, not be
-/// skipped)? Network and timeout errors always are. "No source could play
-/// it" only counts when the app last said there is no network at all: with a
-/// network up it is a definite failure of this song.
+/// skipped)? Decided by the error itself, not only by the phone's connectivity
+/// flag: a phone on Wi-Fi with no internet says "connected" while every call
+/// times out. Network-class: `Network`, plugin codes network / timeout /
+/// rate-limited, and errors whose text says timeout, DNS, refused / reset /
+/// aborted, no route / unreachable, TLS handshake cut, or an HTTP 5xx / 429.
+/// "No source could play it" only counts here when the app says there is no
+/// network at all; [`failure_is_network`] also probes for the internet.
+/// A 404 / 410 or "not found" is always the song's own failure.
 pub(crate) fn is_network_failure(e: &st::SereneError, network: st::NetworkKind) -> bool {
+    use st::PluginErrorCode as C;
     match e {
         st::SereneError::Network(_) => true,
-        st::SereneError::Plugin { code, .. } => matches!(
-            code,
-            st::PluginErrorCode::Network | st::PluginErrorCode::Timeout
-        ),
+        st::SereneError::Plugin { code, message, .. } => match code {
+            C::Network | C::Timeout | C::RateLimited => true,
+            C::NotFound | C::Unsupported | C::Auth | C::BlockedDomain => false,
+            C::BadResponse | C::Script => message_is_network(message),
+        },
         st::SereneError::NoStream(_) => network == st::NetworkKind::None,
+        st::SereneError::Other(m) => message_is_network(m),
         _ => false,
     }
+}
+
+/// Does an error text read like a connection problem (not a missing song)?
+pub(crate) fn message_is_network(message: &str) -> bool {
+    let m = message.to_lowercase();
+    // The stream host said the song is gone: definite, whatever else it says.
+    if let Some(code) = http_status(&m) {
+        if code == 404 || code == 410 {
+            return false;
+        }
+        if code == 429 || (500..=599).contains(&code) {
+            return true;
+        }
+    }
+    const WORDS: &[&str] = &[
+        "timed out",
+        "timeout",
+        "dns",
+        "failed to lookup",
+        "name or service not known",
+        "no address associated",
+        "could not resolve",
+        "failed to resolve",
+        "temporary failure in name resolution",
+        "connection refused",
+        "connection reset",
+        "connection aborted",
+        "connection closed",
+        "connection error",
+        "connection failed",
+        "broken pipe",
+        "no route",
+        "unreachable",
+        "network is down",
+        "network error",
+        "network request failed",
+        "tls handshake",
+        "handshake",
+        "unexpected eof",
+        "early eof",
+        "error sending request",
+        "error trying to connect",
+        "connect error",
+        "too many requests",
+        "service unavailable",
+        "bad gateway",
+        "gateway timeout",
+        "internal server error",
+        "offline",
+    ];
+    WORDS.iter().any(|w| m.contains(w))
+}
+
+/// An HTTP status named in an (already lower-case) error text, like
+/// "http 503" or "status: 404", when the text talks about HTTP at all.
+fn http_status(m: &str) -> Option<u16> {
+    if !["http", "status", "response", "code"]
+        .iter()
+        .any(|w| m.contains(w))
+    {
+        return None;
+    }
+    m.split(|c: char| !c.is_ascii_digit())
+        .filter(|t| t.len() == 3)
+        .filter_map(|t| t.parse::<u16>().ok())
+        .find(|c| *c == 429 || (400..=599).contains(c))
+}
+
+/// Test hook: 0 = no override (reachable), 1 = reachable, 2 = offline.
+#[cfg(test)]
+pub(crate) static PROBE_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// A cheap internet check: can a TCP connection to a well-known public
+/// address be opened within 2 s? On Wi-Fi with no internet this is false.
+#[cfg(test)]
+async fn internet_reachable() -> bool {
+    PROBE_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) != 2
+}
+
+#[cfg(not(test))]
+async fn internet_reachable() -> bool {
+    async fn one(addr: &'static str) -> Result<(), ()> {
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::net::TcpStream::connect(addr),
+        )
+        .await
+        {
+            Ok(Ok(_)) => Ok(()),
+            _ => Err(()),
+        }
+    }
+    futures::future::select_ok([Box::pin(one("1.1.1.1:443")), Box::pin(one("8.8.8.8:443"))])
+        .await
+        .is_ok()
+}
+
+/// [`is_network_failure`], plus: a "no source could play it" while the phone
+/// says it is connected is still the connection's fault when the internet
+/// can't be reached (the matcher folds every source's timeout into it).
+pub(crate) async fn failure_is_network(e: &st::SereneError, network: st::NetworkKind) -> bool {
+    is_network_failure(e, network)
+        || (matches!(e, st::SereneError::NoStream(_)) && !internet_reachable().await)
 }
 
 /// The text shown when a song is skipped because it can't be played.
@@ -529,7 +640,8 @@ async fn begin_current(
             Some(track) => match s.matcher.resolve(&track, core.stream_quality()).await {
                 Ok(stream) => break (track, stream),
                 Err(e) => {
-                    if is_network_failure(&e, *core.network.read()) {
+                    let network = *core.network.read();
+                    if failure_is_network(&e, network).await {
                         tracing::warn!(track = %track.id, error = %e, "no connection: waiting, not skipping");
                         core.player.lock().current_stream = None;
                         emit_error(core, WAITING_FOR_NETWORK.into());
@@ -1019,33 +1131,53 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     let Some(track) = s.catalog.track(&item.track_id).await? else {
         return Ok(());
     };
+    // The player says only "I couldn't play it", not why. When the phone has
+    // no network, or the internet can't be reached (Wi-Fi with no internet),
+    // it is the connection's fault: keep the song and position, change no
+    // counter and blame no stream. The app asks again (`resume_playback`)
+    // with its backoff when the connection is back.
+    let network = *core.network.read();
+    if network == st::NetworkKind::None || !internet_reachable().await {
+        tracing::warn!(track = %track.id, "player error with no internet: waiting, not skipping");
+        emit_error(core, WAITING_FOR_NETWORK.into());
+        return Ok(());
+    }
+    // Skip counter: only definite failures count (the internet is reachable
+    // yet the player can't open the stream, or the source says it can't play
+    // the song). A network-class failure neither adds to the count nor resets
+    // it, so interleaved drops can't cause a skip and can't hide a bad song.
+    // The new count and the failed stream are stored only once we know this
+    // failure was definite (see below).
     let (failed, failures, autoplay, position) = {
-        let mut p = core.player.lock();
+        let p = core.player.lock();
+        let mut failed = p.failed_streams.clone();
         if let Some(cur) = p.current_stream.as_ref().filter(|c| c.track_id == track.id) {
             let pair = (cur.plugin_id.clone(), cur.source_ref.clone());
-            if !p.failed_streams.contains(&pair) {
-                p.failed_streams.push(pair);
+            if !failed.contains(&pair) {
+                failed.push(pair);
             }
         }
-        p.stream_failures += 1;
         let pos = p.listen.as_ref().map(|l| l.last_position_ms).unwrap_or(0);
-        (p.failed_streams.clone(), p.stream_failures, p.playing, pos)
+        (failed, p.stream_failures + 1, p.playing, pos)
     };
     tracing::warn!(track = %track.id, failed = failed.len(), "stream failed to play, trying another");
     let stale = core.player.lock().current_stream.clone();
     if let Some(stale) = stale.filter(|c| c.track_id == track.id) {
         drop_cached_stream(s.plugin_store.as_ref(), &stale).await;
     }
-    if failures > MAX_STREAM_RETRIES {
-        emit_error(core, skipped_message(&track.title));
-        return skip_after_failure(core, autoplay).await;
-    }
+    // Past the limit the song is skipped, unless the source can't even be
+    // asked because of the connection: then it waits like any other drop.
+    let over_limit = failures > MAX_STREAM_RETRIES;
     let started = std::time::Instant::now();
     match s
         .matcher
         .resolve_excluding(&track, core.stream_quality(), &failed)
         .await
     {
+        Ok(_) if over_limit => {
+            emit_error(core, skipped_message(&track.title));
+            skip_after_failure(core, autoplay).await
+        }
         Ok(stream) => {
             tracing::info!(
                 ms = started.elapsed().as_millis() as u64,
@@ -1054,6 +1186,8 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
             );
             {
                 let mut p = core.player.lock();
+                p.failed_streams = failed;
+                p.stream_failures = failures;
                 if let Some(l) = p.listen.as_mut() {
                     l.plugin_id = Some(stream.plugin_id.clone());
                 }
@@ -1067,7 +1201,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
             });
             Ok(())
         }
-        Err(e) if is_network_failure(&e, *core.network.read()) => {
+        Err(e) if failure_is_network(&e, network).await => {
             // The connection dropped: keep the song and position; the app
             // waits and asks again (`resume_playback`) when it is back.
             tracing::warn!(track = %track.id, error = %e, "no connection: waiting, not skipping");
@@ -1635,6 +1769,83 @@ mod switch_source_tests {
         assert!(!is_network_failure(&plugin(C::Auth), N::Wifi));
         assert!(!is_network_failure(&E::NotFound("t".into()), N::None));
         assert!(!is_network_failure(&E::Storage("disk".into()), N::None));
+    }
+
+    #[test]
+    fn classification_table() {
+        use st::{NetworkKind as N, PluginErrorCode as C, SereneError as E};
+        let plug = |code, m: &str| E::plugin("ytm", code, m);
+        // (error, phone says, network-class?)
+        let table: Vec<(E, N, bool)> = vec![
+            (
+                E::Network("getting your sources failed".into()),
+                N::Wifi,
+                true,
+            ),
+            (plug(C::Timeout, "x"), N::Wifi, true),
+            (plug(C::Network, "x"), N::Wifi, true),
+            (plug(C::RateLimited, "x"), N::Wifi, true),
+            (
+                plug(C::Script, "request timed out after 15s"),
+                N::Wifi,
+                true,
+            ),
+            (
+                plug(C::Script, "dns error: failed to lookup address"),
+                N::Wifi,
+                true,
+            ),
+            (
+                plug(C::Script, "Connection refused (os error 111)"),
+                N::Wifi,
+                true,
+            ),
+            (plug(C::Script, "connection reset by peer"), N::Mobile, true),
+            (plug(C::Script, "connection aborted"), N::Wifi, true),
+            (
+                plug(C::Script, "Network is unreachable (os error 101)"),
+                N::Wifi,
+                true,
+            ),
+            (plug(C::Script, "no route to host"), N::Wifi, true),
+            (plug(C::Script, "TLS handshake eof"), N::Wifi, true),
+            (
+                plug(C::BadResponse, "HTTP 503 Service Unavailable"),
+                N::Wifi,
+                true,
+            ),
+            (plug(C::BadResponse, "status: 502"), N::Wifi, true),
+            (plug(C::BadResponse, "http status 429"), N::Wifi, true),
+            (
+                E::Other("error sending request for url".into()),
+                N::Wifi,
+                true,
+            ),
+            (E::NoStream("Blue".into()), N::None, true),
+            // definite failures of the song or the source
+            (E::NoStream("Blue".into()), N::Wifi, false),
+            (plug(C::NotFound, "timed out looking"), N::Wifi, false),
+            (plug(C::Unsupported, "x"), N::Wifi, false),
+            (plug(C::Auth, "x"), N::Wifi, false),
+            (plug(C::BadResponse, "HTTP 404 Not Found"), N::Wifi, false),
+            (
+                plug(C::BadResponse, "http 410 gone, 503 not shown"),
+                N::Wifi,
+                false,
+            ),
+            (plug(C::BadResponse, "unexpected shape"), N::Wifi, false),
+            (
+                plug(C::Script, "resolveStream threw: bad format"),
+                N::Wifi,
+                false,
+            ),
+            (E::NotFound("t".into()), N::None, false),
+            (E::Storage("disk".into()), N::None, false),
+            (E::Other("track 503 is hidden".into()), N::Wifi, false),
+        ];
+        for (e, n, want) in table {
+            assert_eq!(is_network_failure(&e, n), want, "{e:?} / {n:?}");
+        }
     }
 
     #[test]

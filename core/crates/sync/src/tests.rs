@@ -29,16 +29,15 @@ fn engine_for(b: &FakeBundle) -> Arc<SupabaseSync> {
     )
 }
 
-fn session_json(expires_at: i64) -> Value {
-    serde_json::to_value(StoredSession {
+fn stored_session(expires_at: i64) -> StoredSession {
+    StoredSession {
         access_token: "user-token".into(),
         refresh_token: "refresh-1".into(),
         expires_at,
         user_id: "user-1".into(),
         email: None,
         is_anonymous: true,
-    })
-    .unwrap()
+    }
 }
 
 /// An engine already configured for `url` with a long-lived session.
@@ -50,8 +49,7 @@ async fn signed_in(b: &FakeBundle, url: &str) -> Arc<SupabaseSync> {
     })
     .await
     .unwrap();
-    b.store
-        .set_device_setting(SETTING_SESSION, &session_json(now_ms() + 3_600_000))
+    e.write_session(Some(&stored_session(now_ms() + 3_600_000)))
         .await
         .unwrap();
     // These tests look at the queued uploads; the first upload of everything
@@ -188,29 +186,12 @@ async fn anonymous_sign_in_refresh_and_sign_out() {
     assert!(e.session().await.unwrap().is_some());
 
     // 10 s from expiry: refreshed.
-    let mut stored: StoredSession = serde_json::from_value(
-        b.store
-            .device_setting(SETTING_SESSION)
-            .await
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
+    let mut stored = e.read_session().await.unwrap().unwrap();
     stored.expires_at = now_ms() + 10_000;
-    b.store
-        .set_device_setting(SETTING_SESSION, &serde_json::to_value(&stored).unwrap())
-        .await
-        .unwrap();
+    e.write_session(Some(&stored)).await.unwrap();
     let s2 = e.session().await.unwrap().unwrap();
     assert!(s2.expires_at > now_ms() + 3_000_000);
-    let now: StoredSession = serde_json::from_value(
-        b.store
-            .device_setting(SETTING_SESSION)
-            .await
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
+    let now = e.read_session().await.unwrap().unwrap();
     assert_eq!(now.access_token, "tok-2");
 
     // The key only ever goes in `apikey`.
@@ -1367,4 +1348,146 @@ async fn a_new_phone_downloads_the_extension_the_account_names() {
     assert!(e.sync_profile(&dir, true).await.unwrap());
     assert_eq!(std::fs::read(dir.join("avatar.webp")).unwrap(), webp);
     assert!(!dir.join("avatar.jpg").exists());
+}
+
+// ---- the session file (never in the DB, never backed up) ----
+
+async fn db_session(b: &FakeBundle) -> Option<Value> {
+    b.store
+        .device_setting(SETTING_SESSION)
+        .await
+        .unwrap()
+        .filter(|v| !v.is_null())
+}
+
+fn session_file(dir: &tempfile::TempDir) -> std::path::PathBuf {
+    dir.path().join(SESSION_FILE_REL)
+}
+
+#[tokio::test]
+async fn sign_in_puts_the_session_in_the_file_not_the_db() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/signup"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(token_response("tok-1", "ref-1", 3600)),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/logout"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let b = bundle(false, "dev-a");
+    let e = engine_for(&b);
+    let dir = tempfile::tempdir().unwrap();
+    e.set_data_dir(dir.path().to_path_buf());
+    e.configure(SupabaseConfig {
+        url: server.uri(),
+        anon_key: KEY.into(),
+    })
+    .await
+    .unwrap();
+    assert!(e.session().await.unwrap().is_none());
+    e.sign_in_anonymously().await.unwrap();
+
+    let on_disk: StoredSession =
+        serde_json::from_slice(&std::fs::read(session_file(&dir)).unwrap()).unwrap();
+    assert_eq!(on_disk.access_token, "tok-1");
+    assert!(db_session(&b).await.is_none());
+    assert!(!session_file(&dir).with_extension("json.tmp").exists());
+    assert_eq!(e.session().await.unwrap().unwrap().user_id, "user-1");
+
+    // Sign-out deletes the file.
+    e.sign_out().await.unwrap();
+    assert!(!session_file(&dir).exists());
+    assert!(e.session().await.unwrap().is_none());
+    assert!(db_session(&b).await.is_none());
+}
+
+#[tokio::test]
+async fn an_old_db_session_moves_to_the_file_and_leaves_the_db() {
+    let b = bundle(false, "dev-a");
+    let dir = tempfile::tempdir().unwrap();
+    b.store
+        .set_device_setting(
+            SETTING_SESSION,
+            &serde_json::to_value(stored_session(now_ms() + 3_600_000)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let e = engine_for(&b);
+    e.set_data_dir(dir.path().to_path_buf());
+    let s = e.read_session().await.unwrap().unwrap();
+    assert_eq!(s.refresh_token, "refresh-1");
+    assert!(session_file(&dir).is_file());
+    assert!(db_session(&b).await.is_none());
+    // Still signed in on the next read, now from the file.
+    assert_eq!(e.read_session().await.unwrap().unwrap(), s);
+
+    // A leftover DB value is cleared whenever a session is saved.
+    b.store
+        .set_device_setting(SETTING_SESSION, &json!({"stale": true}))
+        .await
+        .unwrap();
+    e.write_session(Some(&s)).await.unwrap();
+    assert!(db_session(&b).await.is_none());
+}
+
+#[tokio::test]
+async fn no_file_and_no_db_session_means_signed_out() {
+    let b = bundle(false, "dev-a");
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine_for(&b);
+    e.set_data_dir(dir.path().to_path_buf());
+    assert!(e.read_session().await.unwrap().is_none());
+    assert!(e.session().await.unwrap().is_none());
+    assert!(!session_file(&dir).exists());
+    // A DB value of JSON null counts as absent.
+    b.store
+        .set_device_setting(SETTING_SESSION, &Value::Null)
+        .await
+        .unwrap();
+    assert!(e.read_session().await.unwrap().is_none());
+}
+
+/// The rule files and the manifest must keep excluding the session folder.
+#[test]
+fn android_backup_rules_exclude_the_session_folder() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/android/app/src/main");
+    let read = |rel: &str| {
+        std::fs::read_to_string(root.join(rel))
+            .unwrap_or_else(|e| panic!("cannot read {rel}: {e}"))
+            .replace(char::is_whitespace, "")
+    };
+    let folder = std::path::Path::new(SESSION_FILE_REL)
+        .parent()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let rule = format!("<excludedomain=\"file\"path=\"{folder}/\"/>");
+
+    let old = read("res/xml/backup_rules.xml");
+    assert!(old.contains("<full-backup-content>"), "{old}");
+    assert!(old.contains(&rule), "backup_rules.xml must contain {rule}");
+
+    let new = read("res/xml/data_extraction_rules.xml");
+    for section in ["cloud-backup", "device-transfer"] {
+        let open = format!("<{section}>");
+        let close = format!("</{section}>");
+        let start = new
+            .find(&open)
+            .unwrap_or_else(|| panic!("no <{section}> in data_extraction_rules.xml"));
+        let end = new[start..].find(&close).expect("section is closed") + start;
+        assert!(
+            new[start..end].contains(&rule),
+            "{section} must contain {rule}"
+        );
+    }
+
+    let manifest = read("AndroidManifest.xml");
+    assert!(manifest.contains("android:fullBackupContent=\"@xml/backup_rules\""));
+    assert!(manifest.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""));
 }

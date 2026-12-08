@@ -190,8 +190,8 @@ class _QueuePageState extends ConsumerState<QueuePage> {
       }
       final first = main.sublist(0, added);
       final rest = main.sublist(added);
-      final from = data.state.context?.title;
-      final restTitle = from == null ? (added > 0 ? 'Then' : 'Next up') : 'Playing from $from';
+      final from = playingFromLabel(data.state.context);
+      final restTitle = from ?? (added > 0 ? 'Then' : 'Next up');
       final cur = data.current;
       final dur = cur == null ? null : (durationOf(snap) ?? (cur.track.durationMs == null ? null : Duration(seconds: (cur.track.durationMs!.toInt() / 1000).round())));
       final gap = real(SereneSizes.gapGroup);

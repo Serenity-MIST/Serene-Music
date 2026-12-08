@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:serene_music/diagnostics/app_version.dart';
 import 'package:serene_music/diagnostics/update_check.dart';
 
@@ -13,10 +14,18 @@ const sample = '''
 ''';
 
 void main() {
-  test('appVersion matches pubspec.yaml', () {
+  test('fallbackAppVersion matches pubspec.yaml', () {
     final line = File('pubspec.yaml').readAsLinesSync().firstWhere((l) => l.startsWith('version:'));
     final v = line.substring('version:'.length).trim().split('+').first;
-    expect(appVersion, v);
+    expect(fallbackAppVersion, v);
+  });
+
+  test('loadAppVersion reads the version the app was built with, else the fallback', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    PackageInfo.setMockInitialValues(appName: 'Serene', packageName: 'x', version: '7.1.2', buildNumber: '9', buildSignature: '');
+    expect(await loadAppVersion(), '7.1.2');
+    expect(runningAppVersion, '7.1.2');
+    runningAppVersion = fallbackAppVersion;
   });
 
   group('version compare', () {

@@ -4,7 +4,7 @@
 //! `SERENE_LIVE_TESTS=1 cargo test -p serene-sync --test live -- --nocapture`.
 
 use serde_json::Value;
-use serene_sync::{SETTING_SESSION, SupabaseSync};
+use serene_sync::{SESSION_FILE_REL, SupabaseSync};
 use serene_types::fakes::{FakeBundle, FakeSyncServer, data};
 use serene_types::traits::{LibraryStore, SyncEngine};
 use serene_types::*;
@@ -92,6 +92,18 @@ async fn two_devices_one_account() {
     let tag = uuid::Uuid::now_v7().to_string();
     let (a, ea) = device(&format!("live-a-{tag}"));
     let (b, eb) = device(&format!("live-b-{tag}"));
+    let (dir_a, dir_b, dir_c) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    ea.set_data_dir(dir_a.path().to_path_buf());
+    eb.set_data_dir(dir_b.path().to_path_buf());
+    let copy_session = |to: &std::path::Path| {
+        let dest = to.join(SESSION_FILE_REL);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(dir_a.path().join(SESSION_FILE_REL), dest).unwrap();
+    };
 
     // One anonymous sign-in on A; B gets a copy of A's session (same account).
     ea.configure(cfg.clone()).await.unwrap();
@@ -102,16 +114,7 @@ async fn two_devices_one_account() {
         t.elapsed().as_millis(),
         session.is_anonymous
     );
-    let raw = a
-        .store
-        .device_setting(SETTING_SESSION)
-        .await
-        .unwrap()
-        .unwrap();
-    b.store
-        .set_device_setting(SETTING_SESSION, &raw)
-        .await
-        .unwrap();
+    copy_session(dir_b.path());
     eb.configure(cfg).await.unwrap();
     assert_eq!(
         eb.session().await.unwrap().unwrap().user_id,
@@ -212,10 +215,8 @@ async fn two_devices_one_account() {
     })
     .await
     .unwrap();
-    c.store
-        .set_device_setting(SETTING_SESSION, &raw)
-        .await
-        .unwrap();
+    ec.set_data_dir(dir_c.path().to_path_buf());
+    copy_session(dir_c.path());
     let t = Instant::now();
     let report = ec
         .restore_snapshot(&snap.id)

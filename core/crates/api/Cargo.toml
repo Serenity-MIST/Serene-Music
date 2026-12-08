@@ -40,3 +40,6 @@ parking_lot.workspace = true
 [lints.rust]
 # flutter_rust_bridge's macros use this cfg.
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[dev-dependencies]
+async-trait.workspace = true

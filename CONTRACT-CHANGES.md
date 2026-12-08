@@ -318,3 +318,17 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: Riverpod drops equal consecutive values, so two identical `Synced` events in a row did not refresh anything.
 - Who needs it: Library, Home, Browse, Settings Dart owners (nothing to change unless a `LibraryChange(...)` is built by hand in Dart tests: add `seq`). Join chat for codegen.
 - Status: Rust done and tested; codegen run 8 Dec 2026.
+
+### The sign-in session moved out of the database into `private/session.json`
+- Chat: Core and data
+- What: behaviour change, no api, `types` or Dart change. The sync session (tokens, user id) is no longer the device setting `sync.session` in `serene.db`. It lives in `<data_dir>/private/session.json` (`serene_sync::SESSION_FILE_REL`; written atomically via `.tmp` + rename; deleted on sign-out). The engine reads the data folder set by `set_data_dir` (wired in `api/src/wiring.rs` before any session read). Upgrade: if the file is missing and the DB still holds `sync.session`, it moves to the file and the DB value is set to JSON null (the store has no delete); any leftover DB value is also nulled whenever a session is saved. Without a data folder (sync unit tests only) the session is kept in memory, never in the DB. Android: `res/xml/backup_rules.xml` (Android 11 and older) and `res/xml/data_extraction_rules.xml` (12+, cloud backup and device transfer) exclude the `file` domain path `private/`; the manifest points to both (`allowBackup` left on, so the rest of the app data can still be backed up). A sync test keeps the file path, the two rule files and the manifest in step.
+- Why: the user chose "never back up the sign-in": a reinstall or restore on a new phone must always ask to sign in.
+- Who needs it: Join chat (nothing to regenerate). Anyone who read `sync.session` from the DB must use `sync.session()` instead; nothing in the repo did.
+- Status: done and tested (8 Dec 2026).
+
+### `preview_stream(track_id)`: resolve a song without touching the queue
+- Chat: Settings and the Recap music builder
+- What: api change, needs codegen. Please add `pub async fn preview_stream(track_id: String) -> anyhow::Result<Option<ResolvedStream>>` in `core/crates/api/src/player.rs`. It resolves the best stream for any track (the downloaded file first, then the usual source order) and returns it. It must NOT touch the queue, history, stats, listens or the saved source pick.
+- Why: the "Your year in music" story plays a short clip per card. `currentStream()` and `nextStream()` only cover the queue, and `playTracks` would replace the queue and count a play. Today only downloaded songs get a clip (`recap_audio.dart`, `TODO(core)` in `DownloadsClipSource`); every other song is silent.
+- Who needs it: Settings and the Recap music builder (`app/lib/ui/mobile/you/recap_audio.dart`), Join chat for codegen.
+- Status: requested 8 Dec 2026.

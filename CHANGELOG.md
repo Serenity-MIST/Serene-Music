@@ -2,6 +2,22 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [0.3.0] (9 Dec 2026)
+
+"Your year in music", in-app updates that work, the sign-in kept out of backups, and Now Playing and offline fixes. Checked by PC tests; the phone pass comes before release.
+
+### Added
+- **Your year in music:** the Recap rebuilt as a story you tap through, covering the last 12 months with no year in the title. Every card can be shared. Cards about a downloaded song play a short clip; streamed songs stay silent until the core can preview a song without touching the queue.
+
+### Changed
+- **Updates:** the app reads its real version, checks GitHub fresh at start and before downloading, goes straight to the newest release, and installs inside the app from Settings › About too.
+- **Sign-in:** the session moved out of the database into `private/session.json`, which Android backup and device transfer skip. Older installs move it over once.
+- **Releases:** raising `version:` in `app/pubspec.yaml` on main builds and publishes the release in one run. The build number comes from the pubspec.
+
+### Fixed
+- **Offline skips:** a song is no longer skipped when the phone says it's connected but the internet can't be reached. The player checks for the internet before it blames the song.
+- **Now Playing:** "Up next" clears the buttons, the time line is spaced evenly, and "Playing from" names the real kind of source.
+
 ## [0.2.0] (8 Dec 2026)
 
 Fix round 2, feature batches 1 and 2, the design refresh and two phone-checked fix rounds. Everything here was checked on the phone (Honor), by the phone pass or by the user, unless it says otherwise.

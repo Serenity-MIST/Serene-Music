@@ -8,6 +8,7 @@ import 'package:serene_music/core/state/audio_settings_provider.dart';
 import 'package:serene_music/core/state/library_changes_provider.dart';
 import 'package:serene_music/core/state/private_session_provider.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/ui/mobile/you/recap_audio.dart';
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/ui/mobile/you/you_providers.dart';
 
@@ -25,6 +26,22 @@ class FakeBackend extends YouBackend {
   List<PlayEntry> plays = [];
   bool deletable = true;
   api.StatsPeriod? lastPeriod;
+
+  /// Songs and genres for "Your year in music" (the long lists the story asks for).
+  List<api.TopTrack> yearTracks = const [];
+  List<api.TopGenre>? yearGenres;
+  @override
+  Future<List<api.TopTrack>> topTracks(api.StatsPeriod p, {int limit = 10}) async {
+    calls.add('topTracks:$limit');
+    lastPeriod = p;
+    return yearTracks;
+  }
+
+  @override
+  Future<List<api.TopGenre>> topGenres(api.StatsPeriod p, {int limit = 10}) async {
+    calls.add('topGenres:$limit');
+    return yearGenres ?? [api.TopGenre(rank: 1, name: 'Ambient folk', plays: 9, time: dur('1 h'))];
+  }
 
   @override
   Future<api.ListeningAge?> listeningAge(int year) async => age;
@@ -317,7 +334,10 @@ Widget host(Widget child, FakeBackend backend, {FakeAudio? audio}) => ProviderSc
 /// State overrides every You test needs: the bridge isn't loaded, so the live
 /// play counter is fixed, and sync counts as built in (tests of the "no sync"
 /// build set [builtInSyncProvider] to false).
-final testStateOverrides = <Override>[
+final testStateOverrides = <Override>[...stateOverridesNoRecapAudio, recapAudioProvider.overrideWithValue(const SilentRecapAudio())];
+
+/// The same without the story's sound, for tests that bring their own [RecapAudio].
+final stateOverridesNoRecapAudio = <Override>[
   playsChangedProvider.overrideWithValue(0),
   profileChangedProvider.overrideWithValue(0),
   builtInSyncProvider.overrideWithValue(true),
@@ -395,3 +415,29 @@ List<Override> hostOverrides(FakeBackend backend, {FakeAudio? audio}) => [
   audioSettingsProvider.overrideWith(() => audio ?? FakeAudio()),
   privateSessionProvider.overrideWith(FakePrivate.new),
 ];
+
+/// "YYYY-MM-DD", the way the core writes a streak's end day.
+String ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// A summary for "Your year in music" whose numbers agree with each other: the device times
+/// are meant to add up to [total], and the best streak ended 30 days ago (inside the period).
+api.StatsSummary yearSummaryFixture(
+  api.StatsPeriod p, {
+  required api.DurationText total,
+  required int plays,
+  required List<api.DeviceTotal> perDevice,
+  List<api.TopArtist> artists = const [],
+  api.Streaks? streaks,
+}) {
+  final now = DateTime.now();
+  return api.StatsSummary(
+    period: p,
+    totals: api.ListeningTotals(total: total, plays: plays, perDevice: perDevice),
+    topTracks: const [],
+    topArtists: artists,
+    topAlbums: const [],
+    topGenres: const [],
+    streaks: streaks ?? api.Streaks(currentDays: 3, longestDays: 30, longestStart: ymd(now.subtract(const Duration(days: 60))), longestEnd: ymd(now.subtract(const Duration(days: 30)))),
+    heatmap: api.Heatmap(minutes: Uint32List.fromList(List.filled(168, 0)), maxMinutes: 0),
+  );
+}

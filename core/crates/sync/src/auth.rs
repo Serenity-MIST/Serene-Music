@@ -11,7 +11,7 @@ const REFRESH_MARGIN_MS: i64 = 60_000;
 /// (`serene://auth`, URL-encoded). Must be on the Supabase redirect allow-list.
 const MAIL_REDIRECT_QUERY: &str = "redirect_to=serene%3A%2F%2Fauth";
 
-/// What `sync.session` holds. Never leaves the core.
+/// What `private/session.json` holds. Never leaves the core.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StoredSession {
     pub access_token: String,
@@ -223,6 +223,20 @@ pub(crate) fn friendly_auth_text(status: u16, body: &str) -> String {
     }
 }
 
+/// Write the session file atomically (`.tmp`, then rename).
+fn write_session_file(path: &std::path::Path, s: &StoredSession) -> Result<()> {
+    let io = |e: std::io::Error| SereneError::Storage(e.to_string());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(s)?).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        io(e)
+    })
+}
+
 fn platform() -> Platform {
     if cfg!(target_os = "android") {
         Platform::Android
@@ -234,19 +248,68 @@ fn platform() -> Platform {
 }
 
 impl crate::engine::SupabaseSync {
+    /// `<data_dir>/private/session.json`, or None when no data folder is set.
+    fn session_path(&self) -> Option<std::path::PathBuf> {
+        self.data_dir
+            .lock()
+            .as_ref()
+            .map(|d| d.join(crate::SESSION_FILE_REL))
+    }
+
+    /// The stored session. It lives only in `session.json` (Android keeps
+    /// that folder out of backups). An older install may still have it in the
+    /// library DB: it moves to the file once and is removed from the DB.
     pub(crate) async fn read_session(&self) -> Result<Option<StoredSession>> {
+        let Some(path) = self.session_path() else {
+            // No data folder (tests only): keep it in memory, never in the DB.
+            return Ok(self.mem_session.lock().clone());
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => return Ok(serde_json::from_slice(&bytes).ok()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(SereneError::Storage(e.to_string())),
+        }
+        // Upgrade: move the old DB value into the file.
         match self.library.device_setting(SETTING_SESSION).await? {
             None | Some(Value::Null) => Ok(None),
-            Some(v) => Ok(serde_json::from_value(v).ok()),
+            Some(v) => {
+                let session: Option<StoredSession> = serde_json::from_value(v).ok();
+                if let Some(s) = &session {
+                    write_session_file(&path, s)?;
+                }
+                self.clear_db_session().await?;
+                Ok(session)
+            }
         }
     }
 
-    async fn write_session(&self, s: Option<&StoredSession>) -> Result<()> {
-        let v = match s {
-            Some(s) => serde_json::to_value(s)?,
-            None => Value::Null,
+    /// The DB must never hold the session (it is backed up).
+    async fn clear_db_session(&self) -> Result<()> {
+        if matches!(
+            self.library.device_setting(SETTING_SESSION).await?,
+            None | Some(Value::Null)
+        ) {
+            return Ok(());
+        }
+        self.library
+            .set_device_setting(SETTING_SESSION, &Value::Null)
+            .await
+    }
+
+    pub(crate) async fn write_session(&self, s: Option<&StoredSession>) -> Result<()> {
+        let Some(path) = self.session_path() else {
+            *self.mem_session.lock() = s.cloned();
+            return Ok(());
         };
-        self.library.set_device_setting(SETTING_SESSION, &v).await
+        match s {
+            Some(s) => write_session_file(&path, s)?,
+            None => match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(SereneError::Storage(e.to_string())),
+            },
+        }
+        self.clear_db_session().await
     }
 
     /// POST to an auth endpoint with the publishable key only (or a bearer).

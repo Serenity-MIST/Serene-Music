@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -9,286 +10,309 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
-import '../browse/helpers.dart' show imageFor;
-import 'recap_cards.dart';
-import 'stats_motion.dart';
-import 'device_types.dart';
-import 'stats_widgets.dart';
+import 'recap_audio.dart';
+import 'recap_story.dart';
+import 'year_in_music_data.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
 
-/// The year as a story card (board 03): total, top artist, top song, top genre.
-/// Laid out from the mockup's own positions, measured from under the status bar.
-class RecapPage extends ConsumerStatefulWidget {
-  const RecapPage({super.key, required this.year, this.guessFirst = true});
-  final int year;
+/// How long one card stays before the story moves on.
+const storyCardTime = Duration(seconds: 9);
+
+/// "Your year in music": the last 12 months as a story you tap through. Tap the right side
+/// for the next card, the left side for the one before, press and hold to pause.
+class RecapPage extends ConsumerWidget {
+  /// [year] is kept so old callers still compile; the story always covers the last 12 months.
+  const RecapPage({super.key, int? year, this.guessFirst = true});
 
   /// Start on the "Guess first" card (when there are enough artists to guess from).
   final bool guessFirst;
+
   @override
-  ConsumerState<RecapPage> createState() => _RecapPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(yearInMusicProvider);
+    void close() => Navigator.of(context).maybePop();
+    Widget withClose(Widget body) => Stack(children: [
+      Positioned.fill(child: body),
+      Positioned(top: MediaQuery.paddingOf(context).top + dp(20), right: dp(16), child: _CloseButton(onTap: close)),
+    ]);
+    return Scaffold(
+      backgroundColor: SereneColors.ground,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: _recapGradient),
+        child: asyncBody<YearInMusic>(
+          data,
+          (d) => d.plays == 0
+              ? withClose(Padding(padding: EdgeInsets.all(dp(60)), child: const EmptyState(title: 'No recap yet', message: 'Nothing was played in the last 12 months.')))
+              : _Story(data: d, guessFirst: guessFirst),
+          loading: withClose(const SizedBox.shrink()),
+          onRetry: () => ref.invalidate(yearInMusicProvider),
+        ),
+      ),
+    );
+  }
 }
 
-class _RecapPageState extends ConsumerState<RecapPage> {
-  final _card = GlobalKey();
-  final _pages = PageController();
-  int _page = 0;
+const _recapGradient = RadialGradient(
+  center: Alignment(0, -0.64),
+  radius: 1.541,
+  colors: [SereneColors.recapWine, SereneColors.recapPlum, SereneColors.ground],
+  stops: [0, 0.38, 0.75],
+);
+
+class _CloseButton extends StatelessWidget {
+  const _CloseButton({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final s = SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton);
+    return PressableSurface(
+      key: const Key('recapClose'),
+      onTap: onTap,
+      circle: true,
+      color: SereneColors.fill,
+      width: s,
+      height: s,
+      alignment: Alignment.center,
+      semanticLabel: 'Close',
+      button: true,
+      child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink),
+    );
+  }
+}
+
+class _Story extends ConsumerStatefulWidget {
+  const _Story({required this.data, required this.guessFirst});
+  final YearInMusic data;
+  final bool guessFirst;
+  @override
+  ConsumerState<_Story> createState() => _StoryState();
+}
+
+class _StoryState extends ConsumerState<_Story> with SingleTickerProviderStateMixin {
+  final _shot = GlobalKey();
+  late final AnimationController _progress = AnimationController(vsync: this, duration: storyCardTime, animationBehavior: AnimationBehavior.preserve)..addStatusListener(_onProgress);
+  late final RecapAudio _audio = ref.read(recapAudioProvider);
+  late final int _seed = DateTime.now().year;
+  int _index = 0;
+  bool _holding = false;
+  bool _left = false;
+
+  /// A press that became a hold must not count as a tap when the finger lifts.
+  bool _swallowTap = false;
+  Timer? _holdTimer;
+  List<StoryCard> _cards = const [];
+
+  void _fire(Future<void> Function() call) {
+    try {
+      unawaited(call().catchError((_) {}));
+    } catch (_) {}
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _cards = _build(ref.read(devicesProvider).value ?? const []);
+    _fire(_audio.enter);
+    _fire(() => _audio.playClip(_cards.first.track));
+    _progress.forward();
+  }
+
+  List<StoryCard> _build(List<api.Device> devices) => buildStoryCards(widget.data, devices: devices, guessFirst: widget.guessFirst, seed: _seed);
 
   @override
   void dispose() {
-    _pages.dispose();
+    _holdTimer?.cancel();
+    _progress.dispose();
+    _leave();
     super.dispose();
   }
 
+  void _leave() {
+    if (_left) return;
+    _left = true;
+    _fire(_audio.leave);
+  }
+
+  void _onProgress(AnimationStatus s) {
+    if (s == AnimationStatus.completed && _index < _cards.length - 1) _go(_index + 1);
+  }
+
+  void _go(int to) {
+    final i = to.clamp(0, _cards.length - 1);
+    if (i == _index) {
+      _progress.forward(from: 0); // the first card going back, the last going on: start it again
+      if (_holding) _progress.stop();
+      return;
+    }
+    setState(() => _index = i);
+    _fire(() => _audio.playClip(_cards[i].track));
+    _progress.forward(from: 0);
+    if (_holding) _progress.stop();
+  }
+
+  void _next() {
+    if (_index >= _cards.length - 1) return; // stays on the last card
+    _go(_index + 1);
+  }
+
+  void _down() {
+    _swallowTap = false;
+    _holdTimer?.cancel();
+    _holdTimer = Timer(const Duration(milliseconds: 250), () {
+      _holding = true;
+      _swallowTap = true;
+      _progress.stop();
+      _fire(_audio.hold);
+    });
+  }
+
+  void _up() {
+    _holdTimer?.cancel();
+    if (!_holding) return;
+    _holding = false;
+    _progress.forward();
+    _fire(_audio.release);
+  }
+
+  void _tap(double dx, double width) {
+    if (_swallowTap) {
+      _swallowTap = false;
+      return;
+    }
+    if (dx < width / 3) {
+      _go(_index - 1);
+    } else {
+      _next();
+    }
+  }
+
+  void _close() {
+    _leave();
+    Navigator.of(context).maybePop();
+  }
+
   Future<void> _share() async {
+    final card = _cards[_index];
     try {
-      final boundary = _card.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final boundary = _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 2);
       final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/serene-recap-${widget.year}.png')..writeAsBytesSync(bytes.buffer.asUint8List());
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: 'My ${widget.year} in music'));
+      final file = File('${dir.path}/serene-year-in-music-${card.id}.png')..writeAsBytesSync(bytes.buffer.asUint8List());
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: 'My year in music'));
     } catch (e) {
       if (mounted) showSereneMessage(context, plainError(e));
     }
   }
 
-  /// One card at a time: Guess first, the story, listening age, genres explored.
-  Widget _cards(api.YearRecap r) {
-    void close() => Navigator.of(context).maybePop();
-    final age = ref.watch(listeningAgeProvider(widget.year)).value;
-    final genres = ref.watch(genresExploredProvider(widget.year)).value ?? 0;
-    final choices = widget.guessFirst ? guessChoices(r.topArtists, r.year) : const <api.TopArtist>[];
-    Widget closable(Widget card) => Stack(children: [
-      Positioned.fill(child: card),
-      Positioned(
-        top: dp(60),
-        right: dp(60),
-        child: PressableSurface(onTap: close, circle: true, color: SereneColors.fill, width: SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton), height: SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton), alignment: Alignment.center, child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink)),
-      ),
-    ]);
-    final pages = <Widget>[
-      if (choices.isNotEmpty) closable(GuessArtistCard(choices: choices, top: r.topArtists.first)),
-      SingleChildScrollView(child: RepaintBoundary(key: _card, child: _Story(r, devices: ref.watch(devicesProvider).value ?? const <api.Device>[], onShare: _share, onClose: close))),
-      if (age != null) closable(ListeningAgeCard(age: age)),
-      if (genres > 0) closable(GenresExploredCard(count: genres, topGenres: [for (final g in r.topGenres) g.name])),
-    ];
-    if (pages.length == 1) return pages.first;
+  @override
+  Widget build(BuildContext context) {
+    _cards = _build(ref.watch(devicesProvider).value ?? const []);
+    if (_index >= _cards.length) _index = _cards.length - 1;
+    final card = _cards[_index];
+    final pad = MediaQuery.paddingOf(context);
+    final top = pad.top + dp(20);
     return Stack(children: [
-      PageView(key: const Key('recapPages'), controller: _pages, onPageChanged: (i) => setState(() => _page = i), children: pages),
+      Positioned.fill(
+        child: LayoutBuilder(
+          builder: (context, c) => Listener(
+            onPointerDown: (_) => _down(),
+            onPointerUp: (_) => _up(),
+            onPointerCancel: (_) => _up(),
+            child: GestureDetector(
+              key: const Key('recapTap'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => _tap(d.localPosition.dx, c.maxWidth),
+              // What gets shared: the card with its own background, no buttons or progress.
+              child: RepaintBoundary(
+                key: _shot,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(gradient: _recapGradient),
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: pad.top + dp(92), bottom: pad.bottom + dp(110)),
+                        child: KeyedSubtree(key: ValueKey('card:${card.id}'), child: card.child),
+                      ),
+                    ),
+                    if (card.brand)
+                      Positioned(
+                        top: top,
+                        left: dp(16),
+                        child: SizedBox(
+                          height: SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton),
+                          child: Row(children: [
+                            SereneLogo(size: dp(80)),
+                            SizedBox(width: dp(16)),
+                            Text('Your year in music', style: SereneType.meta.copyWith(color: SereneColors.ink)),
+                          ]),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        top: pad.top + dp(6),
+        left: dp(16),
+        right: dp(16),
+        child: IgnorePointer(child: _Bars(key: const Key('recapBars'), count: _cards.length, index: _index, progress: _progress)),
+      ),
+      Positioned(top: top, right: dp(16), child: _CloseButton(onTap: _close)),
       Positioned(
         left: 0,
         right: 0,
-        bottom: dp(40),
-        child: IgnorePointer(
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < pages.length; i++)
-              AnimatedContainer(
-                duration: SereneMotion.reduced(context) ? Duration.zero : SereneMotion.short,
-                curve: SereneMotion.move,
-                margin: EdgeInsets.symmetric(horizontal: dp(8)),
-                width: i == _page ? dp(48) : dp(16),
-                height: dp(16),
-                decoration: BoxDecoration(color: i == _page ? SereneColors.amber : SereneColors.ink20, borderRadius: SereneRadii.pill),
-              ),
-          ]),
+        bottom: pad.bottom + dp(24),
+        child: Center(
+          child: SerenePillButton(key: const Key('recapShare'), label: 'Share', icon: SereneIcons.share, kind: ButtonKind.secondary, onPressed: _share),
         ),
       ),
     ]);
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final recap = ref.watch(recapProvider(widget.year));
-    return Scaffold(
-      backgroundColor: SereneColors.ground,
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.64),
-            radius: 1.541,
-            colors: [SereneColors.recapWine, SereneColors.recapPlum, SereneColors.ground],
-            stops: [0, 0.38, 0.75],
-          ),
-        ),
-        child: SafeArea(
-          child: asyncBody<api.YearRecap>(
-            recap,
-            (r) => r.totals.plays == 0
-                ? Padding(padding: EdgeInsets.all(dp(60)), child: EmptyState(title: 'No recap yet', message: 'Nothing was played in ${r.year}.'))
-                : _cards(r),
-            loading: const SizedBox.shrink(),
-            onRetry: () => ref.invalidate(recapProvider(widget.year)),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-const _plum = SereneColors.recapPlum;
-
-class _Story extends StatelessWidget {
-  const _Story(this.r, {required this.devices, required this.onShare, required this.onClose});
-  final List<api.Device> devices;
-  final api.YearRecap r;
-  final VoidCallback onShare, onClose;
-
-  Widget _at(double top, Widget child, {double? left, double? right, double? width}) =>
-      Positioned(top: dp(top), left: left == null ? null : dp(left), right: right == null ? null : dp(right), width: width == null ? null : dp(width), child: child);
-
-  Widget _centered(double top, Widget child) => _at(top, Center(child: child), left: 0, width: 1080);
+/// One thin round-capped bar per card: done ones full ink, the current one filling in amber.
+class _Bars extends StatelessWidget {
+  const _Bars({super.key, required this.count, required this.index, required this.progress});
+  final int count, index;
+  final Animation<double> progress;
 
   @override
   Widget build(BuildContext context) {
-    final artist = r.topArtists.isEmpty ? null : r.topArtists.first;
-    final song = r.topTracks.isEmpty ? null : r.topTracks.first;
-    final genre = r.topGenres.isEmpty ? null : r.topGenres.first;
-    final types = typeBreakdownText(r.totals.perDevice, devices);
-    final split = [?types, if (r.longestStreakDays > 0) '${r.longestStreakDays}-day best streak'].join(' · ');
-    final amberStrong = SereneType.rowStrong.copyWith(color: SereneColors.amber);
-
-    final capH = SereneFit.realDp(context, SereneSizes.rowH);
-    final coverS = SereneFit.realDp(context, SereneSizes.rowCover);
-    final tap = SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton);
-    final shareH = SereneFit.realDp(context, SereneSizes.pillButton);
-    Widget capsule({required Widget lead, required String label, required String value, required String trailing}) => Container(
-      height: capH,
-      padding: EdgeInsets.fromLTRB(dp(15), 0, dp(50), 0),
-      decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
-      child: Row(children: [
-        lead,
-        SizedBox(width: dp(28)),
-        Expanded(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: SereneType.meta),
-            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.rowStrong.copyWith(fontSize: dp(40))),
-          ]),
-        ),
-        Text(trailing, style: amberStrong),
-      ]),
-    );
-
-    return SizedBox(
-      height: dp(1880),
-      child: Stack(
-        children: [
-          // Story progress: round-capped strokes, third one filling.
-          _at(20, SizedBox(height: dp(12), width: dp(960), child: const _StoryStrokes()), left: 60),
-          _at(60, PressDip(scale: 0.9, child: PressableSurface(onTap: onClose, circle: true, color: SereneColors.fill, width: tap, height: tap, alignment: Alignment.center, child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink))), right: 60),
-          _at(90, SereneLogo(size: dp(180)), left: 450),
-          _centered(300, Text('Recap ${r.year}', style: SereneType.hero)),
-          _centered(410, Text('Your year in music', style: SereneType.meta)),
-          _centered(520, Text('You listened for', style: SereneType.meta.copyWith(color: SereneColors.ink))),
-          _centered(
-            560,
-            CountUpText(
-              value: r.totals.total.ms.toInt(),
-              format: (ms) => sereneLength(lengthFromMs(ms)),
-              finalText: r.totals.total.text,
-              key: const Key('recapTotal'),
-              style: SereneType.hero.copyWith(fontSize: dp(190), height: 1, letterSpacing: dp(190) * -0.04, color: SereneColors.amber),
-            ),
-          ),
-          _centered(770, Text(split, style: SereneType.meta)),
-          if (artist != null)
-            _at(
-              880,
-              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                Container(
-                  width: dp(300),
-                  height: dp(300),
-                  padding: EdgeInsets.all(dp(10)),
-                  decoration: const BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.amber, SereneColors.bloom])),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: _plum, spreadRadius: dp(8))]),
-                    child: CoverArt(image: imageFor(artist.artist.artworkUrl), cover: SereneCover.artist, size: dp(280)),
-                  ),
-                ),
-                SizedBox(width: dp(44)),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text('Top artist', style: SereneType.meta),
-                    SizedBox(height: dp(6)),
-                    SereneMarquee(artist.artist.name, style: SereneType.hero.copyWith(fontSize: dp(80), height: 1.05)),
-                    SizedBox(height: dp(10)),
-                    Text('${artist.plays} plays · ${artist.time.text}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.copyWith(color: SereneColors.ink)),
-                  ]),
-                ),
-              ]),
-              left: 60,
-              width: 960,
-            ),
-          _at(
-            1240,
-            Column(children: [
-              if (song != null)
-                capsule(
-                  lead: statCover(song.track.artworkUrl, id: song.track.id, size: coverS),
-                  label: 'Top song',
-                  value: song.track.title,
-                  trailing: '${song.plays} ${song.plays == 1 ? 'play' : 'plays'}',
-                ),
-              if (song != null && genre != null) SizedBox(height: dp(24)),
-              if (genre != null)
-                capsule(
-                  lead: Container(
-                    width: coverS,
-                    height: coverS,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amberSoft),
-                    child: SereneIcon(SereneIcons.musicNote, size: coverS * 0.46, color: SereneColors.amber),
-                  ),
-                  label: 'Top genre',
-                  value: genre.name,
-                  trailing: r.totals.plays == 0 ? '' : '${(genre.plays * 100 / r.totals.plays).round()}%',
-                ),
-            ]),
-            left: 60,
-            width: 960,
-          ),
-          _at(
-            1690,
-            SizedBox(
-              height: shareH,
-              child: SerenePillButton(label: 'Share as image', icon: SereneIcons.share, iconSize: dp(44), expand: true, height: shareH, onPressed: onShare),
-            ),
-            left: 140,
-            width: 800,
-          ),
-        ],
+    final reduced = SereneMotion.reduced(context);
+    Widget bar(Widget fill) => Expanded(
+      child: SizedBox(
+        height: dp(10),
+        child: Stack(children: [
+          Container(decoration: const BoxDecoration(color: SereneColors.ghostLine, borderRadius: SereneRadii.pill)),
+          Positioned.fill(child: fill),
+        ]),
       ),
     );
-  }
-}
-
-/// Five round-capped strokes: two done, the third part-filled in amber, two waiting.
-class _StoryStrokes extends StatelessWidget {
-  const _StoryStrokes();
-  @override
-  Widget build(BuildContext context) {
-    Widget bar(Color c, {double? fill}) => Expanded(
-      child: Center(
-        child: SizedBox(
-          height: dp(10),
-          child: Stack(children: [
-            Container(decoration: BoxDecoration(color: c, borderRadius: SereneRadii.pill)),
-            if (fill != null)
-              FractionallySizedBox(widthFactor: fill, child: Container(decoration: const BoxDecoration(color: SereneColors.amber, borderRadius: SereneRadii.pill))),
-          ]),
-        ),
-      ),
-    );
-    const dim = SereneColors.ghostLine;
+    Widget solid(Color c) => DecoratedBox(decoration: BoxDecoration(color: c, borderRadius: SereneRadii.pill));
     return Row(children: [
-      bar(SereneColors.ink),
-      SizedBox(width: dp(10)),
-      bar(SereneColors.ink),
-      SizedBox(width: dp(10)),
-      bar(dim, fill: 96 / 184),
-      SizedBox(width: dp(10)),
-      bar(dim),
-      SizedBox(width: dp(10)),
-      bar(dim),
+      for (var i = 0; i < count; i++) ...[
+        if (i > 0) SizedBox(width: dp(8)),
+        bar(
+          i < index
+              ? solid(SereneColors.ink)
+              : i > index
+              ? const SizedBox.shrink()
+              : reduced
+              ? solid(SereneColors.amber)
+              : AnimatedBuilder(
+                  animation: progress,
+                  builder: (context, _) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(widthFactor: progress.value.clamp(0.0, 1.0), heightFactor: 1, child: solid(SereneColors.amber)),
+                  ),
+                ),
+        ),
+      ],
     ]);
   }
 }
