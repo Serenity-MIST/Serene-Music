@@ -1,4 +1,4 @@
-/// Update check state: the repo setting, the daily automatic check and the
+/// Update check state: the repo setting, the automatic check at start and the
 /// manual check. With no repo typed it asks the default one ([defaultUpdateRepo]).
 library;
 
@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../diagnostics/apk_download.dart';
 import '../../../diagnostics/app_version.dart';
@@ -24,10 +23,6 @@ const updateDismissedKey = 'update_dismissed';
 /// Swapped for a fake in tests.
 final releaseFetcherProvider = Provider<ReleaseFetcher>((ref) => httpFetch);
 
-/// Opens a link in the browser. Swapped for a fake in tests.
-final urlOpenerProvider = Provider<Future<bool> Function(Uri)>(
-  (ref) => (u) => launchUrl(u, mode: LaunchMode.externalApplication),
-);
 
 /// Saves the update file. Swapped for a fake in tests.
 final apkDownloaderProvider = Provider<ApkDownloader>((ref) => httpDownload);
@@ -59,12 +54,20 @@ final updateRepoProvider = FutureProvider.autoDispose<String>((ref) async {
   return _decodeString(await ref.watch(youBackendProvider).getDeviceSetting(updateRepoKey)).trim();
 });
 
+/// True when an answer failed only because GitHub could not be reached.
+bool _noConnection(UpdateResult r) => r is UpdateError && (r.message == 'No connection' || r.message.startsWith('GitHub did not answer'));
+
 class UpdateNotifier extends Notifier<UpdateResult?> {
   @override
   UpdateResult? build() => null;
 
   Future<String> _repo() async =>
       _decodeString(await ref.read(youBackendProvider).getDeviceSetting(updateRepoKey)).trim();
+
+  Future<String> _running() async {
+    final v = ref.read(runningVersionProvider);
+    return v.hasValue ? v.requireValue : await ref.read(runningVersionProvider.future);
+  }
 
   Future<void> saveRepo(String repo) async {
     final b = ref.read(youBackendProvider);
@@ -75,43 +78,53 @@ class UpdateNotifier extends Notifier<UpdateResult?> {
     state = null;
   }
 
+  /// Asks GitHub right now (no cache). Does not change what the card shows.
+  Future<UpdateResult> askFresh() async => checkForUpdates(
+    repo: await _repo(),
+    currentVersion: await _running(),
+    fetch: ref.read(releaseFetcherProvider),
+  );
+
   /// Manual check: always asks GitHub (if a repo is set) and shows the answer.
   Future<void> check() async {
     state = const UpdateChecking();
-    final r = await checkForUpdates(
-      repo: await _repo(),
-      currentVersion: appVersion,
-      fetch: ref.read(releaseFetcherProvider),
-    );
+    final r = await askFresh();
     state = r;
     await _remember(r);
     // Asking by hand shows the card again, even after "Not now".
     if (r is UpdateAvailable) await ref.read(updateDismissedProvider.notifier).clear();
   }
 
-  /// Once a day at start: silent, never shows an error.
-  Future<void> autoCheck({DateTime? now}) async {
+  /// A fresh answer found while installing: show it (a newer release, or "up to date").
+  Future<void> adopt(UpdateResult r) async {
+    if (r is UpdateError) return;
+    state = r;
+    await _remember(r);
+  }
+
+  /// At start: always asks GitHub fresh and offers the newest release. Silent, never shows an
+  /// error. The saved answer is used only when there is no connection.
+  Future<void> autoCheck() async {
     try {
       final b = ref.read(youBackendProvider);
-      final t = (now ?? DateTime.now()).millisecondsSinceEpoch;
-      final last = int.tryParse(await b.getDeviceSetting(updateLastCheckKey) ?? '') ?? 0;
-      if (t - last < const Duration(hours: 24).inMilliseconds && t >= last) {
-        // Checked today already: show what it found, if anything.
-        final raw = _decodeString(await b.getDeviceSetting(updateFoundKey));
-        if (raw.isNotEmpty) {
-          final found = UpdateAvailable.tryFromJson(jsonDecode(raw));
-          if (found != null && isNewerVersion(found.version, appVersion)) state = found;
+      final running = await _running();
+      final raw = _decodeString(await b.getDeviceSetting(updateFoundKey));
+      UpdateAvailable? saved;
+      if (raw.isNotEmpty) {
+        saved = UpdateAvailable.tryFromJson(jsonDecode(raw));
+        if (saved == null || !isNewerVersion(saved.version, running)) {
+          // The app was updated (or the answer is junk): forget it and the "Not now".
+          saved = null;
+          await b.setDeviceSetting(updateFoundKey, jsonEncode(''));
+          await ref.read(updateDismissedProvider.notifier).clear();
         }
+      }
+      final r = await askFresh();
+      if (r is UpdateError) {
+        if (saved != null && _noConnection(r)) state = saved;
         return;
       }
-      final r = await checkForUpdates(
-        repo: await _repo(),
-        currentVersion: appVersion,
-        fetch: ref.read(releaseFetcherProvider),
-      );
-      if (r is UpdateError) return;
-      await b.setDeviceSetting(updateLastCheckKey, jsonEncode(t));
-      await _remember(r, stamp: false);
+      await _remember(r);
       if (r is UpdateAvailable) state = r;
     } catch (_) {}
   }

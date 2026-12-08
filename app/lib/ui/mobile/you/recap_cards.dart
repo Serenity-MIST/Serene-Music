@@ -7,17 +7,28 @@ import '../../../design/design.dart';
 import '../browse/helpers.dart' show imageFor;
 import 'stats_motion.dart';
 
-/// A Recap card slot: the big text sits in the middle of the screen, entering once when swiped to.
+/// A Recap card slot: the content sits in the middle of the screen, entering once when shown.
+/// If a very large text size makes it taller than the screen it scrolls (never cut).
 class RecapCardFrame extends StatelessWidget {
-  const RecapCardFrame({super.key, required this.children});
+  const RecapCardFrame({super.key, required this.children, this.sidePad = 80});
   final List<Widget> children;
+
+  /// Side padding in mockup px.
+  final double sidePad;
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: dp(80)),
-      child: SereneRise(
-        duration: SereneMotion.medium,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: children),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) => SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: c.maxHeight),
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: dp(sidePad)),
+            child: SereneRise(
+              duration: SereneMotion.medium,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: children),
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -44,11 +55,11 @@ class ListeningAgeCard extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(bottom: dp(14)),
             child: Row(children: [
-              SizedBox(width: dp(130), child: Text('${d.decade}s', style: SereneType.meta.tabular)),
+              SizedBox(width: dp(190), child: Text('${d.decade}s', style: SereneType.meta.tabular)),
               Expanded(
                 child: _GrowBar(fraction: maxShare <= 0 ? 0 : d.share / maxShare, highlight: d.decade == age.peakDecade),
               ),
-              SizedBox(width: dp(100), child: Text('${(d.share * 100).round()}%', textAlign: TextAlign.end, style: SereneType.meta.tabular)),
+              SizedBox(width: dp(120), child: Text('${(d.share * 100).round()}%', textAlign: TextAlign.end, style: SereneType.meta.tabular)),
             ]),
           ),
     ]);
@@ -158,7 +169,7 @@ class _GuessArtistCardState extends State<GuessArtistCard> {
             Text(widget.top.artist.name, textAlign: TextAlign.center, style: SereneType.title),
             Text('${widget.top.plays} plays · ${widget.top.time.text}', style: SereneType.meta.tabular),
             SizedBox(height: dp(40)),
-            Text('Swipe for the rest', style: SereneType.meta),
+            Text('Tap to carry on', style: SereneType.meta),
           ]),
         ),
     ]);

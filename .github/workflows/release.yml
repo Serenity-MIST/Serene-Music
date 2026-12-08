@@ -1,6 +1,15 @@
-# Builds the Windows installer and the Android APK when a version tag is
-# pushed (git tag v0.1.0 && git push origin v0.1.0), then publishes them as a
-# GitHub release. The app checks these releases for updates.
+# One-step release. Changing `version: x.y.z+N` in app/pubspec.yaml on main builds
+# the Android APKs and publishes the GitHub release v<x.y.z> in this same run (tags
+# made with GITHUB_TOKEN do not start other workflows, so the publish job creates the tag).
+# The app checks these releases for updates.
+#
+# Triggers:
+# - push to main touching app/pubspec.yaml: releases only if tag v<x.y.z> is not on
+#   the remote yet, otherwise the whole run is skipped cleanly.
+# - push of a tag v*.*.*: releases that tag; fails if it differs from the pubspec x.y.z.
+# - workflow_dispatch with an existing tag: same as a tag push.
+# The `version` job reads the pubspec (scripts/release-version.sh). Build name is x.y.z
+# and build number is N from the pubspec (not the run number).
 #
 # Assumes (plan steps A1/B5, not created yet):
 # - app/ is a Flutter project. `flutter build` does NOT compile the Rust core, so the
@@ -29,6 +38,8 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    paths: [app/pubspec.yaml]
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
@@ -41,17 +52,43 @@ permissions:
 
 env:
   FLUTTER_VERSION: "3.47.9"
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  windows:
-    name: Windows installer
-    if: false # comes back when the PC app is built (there is no app/windows folder yet)
-    runs-on: windows-latest
+  version:
+    name: Version and release check
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.v.outputs.name }}
+      build: ${{ steps.v.outputs.build }}
+      tag: ${{ steps.v.outputs.tag }}
+      should_release: ${{ steps.v.outputs.should_release }}
+      ref: ${{ steps.v.outputs.ref }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          # a tag push or manual run checks out that tag; a push to main, the pushed commit
+          ref: ${{ github.event.inputs.tag || github.sha }}
+      - name: Read the version and decide
+        id: v
+        env:
+          EVENT_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          bash scripts/release-version.sh app/pubspec.yaml "$EVENT_NAME" "$EVENT_TAG" | tee -a "$GITHUB_OUTPUT"
+          echo "ref=${EVENT_TAG:-$SHA}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows installer
+    needs: version
+    if: false # comes back when the PC app is built (there is no app/windows folder yet)
+    runs-on: windows-latest
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -68,7 +105,7 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build windows --release --build-name ${{ env.VERSION }} --build-number ${{ github.run_number }}
+          flutter build windows --release --build-name ${{ env.VERSION }} --build-number ${{ needs.version.outputs.build }}
       - name: Installer (Inno Setup, preinstalled on GitHub's Windows runners)
         shell: pwsh
         run: |
@@ -83,11 +120,17 @@ jobs:
 
   android:
     name: Android APK
+    needs: version
+    if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.name }}
+      BUILD_NUMBER: ${{ needs.version.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.version.outputs.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -105,8 +148,6 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Version from tag
-        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -151,8 +192,8 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi --dart-define-from-file="$RUNNER_TEMP/serene-defines.json" --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "${{ github.run_number }}"
-          flutter build apk --release --dart-define-from-file="$RUNNER_TEMP/serene-defines.json" --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "${{ github.run_number }}"
+          flutter build apk --release --split-per-abi --dart-define-from-file="$RUNNER_TEMP/serene-defines.json" --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          flutter build apk --release --dart-define-from-file="$RUNNER_TEMP/serene-defines.json" --android-project-arg=sereneProd=true --build-name "$VERSION" --build-number "$BUILD_NUMBER"
           mkdir -p ../dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../dist/SereneMusic-$VERSION-arm64.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "../dist/SereneMusic-$VERSION-armv7.apk"
@@ -215,14 +256,17 @@ jobs:
 
   publish:
     name: GitHub release
-    needs: [android]
+    needs: [version, android]
+    if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.version.outputs.ref }}
       - uses: actions/download-artifact@v4
         with:
           name: android
@@ -258,6 +302,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
+          # creates the tag at the pushed commit when it does not exist yet
+          target_commitish: ${{ github.sha }}
           name: Serene Music ${{ env.TAG }}
           body_path: notes.md
           # Tags like v0.2.0-beta.1 are marked as pre-releases.

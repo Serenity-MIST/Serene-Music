@@ -10,6 +10,7 @@ import 'package:serene_music/core/state/audio_settings_provider.dart';
 import 'package:serene_music/core/state/private_session_provider.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/diagnostics/apk_download.dart';
+import 'package:serene_music/diagnostics/app_version.dart' show fallbackAppVersion, runningVersionProvider;
 import 'package:serene_music/diagnostics/apk_installer.dart';
 import 'package:serene_music/diagnostics/sha256.dart';
 import 'package:serene_music/diagnostics/update_check.dart' show ReleaseFetcher;
@@ -98,6 +99,7 @@ class _Rig {
   final fetched = <Uri>[];
 
   List<Override> overridesWith({ApkInstaller? installer, ReleaseFetcher? fetcher}) => [
+    runningVersionProvider.overrideWith((ref) async => fallbackAppVersion),
     youBackendProvider.overrideWithValue(backend),
     ...testStateOverrides,
     audioSettingsProvider.overrideWith(FakeAudio.new),
@@ -160,15 +162,13 @@ void main() {
       expect(c.read(updateProvider), isNotNull);
     });
 
-    test('automatic check runs at most once a day and stays silent on errors', () async {
+    test('automatic check asks GitHub every start and stays silent on errors', () async {
       final n = c.read(updateProvider.notifier);
-      final t0 = DateTime(2026, 12, 8, 9);
-      await n.autoCheck(now: t0);
-      await n.autoCheck(now: t0.add(const Duration(hours: 5)));
-      expect(rig.fetched.length, 1);
-      await n.autoCheck(now: t0.add(const Duration(hours: 25)));
+      await n.autoCheck();
+      await n.autoCheck();
       expect(rig.fetched.length, 2);
 
+      rig.backend.settings.remove('update_found'); // offline with nothing saved: silent
       final bad = ProviderContainer(overrides: rig.overridesWith(fetcher: (_) async => throw const SocketException('x')));
       addTearDown(bad.dispose);
       await bad.read(updateProvider.notifier).autoCheck();
@@ -239,7 +239,7 @@ void main() {
       await found();
       final n = c.read(updateInstallProvider.notifier);
       final run = n.start();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 800));
       expect(c.read(updateInstallProvider), isA<InstallDownloading>());
       n.cancel();
       rig.downloads.gate!.complete();
@@ -291,7 +291,7 @@ void main() {
       expect(c.read(updateOfferProvider), isNull);
       expect(rig.backend.settings['update_dismissed'], '"9.0.0"');
       rig.release = _release(tag: 'v9.1.0');
-      await c.read(updateProvider.notifier).autoCheck(now: DateTime.now().add(const Duration(days: 2)));
+      await c.read(updateProvider.notifier).autoCheck();
       expect(c.read(updateOfferProvider)?.version, '9.1.0');
     });
   });
@@ -331,7 +331,7 @@ void main() {
 
       await t.pumpWidget(const SizedBox());
       await t.pumpWidget(rig.app(const UpdateCard()));
-      await ProviderScope.containerOf(t.element(find.byType(UpdateCard))).read(updateProvider.notifier).autoCheck(now: DateTime.now().add(const Duration(hours: 30)));
+      await ProviderScope.containerOf(t.element(find.byType(UpdateCard))).read(updateProvider.notifier).autoCheck();
       await _settle(t);
       expect(find.byKey(const Key('updateCard')), findsNothing);
     });
@@ -345,7 +345,7 @@ void main() {
       await _settle(t);
       await t.runAsync(() async {
         await t.tap(find.byKey(const Key('updateInstall')));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       });
       await _settle(t);
       expect(find.text('Allow installs'), findsOneWidget);
@@ -354,7 +354,7 @@ void main() {
       await t.tap(find.text('Open settings'));
       await _settle(t);
       // The dialog was opened from the real-async part above, so let its follow-up run.
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 800)));
       await _settle(t);
       expect(rig.installer.calls, ['settings']);
       expect(find.text('Allow installs'), findsNothing);
@@ -383,14 +383,14 @@ void main() {
       await _settle(t);
       await t.runAsync(() async {
         await t.tap(find.byKey(const Key('updateInstall')));
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       });
       await _settle(t);
       expect(find.text('50% · 1.0 of 2.0 MB'), findsOneWidget);
       await t.runAsync(() async {
         await t.tap(find.text('Cancel'));
         downloads.gate!.complete();
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       });
       await _settle(t);
       expect(find.byKey(const Key('updateInstall')), findsOneWidget);
@@ -406,7 +406,7 @@ void main() {
       await _settle(t);
       await t.runAsync(() async {
         await t.tap(find.byKey(const Key('updateInstall')));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       });
       await _settle(t);
       expect(find.text("Installing isn't available in this build yet"), findsOneWidget);

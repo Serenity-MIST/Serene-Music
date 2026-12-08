@@ -148,25 +148,39 @@ void main() {
 
   group('Recap cards (#56 #57 #58)', () {
     final artists = [_artist(1, 'a1', 'Moon Harbour'), _artist(2, 'a2', 'Pale Fire'), _artist(3, 'a3', 'Glass Orchard'), _artist(4, 'a4', 'Tin Bell')];
+    api.TopTrack song(int rank, int year) => api.TopTrack(
+      rank: rank,
+      plays: 50 - rank,
+      time: dur('1 h'),
+      track: api.Track(id: 's$rank', title: 'Song $rank', artists: const [], artistDisplay: 'Someone', releaseDate: '$year', genres: const [], credits: const [], isLocal: false),
+    );
+    // The story is tapped through: the right side is next.
+    Future<void> next(WidgetTester t) async {
+      await t.tapAt(const Offset(420, 800));
+      await settle(t);
+    }
 
     testWidgets('guess first: the right pick says Yes!', (t) async {
       tall(t);
       final b = FakeBackend()..artists = artists;
-      await t.pumpWidget(_app(const RecapPage(year: 2026), b));
+      await t.pumpWidget(_app(const RecapPage(), b));
       await settle(t);
+      await next(t);
       expect(find.text('Guess first'), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w.key.toString().contains("'guess:")), findsNWidgets(3));
       expect(find.byKey(const Key('guess:a1')), findsOneWidget, reason: 'the real top artist is always one of the three');
       await t.tap(find.byKey(const Key('guess:a1')));
       await settle(t);
+      expect(find.text('Guess first'), findsOneWidget, reason: 'a guess is not a tap on next');
       expect(t.widget<Text>(find.byKey(const Key('guessResult'))).data, 'Yes!');
     });
 
     testWidgets('guess first: a wrong pick says who it was', (t) async {
       tall(t);
       final b = FakeBackend()..artists = artists;
-      await t.pumpWidget(_app(const RecapPage(year: 2026), b));
+      await t.pumpWidget(_app(const RecapPage(), b));
       await settle(t);
+      await next(t);
       final wrong = ['a2', 'a3', 'a4'].firstWhere((id) => find.byKey(Key('guess:$id')).evaluate().isNotEmpty);
       await t.tap(find.byKey(Key('guess:$wrong')));
       await settle(t);
@@ -176,34 +190,49 @@ void main() {
     testWidgets('the guess is skipped with fewer than three artists', (t) async {
       tall(t);
       final b = FakeBackend()..artists = artists.take(2).toList();
-      await t.pumpWidget(_app(const RecapPage(year: 2026), b));
+      await t.pumpWidget(_app(const RecapPage(), b));
       await settle(t);
-      expect(find.text('Guess first'), findsNothing);
       expect(find.byKey(const Key('recapTotal')), findsOneWidget);
+      await next(t);
+      expect(find.text('Guess first'), findsNothing);
+      expect(find.text('Your top artist'), findsOneWidget);
     });
 
-    testWidgets('swipes through the story, listening age and genres explored, one card at a time', (t) async {
+    testWidgets('the guess can be turned off', (t) async {
+      tall(t);
+      final b = FakeBackend()..artists = artists;
+      await t.pumpWidget(_app(const RecapPage(guessFirst: false), b));
+      await settle(t);
+      await next(t);
+      expect(find.text('Guess first'), findsNothing);
+    });
+
+    testWidgets('listening age and genres explored come from the year\'s songs and genres', (t) async {
       tall(t);
       final b = FakeBackend()
-        ..age = const api.ListeningAge(peakDecade: 1990, medianReleaseYear: 1996, shareByDecade: [api.DecadeShare(decade: 1980, share: 0.2), api.DecadeShare(decade: 1990, share: 0.8)])
-        ..genres = 14;
-      await t.pumpWidget(_app(const RecapPage(year: 2026, guessFirst: false), b));
+        ..yearTracks = [song(1, 1994), song(2, 1996), song(3, 1997), song(4, 1992), song(5, 1981)]
+        ..yearGenres = [for (var i = 0; i < 14; i++) api.TopGenre(rank: i + 1, name: 'Genre $i', plays: 14 - i, time: dur('1 h'))];
+      await t.pumpWidget(_app(const RecapPage(), b));
       await settle(t);
-      expect(find.byKey(const Key('recapTotal')), findsOneWidget);
-      await t.drag(find.byKey(const Key('recapPages')), const Offset(-300, 0));
-      await settle(t);
+      // opening, song, top 5, genre, age, genres explored, summary
+      for (var i = 0; i < 4; i++) {
+        await next(t);
+      }
       expect(t.widget<Text>(find.descendant(of: find.byKey(const Key('ageDecade')), matching: find.byType(Text))).data, '1990s');
-      expect(find.textContaining('A typical song was from 1996'), findsOneWidget);
-      await t.drag(find.byKey(const Key('recapPages')), const Offset(-300, 0));
-      await settle(t);
+      expect(find.textContaining('A typical song was from 1994'), findsOneWidget);
+      await next(t);
       expect(t.widget<Text>(find.descendant(of: find.byKey(const Key('genresCount')), matching: find.byType(Text))).data, '14');
     });
 
-    testWidgets('no usable history means no age card; no genres means no genres card', (t) async {
+    testWidgets('fewer than five songs with a year means no listening age card', (t) async {
       tall(t);
-      await t.pumpWidget(_app(const RecapPage(year: 2026, guessFirst: false), FakeBackend()));
+      final b = FakeBackend()..yearTracks = [song(1, 1994), song(2, 1996)];
+      await t.pumpWidget(_app(const RecapPage(), b));
       await settle(t);
-      expect(find.byKey(const Key('recapPages')), findsNothing);
+      for (var i = 0; i < 6; i++) {
+        await next(t);
+        expect(find.byKey(const Key('ageDecade')), findsNothing);
+      }
     });
   });
 

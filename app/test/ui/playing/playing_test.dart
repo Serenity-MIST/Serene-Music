@@ -86,7 +86,7 @@ void main() {
     useMockupView(t);
     final f = FakeBackend();
     await openPage(t, f, playing(error: 'Source is slow'));
-    expect(find.text('Playing from Daily Mix 1'), findsOneWidget);
+    expect(find.text('Playing from mix · Daily Mix 1'), findsOneWidget);
     expect(find.text('Drift Line'), findsOneWidget);
     expect(find.text('Mara Ellis'), findsWidgets);
     expect(find.text('Playback hiccup'), findsOneWidget); // never the raw engine text
@@ -210,7 +210,7 @@ void main() {
     expect(find.text('Salt Air'), findsOneWidget);
     expect(find.text('Green Hour'), findsOneWidget);
     expect(find.text('Paper Lanterns'), findsOneWidget);
-    expect(find.text('Playing from Daily Mix 1'), findsOneWidget);
+    expect(find.text('Playing from mix · Daily Mix 1'), findsOneWidget);
     await t.tap(find.text('Clear'));
     await t.pump();
     expect(f.calls, contains('clear'));

@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/physics.dart' show SpringSimulation;
+import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/core/bridge/bridge.dart' show LrcLine, LyricWord, Lyrics, RepeatMode, Track;
@@ -551,7 +552,6 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
     ref.watch(coverLookReadyProvider);
     final look = lookFor(t);
     final queue = s.queue;
-    final from = queue?.context?.title;
 
     // Cover rect: big (open.html) → small (finale.html header).
     final big = _bigRect(f);
@@ -637,11 +637,10 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           top: f.y(122),
           child: Opacity(
             opacity: _iv(a, 0.1, 0.4),
-            child: Text(
-              from == null ? 'Now playing' : 'Playing from $from',
+            child: SereneMarquee(
+              playingFromLabel(queue?.context) ?? 'Now playing',
+              active: s.playing || s.buffering,
               textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: _inter(30, color: SereneColors.ink2),
             ),
           ),
@@ -855,18 +854,25 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           ),
         ],
 
-        // Up next peek: last 20 s, cover view only.
-        Positioned(
-          left: f.x(80),
-          width: f.x(920),
-          top: f.y(1760, 0.55),
-          child: Center(
-            child: UpNextPeek(
-              show: coverView > 0.95 && !flying && _seek == null && s.lastError == null,
-              onTap: () => showQueue(context),
+        // Up next peek: last 20 s, cover view only. It sits below the chip row with its own
+        // gap (never over it), and is left out when the screen has no room for it below.
+        Builder(builder: (context) {
+          final chipH = SereneFit.realDp(context, SereneSizes.chip);
+          final top = chipTop + chipH + SereneFit.realDp(context, UpNextPeek.gapBelowChips);
+          final frameH = math.max(f.size.height, dp(1920)) - MediaQuery.paddingOf(context).bottom;
+          final room = top + UpNextPeek.heightOf(context) <= frameH;
+          return Positioned(
+            left: f.x(80),
+            width: f.x(920),
+            top: top,
+            child: Center(
+              child: UpNextPeek(
+                show: room && coverView > 0.95 && !flying && _seek == null && s.lastError == null,
+                onTap: () => showQueue(context),
+              ),
             ),
-          ),
-        ),
+          );
+        }),
 
         // Controls: shuffle, previous, play (big), next, repeat.
         Positioned(
@@ -1072,6 +1078,8 @@ class _TitleText extends StatelessWidget {
 }
 
 /// "1:16 / 4:12" under the title. Only this row follows each position update.
+/// One even line: the same gap either side of the slash. The end time's 48 dp touch area
+/// reaches out invisibly ([_HitSlop]) instead of adding space.
 class _TimesRow extends ConsumerWidget {
   const _TimesRow({required this.total, required this.seek, required this.style});
   final Duration? total;
@@ -1083,11 +1091,15 @@ class _TimesRow extends ConsumerWidget {
     final pos = ref.watch(playerSnapshotProvider.select((a) => a.value?.position ?? Duration.zero));
     final total = this.total;
     final shown = seek == null || total == null ? pos : total * seek!;
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Text(sereneDuration(shown), key: const ValueKey('np-time-pos'), style: style),
-      Text(' / ', style: style),
-      _EndTime(total: total, shown: shown, style: style),
-    ]);
+    final pad = _EndTime.sidePad(context);
+    return SizedBox(
+      height: SereneFit.minTapOf(context),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Padding(padding: EdgeInsets.symmetric(horizontal: pad), child: Text(sereneDuration(shown), key: const ValueKey('np-time-pos'), style: style)),
+        Text('/', key: const ValueKey('np-time-slash'), style: style),
+        _EndTime(total: total, shown: shown, style: style),
+      ]),
+    );
   }
 }
 
@@ -1099,29 +1111,61 @@ class _EndTime extends ConsumerWidget {
   final Duration shown;
   final TextStyle style;
 
+  /// The small room either side of the time text (the pressed look's edge); the position
+  /// beside the slash gets the same, so the two gaps match.
+  static double sidePad(BuildContext context) => SereneFit.realDp(context, 5);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final left = ref.watch(npTimeLeftProvider);
     final total = this.total;
     final text = total == null ? '--:--' : (left ? '−${sereneDuration(total > shown ? total - shown : Duration.zero)}' : sereneDuration(total));
-    // The same text as the position beside it; only the touch area is bigger.
     final tap = SereneFit.minTapOf(context);
-    return Opacity(
-      opacity: total == null ? 0.4 : 1,
-      child: SerenePressable(
-        key: const ValueKey('np-time-end'),
-        semanticLabel: text,
-        pressedColor: SereneColors.fill,
-        onTap: total == null ? null : () => ref.read(npTimeLeftProvider.notifier).set(!left),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: tap, minWidth: tap),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 8)),
-            child: Center(widthFactor: 1, heightFactor: 1, child: Text(text, maxLines: 1, softWrap: false, style: style.tabular)),
-          ),
+    // The slop is the outermost box: every box above it would turn away a touch that lands outside its size.
+    return _HitSlop(
+      minSize: Size(tap, tap),
+      child: Opacity(
+        opacity: total == null ? 0.4 : 1,
+        child: SerenePressable(
+          key: const ValueKey('np-time-end'),
+          semanticLabel: text,
+          pressedColor: SereneColors.fill,
+          onTap: total == null ? null : () => ref.read(npTimeLeftProvider.notifier).set(!left),
+          padding: EdgeInsets.symmetric(horizontal: sidePad(context), vertical: SereneFit.realDp(context, 4)),
+          child: Text(text, maxLines: 1, softWrap: false, style: style.tabular),
         ),
       ),
     );
+  }
+}
+
+/// Lays out its child at its own size but answers touches in an area of at least
+/// [minSize] around it, so a small label can have a 48 dp touch target without taking up
+/// that space. A touch in the extra area reaches the child as if it landed on its edge.
+class _HitSlop extends SingleChildRenderObjectWidget {
+  const _HitSlop({required this.minSize, required super.child});
+  final Size minSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderHitSlop(minSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHitSlop renderObject) => renderObject.minSize = minSize;
+}
+
+class _RenderHitSlop extends RenderProxyBox {
+  _RenderHitSlop(this.minSize);
+  Size minSize;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final c = child;
+    if (c == null) return false;
+    final dx = math.max(0.0, (minSize.width - size.width) / 2);
+    final dy = math.max(0.0, (minSize.height - size.height) / 2);
+    if (position.dx < -dx || position.dx > size.width + dx || position.dy < -dy || position.dy > size.height + dy) return false;
+    // A box does not contain its far edge, so the touch is moved just inside it.
+    return c.hitTest(result, position: Offset(position.dx.clamp(0.0, size.width - 0.01), position.dy.clamp(0.0, size.height - 0.01)));
   }
 }
 

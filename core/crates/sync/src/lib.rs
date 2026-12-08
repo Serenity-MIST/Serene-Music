@@ -61,8 +61,13 @@ pub(crate) use serene_types::*;
 
 /// Device-setting key holding the [`SupabaseConfig`] JSON.
 pub const SETTING_CONFIG: &str = "sync.config";
-/// Device-setting key holding the (private) session JSON.
+/// Device-setting key that held the session JSON in older installs. The
+/// session now lives in [`SESSION_FILE_REL`]; the DB never holds it again.
 pub const SETTING_SESSION: &str = "sync.session";
+/// Where the session lives, relative to the data folder. Its folder
+/// (`private/`) is excluded from Android backups and device transfer
+/// (`app/android/app/src/main/res/xml/`); a test keeps the two in step.
+pub const SESSION_FILE_REL: &str = "private/session.json";
 /// Device-setting key remembering which user the pull cursors belong to.
 pub(crate) const SETTING_LAST_USER: &str = "sync.last_user";
 /// `sync_state` key prefix of the per-table pull cursor (`pull.<table>`).

@@ -219,8 +219,7 @@ void main() {
       final play = t.getRect(find.byType(SerenePlayPauseButton));
       expect(play.top - t.getRect(endText).bottom, greaterThanOrEqualTo(8));
       expect(play.top - t.getRect(pos).bottom, greaterThanOrEqualTo(8));
-      // The 48 dp touch area may reach under the controls (they sit above it); the texts never do.
-      expect(t.getRect(end).height, greaterThanOrEqualTo(48));
+      // The 48 dp touch area is invisible (it reaches out past the text, see v030_now_playing_test.dart).
       expect(t.takeException(), isNull);
     });
   });

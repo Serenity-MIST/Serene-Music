@@ -57,7 +57,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final all = _wantStats ? ref.watch(statsProvider(api.StatsPeriodKind.allTime)) : null;
     final profile = ref.watch(profileProvider).value;
     final name = profile?.displayName ?? 'Phone';
-    final year = DateTime.now().year;
     void openAccount() => showAccountSheet(context, ref, session: session);
     void openEdit() => showEditProfile(context);
     final priv = ref.watch(privateSessionProvider).value ?? false;
@@ -130,9 +129,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             NavRow(
               grouped: true,
               icon: SereneIcons.star,
-              title: 'Recap $year',
-              subtitle: 'Your year in music',
-              onTap: () => pushYou<void>(context, RecapPage(year: year), inTab: true),
+              title: 'Your year in music',
+              subtitle: 'Your last 12 months',
+              onTap: () => pushYou<void>(context, const RecapPage(), inTab: true),
             ),
           ]),
         ),

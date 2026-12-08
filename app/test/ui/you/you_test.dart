@@ -58,7 +58,7 @@ void main() {
     expect(find.byType(NavRow), findsNWidgets(3)); // My activity, Stats, Recap
     expect(find.text('My activity'), findsOneWidget);
     expect(find.text('Stats'), findsOneWidget);
-    expect(find.textContaining('Recap'), findsOneWidget);
+    expect(find.text('Your year in music'), findsOneWidget);
     expect(find.text('3 h 20 min'), findsOneWidget);
   });
 
@@ -80,13 +80,14 @@ void main() {
     expect(find.text('Ambient folk'), findsOneWidget);
   });
 
-  testWidgets('recap shows the year total', (t) async {
+  testWidgets('your year in music opens on the total for the last 12 months', (t) async {
     tall(t);
-    await t.pumpWidget(host(const RecapPage(year: 2026), FakeBackend()));
+    await t.pumpWidget(host(const RecapPage(), FakeBackend()));
     await settle(t);
-    expect(find.text('Recap 2026'), findsOneWidget);
+    expect(find.text('Your year in music'), findsOneWidget);
+    expect(find.textContaining('2026'), findsNothing);
     expect(find.byKey(const Key('recapTotal')), findsOneWidget);
-    expect(find.text('18 d 6 h'), findsOneWidget);
+    expect(find.text('3 h 20 min'), findsOneWidget);
   });
 
   testWidgets('playback saves a toggle and the similar-songs setting', (t) async {

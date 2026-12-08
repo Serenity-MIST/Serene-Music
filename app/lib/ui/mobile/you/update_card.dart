@@ -137,7 +137,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
         SereneTextButton('Install again', onPressed: n.start),
       ]),
       InstallFailed() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(st.message, key: const Key('updateError'), style: SereneType.meta.copyWith(color: SereneColors.bad)),
+        Text(st.message, key: const Key('updateError'), style: SereneType.meta),
         gap,
         Row(children: [
           Expanded(child: PrimaryButton(key: const Key('updateRetry'), label: 'Retry', expand: true, onPressed: n.start)),

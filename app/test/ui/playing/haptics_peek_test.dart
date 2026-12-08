@@ -59,6 +59,8 @@ void main() {
 
   Future<void> open(WidgetTester t, int sec, {bool lyrics = false, RepeatMode repeat = RepeatMode.off}) async {
     useMockupView(t);
+    // A tall phone (400 x 800 dp): the Up next bar needs room under the chips.
+    t.view.physicalSize = const Size(1080, 2160);
     final snap = nowPlayingSnap(positionSec: sec).copyWith(queue: () => qstate(repeat: repeat));
     await t.pumpWidget(app(NowPlayingPage(showLyrics: lyrics), FakeBackend(), snap, scaffold: false));
     await t.pump();

@@ -2489,3 +2489,262 @@ fn identical_library_changes_have_different_seq() {
     assert_ne!(a.seq, b.seq);
     assert!(b.seq > a.seq);
 }
+
+// ---------------------------------------------------------------------------
+// A network drop never skips a song
+// ---------------------------------------------------------------------------
+
+/// The fake matcher, except that `resolve` / `resolve_excluding` first follow
+/// a script of results (`Some(error)` = fail, `None` = work), then `fallback`.
+struct Scripted {
+    inner: std::sync::Arc<dyn st::traits::Matcher>,
+    script: std::sync::Mutex<std::collections::VecDeque<Option<st::SereneError>>>,
+    fallback: std::sync::Mutex<Option<st::SereneError>>,
+}
+
+impl Scripted {
+    fn next(&self) -> Option<st::SereneError> {
+        let mut q = self.script.lock().unwrap();
+        match q.pop_front() {
+            Some(step) => step,
+            None => self.fallback.lock().unwrap().clone(),
+        }
+    }
+    fn set_fallback(&self, e: Option<st::SereneError>) {
+        *self.fallback.lock().unwrap() = e;
+    }
+}
+
+#[async_trait::async_trait]
+impl st::traits::Matcher for Scripted {
+    async fn candidates(&self, t: &st::Track) -> st::Result<Vec<st::StreamCandidate>> {
+        self.inner.candidates(t).await
+    }
+    async fn resolve(&self, t: &st::Track, q: st::StreamQuality) -> st::Result<st::ResolvedStream> {
+        match self.next() {
+            Some(e) => Err(e),
+            None => self.inner.resolve(t, q).await,
+        }
+    }
+    async fn resolve_excluding(
+        &self,
+        t: &st::Track,
+        q: st::StreamQuality,
+        _exclude: &[(String, String)],
+    ) -> st::Result<st::ResolvedStream> {
+        self.resolve(t, q).await
+    }
+    async fn refresh_if_expiring(
+        &self,
+        s: &st::ResolvedStream,
+        margin_ms: i64,
+    ) -> st::Result<st::ResolvedStream> {
+        self.inner.refresh_if_expiring(s, margin_ms).await
+    }
+    async fn pick(&self, c: &st::StreamCandidate) -> st::Result<()> {
+        self.inner.pick(c).await
+    }
+    async fn clear_pick(&self, id: &st::SereneId) -> st::Result<()> {
+        self.inner.clear_pick(id).await
+    }
+    fn score(&self, t: &st::Track, c: &st::ProviderTrack) -> f32 {
+        self.inner.score(t, c)
+    }
+    async fn match_imported(&self, i: &st::ImportedTrack) -> st::Result<Option<(st::Track, f32)>> {
+        self.inner.match_imported(i).await
+    }
+    async fn import_playlist(
+        &self,
+        url: &str,
+        progress: Option<Box<dyn Fn(st::ImportProgress) + Send + Sync>>,
+    ) -> st::Result<st::ImportReport> {
+        self.inner.import_playlist(url, progress).await
+    }
+}
+
+/// A fresh fake core whose matcher follows a script; internet probe: reachable.
+fn fresh_scripted(script: Vec<Option<st::SereneError>>) -> std::sync::Arc<Scripted> {
+    let mut svc = serene_types::fakes::services();
+    let sc = std::sync::Arc::new(Scripted {
+        inner: svc.matcher.clone(),
+        script: std::sync::Mutex::new(script.into()),
+        fallback: std::sync::Mutex::new(None),
+    });
+    svc.matcher = sc.clone();
+    state::install_for_tests(svc, config());
+    player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+    sc
+}
+
+/// Every `Error` message sent so far.
+fn drain_errors(rx: &mut broadcast::Receiver<PlaybackUpdate>) -> Vec<String> {
+    let mut out = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(u) if u.kind == PlaybackUpdateKind::Error => out.extend(u.message),
+            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => return out,
+        }
+    }
+}
+
+async fn start_playing_at_4s() -> broadcast::Receiver<PlaybackUpdate> {
+    let rx = player::subscribe().unwrap();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    for pos in [0, 4_000] {
+        player::report_player_state(PlayerStatus::Playing, pos, Some(222_000))
+            .await
+            .unwrap();
+    }
+    rx
+}
+
+async fn player_error() {
+    player::report_player_state(PlayerStatus::Error, 4_000, Some(222_000))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn online_but_timing_out_waits_and_resumes_the_same_song_and_position() {
+    let _l = LOCK.lock().await;
+    let sc = fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    drain_errors(&mut rx);
+    // The phone says Wi-Fi, but every source times out / fails DNS / resets.
+    let drops = [
+        st::SereneError::plugin("ytm", st::PluginErrorCode::Timeout, "x"),
+        st::SereneError::plugin(
+            "ytm",
+            st::PluginErrorCode::Script,
+            "dns error: failed to lookup",
+        ),
+        st::SereneError::plugin(
+            "ytm",
+            st::PluginErrorCode::Script,
+            "connection reset by peer",
+        ),
+        st::SereneError::Network("getting your sources".into()),
+    ];
+    for e in drops.iter().cycle().take(8) {
+        sc.set_fallback(Some(e.clone()));
+        player_error().await;
+    }
+    // Resolving again from the app (its backoff) keeps waiting too.
+    player::resume_playback(true).await.unwrap();
+    let errors = drain_errors(&mut rx);
+    assert_eq!(errors.len(), 9, "{errors:?}");
+    assert!(
+        errors.iter().all(|m| m == player::WAITING_FOR_NETWORK),
+        "{errors:?}"
+    );
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+    // The source works again: the same song, at the same place.
+    sc.set_fallback(None);
+    player::resume_playback(true).await.unwrap();
+    let now = next_of(&mut rx, PlaybackUpdateKind::NowPlaying).await;
+    assert_eq!(now.track.as_ref().unwrap().id, data::TRACK_01);
+    assert_eq!(now.position_ms, Some(4_000));
+    assert!(drain_errors(&mut rx).is_empty());
+}
+
+#[tokio::test]
+async fn no_source_with_no_internet_waits_even_when_the_phone_says_wifi() {
+    let _l = LOCK.lock().await;
+    let sc = fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    drain_errors(&mut rx);
+    // Wi-Fi without internet: the player fails, and the matcher folds every
+    // source's failure into "no source".
+    player::PROBE_OVERRIDE.store(2, std::sync::atomic::Ordering::SeqCst);
+    sc.set_fallback(Some(st::SereneError::NoStream("Song".into())));
+    for _ in 0..6 {
+        player_error().await;
+    }
+    player::resume_playback(true).await.unwrap();
+    let errors = drain_errors(&mut rx);
+    assert_eq!(errors.len(), 7, "{errors:?}");
+    assert!(
+        errors.iter().all(|m| m == player::WAITING_FOR_NETWORK),
+        "{errors:?}"
+    );
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+    // The internet is back: it plays the same song at the same position.
+    player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+    sc.set_fallback(None);
+    player::resume_playback(true).await.unwrap();
+    let now = next_of(&mut rx, PlaybackUpdateKind::NowPlaying).await;
+    assert_eq!(now.track.as_ref().unwrap().id, data::TRACK_01);
+    assert_eq!(now.position_ms, Some(4_000));
+}
+
+#[tokio::test]
+async fn a_definite_failure_four_times_skips_with_the_song_name() {
+    let _l = LOCK.lock().await;
+    fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    let title = state::services()
+        .unwrap()
+        .catalog
+        .track(&data::TRACK_01.into())
+        .await
+        .unwrap()
+        .unwrap()
+        .title;
+    drain_errors(&mut rx);
+    // The internet is fine, but the player can't play what it is given.
+    for _ in 0..3 {
+        player_error().await;
+    }
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+    assert!(drain_errors(&mut rx).is_empty());
+    player_error().await;
+    assert_eq!(
+        drain_errors(&mut rx),
+        vec![format!("Couldn't play {title}, skipped")]
+    );
+    assert_eq!(player::queue_state().await.unwrap().index, 1);
+}
+
+#[tokio::test]
+async fn network_failures_between_definite_ones_do_not_count() {
+    let _l = LOCK.lock().await;
+    let timeout = || {
+        Some(st::SereneError::plugin(
+            "ytm",
+            st::PluginErrorCode::Timeout,
+            "x",
+        ))
+    };
+    let reset = || Some(st::SereneError::Network("connection reset".into()));
+    // Resolve results for the player errors, in order: only the three
+    // working ones are definite failures (the player failed on what it got).
+    let sc = fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    drain_errors(&mut rx);
+    // The player errors, each with the resolve result it meets. Drops (2nd,
+    // 4th, 6th) neither count nor skip; the three others do count.
+    for step in [None, timeout(), None, reset(), None, timeout()] {
+        sc.set_fallback(step);
+        player_error().await;
+    }
+    let errors = drain_errors(&mut rx);
+    // Three drops waited; nothing was skipped; still the same song.
+    let waits = errors
+        .iter()
+        .filter(|m| *m == player::WAITING_FOR_NETWORK)
+        .count();
+    assert_eq!((waits, errors.len()), (3, 3), "{errors:?}");
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+    // The fourth definite failure (not the seventh error of any kind) skips.
+    sc.set_fallback(None);
+    player_error().await;
+    let errors = drain_errors(&mut rx);
+    assert!(
+        errors.iter().any(|m| m.ends_with(", skipped")),
+        "{errors:?}"
+    );
+    assert_eq!(player::queue_state().await.unwrap().index, 1);
+}

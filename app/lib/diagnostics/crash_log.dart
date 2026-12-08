@@ -54,8 +54,8 @@ class CrashLog {
     this.dir, {
     this.maxFileBytes = 256 * 1024,
     this.oldFiles = 2,
-    this.version = appVersion,
-  });
+    String? version,
+  }) : _version = version; // ignore: prefer_initializing_formals
 
   /// Set once at start-up; null before that (and in tests).
   static CrashLog? instance;
@@ -63,7 +63,10 @@ class CrashLog {
   final Directory dir;
   final int maxFileBytes;
   final int oldFiles;
-  final String version;
+  final String? _version;
+
+  /// Written on each entry: the one given, else the running app's version.
+  String get version => _version ?? runningAppVersion;
 
   Future<void> _queue = Future.value();
 

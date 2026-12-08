@@ -113,7 +113,7 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
   }
 
   Future<void> _go() async {
-    final update = ref.read(updateProvider);
+    var update = ref.read(updateProvider);
     if (update is! UpdateAvailable) return;
     final me = ++_run;
     bool stale() => me != _run;
@@ -121,6 +121,22 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
     final installer = ref.read(apkInstallerProvider);
     File? file;
     try {
+      // Ask GitHub fresh right before downloading: the card may be out of date.
+      final fresh = await ref.read(updateProvider.notifier).askFresh();
+      if (stale()) return;
+      if (fresh is UpdateUpToDate) {
+        // Already on the newest: stop calmly (the card goes away).
+        await ref.read(updateProvider.notifier).adopt(fresh);
+        if (!stale()) state = const InstallIdle();
+        return;
+      }
+      if (fresh is UpdateAvailable && fresh.version != update.version) {
+        // A newer release came out: show it on the card and fetch that one.
+        await ref.read(updateProvider.notifier).adopt(fresh);
+        if (stale()) return;
+        update = fresh;
+      }
+      // No connection (or any other trouble asking): carry on with the card's release.
       String? abi;
       try {
         abi = await installer.deviceAbi();
