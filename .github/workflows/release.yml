@@ -3,8 +3,9 @@
 # GitHub release. The app checks these releases for updates.
 #
 # Assumes (plan steps A1/B5, not created yet):
-# - app/ is a Flutter project whose Rust core is built by flutter_rust_bridge's
-#   cargokit integration during `flutter build` (it calls cargo / cargo-ndk itself).
+# - app/ is a Flutter project. `flutter build` does NOT compile the Rust core, so the
+#   Android job builds it first with cargo-ndk into app/android/app/src/main/jniLibs
+#   (same as scripts/build-android-core.ps1) and checks every APK holds libserene_api.so.
 # - app/windows/installer.iss is an Inno Setup script that packages
 #   app/build/windows/x64/runner/Release into dist/SereneMusic-Setup.exe.
 # - Repository secrets for APK signing:
@@ -117,6 +118,20 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
+      - name: Build the Rust core (libserene_api.so for each CPU type)
+        working-directory: core
+        run: |
+          # cargo-ndk reads ANDROID_NDK_HOME; the runner image also sets ANDROID_NDK_LATEST_HOME.
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          if [ ! -d "$ANDROID_NDK_HOME" ]; then echo "::error::Android NDK not found at '$ANDROID_NDK_HOME'"; exit 1; fi
+          echo "Using NDK $ANDROID_NDK_HOME"
+          # --platform 24 must match minSdk in app/android/app/build.gradle.kts
+          cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            -o ../app/android/app/src/main/jniLibs build -p serene-api --release
+          find ../app/android/app/src/main/jniLibs -name '*.so' -exec ls -l {} \;
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "../app/android/app/src/main/jniLibs/$abi/libserene_api.so" || { echo "::error::missing $abi/libserene_api.so"; exit 1; }
+          done
       - name: Build APKs (one per CPU type, plus a universal one)
         working-directory: app
         run: |
@@ -167,6 +182,8 @@ jobs:
         run: |
           export APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           bash scripts/check-apk-signer.sh dist/*.apk
+      - name: Check every APK contains the Rust core for its CPU type
+        run: bash scripts/check-apk-core.sh dist/*.apk
       - name: Remove signing files
         if: always()
         run: rm -f "$RUNNER_TEMP/serene.jks" "$RUNNER_TEMP/old.keystore" "$RUNNER_TEMP/serene.lineage" app/android/key.properties
