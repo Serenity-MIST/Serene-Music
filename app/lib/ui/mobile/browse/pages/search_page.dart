@@ -21,6 +21,7 @@ import '../library_search.dart';
 import '../nav.dart';
 import '../providers.dart';
 import '../rise_once.dart';
+import '../swipe_row.dart';
 import '../widgets.dart';
 import 'search/more_results.dart';
 import 'search/no_source.dart';
@@ -567,7 +568,7 @@ class _Results extends ConsumerWidget {
             for (final t in localRows)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                child: BrowseTrackRow(track: t, subtitle: 'Song · ${t.artistDisplay}', onPlay: () => play(t)),
+                child: _songRow(t, 'Song · ${t.artistDisplay}', () => play(t)),
               ),
           ]),
           placed.localTop,
@@ -580,11 +581,7 @@ class _Results extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
                 // Says why it matched: "in lyrics · Mara Ellis".
-                child: BrowseTrackRow(
-                  track: m.track,
-                  subtitle: '${m.label} · ${m.track.artistDisplay}',
-                  onPlay: () => play(m.track),
-                ),
+                child: _songRow(m.track, '${m.label} · ${m.track.artistDisplay}', () => play(m.track)),
               ),
           ]),
           placed.libTop,
@@ -669,11 +666,7 @@ class _Results extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(
                   horizontal: SereneSpace.gutter,
                 ),
-                child: BrowseTrackRow(
-                  track: t,
-                  subtitle: 'Song · ${t.artistDisplay}',
-                  onPlay: () => play(t),
-                ),
+                child: _songRow(t, 'Song · ${t.artistDisplay}', () => play(t)),
               ),
           ],
           if (circles.isNotEmpty) ...[
@@ -712,11 +705,7 @@ class _Results extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(
                         horizontal: SereneSpace.gutter,
                       ),
-                      child: BrowseTrackRow(
-                        track: r.track,
-                        subtitle: '${r.label} · ${r.track.artistDisplay}',
-                        onPlay: () => play(r.track),
-                      ),
+                      child: _songRow(r.track, '${r.label} · ${r.track.artistDisplay}', () => play(r.track)),
                     ),
                 ],
               ),
@@ -735,7 +724,7 @@ class _Results extends ConsumerWidget {
                   for (final t in moreTracks)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                      child: BrowseTrackRow(track: t, subtitle: 'Song · ${t.artistDisplay}', onPlay: () => play(t)),
+                      child: _songRow(t, 'Song · ${t.artistDisplay}', () => play(t)),
                     ),
                   if (moreAlbums.isNotEmpty || moreArtists.isNotEmpty) ...[
                     _gap(16),
@@ -841,3 +830,8 @@ class _Placed {
   bool? offline;
   SearchView? base;
 }
+
+/// A song row in the results: swipe to queue or like, hold for its menu with "Select", and
+/// the picked songs go to the tray (Download, Add to playlist, Add to queue).
+Widget _songRow(Track t, String subtitle, VoidCallback onPlay) =>
+    SwipeSongRow(track: t, child: BrowseTrackRow(track: t, subtitle: subtitle, onPlay: onPlay));

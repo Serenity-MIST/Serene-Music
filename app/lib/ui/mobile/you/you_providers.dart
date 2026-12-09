@@ -100,6 +100,17 @@ final downloadsListProvider =
     FutureProvider.autoDispose<List<api.DownloadItem>>(
       (ref) => _b(ref).listDownloads(),
     );
+
+/// True for a recently played cache song (not a download the person keeps).
+bool isCacheItem(api.DownloadItem d) => d.origin == api.DownloadOrigin.smart && d.smartReason == 'cache';
+
+/// The downloaded songs list: everything except recently played cache songs.
+final downloadedSongsProvider = FutureProvider.autoDispose<List<api.DownloadItem>>(
+  (ref) async => [for (final d in await ref.watch(downloadsListProvider.future)) if (!isCacheItem(d)) d],
+);
+final recommendedLimitProvider = FutureProvider.autoDispose<int?>(
+  (ref) => _b(ref).recommendedDownloadLimitMb(),
+);
 final localFoldersProvider = FutureProvider.autoDispose<List<api.LocalFolder>>(
   (ref) => _synced(ref).localFolders(),
 );

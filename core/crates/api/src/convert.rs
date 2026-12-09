@@ -917,6 +917,7 @@ impl From<st::StorageUsage> for m::StorageUsage {
         m::StorageUsage {
             manual_bytes: i(s.manual_bytes),
             smart_bytes: i(s.smart_bytes),
+            cache_bytes: i(s.cache_bytes),
             limit_bytes: i(s.limit_bytes),
             files: s.files,
             mobile_bytes_this_month: i(s.mobile_bytes_this_month),

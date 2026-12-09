@@ -10,7 +10,10 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../device/device_links.dart' show appLog;
 import 'audio_handler.dart';
+import 'focus_policy.dart';
+import 'log_safe.dart';
 import 'player_prefs.dart';
 import 'serene_player.dart';
 
@@ -58,7 +61,7 @@ Future<SerenePlayer> _start(Future<void>? coreReady) async {
       // If it finishes later, pick it up then.
       unawaited(init.then<void>(
         (h) => _handler = h,
-        onError: (Object e) => debugPrint('audio service init failed: $e'),
+        onError: (Object e) => debugPrint('audio service init failed: ${logSafe('$e')}'),
       ));
     }
     return player;
@@ -78,31 +81,81 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
   // Remember if we paused because of an interruption, so only then we resume.
   var pausedByInterruption = false;
 
-  session.interruptionEventStream.listen((event) {
+  // Let go of the media button (and the sound) when we gave up the sound or
+  // have been paused a while, so car buttons reach the app that is playing.
+  late final ReleaseTimer release;
+  release = ReleaseTimer(onRelease: () {
+    appLog('[focus] letting go of the media button');
+    sereneAudioHandler?.releaseMediaButton();
+    unawaited(_guard(() => session.setActive(false)));
+  });
+
+  // Ask Android for the sound when we start playing; if it says no, pause.
+  var wasPlaying = player.snapshot.playing;
+  player.snapshots.listen((s) {
+    notePlaying(s.playing);
+    release.onPlayingChanged(s.playing);
+    if (s.playing && !wasPlaying) {
+      unawaited(() async {
+        final ok = await _guard(() => session.setActive(true)) ?? true;
+        if (!ok) {
+          appLog('[focus] sound refused, pausing');
+          unawaited(player.pause());
+        }
+      }());
+    }
+    wasPlaying = s.playing;
+  });
+
+  FocusLoss kind(AudioInterruptionType t) => switch (t) {
+    AudioInterruptionType.duck => FocusLoss.duck,
+    AudioInterruptionType.pause => FocusLoss.transient,
+    AudioInterruptionType.unknown => FocusLoss.permanent,
+  };
+
+  session.interruptionEventStream.listen((event) async {
+    final loss = kind(event.type);
     if (event.begin) {
-      switch (event.type) {
-        case AudioInterruptionType.duck:
-          // "Lower the volume for notifications" can be switched off.
-          if (player.prefs.duckOnNotification) player.setDucked(true);
-        case AudioInterruptionType.pause:
-        case AudioInterruptionType.unknown:
-          // "Pause for phone calls" can be switched off.
-          if (!player.prefs.pauseOnCall) break;
-          if (player.snapshot.playing) {
-            pausedByInterruption = true;
-            player.pause();
-          }
+      final o = onInterruptionBegin(
+        loss: loss,
+        pauseOnCall: player.prefs.pauseOnCall,
+        duckOnNotification: player.prefs.duckOnNotification,
+        playing: player.snapshot.playing,
+        pausedByInterruption: pausedByInterruption,
+      );
+      pausedByInterruption = o.pausedByInterruption;
+      switch (o.action) {
+        case FocusAction.duck:
+          player.setDucked(true);
+        case FocusAction.pause:
+          player.pause();
+        case FocusAction.pauseAndRelease:
+          appLog('[focus] another app took the sound, pausing');
+          if (player.snapshot.playing) player.pause();
+          release.releaseNow();
+        default:
+          break;
       }
     } else {
-      switch (event.type) {
-        case AudioInterruptionType.duck:
+      final other = loss == FocusLoss.transient && pausedByInterruption
+          ? await otherMusicActive(player)
+          : false;
+      final o = onInterruptionEnd(
+        loss: loss,
+        pausedByInterruption: pausedByInterruption,
+        otherMusicActive: other,
+      );
+      if (pausedByInterruption && other) {
+        appLog('[focus] resume after interruption skipped: another app plays');
+      }
+      pausedByInterruption = o.pausedByInterruption;
+      switch (o.action) {
+        case FocusAction.unduck:
           player.setDucked(false);
-        case AudioInterruptionType.pause:
-          if (pausedByInterruption) player.play();
-          pausedByInterruption = false;
-        case AudioInterruptionType.unknown:
-          // Permanent loss: stay paused.
-          pausedByInterruption = false;
+        case FocusAction.resume:
+          player.play();
+        default:
+          break;
       }
     }
   });
@@ -117,7 +170,7 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
 
   // Headphones or a Bluetooth speaker connected: resume if we paused for
   // their removal in the last 10 minutes and nothing else started since.
-  session.devicesChangedEventStream.listen((event) {
+  session.devicesChangedEventStream.listen((event) async {
     final connected = event.devicesAdded.any(
       (d) => d.isOutput && isExternalOutput(d.type),
     );
@@ -132,8 +185,23 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
           hasTrack: player.snapshot.track != null,
         );
     pausedByDisconnectAt = null;
-    if (resume) player.play();
+    if (!resume) return;
+    if (!mayStartAutomatically(otherMusicActive: await otherMusicActive(player))) {
+      appLog('[focus] resume on connect skipped: another app is playing');
+      return;
+    }
+    player.play();
   });
+}
+
+/// Runs a platform call; null if it throws (e.g. off Android).
+Future<T?> _guard<T>(Future<T> Function() call) async {
+  try {
+    return await call();
+  } catch (e) {
+    debugPrint('[focus] ${logSafe('$e')}');
+    return null;
+  }
 }
 
 /// Headphones, headsets, USB audio and Bluetooth music outputs (not the

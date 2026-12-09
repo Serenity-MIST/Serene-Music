@@ -174,7 +174,7 @@ void main() {
     testWidgets('album: download asks before using mobile data', (tester) async {
       final data = FakeData(tracks: songs, mobileConfirm: true);
       await pumpBrowse(tester, const AlbumPageView('al1'), data: data);
-      await tester.tap(find.byWidgetPredicate((w) => w is AlbumRoundButton && w.label == 'Download album'));
+      await tester.tap(find.byKey(const Key('albumDownload')));
       await settle(tester);
       expect(find.text('Download on mobile data?'), findsOneWidget);
       await tester.tap(find.widgetWithText(PrimaryButton, 'Download'));

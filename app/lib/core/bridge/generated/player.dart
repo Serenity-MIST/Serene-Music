@@ -8,7 +8,7 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `after_queue_edit`, `begin_current`, `cancel_sleep`, `context_title`, `continue_with_similar`, `drop_cached_stream`, `emit_error`, `emit_queue`, `end_of_queue`, `fill_artwork_in_background`, `finish_listen`, `id`, `is_network_failure`, `keep_similar_on`, `mark_playing`, `maybe_extend_radio`, `met`, `not_found`, `on_track_ended`, `parse_radio_context`, `parse`, `play_event_for`, `play_event_with_rule`, `play_ids`, `preload`, `radio_context_id`, `radio_seed`, `random_index`, `refresh_if_expiring`, `restore_saved_queue`, `retry_stream`, `save_state`, `skip_after_failure`, `skipped_message`, `subscribe`, `swap_stream`, `switch_if_current`, `with_album_art`
+// These functions are ignored because they are not marked as `pub`: `after_queue_edit`, `announce_changing`, `begin_current`, `cancel_sleep`, `context_title`, `continue_with_similar`, `drop_cached_stream`, `emit_error`, `emit_queue`, `end_of_queue`, `failure_is_network`, `fill_artwork_in_background`, `finish_listen`, `http_status`, `id`, `internet_reachable`, `is_network_failure`, `keep_similar_on`, `kick_download_queue`, `mark_playing`, `maybe_extend_radio`, `message_is_network`, `met`, `not_found`, `on_track_ended`, `parse_radio_context`, `parse`, `play_event_with_rule`, `play_ids`, `preload`, `prepare_restored`, `prepared_stream`, `radio_context_id`, `radio_seed`, `random_index`, `refresh_if_expiring`, `resolve_for_start`, `restore_saved_queue`, `retry_stream`, `save_state`, `skip_after_failure`, `skipped_message`, `stash_current_stream`, `subscribe`, `swap_stream`, `switch_if_current`, `with_album_art`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PlayCountRule`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
@@ -69,6 +69,20 @@ Future<QueueState> startRadio({
 /// Used by: app start (mini player), media "play" with nothing loaded.
 Future<Track?> resumePlayback({required bool autoplay}) =>
     RustLib.instance.api.cratePlayerResumePlayback(autoplay: autoplay);
+
+/// Resolve a song's stream ahead of time, so a tap on it starts fast. Touches
+/// nothing else: no queue, history, stats, listens, saved source pick or
+/// playback events. A second call while one is running waits for the same
+/// resolve. Used by: song rows (finger down), so a tap starts fast.
+Future<void> prepareTrack({required String trackId}) =>
+    RustLib.instance.api.cratePlayerPrepareTrack(trackId: trackId);
+
+/// The stream of a song without playing it (None if the song isn't in the
+/// library). Shares the prepared cache with [`prepare_track`] and touches
+/// nothing else: no queue, history, stats, listens or saved source pick.
+/// Used by: year-in-music clips.
+Future<ResolvedStream?> previewStream({required String trackId}) =>
+    RustLib.instance.api.cratePlayerPreviewStream(trackId: trackId);
 
 /// The Flutter player reports its state and position: call about every 5 s
 /// while playing and on every change (play, pause, seek, ended, error).

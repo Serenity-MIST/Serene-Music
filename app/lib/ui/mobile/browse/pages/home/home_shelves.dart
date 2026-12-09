@@ -138,7 +138,12 @@ class HomeShelvesNotifier extends Notifier<List<HomeShelfPref>> {
     _set(list);
   }
 
-  void reset() => _set(defaultShelves());
+  /// Back to the default layout at once; the store holds '[]' (which reads as the default).
+  void reset() {
+    _touched = true;
+    state = defaultShelves();
+    ref.read(homeShelfStoreProvider).save('[]');
+  }
 }
 
 final homeShelvesReadyProvider = FutureProvider<void>((ref) {

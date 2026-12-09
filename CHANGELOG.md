@@ -2,6 +2,28 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.0] (9 Dec 2026)
+
+Smart downloads with a recently played cache, picked and parallel downloads, first-time tips, and fixes for other music apps and slow starts. Checked by PC tests; the phone pass comes before release.
+
+### Added
+- **Recently played cache:** every song heard for 30 s or half its length is kept for 14 days. It becomes a download at 3+ plays on 3 days, 2+ on 4 days, or 1+ on 8 days (any order). One storage limit covers cache and smart downloads; cache songs are removed first, fewest plays then oldest.
+- **Pick and download:** select songs in playlists, albums, Liked, Downloaded and Search and download them; up to 16 at once, with live marks. A 429 halves that source's number.
+- **Downloading now** on the Downloads page, with progress, cancel and Pause all.
+- **Play order:** phone first or online first, followed by the matcher.
+- **Tips:** 10 one-time hints on real buttons, never during the bloom or first-run steps, with Skip all.
+- **Api:** `prepare_track`, `preview_stream`, `recommended_download_limit_mb`, `play_order` / `set_play_order`, `StorageUsage.cache_bytes`, `PlaybackUpdateKind::TrackChanging`.
+
+### Changed
+- **Smart downloads are on by default**, switched on once for existing installs at 10 % of free space (2–32 GB). They no longer save whole recent playlists and albums.
+- **Storage size** is typed or picked on a wheel; no slider.
+- **Your year in music** plays clips for streamed songs too.
+
+### Fixed
+- **Other music apps:** Serene now asks Android for audio focus, pauses for good when another app takes it, and lets go of the media button, so car buttons reach the app that's playing.
+- **Next / previous** show the new song at once; a pause during loading wins.
+- **Tap to play** starts preparing the song on finger down.
+
 ## [0.3.0] (9 Dec 2026)
 
 "Your year in music", in-app updates that work, the sign-in kept out of backups, and Now Playing and offline fixes. Checked by PC tests; the phone pass comes before release.

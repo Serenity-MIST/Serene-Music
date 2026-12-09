@@ -1,9 +1,11 @@
 //! [`DownloadManager`]: manual and smart downloads.
 
+use crate::relay::RelayCore;
 use crate::tags::{self, Cover};
 use crate::util::{current_month, ext_for_content_type, ext_for_format, file_url};
 use async_trait::async_trait;
 use futures::StreamExt;
+use futures::stream::FuturesUnordered;
 use serene_types::traits::{DeviceStore, Downloads, LibraryStore, Matcher};
 use serene_types::*;
 use std::collections::{HashMap, HashSet};
@@ -11,26 +13,160 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 
 /// One "MB" of a download setting is decimal (1,000,000 bytes), like the
 /// pickers in the app: `storage_limit_mb` and `monthly_mobile_cap_mb` are
 /// stored and compared in this unit (4300 MB is 4.3 GB). No GiB anywhere.
-const MB: u64 = 1_000_000;
+pub(crate) const MB: u64 = 1_000_000;
 const DAY_MS: i64 = 86_400_000;
 /// Size guess for a song when no finished download exists to average.
 const DEFAULT_TRACK_BYTES: u64 = 8 * MB;
 const MAX_ATTEMPTS: u32 = 3;
 const PROGRESS_EVERY: Duration = Duration::from_millis(200);
+/// Most downloads running at the same time.
+const MAX_PARALLEL: usize = 16;
+/// A source that answered "too many requests" this often in a row in one
+/// queue run is left until the next run.
+const MAX_THROTTLE_RETRIES: u32 = 4;
+/// Wait before retrying a throttled song when the source gave no hint.
+const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(3);
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Successes in a row that give a slowed-down source one more slot back.
+const RAISE_AFTER_OK: u32 = 10;
+
+/// `smart_reason` of a recently played song kept for a while.
+pub(crate) const REASON_CACHE: &str = "cache";
+/// `smart_reason` of a cached song that was played often enough to stay.
+const REASON_PLAYED: &str = "played";
+/// How long a recently played song stays, and the window plays are counted in.
+const CACHE_DAYS: i64 = 14;
+/// Plays this long (or half the song) count as a real listen.
+const LISTEN_MS: u64 = 30_000;
+
+/// The play rule: a listen counts at 30 s actually heard, or half the song.
+pub fn play_counts(listened_ms: u64, duration_ms: Option<u64>) -> bool {
+    listened_ms >= LISTEN_MS
+        || duration_ms.is_some_and(|d| d > 0 && listened_ms.saturating_mul(2) >= d)
+}
+/// Smart-download size recommendation bounds, in decimal MB.
+const RECOMMENDED_MIN_MB: u64 = 2000;
+const RECOMMENDED_MAX_MB: u64 = 32000;
+/// Device setting that remembers the one-time "smart downloads on" step.
+const SMART_ON_KEY: &str = "downloads.smart_on_v040";
 
 struct State {
     conditions: DeviceConditions,
     paused: bool,
     /// Cancelled by `pause_all`; replaced by `resume_all`.
     global: CancellationToken,
-    /// The download the worker is on right now.
-    active: Option<(SereneId, CancellationToken)>,
+    /// The downloads running right now, each with its own stop switch.
+    active: HashMap<SereneId, CancellationToken>,
+}
+
+/// Per-source limit on downloads at the same time. A source that says "too
+/// many requests" gets half the slots; ten good downloads in a row give one back.
+struct SourceLimits {
+    sources: Mutex<HashMap<String, SourceSlots>>,
+    freed: Notify,
+}
+
+struct SourceSlots {
+    limit: usize,
+    running: usize,
+    ok_streak: u32,
+}
+
+impl SourceLimits {
+    fn new() -> Self {
+        SourceLimits {
+            sources: Mutex::new(HashMap::new()),
+            freed: Notify::new(),
+        }
+    }
+
+    fn map(&self) -> MutexGuard<'_, HashMap<String, SourceSlots>> {
+        self.sources.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn entry<'a>(
+        map: &'a mut HashMap<String, SourceSlots>,
+        plugin: &str,
+    ) -> &'a mut SourceSlots {
+        map.entry(plugin.to_string()).or_insert(SourceSlots {
+            limit: MAX_PARALLEL,
+            running: 0,
+            ok_streak: 0,
+        })
+    }
+
+    fn limit_of(&self, plugin: &str) -> usize {
+        Self::entry(&mut self.map(), plugin).limit
+    }
+
+    fn try_take(&self, plugin: &str) -> bool {
+        let mut map = self.map();
+        let s = Self::entry(&mut map, plugin);
+        if s.running < s.limit {
+            s.running += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn give_back(&self, plugin: &str) {
+        {
+            let mut map = self.map();
+            let s = Self::entry(&mut map, plugin);
+            s.running = s.running.saturating_sub(1);
+        }
+        self.freed.notify_waiters();
+    }
+
+    /// The source said "too many requests": halve its limit (at least 1).
+    fn throttled(&self, plugin: &str) {
+        let mut map = self.map();
+        let s = Self::entry(&mut map, plugin);
+        s.limit = (s.limit / 2).max(1);
+        s.ok_streak = 0;
+    }
+
+    /// A download from this source finished. Ten in a row on a lowered limit raise it by one.
+    fn succeeded(&self, plugin: &str) {
+        let raised = {
+            let mut map = self.map();
+            let s = Self::entry(&mut map, plugin);
+            if s.limit >= MAX_PARALLEL {
+                false
+            } else {
+                s.ok_streak += 1;
+                if s.ok_streak >= RAISE_AFTER_OK {
+                    s.limit += 1;
+                    s.ok_streak = 0;
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        if raised {
+            self.freed.notify_waiters();
+        }
+    }
+}
+
+/// A taken slot of one source; given back when dropped.
+struct SourceSlot {
+    limits: Arc<SourceLimits>,
+    plugin: String,
+}
+
+impl Drop for SourceSlot {
+    fn drop(&mut self) {
+        self.limits.give_back(&self.plugin);
+    }
 }
 
 /// Why a download can't run now.
@@ -50,21 +186,80 @@ enum Outcome {
     Aborted,
     /// Conditions changed mid-download; the partial file stays.
     Blocked(Block),
+    /// The source said "too many requests"; try again after the wait.
+    Throttled(Duration),
+}
+
+/// What one run of a download means for the scheduler.
+enum RunEnd {
+    Finished,
+    /// Put back in the queue (no attempt counted) to be tried after the wait.
+    Retry(Duration),
+}
+
+/// True when a day-by-day play history is enough to turn a cached song into a
+/// download. `per_day_counts` holds the plays of each of the last 14 days
+/// (days need not be in a row, days without plays may be left out). Met when
+/// any of these is true: 3 days with at least 3 plays, 4 days with at least
+/// 2 plays, or 8 days with at least 1 play.
+pub fn meets_promotion(per_day_counts: &[u32]) -> bool {
+    let days = |at_least: u32| per_day_counts.iter().filter(|&&n| n >= at_least).count();
+    days(3) >= 3 || days(2) >= 4 || days(1) >= 8
+}
+
+/// Recommended smart-download size in MB for this much free space: 10 %, at
+/// least 2000 MB and at most 32000 MB (decimal MB).
+pub fn recommended_mb_for_free(free_bytes: u64) -> u32 {
+    (free_bytes / 10 / MB).clamp(RECOMMENDED_MIN_MB, RECOMMENDED_MAX_MB) as u32
+}
+
+/// "YYYY-MM-DD" of a local date.
+fn day_string(d: chrono::NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+/// Today in local time as "YYYY-MM-DD".
+fn local_today() -> String {
+    day_string(chrono::Local::now().date_naive())
+}
+
+/// The first day of the 14-day window that ends on `today` (today and the 13 before).
+fn window_start(today: &str) -> String {
+    match chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d") {
+        Ok(d) => day_string(d - chrono::Days::new((CACHE_DAYS - 1) as u64)),
+        Err(_) => today.to_string(),
+    }
+}
+
+fn is_cache(d: &DownloadItem) -> bool {
+    d.origin == DownloadOrigin::Smart && d.smart_reason.as_deref() == Some(REASON_CACHE)
+}
+
+fn is_played(d: &DownloadItem) -> bool {
+    d.origin == DownloadOrigin::Smart && d.smart_reason.as_deref() == Some(REASON_PLAYED)
 }
 
 /// Manual and smart downloads. See the crate README.
 pub struct DownloadManager {
-    devices: Arc<dyn DeviceStore>,
+    pub(crate) devices: Arc<dyn DeviceStore>,
     library: Arc<dyn LibraryStore>,
     matcher: Arc<dyn Matcher>,
-    download_dir: PathBuf,
-    client: reqwest::Client,
+    pub(crate) download_dir: PathBuf,
+    pub(crate) client: reqwest::Client,
+    /// The local relay (see `relay.rs`).
+    pub(crate) relay: Arc<RelayCore>,
+    pub(crate) me: std::sync::Weak<DownloadManager>,
     st: Mutex<State>,
     worker: tokio::sync::Mutex<()>,
+    /// One eviction at a time, so two finished downloads don't remove the same song twice.
+    evicting: tokio::sync::Mutex<()>,
+    /// Makes the one-time smart-downloads step run once.
+    smart_on: tokio::sync::Mutex<bool>,
+    sources: Arc<SourceLimits>,
     tx: broadcast::Sender<DownloadEvent>,
 }
 
-fn new_item(id: &SereneId, origin: DownloadOrigin, reason: Option<String>) -> DownloadItem {
+pub(crate) fn new_item(id: &SereneId, origin: DownloadOrigin, reason: Option<String>) -> DownloadItem {
     DownloadItem {
         track_id: id.clone(),
         origin,
@@ -160,7 +355,11 @@ impl DownloadManager {
             .build()
             .unwrap_or_default();
         let (tx, _) = broadcast::channel(512);
-        Arc::new(DownloadManager {
+        // Temporary relay files from a run that never ended are never kept.
+        RelayCore::clean_leftovers(&download_dir);
+        Arc::new_cyclic(|me| DownloadManager {
+            me: me.clone(),
+            relay: RelayCore::new(),
             devices: device_store,
             library,
             matcher,
@@ -170,22 +369,36 @@ impl DownloadManager {
                 conditions: DeviceConditions::default(),
                 paused: false,
                 global: CancellationToken::new(),
-                active: None,
+                active: HashMap::new(),
             }),
             worker: tokio::sync::Mutex::new(()),
+            evicting: tokio::sync::Mutex::new(()),
+            smart_on: tokio::sync::Mutex::new(false),
+            sources: Arc::new(SourceLimits::new()),
             tx,
         })
+    }
+
+    /// How many downloads of this source may run at the same time right now
+    /// (16 unless the source asked us to slow down).
+    pub fn source_limit(&self, plugin_id: &str) -> usize {
+        self.sources.limit_of(plugin_id)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn emit(&self, e: DownloadEvent) {
+    pub(crate) fn emit(&self, e: DownloadEvent) {
         let _ = self.tx.send(e);
     }
 
-    fn conditions(&self) -> DeviceConditions {
+    /// A normal download of this song is running right now.
+    pub(crate) fn is_downloading(&self, id: &SereneId) -> bool {
+        self.lock().active.contains_key(id)
+    }
+
+    pub(crate) fn conditions(&self) -> DeviceConditions {
         self.lock().conditions
     }
 
@@ -201,18 +414,13 @@ impl DownloadManager {
         }
     }
 
-    /// Stop the worker if it is on this song and wait until it lets go of the file.
+    /// Stop the download of this song if one is running and wait until it lets go of the file.
     async fn stop_active(&self, id: &SereneId) {
-        let token = self
-            .lock()
-            .active
-            .as_ref()
-            .filter(|(a, _)| a == id)
-            .map(|(_, t)| t.clone());
+        let token = self.lock().active.get(id).cloned();
         let Some(token) = token else { return };
         token.cancel();
         for _ in 0..300 {
-            if self.lock().active.as_ref().is_none_or(|(a, _)| a != id) {
+            if !self.lock().active.contains_key(id) {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -228,6 +436,7 @@ impl DownloadManager {
         for d in self.devices.downloads(Some(DownloadStatus::Done)).await? {
             match d.origin {
                 DownloadOrigin::Manual => u.manual_bytes += size_of(&d),
+                DownloadOrigin::Smart if is_cache(&d) => u.cache_bytes += size_of(&d),
                 DownloadOrigin::Smart => u.smart_bytes += size_of(&d),
             }
             u.files += 1;
@@ -236,7 +445,7 @@ impl DownloadManager {
         Ok(u)
     }
 
-    async fn emit_storage(&self) {
+    pub(crate) async fn emit_storage(&self) {
         if let Ok(usage) = self.usage().await {
             self.emit(DownloadEvent::Storage { usage });
         }
@@ -307,32 +516,46 @@ impl DownloadManager {
 
     // ----- eviction --------------------------------------------------------
 
-    /// Remove smart downloads until the done files fit the limit. Order: songs
-    /// no longer wanted first (when `wanted` is known), then oldest played.
-    /// Manual downloads are never touched. Returns (count, freed bytes).
-    async fn evict(
+    /// Remove smart downloads until the done files fit the limit. Manual, smart
+    /// and cached files all count towards the limit. Order: recently played
+    /// cache first (fewest plays in the last 14 days, then oldest played), then
+    /// other smart songs no longer wanted (when `wanted` is known), then the
+    /// rest, oldest played first. "played" songs count as wanted. Manual
+    /// downloads are never touched. Returns (count, freed bytes).
+    pub(crate) async fn evict(
         &self,
         rules: &DownloadRules,
         wanted: Option<&HashSet<SereneId>>,
     ) -> Result<(u32, u64)> {
+        let _one_at_a_time = self.evicting.lock().await;
         let limit = rules.storage_limit_mb as u64 * MB;
         let done = self.devices.downloads(Some(DownloadStatus::Done)).await?;
         let mut total: u64 = done.iter().map(size_of).sum();
         if total <= limit {
             return Ok((0, 0));
         }
-        let mut smart: Vec<DownloadItem> = done
+        let since = window_start(&local_today());
+        // (tier, plays in the window, last played) decides the order.
+        let mut smart: Vec<((u8, u32, i64), DownloadItem)> = Vec::new();
+        // A song a player is reading through the relay right now stays.
+        for d in done
             .into_iter()
-            .filter(|d| d.origin == DownloadOrigin::Smart)
-            .collect();
-        smart.sort_by_key(|d| {
-            (
-                wanted.is_some_and(|w| w.contains(&d.track_id)),
-                d.last_played_at.or(d.completed_at).unwrap_or(0),
-            )
-        });
+            .filter(|d| d.origin == DownloadOrigin::Smart && !self.relay.has_readers(&d.track_id))
+        {
+            let last = d.last_played_at.or(d.completed_at).unwrap_or(0);
+            let key = if is_cache(&d) {
+                let plays: u32 = self.devices.play_days(&d.track_id, &since).await?.iter().sum();
+                (0, plays, last)
+            } else if is_played(&d) || wanted.is_some_and(|w| w.contains(&d.track_id)) {
+                (2, 0, last)
+            } else {
+                (1, 0, last)
+            };
+            smart.push((key, d));
+        }
+        smart.sort_by_key(|(k, _)| *k);
         let (mut count, mut freed) = (0u32, 0u64);
-        for d in smart {
+        for (_, d) in smart {
             if total <= limit {
                 break;
             }
@@ -352,6 +575,144 @@ impl DownloadManager {
             self.emit_storage().await;
         }
         Ok((count, freed))
+    }
+
+    // ----- recently played cache --------------------------------------------
+
+    /// Remove cached songs not played for 14 days (file, partial file and row)
+    /// and forget play-day rows older than the window. Songs that became
+    /// "played" downloads never expire. Returns how many songs went.
+    async fn expire_cache(&self, now: UnixMs, today: &str) -> Result<u32> {
+        let cutoff = now - CACHE_DAYS * DAY_MS;
+        let mut removed = 0;
+        for d in self
+            .devices
+            .downloads(None)
+            .await?
+            .into_iter()
+            .filter(is_cache)
+        {
+            if d.last_played_at.unwrap_or(d.requested_at) >= cutoff {
+                continue;
+            }
+            self.stop_active(&d.track_id).await;
+            if let Some(p) = &d.file_path {
+                Self::remove_file_quiet(Path::new(p)).await;
+            }
+            Self::remove_file_quiet(&self.part_path(&d.track_id)).await;
+            self.devices.delete_download(&d.track_id).await?;
+            self.emit(DownloadEvent::Removed {
+                track_id: d.track_id.clone(),
+            });
+            removed += 1;
+        }
+        self.devices
+            .prune_play_days(&window_start(today))
+            .await?;
+        if removed > 0 {
+            self.emit_storage().await;
+        }
+        Ok(removed)
+    }
+
+    /// A listen ended at `now` (local day `today`, "YYYY-MM-DD"). The trait
+    /// method [`Downloads::record_listen`] calls this with the real clock.
+    pub async fn record_listen_at(
+        &self,
+        track_id: &SereneId,
+        listened_ms: u64,
+        duration_ms: Option<u64>,
+        private: bool,
+        now: UnixMs,
+        today: &str,
+    ) -> Result<()> {
+        let counts = play_counts(listened_ms, duration_ms);
+        let rules = self.devices.download_rules().await?;
+        let row = self.devices.download(track_id).await?;
+        if !counts || !rules.enabled {
+            if row.is_some() {
+                self.devices.touch_download(track_id, now).await?;
+            }
+            return Ok(());
+        }
+        // The play counts: a song the relay still holds as temporary is kept.
+        self.relay_mark_counted_impl(track_id);
+        self.expire_cache(now, today).await?;
+        if !private {
+            self.devices.add_play_day(track_id, today).await?;
+        }
+        match self.devices.download(track_id).await? {
+            None => {
+                // The relay is saving this song while it streams: no second download.
+                if self.relay.covers(track_id) {
+                    return Ok(());
+                }
+                if self.devices.local_file_for_track(track_id).await?.is_some()
+                    || self.library.track(track_id).await?.is_none()
+                {
+                    return Ok(());
+                }
+                self.devices
+                    .upsert_download(&DownloadItem {
+                        last_played_at: Some(now),
+                        requested_at: now,
+                        ..new_item(track_id, DownloadOrigin::Smart, Some(REASON_CACHE.into()))
+                    })
+                    .await?;
+                self.emit(DownloadEvent::Queued {
+                    track_id: track_id.clone(),
+                });
+            }
+            Some(mut d) => {
+                d.last_played_at = Some(now);
+                if is_cache(&d) && d.status == DownloadStatus::Failed {
+                    d.status = DownloadStatus::Queued;
+                    d.attempts = 0;
+                    d.last_error = None;
+                    self.emit(DownloadEvent::Queued {
+                        track_id: track_id.clone(),
+                    });
+                }
+                if is_cache(&d) && !private {
+                    let since = window_start(today);
+                    let days = self.devices.play_days(track_id, &since).await?;
+                    if meets_promotion(&days) {
+                        d.smart_reason = Some(REASON_PLAYED.into());
+                    }
+                }
+                self.devices.upsert_download(&d).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The one-time step of 0.4.0: smart downloads are turned on for everyone,
+    /// the first time free space is known. Someone who had them off gets the
+    /// recommended size too; someone who had them on keeps their size. The two
+    /// "recent" switches are turned off for both. Runs once per install.
+    async fn ensure_smart_on(&self) -> Result<()> {
+        let Some(free) = self.conditions().free_bytes else {
+            return Ok(());
+        };
+        let mut done = self.smart_on.lock().await;
+        if *done {
+            return Ok(());
+        }
+        if self.library.device_setting(SMART_ON_KEY).await?.is_none() {
+            let mut rules = self.devices.download_rules().await?;
+            if !rules.enabled {
+                rules.enabled = true;
+                rules.storage_limit_mb = recommended_mb_for_free(free);
+            }
+            rules.include_recent_playlists = false;
+            rules.include_recent_albums = false;
+            self.devices.set_download_rules(&rules).await?;
+            self.library
+                .set_device_setting(SMART_ON_KEY, &serde_json::json!(true))
+                .await?;
+        }
+        *done = true;
+        Ok(())
     }
 
     // ----- one download ----------------------------------------------------
@@ -384,7 +745,7 @@ impl DownloadManager {
         mut item: DownloadItem,
         rules: &DownloadRules,
         global: &CancellationToken,
-    ) -> Result<()> {
+    ) -> Result<RunEnd> {
         let id = item.track_id.clone();
         let Some(track) = self.library.track(&id).await? else {
             item.attempts = MAX_ATTEMPTS;
@@ -395,19 +756,39 @@ impl DownloadManager {
                 track_id: id,
                 error: "song not found".into(),
             });
-            return Ok(());
+            return Ok(RunEnd::Finished);
         };
+        // The relay may have saved it while this was waiting in the queue.
+        if let Some(d) = self.devices.download(&id).await? {
+            if d.status == DownloadStatus::Done
+                && d.file_path.as_deref().is_some_and(|p| Path::new(p).is_file())
+            {
+                return Ok(RunEnd::Finished);
+            }
+        }
         let token = global.child_token();
-        self.lock().active = Some((id.clone(), token.clone()));
+        self.lock().active.insert(id.clone(), token.clone());
         item.status = DownloadStatus::Downloading;
         self.devices.upsert_download(&item).await?;
         let result = self
             .download_file(&mut item, &track, rules, &token, global)
             .await;
-        self.lock().active = None;
+        self.lock().active.remove(&id);
+        let mut end = RunEnd::Finished;
         match result {
             Ok(Outcome::Done) => {
+                if let Some(p) = &item.plugin_id {
+                    self.sources.succeeded(p);
+                }
                 self.evict(rules, None).await?;
+            }
+            Ok(Outcome::Throttled(wait)) => {
+                if let Some(mut d) = self.devices.download(&id).await? {
+                    d.status = DownloadStatus::Queued;
+                    d.bytes_done = item.bytes_done;
+                    self.devices.upsert_download(&d).await?;
+                }
+                end = RunEnd::Retry(wait);
             }
             Ok(Outcome::Paused) => {
                 if let Some(mut d) = self.devices.download(&id).await? {
@@ -435,7 +816,7 @@ impl DownloadManager {
                 self.fail_item(&id, e.to_string()).await?;
             }
         }
-        Ok(())
+        Ok(end)
     }
 
     async fn request(&self, stream: &ResolvedStream, from: u64) -> Result<reqwest::Response> {
@@ -473,6 +854,22 @@ impl DownloadManager {
                 Outcome::Paused
             }
         };
+        // Wait for a free slot of this source (it may have been slowed down).
+        let _slot = loop {
+            let freed = self.sources.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            if self.sources.try_take(&stream.plugin_id) {
+                break SourceSlot {
+                    limits: self.sources.clone(),
+                    plugin: stream.plugin_id.to_string(),
+                };
+            }
+            tokio::select! {
+                _ = token.cancelled() => return Ok(stopped(token)),
+                _ = freed => {}
+            }
+        };
         tokio::fs::create_dir_all(&self.download_dir)
             .await
             .map_err(|e| SereneError::Storage(e.to_string()))?;
@@ -493,6 +890,21 @@ impl DownloadManager {
             resp = self.request(&stream, 0).await?;
         }
         let status = resp.status();
+        let too_many = status.as_u16() == 429
+            || (status.as_u16() == 403 && resp.headers().contains_key("retry-after"));
+        if too_many {
+            self.sources.throttled(&stream.plugin_id);
+            let wait = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map(Duration::from_secs)
+                .unwrap_or(DEFAULT_RETRY_AFTER)
+                .min(MAX_RETRY_AFTER);
+            item.plugin_id = Some(stream.plugin_id.clone());
+            return Ok(Outcome::Throttled(wait));
+        }
         if !status.is_success() {
             return Err(SereneError::Network(format!("server answered {status}")));
         }
@@ -683,46 +1095,19 @@ impl DownloadManager {
 
     // ----- smart pass ------------------------------------------------------
 
-    async fn wanted_set(&self, rules: &DownloadRules) -> Result<Vec<(SereneId, String)>> {
-        let mut wanted: Vec<(SereneId, String)> = Vec::new();
-        let since = now_ms() - rules.recent_days as i64 * DAY_MS;
-        let recent: Vec<RecentItem> = self
-            .library
-            .recently_played(200)
-            .await?
-            .into_iter()
-            .filter(|r| r.last_played_at >= since)
+    /// Songs the smart pass wants: those played often enough to stay
+    /// ("played" rows), then liked songs and daily mixes when switched on.
+    /// Hidden songs and songs already on the device as local files are left out.
+    async fn wanted_set(
+        &self,
+        rules: &DownloadRules,
+        existing: &[DownloadItem],
+    ) -> Result<Vec<(SereneId, String)>> {
+        let mut wanted: Vec<(SereneId, String)> = existing
+            .iter()
+            .filter(|d| is_played(d))
+            .map(|d| (d.track_id.clone(), REASON_PLAYED.to_string()))
             .collect();
-        if rules.include_recent_playlists {
-            for r in recent
-                .iter()
-                .filter(|r| r.context_type == ContextType::Playlist)
-            {
-                let pid = SereneId::from_string(r.context_id.clone());
-                if let Ok(items) = self.library.playlist_items(&pid).await {
-                    wanted.extend(
-                        items
-                            .into_iter()
-                            .map(|i| (i.track.id, format!("playlist:{}", r.context_id))),
-                    );
-                }
-            }
-        }
-        if rules.include_recent_albums {
-            for r in recent
-                .iter()
-                .filter(|r| r.context_type == ContextType::Album)
-            {
-                let aid = SereneId::from_string(r.context_id.clone());
-                if let Ok(tracks) = self.library.album_tracks(&aid).await {
-                    wanted.extend(
-                        tracks
-                            .into_iter()
-                            .map(|t| (t.id, format!("album:{}", r.context_id))),
-                    );
-                }
-            }
-        }
         if rules.include_liked {
             let n = self.library.liked_count().await?.max(1);
             for l in self
@@ -903,15 +1288,25 @@ impl Downloads for DownloadManager {
                 "storage limit must be above 0".into(),
             ));
         }
+        self.relay
+            .set_wifi_only(rules.network == NetworkPolicy::WifiOnly);
+        if !rules.enabled {
+            self.relay.drop_all("smart downloads are off");
+        }
         self.devices.set_download_rules(&rules).await
     }
 
     async fn set_conditions(&self, conditions: DeviceConditions) -> Result<()> {
         self.lock().conditions = conditions;
+        self.relay.set_mobile(conditions.network == NetworkKind::Mobile);
+        if conditions.free_bytes.is_some() {
+            self.ensure_smart_on().await?;
+        }
         Ok(())
     }
 
     async fn run_smart_pass(&self) -> Result<SmartPassReport> {
+        self.ensure_smart_on().await?;
         let rules = self.devices.download_rules().await?;
         if !rules.enabled {
             return Ok(SmartPassReport {
@@ -919,6 +1314,8 @@ impl Downloads for DownloadManager {
                 ..Default::default()
             });
         }
+        // Expiry only deletes local files, so it runs even when downloading is blocked.
+        self.expire_cache(now_ms(), &local_today()).await?;
         let cond = self.conditions();
         let used = self.devices.mobile_usage(&current_month()).await?;
         if let Some(b) = blocked(&rules, &cond, used, DownloadOrigin::Smart, false) {
@@ -927,22 +1324,25 @@ impl Downloads for DownloadManager {
                 ..Default::default()
             });
         }
-        let wanted = self.wanted_set(&rules).await?;
+        let all = self.devices.downloads(None).await?;
+        let wanted = self.wanted_set(&rules, &all).await?;
         let wanted_ids: HashSet<SereneId> = wanted.iter().map(|(i, _)| i.clone()).collect();
         let mut report = SmartPassReport {
             wanted: wanted.len() as u32,
             ..Default::default()
         };
-        let all = self.devices.downloads(None).await?;
         let existing: HashMap<SereneId, DownloadItem> = all
             .iter()
             .map(|d| (d.track_id.clone(), d.clone()))
             .collect();
 
         // Smart songs nobody wants any more and that never started: drop.
+        // Cached and "played" songs are never dropped here.
         let mut dropped: HashSet<SereneId> = HashSet::new();
         for d in all.iter().filter(|d| {
             d.origin == DownloadOrigin::Smart
+                && !is_cache(d)
+                && !is_played(d)
                 && !wanted_ids.contains(&d.track_id)
                 && matches!(
                     d.status,
@@ -975,7 +1375,13 @@ impl Downloads for DownloadManager {
             .count() as u64;
         let mut projected = done_bytes + in_flight * estimate;
         for (id, reason) in &wanted {
-            if existing.contains_key(id) {
+            if let Some(d) = existing.get(id) {
+                // A cached song that is now wanted for another reason stays.
+                if is_cache(d) && reason != REASON_PLAYED && d.status != DownloadStatus::Downloading {
+                    let mut d = d.clone();
+                    d.smart_reason = Some(reason.clone());
+                    self.devices.upsert_download(&d).await?;
+                }
                 continue;
             }
             if projected + estimate > limit {
@@ -1010,49 +1416,108 @@ impl Downloads for DownloadManager {
         };
         let mut tried: HashSet<SereneId> = HashSet::new();
         let mut waiting: HashSet<&'static str> = HashSet::new();
+        let mut running = FuturesUnordered::new();
+        let mut in_flight: HashSet<SereneId> = HashSet::new();
+        // Songs a source slowed down: tried again after the wait, a few times.
+        let mut throttled: HashMap<SereneId, u32> = HashMap::new();
+        let mut retry: Vec<SereneId> = Vec::new();
+        let mut retry_at = Instant::now();
+        let mut stop_filling = false;
+        let mut first_error: Option<SereneError> = None;
         loop {
-            if global.is_cancelled() {
-                break;
-            }
-            let rules = self.devices.download_rules().await?;
-            let cond = self.conditions();
-            let mut pending: Vec<DownloadItem> = self
-                .devices
-                .downloads(None)
-                .await?
-                .into_iter()
-                .filter(|d| {
-                    matches!(
-                        d.status,
-                        DownloadStatus::Queued | DownloadStatus::WaitingWifi
-                    ) && !tried.contains(&d.track_id)
-                })
-                .collect();
-            pending.sort_by_key(|d| (d.origin == DownloadOrigin::Smart, d.requested_at));
-            let Some(mut item) = pending.into_iter().next() else {
-                break;
-            };
-            tried.insert(item.track_id.clone());
-            let used = self.devices.mobile_usage(&current_month()).await?;
-            if let Some(b) = blocked(&rules, &cond, used, item.origin, item.allow_mobile) {
-                if item.status != b.status && b.status == DownloadStatus::WaitingWifi {
-                    item.status = b.status;
-                    self.devices.upsert_download(&item).await?;
-                }
-                if waiting.insert(b.reason) {
-                    self.emit(DownloadEvent::Waiting {
-                        reason: b.reason.into(),
+            // Start downloads while there are free slots.
+            if !stop_filling && !global.is_cancelled() && running.len() < MAX_PARALLEL {
+                let rules = self.devices.download_rules().await?;
+                let cond = self.conditions();
+                let mut pending: Vec<DownloadItem> = self
+                    .devices
+                    .downloads(None)
+                    .await?
+                    .into_iter()
+                    .filter(|d| {
+                        matches!(
+                            d.status,
+                            DownloadStatus::Queued | DownloadStatus::WaitingWifi
+                        ) && !tried.contains(&d.track_id)
+                            && !in_flight.contains(&d.track_id)
+                    })
+                    .collect();
+                pending.sort_by_key(|d| (d.origin == DownloadOrigin::Smart, d.requested_at));
+                for mut item in pending {
+                    if running.len() >= MAX_PARALLEL {
+                        break;
+                    }
+                    tried.insert(item.track_id.clone());
+                    let used = self.devices.mobile_usage(&current_month()).await?;
+                    if let Some(b) = blocked(&rules, &cond, used, item.origin, item.allow_mobile) {
+                        if item.status != b.status && b.status == DownloadStatus::WaitingWifi {
+                            item.status = b.status;
+                            self.devices.upsert_download(&item).await?;
+                        }
+                        if waiting.insert(b.reason) {
+                            self.emit(DownloadEvent::Waiting {
+                                reason: b.reason.into(),
+                            });
+                        }
+                        if b.everything {
+                            stop_filling = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    let id = item.track_id.clone();
+                    in_flight.insert(id.clone());
+                    let (rules, global) = (rules.clone(), &global);
+                    running.push(async move {
+                        let end = self.run_item(item, &rules, global).await;
+                        (id, end)
                     });
                 }
-                if b.everything {
+            }
+            if running.is_empty() {
+                // Nothing running: wait for throttled songs, or finish.
+                if retry.is_empty() || stop_filling || global.is_cancelled() {
                     break;
+                }
+                tokio::select! {
+                    _ = global.cancelled() => break,
+                    _ = tokio::time::sleep_until(retry_at.into()) => {}
+                }
+                for id in retry.drain(..) {
+                    tried.remove(&id);
                 }
                 continue;
             }
-            self.run_item(item, &rules, &global).await?;
+            let Some((id, end)) = running.next().await else {
+                continue;
+            };
+            in_flight.remove(&id);
+            match end {
+                Ok(RunEnd::Finished) => {}
+                Ok(RunEnd::Retry(wait)) => {
+                    let n = throttled.entry(id.clone()).or_insert(0);
+                    *n += 1;
+                    if *n <= MAX_THROTTLE_RETRIES {
+                        retry.push(id);
+                        retry_at = retry_at.max(Instant::now() + wait);
+                    }
+                }
+                Err(e) => {
+                    stop_filling = true;
+                    first_error.get_or_insert(e);
+                }
+            }
+            if !retry.is_empty() && Instant::now() >= retry_at {
+                for id in retry.drain(..) {
+                    tried.remove(&id);
+                }
+            }
         }
         self.emit_storage().await;
-        Ok(())
+        match first_error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     async fn local_path(&self, track_id: &SereneId) -> Result<Option<String>> {
@@ -1071,6 +1536,40 @@ impl Downloads for DownloadManager {
             self.devices.touch_download(track_id, now_ms()).await?;
         }
         Ok(())
+    }
+
+    async fn record_listen(
+        &self,
+        track_id: &SereneId,
+        listened_ms: u64,
+        duration_ms: Option<u64>,
+        private: bool,
+    ) -> Result<()> {
+        self.record_listen_at(
+            track_id,
+            listened_ms,
+            duration_ms,
+            private,
+            now_ms(),
+            &local_today(),
+        )
+        .await
+    }
+
+    async fn relay_url(&self, stream: &ResolvedStream) -> Result<String> {
+        self.relay_url_impl(stream).await
+    }
+
+    fn relay_keep(&self, track_ids: &[SereneId]) {
+        self.relay.keep(track_ids);
+    }
+
+    fn relay_mark_counted(&self, track_id: &SereneId) {
+        self.relay_mark_counted_impl(track_id);
+    }
+
+    fn recommended_limit_mb(&self) -> Option<u32> {
+        self.conditions().free_bytes.map(recommended_mb_for_free)
     }
 
     async fn storage(&self) -> Result<StorageUsage> {

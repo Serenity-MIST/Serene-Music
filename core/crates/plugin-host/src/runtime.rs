@@ -22,6 +22,8 @@ struct Call {
     args_json: String,
     /// Fixed when the call is made, so time spent queued counts too.
     deadline: Instant,
+    /// When the call was queued (for the `start timing:` lines).
+    queued_at: Instant,
     reply: oneshot::Sender<Result<String, SereneError>>,
 }
 
@@ -110,13 +112,14 @@ impl QuickJsRuntime {
         };
         let function = f.js_name();
         let args_json = serde_json::to_string(&args)?;
-        let deadline =
-            Instant::now() + Duration::from_millis(h.manifest.effective_timeout_ms() as u64);
+        let queued_at = Instant::now();
+        let deadline = queued_at + Duration::from_millis(h.manifest.effective_timeout_ms() as u64);
         let (tx, rx) = oneshot::channel();
         h.tx.send(Call {
             function,
             args_json,
             deadline,
+            queued_at,
             reply: tx,
         })
         .map_err(|_| worker_gone(plugin_id))?;
@@ -222,14 +225,11 @@ fn worker(
         }
     };
     rt.block_on(async move {
-        let client = match reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(2)
-            .build()
-        {
+        // One client for every plugin: the warm-up opens connections on it.
+        let client = match crate::client::shared_client() {
             Ok(c) => c,
-            Err(e) => {
-                let _ = ready.send(Err(format!("could not create the HTTP client: {e}")));
+            Err(msg) => {
+                let _ = ready.send(Err(msg));
                 return;
             }
         };
@@ -246,10 +246,14 @@ fn worker(
 
         while let Some(call) = rx.recv().await {
             let id = shared.manifest.id.clone();
+            let queued_ms = call.queued_at.elapsed().as_millis() as u64;
+            shared.stats.reset();
+            let ran = Instant::now();
             let outcome =
                 AssertUnwindSafe(handle_call(&shared, &sources, &client, &mut engine, &call))
                     .catch_unwind()
                     .await;
+            log_call(&shared, call.function, queued_ms, ran.elapsed(), &outcome);
             let reply = match outcome {
                 Ok(r) => r,
                 Err(_) => {
@@ -266,6 +270,49 @@ fn worker(
         drop(engine);
     });
 }
+
+/// One `start timing:` line per plugin call: info when the whole call (queue
+/// wait and run) took 300 ms or more, else debug. Never has a URL or the
+/// plugin's own error text, only the error code.
+fn log_call(
+    sh: &Shared,
+    function: &str,
+    queued_ms: u64,
+    ran: Duration,
+    outcome: &std::thread::Result<Result<String, SereneError>>,
+) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let run_ms = ran.as_millis() as u64;
+    let total = queued_ms + run_ms;
+    let result = match outcome {
+        Ok(Ok(_)) => "ok".to_string(),
+        Ok(Err(SereneError::Plugin { code, .. })) => format!("err:{code:?}"),
+        Ok(Err(_)) => "err".to_string(),
+        Err(_) => "err:panic".to_string(),
+    };
+    let st = &sh.stats;
+    macro_rules! line {
+        ($lvl:ident) => {
+            tracing::$lvl!(
+                "start timing: plugin call plugin={} fn={function} ms={total} queued_ms={queued_ms} run_ms={run_ms} fetches={} fetch_ms={} limiter_ms={} retry_ms={} rebuild_ms={} result={result}",
+                sh.manifest.id,
+                st.fetches.load(Relaxed),
+                st.fetch_ms.load(Relaxed),
+                st.limiter_ms.load(Relaxed),
+                st.retry_ms.load(Relaxed),
+                st.rebuild_ms.load(Relaxed),
+            )
+        };
+    }
+    if total >= SLOW_CALL_MS {
+        line!(info)
+    } else {
+        line!(debug)
+    }
+}
+
+/// A plugin call at least this long (queue wait included) is logged at info.
+const SLOW_CALL_MS: u64 = 300;
 
 async fn handle_call(
     shared: &Arc<Shared>,
@@ -292,7 +339,10 @@ async fn handle_call(
     }
     if engine.is_none() {
         // After a timeout the old JS state is thrown away and rebuilt.
-        match Engine::build(shared, sources, client, call.deadline).await {
+        let rebuilding = Instant::now();
+        let built = Engine::build(shared, sources, client, call.deadline).await;
+        crate::shared::CallStats::add(&shared.stats.rebuild_ms, rebuilding.elapsed());
+        match built {
             Ok(e) => *engine = Some(e),
             Err(msg) => return Err(SereneError::plugin(id, PluginErrorCode::Script, msg)),
         }
@@ -350,6 +400,7 @@ impl PluginRuntime for QuickJsRuntime {
             logs: self.logs_for(&id),
             settings_json: Mutex::new(Arc::new(settings_json)),
             deadline: Deadline::new(),
+            stats: crate::shared::CallStats::default(),
         });
         let sources = Sources::new(manifest.entry_file(), bundle.code, &bundle.modules);
         let (tx, rx) = mpsc::unbounded_channel();

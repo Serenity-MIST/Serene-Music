@@ -608,3 +608,57 @@ async fn labels_say_what_kind_of_version_it_is() {
         live.label
     );
 }
+
+async fn set_play_order(b: &FakeBundle, v: &str) {
+    b.store
+        .set_device_setting("playback.play_order", &serde_json::json!(v))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn play_order_phone_first_prefers_the_download() {
+    let (b, m) = setup();
+    let t = track(0);
+    b.store
+        .upsert_download(&done_download(&t, &temp_file("po1.m4a")))
+        .await
+        .unwrap();
+    // Missing setting is phone first.
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.origin, StreamOrigin::Downloaded);
+    set_play_order(&b, "phone_first").await;
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.origin, StreamOrigin::Downloaded);
+}
+
+#[tokio::test]
+async fn play_order_online_first_prefers_the_source() {
+    let (b, m) = setup();
+    let t = track(0);
+    b.store
+        .upsert_download(&done_download(&t, &temp_file("po2.m4a")))
+        .await
+        .unwrap();
+    set_play_order(&b, "online_first").await;
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.origin, StreamOrigin::Remote);
+}
+
+#[tokio::test]
+async fn play_order_online_first_falls_back_to_the_download() {
+    let (b, m) = setup();
+    let t = track(0);
+    b.store
+        .upsert_download(&done_download(&t, &temp_file("po3.m4a")))
+        .await
+        .unwrap();
+    set_play_order(&b, "online_first").await;
+    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.origin, StreamOrigin::Downloaded);
+    // No phone copy either: the error comes back.
+    b.store.delete_download(&t.id).await.unwrap();
+    let err = m.resolve(&t, StreamQuality::High).await.unwrap_err();
+    assert!(matches!(err, SereneError::NoStream(_)), "{err:?}");
+}

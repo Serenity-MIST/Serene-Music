@@ -56,6 +56,7 @@ pub async fn install_plugin(
     state::wait_plugins_ready(&core).await;
     let p = core.services.sources.install(&repo_url, &plugin_id).await?;
     core.changed();
+    state::warm_sources_in_background(&core);
     Ok(p.into())
 }
 
@@ -66,6 +67,7 @@ pub async fn install_plugin_from_folder(path: String) -> anyhow::Result<Installe
     state::wait_plugins_ready(&core).await;
     let p = core.services.sources.install_from_dir(&path).await?;
     core.changed();
+    state::warm_sources_in_background(&core);
     Ok(p.into())
 }
 
@@ -75,6 +77,7 @@ pub async fn update_plugin(plugin_id: String) -> anyhow::Result<InstalledPlugin>
     state::wait_plugins_ready(&core).await;
     let p = core.services.sources.update(&plugin_id).await?;
     core.changed();
+    state::warm_sources_in_background(&core);
     Ok(p.into())
 }
 
@@ -84,6 +87,7 @@ pub async fn update_all_plugins() -> anyhow::Result<Vec<InstalledPlugin>> {
     state::wait_plugins_ready(&core).await;
     let updated = core.services.sources.update_all().await?;
     core.changed();
+    state::warm_sources_in_background(&core);
     Ok(convert::vec(updated))
 }
 
@@ -105,6 +109,9 @@ pub async fn set_plugin_enabled(plugin_id: String, enabled: bool) -> anyhow::Res
         .set_enabled(&plugin_id, enabled)
         .await?;
     core.changed();
+    if enabled {
+        state::warm_sources_in_background(&core);
+    }
     Ok(())
 }
 
@@ -116,7 +123,9 @@ pub async fn installed_plugins() -> anyhow::Result<Vec<InstalledPlugin>> {
 /// Load every enabled plugin again (e.g. after unlocking secrets); returns
 /// the ones that failed and why. Used by: Sources "Reload".
 pub async fn reload_plugins() -> anyhow::Result<Vec<PluginLoadFailure>> {
-    let failed = state::services()?.sources.load_all().await?;
+    let core = state::core()?;
+    let failed = core.services.sources.load_all().await?;
+    state::warm_sources_in_background(&core);
     Ok(failed
         .into_iter()
         .map(|(plugin_id, reason)| PluginLoadFailure { plugin_id, reason })

@@ -3,18 +3,48 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 
 import '../bridge/bridge.dart';
+import '../device/device_links.dart' show appLog;
+import 'focus_policy.dart';
 import 'lockscreen_art.dart';
+import 'player_prefs.dart';
 import 'player_types.dart';
 import 'serene_player.dart';
+
+DateTime? _lastPlayingAt;
+
+/// Call with every player snapshot so we know when Serene last made sound.
+void notePlaying(bool playing) {
+  if (playing) _lastPlayingAt = DateTime.now();
+}
+
+/// Is another app playing music? While Serene itself is not playing (and
+/// not just stopped), an active music stream is someone else's. False off
+/// Android.
+Future<bool> otherMusicActive(SerenePlayer player) async {
+  if (player.snapshot.playing || !Platform.isAndroid) return false;
+  try {
+    return isOtherMusic(
+      musicActive: await AndroidAudioManager().isMusicActive(),
+      lastPlayedAt: _lastPlayingAt,
+      now: DateTime.now(),
+    );
+  } catch (_) {
+    return false;
+  }
+}
 
 class SereneAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
   SereneAudioHandler(this._player) {
     _sub = _player.snapshots.listen(_onSnapshot);
+    _prefsSub = _player.prefsChanges.listen(_onPrefsChanged);
+    _appliedPrefs = _player.prefs;
     _onSnapshot(_player.snapshot);
     _watchLikes();
   }
@@ -58,6 +88,24 @@ class SereneAudioHandler extends BaseAudioHandler
   final SerenePlayer _player;
   late final StreamSubscription<PlayerSnapshot> _sub;
   StreamSubscription<dynamic>? _likesSub;
+  late final StreamSubscription<PlayerPrefs> _prefsSub;
+
+  /// The prefs the notification and lock screen were last built with.
+  late PlayerPrefs _appliedPrefs;
+
+  /// Settings changed the heart or the blur: show it now, not at the next song.
+  void _onPrefsChanged(PlayerPrefs now) {
+    final d = notificationPrefsDelta(_appliedPrefs, now);
+    _appliedPrefs = now;
+    if (!d.any) return;
+    final track = _player.snapshot.track;
+    if (d.likeButtonChanged && !_released) {
+      playbackState.add(_toState(_player.snapshot));
+    }
+    if (d.coverBlurChanged && track != null && track.id == _pubTrackId) {
+      unawaited(_loadArt(track));
+    }
+  }
 
   /// Is the current song liked (drives the notification heart)?
   bool _liked = false;
@@ -75,6 +123,7 @@ class SereneAudioHandler extends BaseAudioHandler
   DateTime _pubAt = DateTime.now();
 
   void _onSnapshot(PlayerSnapshot s) {
+    notePlaying(s.playing);
     final track = s.track;
 
     if (track?.id != _pubTrackId) {
@@ -116,6 +165,8 @@ class SereneAudioHandler extends BaseAudioHandler
         ? _pubPosition + DateTime.now().difference(_pubAt)
         : _pubPosition;
     final jumped = (s.position - expected).abs() > const Duration(seconds: 1);
+    if (s.playing) _released = false;
+    if (!shouldPublishState(released: _released, playing: s.playing)) return;
     if (s.playing != _pubPlaying ||
         s.buffering != _pubBuffering ||
         jumped ||
@@ -126,6 +177,36 @@ class SereneAudioHandler extends BaseAudioHandler
       _pubAt = DateTime.now();
       playbackState.add(_toState(s));
     }
+  }
+
+  /// True after [releaseMediaButton] until Serene plays again.
+  bool _released = false;
+
+  /// Publish an idle state so Android drops the media session and the car's
+  /// buttons go to whoever is playing. The queue and song stay in the app;
+  /// the next play publishes ready/playing again and the session comes back.
+  void releaseMediaButton() {
+    if (_released) return;
+    _released = true;
+    _pubPlaying = null; // so the next real state is always published
+    playbackState.add(
+      PlaybackState(
+        processingState: AudioProcessingState.idle,
+        playing: false,
+        controls: const [],
+      ),
+    );
+  }
+
+  /// Start from a media button only if nobody else is playing.
+  Future<void> _playIfFree(String from) async {
+    if (!mayStartAutomatically(
+      otherMusicActive: await otherMusicActive(_player),
+    )) {
+      appLog('[focus] $from play ignored: another app is playing');
+      return;
+    }
+    await _player.play();
   }
 
   PlaybackState _toState(PlayerSnapshot s) {
@@ -191,7 +272,7 @@ class SereneAudioHandler extends BaseAudioHandler
   // --- controls ------------------------------------------------------------
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() => _playIfFree('media button');
 
   @override
   Future<void> pause() => _player.pause();
@@ -247,7 +328,11 @@ class SereneAudioHandler extends BaseAudioHandler
           final n = _clicks;
           _clicks = 0;
           if (n == 1) {
-            _player.playPause();
+            if (_player.snapshot.playing) {
+              _player.pause();
+            } else {
+              unawaited(_playIfFree('headset click'));
+            }
           } else if (n == 2) {
             _player.next();
           } else if (n >= 3) {
@@ -264,6 +349,7 @@ class SereneAudioHandler extends BaseAudioHandler
   Future<void> dispose() async {
     _clickTimer?.cancel();
     await _sub.cancel();
+    await _prefsSub.cancel();
     await _likesSub?.cancel();
   }
 }

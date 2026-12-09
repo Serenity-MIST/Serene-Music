@@ -4,11 +4,14 @@
 import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:serene_music/core/bridge/bridge.dart';
+import 'package:serene_music/core/player/player_providers.dart' show trackPreparerProvider;
 import 'package:serene_music/core/state/library_changes_provider.dart' show mixesChangedProvider, playsChangedProvider;
 import 'package:serene_music/ui/mobile/browse/data.dart';
 import 'package:serene_music/ui/mobile/browse/helpers.dart' show namedCoverPrefix;
 import 'package:serene_music/ui/mobile/browse/pages/home/home_widgets.dart' show homeClockProvider;
 import 'package:serene_music/ui/mobile/browse/providers.dart';
+
+import 'fakes.dart' show NoopPreparer;
 
 String cv(String name) => '$namedCoverPrefix$name';
 
@@ -373,6 +376,7 @@ class MockBrowseData implements BrowseData {
 /// Provider overrides for a mockup screen: mock data, network, and Drift Line playing.
 List<Override> mockOverrides({bool offline = false, bool playlist03 = false, MockBrowseData? data}) => [
       browseDataProvider.overrideWithValue(data ?? MockBrowseData(playlist03: playlist03)),
+      trackPreparerProvider.overrideWithValue(NoopPreparer()),
       playsChangedProvider.overrideWithValue(0),
       mixesChangedProvider.overrideWithValue(0),
       networkKindProvider.overrideWith((ref) => Stream.value(offline ? NetworkKind.none : NetworkKind.wifi)),

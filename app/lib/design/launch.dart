@@ -181,6 +181,10 @@ class SereneBoot extends StatefulWidget {
   /// The overlay's fade out, with the app rising under it.
   static const exitDuration = Duration(milliseconds: 250);
 
+  /// False while a bloom overlay is up (cold, or the short warm one), true once it is
+  /// removed. True when no [SereneBoot] ever ran (tests). First-time hints wait on it.
+  static final ValueNotifier<bool> finished = ValueNotifier<bool>(true);
+
   /// Set when the first [SereneBoot] of this Dart isolate starts. Any later one (main()
   /// run again, or a re-mount while the process is alive) plays the short, warm
   /// version. In-process only.
@@ -237,6 +241,7 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
     SereneLaunchGate.played = true;
     _warm = SereneBoot._bootedOnce;
     SereneBoot._bootedOnce = true;
+    SereneBoot.finished.value = false;
     _warmFonts();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     _timeout = Timer(_firstFrameTimeout, _startClock);
@@ -283,6 +288,7 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
       _clock.breath = 0;
       _fade.value = 0; // the app waits 10 dp low, under the opaque overlay
     });
+    SereneBoot.finished.value = false;
     _last = Duration.zero;
     _startClock();
   }
@@ -341,11 +347,13 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
     setState(() => _exiting = true);
     _fade.forward().whenComplete(() {
       if (mounted) setState(() => _done = true);
+      SereneBoot.finished.value = true;
     });
   }
 
   @override
   void dispose() {
+    SereneBoot.finished.value = true;
     _timeout?.cancel();
     _lifecycle?.dispose();
     _ticker?.dispose();

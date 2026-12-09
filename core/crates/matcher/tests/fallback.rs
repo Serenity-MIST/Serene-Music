@@ -142,3 +142,60 @@ async fn import_unmatched_song_asks_each_fast_provider_once_per_query() {
         b.runtime.call_count(MUSICBRAINZ)
     );
 }
+
+/// Song 0 as a new entry: no sample links yet, so only the ones a test adds.
+fn fresh_song() -> Track {
+    let mut t = data::sample_tracks().remove(0);
+    t.id = SereneId::new();
+    t
+}
+
+fn source_link(t: &Track, source_ref: &str, confidence: f32) -> ProviderLink {
+    ProviderLink {
+        entity_type: EntityType::Track,
+        plugin_id: TEST_SOURCE.into(),
+        provider_ref: source_ref.into(),
+        entity_id: t.id.clone(),
+        match_method: MatchMethod::Fuzzy,
+        confidence,
+    }
+}
+
+/// A song that came from a source's own search and was merged into a song the
+/// catalog already had gets a fuzzy link (here 0.8, under the old 0.9 bar).
+/// It must resolve straight through that source: one resolveStream call, no
+/// search, and the very item the search returned.
+#[tokio::test]
+async fn a_link_from_the_sources_own_search_is_used_without_searching() {
+    let (b, m) = setup();
+    let t = fresh_song();
+    // "src-t1" is not what a fresh search for song 0 would pick ("src-t0").
+    b.store
+        .link_provider(&source_link(&t, "src-t1", 0.8))
+        .await
+        .unwrap();
+    let before = b.runtime.call_count(TEST_SOURCE);
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.plugin_id, TEST_SOURCE);
+    assert_eq!(s.source_ref, "src-t1", "the linked item was not used");
+    assert_eq!(
+        b.runtime.call_count(TEST_SOURCE) - before,
+        1,
+        "only resolveStream should have been called, not a search too"
+    );
+}
+
+/// A weak link (a guess from enrich, 0.6) is not trusted: the sources are searched.
+#[tokio::test]
+async fn a_weak_link_still_searches() {
+    let (b, m) = setup();
+    let t = fresh_song();
+    b.store
+        .link_provider(&source_link(&t, "src-t1", 0.6))
+        .await
+        .unwrap();
+    let before = b.runtime.call_count(TEST_SOURCE);
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.source_ref, "src-t0");
+    assert!(b.runtime.call_count(TEST_SOURCE) - before >= 2);
+}

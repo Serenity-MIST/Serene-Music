@@ -789,6 +789,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlayContext dco_decode_play_context(dynamic raw);
 
   @protected
+  PlayOrder dco_decode_play_order(dynamic raw);
+
+  @protected
   PlayRow dco_decode_play_row(dynamic raw);
 
   @protected
@@ -1904,6 +1907,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlayContext sse_decode_play_context(SseDeserializer deserializer);
+
+  @protected
+  PlayOrder sse_decode_play_order(SseDeserializer deserializer);
 
   @protected
   PlayRow sse_decode_play_row(SseDeserializer deserializer);
@@ -3280,6 +3286,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_play_context(PlayContext self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_play_order(PlayOrder self, SseSerializer serializer);
 
   @protected
   void sse_encode_play_row(PlayRow self, SseSerializer serializer);

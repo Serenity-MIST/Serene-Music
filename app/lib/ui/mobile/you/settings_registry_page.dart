@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/player/player_providers.dart';
 import '../../../design/design.dart';
+import '../browse/pages/home/home_shelves.dart' show homeShelvesProvider;
 import 'data_parts.dart' show confirmSheet;
 import 'playback_page.dart' show MkGroup, MkPage, MkSubtitle;
 import 'settings_registry.dart';
@@ -33,7 +34,21 @@ final _titleStyle = TextStyle(fontFamily: SereneType.family, fontSize: settingTi
 /// A setting's current value (default when missing), read from the device.
 final deviceSettingProvider = FutureProvider.autoDispose.family<Object?, String>((ref, key) async {
   final e = entryForKey(key)!;
-  return decodeSetting(e, await ref.watch(youBackendProvider).getDeviceSetting(key));
+  final b = ref.watch(youBackendProvider);
+  final raw = e.store == SettingStore.account ? await b.getSetting(key) : await b.getDeviceSetting(key);
+  final v = decodeSetting(e, raw);
+  // Migration: bare text from an older build is rewritten as JSON, once.
+  if (raw != null && v != null && !isJsonText(raw) && (v != e.def || raw.trim() == '$v')) {
+    try {
+      final out = encodeSetting(e, v);
+      if (e.store == SettingStore.account) {
+        await b.setSetting(key, out);
+      } else {
+        await b.setDeviceSetting(key, out);
+      }
+    } catch (_) {}
+  }
+  return v;
 });
 
 /// The last result line of each action row, kept outside the row so it survives a rebuild.
@@ -52,7 +67,13 @@ Future<void> Function(WidgetRef ref) reloadPlayerPrefs = (ref) => ref.read(seren
 const _playerPages = {'playback', 'notifications'};
 
 Future<void> writeSetting(WidgetRef ref, SettingEntry e, Object value) async {
-  await ref.read(youBackendProvider).setDeviceSetting(e.key!, encodeSetting(e, value));
+  final b = ref.read(youBackendProvider);
+  final out = encodeSetting(e, value);
+  if (e.store == SettingStore.account) {
+    await b.setSetting(e.key!, out);
+  } else {
+    await b.setDeviceSetting(e.key!, out);
+  }
   ref.invalidate(deviceSettingProvider(e.key!));
   if (e.key == 'haptics_enabled') SereneHaptics.enabled = value == true;
   if (_playerPages.contains(e.page)) {
@@ -82,7 +103,7 @@ class RegistryPage extends StatelessWidget {
 /// The sections of [pageId] as widgets, ready to drop into a page's list.
 List<Widget> registrySections(String pageId, {String? highlight}) {
   final out = <Widget>[];
-  final entries = entriesFor(pageId);
+  final entries = [for (final e in entriesFor(pageId)) if (e.id != playOrderEntryId) e];
   var i = 0;
   while (i < entries.length) {
     final section = entries[i].section;
@@ -374,7 +395,7 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
       if (!context.mounted) return null;
       var homeDone = false;
       await guarded(context, () async {
-        await ref.read(youBackendProvider).setDeviceSetting(e.key!, '[]');
+        ref.read(homeShelvesProvider.notifier).reset();
         homeDone = true;
       });
       return homeDone ? 'Home layout reset.' : null;

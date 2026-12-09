@@ -129,7 +129,7 @@ void main() {
       await tester.pump();
       await tester.scrollUntilVisible(find.text('More mixes'), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text('More mixes'), findsOneWidget);
-      expect(store.json, contains('"hidden":false'));
+      expect(store.json, '[]'); // Show all resets to the default layout
     });
 
     testWidgets('move down swaps with the next shelf; first can not move up', (tester) async {
@@ -157,6 +157,22 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(top(tester, 'Jump back in'), lessThan(top(tester, 'More mixes')));
+    });
+  });
+
+  group('Reset from Settings', () {
+    testWidgets('reset() shows the default order at once and stores []', (tester) async {
+      final store = MemShelfStore('[{"id":"more","hidden":false},{"id":"jump","hidden":true},{"id":"week","hidden":false}]');
+      await pumpHome(tester, flaky(), store);
+      expect(find.text('Jump back in'), findsNothing);
+      final saves = store.saves;
+      ProviderScope.containerOf(tester.element(find.byType(HomePage))).read(homeShelvesProvider.notifier).reset();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Jump back in'), findsOneWidget);
+      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'More mixes')));
+      expect(store.json, '[]');
+      expect(store.saves, saves + 1);
     });
   });
 

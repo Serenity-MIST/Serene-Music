@@ -284,6 +284,12 @@ pub trait DeviceStore: Send + Sync {
     /// Add mobile bytes to the month ("YYYY-MM").
     async fn add_mobile_usage(&self, month: &str, bytes: u64) -> Result<()>;
     async fn mobile_usage(&self, month: &str) -> Result<u64>;
+    /// Count one qualifying play of a song on a local day ("YYYY-MM-DD").
+    async fn add_play_day(&self, track_id: &SereneId, day: &str) -> Result<()>;
+    /// Plays per day of a song, only days on or after `since_day` (one entry per day that has plays).
+    async fn play_days(&self, track_id: &SereneId, since_day: &str) -> Result<Vec<u32>>;
+    /// Forget play-day rows of every song for days before `before_day`.
+    async fn prune_play_days(&self, before_day: &str) -> Result<()>;
     async fn add_local_folder(&self, path: &str) -> Result<LocalFolder>;
     /// Removes the folder and its files' rows (tracks stay but lose the file).
     async fn remove_local_folder(&self, path: &str) -> Result<()>;

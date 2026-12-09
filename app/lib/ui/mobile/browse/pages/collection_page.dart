@@ -7,7 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
+import '../../../../core/player/player_providers.dart' show trackPreparerProvider;
 import '../actions.dart';
+import '../collection_actions.dart';
+import '../download_activity.dart';
 import '../feature_providers.dart';
 import '../list_tools.dart';
 import '../selection/selection.dart' show SongSelectScope, selectionProvider;
@@ -131,42 +134,27 @@ class CollectionView extends ConsumerWidget {
             ),
           ),
           SizedBox(height: dp(36)),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: dp(24),
-            runSpacing: dp(20),
-            children: [
+          CollectionActionRow(
+            onPlay: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
+            onShuffle: canPlay
+                ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
+                : null,
+            rounds: [
               if (saved != null)
-                IconCircleButton(
+                CollectionRound(
                   icon: saved! ? SereneIcons.check : SereneIcons.plus,
                   amber: saved!,
                   tooltip: saved! ? savedLabels.$2 : savedLabels.$1,
                   onPressed: onToggleSaved,
                 ),
-              PrimaryButton(
-                label: 'Play',
-                icon: SereneIcons.play,
-                onPressed: canPlay
-                    ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
-                    : null,
-              ),
-              SecondaryButton(
-                label: 'Shuffle',
-                icon: SereneIcons.shuffle,
-                outlined: true,
-                onPressed: canPlay
-                    ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
-                    : null,
-              ),
               if (shareTarget != null)
-                IconCircleButton(
+                CollectionRound(
                   icon: SereneIcons.share,
                   tooltip: 'Share',
                   onPressed: () => showShareSheet(context, target: shareTarget!),
                 ),
               if (onDownload != null && !offline)
-                IconCircleButton(
+                CollectionRound(
                   icon: allDownloaded ? SereneIcons.downloadedArrow : SereneIcons.download,
                   amber: allDownloaded,
                   tooltip: allDownloaded ? 'Downloaded' : 'Download',
@@ -459,49 +447,32 @@ class PlaylistLayout extends ConsumerWidget {
                   child: Center(child: SereneTag('Smart playlist · rules', icon: SereneIcons.sparkles, onTap: onEditRules)),
                 ),
               SizedBox(height: dp(kept ? 28 : 26)),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: dp(18),
-                runSpacing: dp(18),
-                children: [
+              CollectionActionRow(
+                onPlay: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
+                onShuffle: canPlay
+                    ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
+                    : null,
+                rounds: [
                   if (saved != null)
-                    IconCircleButton(
+                    CollectionRound(
                       icon: saved! ? SereneIcons.check : SereneIcons.plus,
                       amber: saved!,
                       tooltip: saved! ? savedLabels.$2 : savedLabels.$1,
                       onPressed: onToggleSaved,
                     )
                   else
-                    IconCircleButton(
+                    CollectionRound(
                       icon: SereneIcons.plus,
                       tooltip: 'Add to a playlist',
                       onPressed: () => showAddToPlaylist(context, ref, [for (final t in tracks) t.id]),
                     ),
-                  PrimaryButton(
-                    label: 'Play',
-                    icon: SereneIcons.play,
-                    onPressed: canPlay
-                        ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
-                        : null,
-                  ),
-                  SecondaryButton(
-                    label: 'Shuffle',
-                    icon: SereneIcons.shuffle,
-                    iconSize: dp(38),
-                    outlined: true,
-                    onPressed: canPlay
-                        ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
-                        : null,
-                  ),
-                  if (kept && hasCapsule) ...[
-                    const IconCircleButton(
+                  if (kept && hasCapsule)
+                    const CollectionRound(
                       icon: SereneIcons.download,
                       amber: true,
                       tooltip: 'Downloaded',
                       onPressed: null,
                     ),
-                  ],
                 ],
               ),
               if (hasCapsule) ...[
@@ -669,6 +640,7 @@ class _PlaylistRow extends ConsumerWidget {
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final isDl = dl.contains(track.id);
+    final mark = downloadMarkFor(ref, track.id, isDl);
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
     final animate = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
@@ -695,11 +667,14 @@ class _PlaylistRow extends ConsumerWidget {
         coverGradient: coverFor(track.artworkUrl, track.albumId ?? track.id),
         duration: durationText(track.durationMs),
         downloaded: isDl && showMarks,
+        downloadStatus: showMarks ? mark.status : null,
+        downloadProgress: showMarks ? mark.progress : null,
         unavailableOffline: !playable,
         nowPlaying: playing,
         isPlayingAnimation: animate,
         compact: true,
         onTap: onPlay,
+        onPressDown: playable ? () => ref.read(trackPreparerProvider).touch(track.id) : null,
       ),
     );
     return skipped ? Opacity(opacity: 0.42, child: row) : row;

@@ -21,6 +21,8 @@ export 'covers.dart' show CoverLook, lookFor;
 
 /// Core calls used by the Playing screens.
 abstract class PlayingBackend {
+  /// A finger touched this song's row: get it ready (see `track_preparer.dart`).
+  void prepareTrack(String trackId);
   Future<void> playPause();
   Future<void> next();
   Future<void> previous();
@@ -93,6 +95,8 @@ class CorePlayingBackend implements PlayingBackend {
   QueueController get _q => _ref.read(queueControllerProvider);
   SleepTimerController get _s => _ref.read(sleepTimerControllerProvider);
 
+  @override
+  void prepareTrack(String trackId) => _ref.read(trackPreparerProvider).touch(trackId);
   @override
   Future<void> playPause() => _ref.read(serenePlayerProvider).playPause();
   @override

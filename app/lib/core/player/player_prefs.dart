@@ -40,6 +40,21 @@ class PlayerPrefs {
   final bool notifLikeButton;
   final bool lockscreenCoverBlur;
 
+  @override
+  bool operator ==(Object other) =>
+      other is PlayerPrefs &&
+      other.resumeOnConnect == resumeOnConnect &&
+      other.pauseOnCall == pauseOnCall &&
+      other.pauseOnVolumeZero == pauseOnVolumeZero &&
+      other.duckOnNotification == duckOnNotification &&
+      other.skipSilence == skipSilence &&
+      other.fadeMs == fadeMs &&
+      other.notifLikeButton == notifLikeButton &&
+      other.lockscreenCoverBlur == lockscreenCoverBlur;
+
+  @override
+  int get hashCode => Object.hash(resumeOnConnect, pauseOnCall, pauseOnVolumeZero, duckOnNotification, skipSilence, fadeMs, notifLikeButton, lockscreenCoverBlur);
+
   /// Builds the prefs from raw setting values (JSON text or null).
   factory PlayerPrefs.fromRaw(String? Function(String key) raw) {
     bool b(String key, bool fallback) => parseBoolSetting(raw(key), fallback);
@@ -136,3 +151,23 @@ bool shouldResumeOnConnect({
   required bool playing,
   required bool hasTrack,
 }) => enabled && pausedByDisconnect && !playing && hasTrack;
+
+/// What a prefs change means for the notification and the lock screen.
+class NotificationPrefsDelta {
+  const NotificationPrefsDelta({required this.likeButtonChanged, required this.coverBlurChanged});
+
+  /// The heart in the notification was switched on or off: publish the
+  /// controls again.
+  final bool likeButtonChanged;
+
+  /// The lock-screen blur was switched: load the current cover again.
+  final bool coverBlurChanged;
+
+  bool get any => likeButtonChanged || coverBlurChanged;
+}
+
+NotificationPrefsDelta notificationPrefsDelta(PlayerPrefs before, PlayerPrefs after) =>
+    NotificationPrefsDelta(
+      likeButtonChanged: before.notifLikeButton != after.notifLikeButton,
+      coverBlurChanged: before.lockscreenCoverBlur != after.lockscreenCoverBlur,
+    );

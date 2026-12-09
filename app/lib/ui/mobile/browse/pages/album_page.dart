@@ -13,6 +13,7 @@ import '../../../../design/design.dart';
 import '../../extras/edit/edit_sheet.dart';
 import '../actions.dart';
 import '../async_view.dart';
+import '../collection_actions.dart';
 import '../feature_providers.dart';
 import '../list_tools.dart';
 import '../motion/collapsing_header.dart';
@@ -308,41 +309,26 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
   Widget _actions(PlayContext ctx, bool canPlay) {
     final a = widget.album;
     final tracks = widget.tracks;
-    // A centred Wrap, not fixed positions: with bigger text or a narrow phone the
-    // buttons drop to a second line instead of running off the screen.
-    return Padding(
+    // One Row, never a Wrap: Play and Shuffle share the width and shrink their labels,
+    // then the heart and the download as round buttons.
+    return KeyedSubtree(
       key: _actionsKey,
-      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: dp(24),
-        runSpacing: dp(20),
-        children: [
-          AlbumRoundButton(
+      child: CollectionActionRow(
+        onPlay: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
+        onShuffle: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true) : null,
+        rounds: [
+          CollectionRound(
+            key: const Key('albumHeart'),
             icon: widget.saved ? SereneIcons.heartFilled : SereneIcons.heart,
-            label: widget.saved ? 'Remove from library' : 'Save album',
+            tooltip: widget.saved ? 'Remove from library' : 'Save album',
             amber: widget.saved,
-            onTap: widget.onToggleSaved,
+            onPressed: widget.onToggleSaved,
           ),
-          AlbumPill(
-            label: 'Play',
-            icon: SereneIcons.play,
-            iconSize: 44,
-            width: 290,
-            primary: true,
-            onTap: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
-          ),
-          AlbumPill(
-            label: 'Shuffle',
-            icon: SereneIcons.shuffle,
-            width: 320,
-            onTap: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true) : null,
-          ),
-          AlbumRoundButton(
+          CollectionRound(
+            key: const Key('albumDownload'),
             icon: SereneIcons.download,
-            label: 'Download album',
-            onTap: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
+            tooltip: 'Download album',
+            onPressed: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
           ),
         ],
       ),

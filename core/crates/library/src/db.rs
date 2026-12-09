@@ -26,6 +26,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         3,
         include_str!("../migrations/0003_drop_unused_default_settings.sql"),
     ),
+    (
+        4,
+        include_str!("../migrations/0004_download_play_days.sql"),
+    ),
 ];
 
 /// `device_settings` key holding this install's id.

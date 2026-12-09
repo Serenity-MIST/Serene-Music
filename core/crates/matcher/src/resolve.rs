@@ -16,7 +16,17 @@ pub(crate) const GOOD_MATCH: f32 = 0.75;
 
 /// A saved link to a source at least this sure is tried straight away,
 /// before searching every source (saves a search on every start).
-pub(crate) const DIRECT_LINK_CONFIDENCE: f32 = 0.9;
+///
+/// 0.7 is the lowest confidence the catalog gives a title + artist match
+/// (`CONF_NO_LENGTH`; with lengths within 3 s it is 0.75 to 0.95). A song
+/// from a source's own search that the catalog merged into a song it already
+/// had gets such a fuzzy link, often under 0.9 (a second or two of length
+/// difference), so a 0.9 bar sent most Search taps to a full search first.
+/// A link that turns out wrong costs one resolve call, then the search runs.
+pub(crate) const DIRECT_LINK_CONFIDENCE: f32 = 0.7;
+
+/// Device setting key for the play order: "phone_first" (default) or "online_first".
+pub(crate) const PLAY_ORDER_KEY: &str = "playback.play_order";
 
 /// A `file://` URL for a device path. Handles Windows drive paths
 /// (`C:\Music\a b.mp3` becomes `file:///C:/Music/a%20b.mp3`), UNC paths,
@@ -168,6 +178,39 @@ pub(crate) fn remote_stream(
     }
 }
 
+/// Why each saved link was not used straight away, for the log: one short
+/// entry per skipped link (`no link` when the song has none).
+fn direct_link_skips(
+    links: &[ProviderLink],
+    order: &[String],
+    tried: &[(String, String)],
+    last_plugins: &[String],
+) -> Vec<String> {
+    if links.is_empty() {
+        return vec!["no link for this song".to_string()];
+    }
+    links
+        .iter()
+        .filter_map(|l| {
+            let why = if !order.contains(&l.plugin_id) {
+                "source not enabled".to_string()
+            } else if l.confidence < DIRECT_LINK_CONFIDENCE {
+                format!("confidence {:.2} < {DIRECT_LINK_CONFIDENCE}", l.confidence)
+            } else if tried
+                .iter()
+                .any(|(p, r)| p == &l.plugin_id && r == &l.provider_ref)
+            {
+                "already tried".to_string()
+            } else if last_plugins.contains(&l.plugin_id) {
+                "source failed to open before".to_string()
+            } else {
+                return None;
+            };
+            Some(format!("{}: {why}", l.plugin_id))
+        })
+        .collect()
+}
+
 /// What one `resolveStream` try gave.
 pub(crate) enum Try {
     Got(ResolvedStream),
@@ -189,13 +232,21 @@ impl StreamMatcher {
             id: source_ref.into(),
             quality,
         };
-        match self.sources.resolve_stream(plugin, &req).await {
-            Ok(Some(s)) => Try::Got(remote_stream(track, plugin, source_ref, s, quality)),
+        let began = std::time::Instant::now();
+        let res = self.sources.resolve_stream(plugin, &req).await;
+        let ms = began.elapsed().as_millis() as u64;
+        match res {
+            Ok(Some(s)) => {
+                info!("start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=got");
+                Try::Got(remote_stream(track, plugin, source_ref, s, quality))
+            }
             Ok(None) => {
+                info!("start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=cannot-play");
                 debug!(plugin, source_ref, "source cannot play this song");
                 Try::Missing
             }
             Err(e) => {
+                info!("start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=failed");
                 warn!(plugin, source_ref, error = %e, "resolveStream failed");
                 Try::Failed
             }
@@ -422,7 +473,53 @@ impl StreamMatcher {
         quality: StreamQuality,
         exclude: &[(String, String)],
     ) -> Result<ResolvedStream> {
-        let started = std::time::Instant::now();
+        let began = std::time::Instant::now();
+        let online_first = self.play_order_online_first().await;
+        info!(
+            "start timing: matcher play order ms={} online_first={online_first}",
+            began.elapsed().as_millis()
+        );
+        if !online_first {
+            let phone = std::time::Instant::now();
+            let found = self.resolve_on_phone(track, quality, exclude).await?;
+            info!(
+                "start timing: matcher phone copy lookup ms={} found={}",
+                phone.elapsed().as_millis(),
+                found.is_some()
+            );
+            if let Some(s) = found {
+                return Ok(s);
+            }
+        }
+        match self.resolve_online(track, quality, exclude).await {
+            Err(e @ (SereneError::NoStream(_) | SereneError::Network(_))) if online_first => {
+                // Every online step failed: a phone copy is the last chance.
+                match self.resolve_on_phone(track, quality, exclude).await? {
+                    Some(s) => Ok(s),
+                    None => Err(e),
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// The "Play order" setting (device only): true for "online_first". A
+    /// missing, unreadable or unknown value means "phone_first".
+    async fn play_order_online_first(&self) -> bool {
+        match self.library.device_setting(PLAY_ORDER_KEY).await {
+            Ok(Some(v)) => v.as_str() == Some("online_first"),
+            _ => false,
+        }
+    }
+
+    /// (a) a finished download (any "Done" row, smart-download cache copies
+    /// included), then (b) a local file. `None` when there is neither.
+    async fn resolve_on_phone(
+        &self,
+        track: &Track,
+        quality: StreamQuality,
+        exclude: &[(String, String)],
+    ) -> Result<Option<ResolvedStream>> {
         let excluded = |p: &str, r: &str| exclude.iter().any(|(ep, er)| ep == p && er == r);
         // (a) a finished download
         if let Some(d) = self.device.download(&track.id).await? {
@@ -452,7 +549,7 @@ impl StreamMatcher {
                             {
                                 debug!(error = %e, "touch_download failed");
                             }
-                            return Ok(s);
+                            return Ok(Some(s));
                         }
                     } else {
                         warn!(path = %path, "downloaded file is missing, using another source");
@@ -465,7 +562,7 @@ impl StreamMatcher {
             if !file_exists(&f.path).await {
                 warn!(path = %f.path, "local file is missing, using another source");
             } else if !excluded(LOCAL_PLUGIN_ID, &f.path) {
-                return Ok(ResolvedStream {
+                return Ok(Some(ResolvedStream {
                     track_id: track.id.clone(),
                     url: file_url(&f.path),
                     origin: StreamOrigin::LocalFile,
@@ -478,12 +575,29 @@ impl StreamMatcher {
                     headers: Default::default(),
                     loudness_lufs: track.loudness_lufs,
                     quality,
-                });
+                }));
             }
         }
+        Ok(None)
+    }
+
+    /// The online steps: saved pick, last good, sure links, then search, in
+    /// the user's per-source order.
+    async fn resolve_online(
+        &self,
+        track: &Track,
+        quality: StreamQuality,
+        exclude: &[(String, String)],
+    ) -> Result<ResolvedStream> {
+        let started = std::time::Instant::now();
+        let excluded = |p: &str, r: &str| exclude.iter().any(|(ep, er)| ep == p && er == r);
         // The user's source order. When it changed since the last song, the
         // remembered "last good" sources were chosen under the old order.
         let order = self.sources.source_order().await?;
+        info!(
+            "start timing: matcher source order ms={} order={order:?}",
+            started.elapsed().as_millis()
+        );
         {
             let mut last = self.last_order.lock().unwrap_or_else(|e| e.into_inner());
             if *last != order {
@@ -498,6 +612,11 @@ impl StreamMatcher {
         }
         // (c) the saved pick (kept if it fails)
         let pick = self.library.stream_pick(&track.id).await?;
+        info!(
+            "start timing: matcher saved pick ms={} has_pick={}",
+            started.elapsed().as_millis(),
+            pick.is_some()
+        );
         let mut tried: Vec<(String, String)> = exclude.to_vec();
         // Plugins whose stream the player could not open go last.
         let mut failed_plugins: Vec<String> = Vec::new();
@@ -506,12 +625,13 @@ impl StreamMatcher {
             if !excluded(plugin, source_ref) {
                 tried.push((plugin.clone(), source_ref.clone()));
                 if let Try::Got(s) = self.try_source(track, plugin, source_ref, quality).await {
-                    info!(ms = started.elapsed().as_millis() as u64, plugin = %plugin, "resolved (saved pick)");
+                    info!("start timing: matcher resolved (saved pick) ms={} plugin={plugin}", started.elapsed().as_millis());
                     return Ok(s);
                 }
                 warn!(plugin = %plugin, source_ref = %source_ref, "saved pick failed, falling back");
             }
         } else if let Some((plugin, source_ref)) = self.recall(&track.id) {
+            info!("start timing: matcher last good source {plugin} is tried first");
             // (c2) the source that worked last time (saves a search)
             if excluded(&plugin, &source_ref) {
                 self.forget(&track.id);
@@ -519,7 +639,7 @@ impl StreamMatcher {
                 tried.push((plugin.clone(), source_ref.clone()));
                 match self.try_source(track, &plugin, &source_ref, quality).await {
                     Try::Got(s) => {
-                        info!(ms = started.elapsed().as_millis() as u64, plugin = %plugin, "resolved (last good)");
+                        info!("start timing: matcher resolved (last good) ms={} plugin={plugin}", started.elapsed().as_millis());
                         return Ok(s);
                     }
                     _ => self.forget(&track.id),
@@ -530,11 +650,13 @@ impl StreamMatcher {
         // source's search, or the catalog linked it): try it before searching
         // every source. Sources in the user's order.
         let rank = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
-        let mut links: Vec<ProviderLink> = self
+        let all_links: Vec<ProviderLink> = self
             .library
             .provider_links(EntityType::Track, &track.id)
             .await
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let skipped = direct_link_skips(&all_links, &order, &tried, &last_plugins);
+        let mut links: Vec<ProviderLink> = all_links
             .into_iter()
             .filter(|l| {
                 order.contains(&l.plugin_id)
@@ -548,10 +670,18 @@ impl StreamMatcher {
         links.sort_by_key(|l| rank(&l.plugin_id));
         // Only when the best-ranked source has a sure link: otherwise a
         // higher-priority source may have the song too, so search.
-        if links
+        let best_source = order.iter().find(|o| !last_plugins.contains(o)).cloned();
+        let use_direct = links
             .first()
-            .is_some_and(|l| order.iter().find(|o| !last_plugins.contains(o)) == Some(&l.plugin_id))
-        {
+            .is_some_and(|l| best_source.as_ref() == Some(&l.plugin_id));
+        info!(
+            "start timing: matcher direct link ms={} use={use_direct} usable={} skipped=[{}] best_source={}",
+            started.elapsed().as_millis(),
+            links.len(),
+            skipped.join(", "),
+            best_source.as_deref().unwrap_or("-")
+        );
+        if use_direct {
             for l in links {
                 tried.push((l.plugin_id.clone(), l.provider_ref.clone()));
                 match self
@@ -562,7 +692,7 @@ impl StreamMatcher {
                         if pick.is_none() {
                             self.remember(&track.id, &l.plugin_id, &l.provider_ref);
                         }
-                        info!(ms = started.elapsed().as_millis() as u64, plugin = %l.plugin_id, "resolved (direct link)");
+                        info!("start timing: matcher resolved (direct link) ms={} plugin={}", started.elapsed().as_millis(), l.plugin_id);
                         return Ok(s);
                     }
                     Try::Missing => {}
@@ -574,9 +704,9 @@ impl StreamMatcher {
         let search_started = std::time::Instant::now();
         let mut cands = self.do_candidates(track).await?;
         info!(
-            ms = search_started.elapsed().as_millis() as u64,
-            n = cands.len(),
-            "stream candidates searched"
+            "start timing: matcher stream candidates searched ms={} n={} (no direct link or it failed)",
+            search_started.elapsed().as_millis(),
+            cands.len()
         );
         last_plugins.dedup();
         cands.sort_by_key(|c| last_plugins.contains(&c.plugin_id)); // stable
@@ -599,7 +729,7 @@ impl StreamMatcher {
                     if pick.is_none() {
                         self.remember(&track.id, &c.plugin_id, &c.source_ref);
                     }
-                    info!(ms = started.elapsed().as_millis() as u64, plugin = %c.plugin_id, score = c.score, "resolved (search)");
+                    info!("start timing: matcher resolved (search) ms={} plugin={} score={:.2}", started.elapsed().as_millis(), c.plugin_id, c.score);
                     return Ok(s);
                 }
                 Try::Missing => {}

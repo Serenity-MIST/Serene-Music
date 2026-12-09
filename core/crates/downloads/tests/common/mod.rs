@@ -32,7 +32,12 @@ impl Matcher for TestMatcher {
             track_id: track.id.clone(),
             url: format!("{}/audio/{}", self.base, track.id),
             origin: StreamOrigin::Remote,
-            plugin_id: "test.source".into(),
+            // Songs whose id starts with "other-" come from a second source.
+            plugin_id: if track.id.as_str().starts_with("other-") {
+                "other.source".into()
+            } else {
+                "test.source".into()
+            },
             source_ref: format!("ref-{}", track.id),
             format: self.format,
             bitrate_kbps: Some(128),
@@ -255,4 +260,20 @@ pub const T11: &str = data::TRACK_11;
 
 pub fn ids(list: &[&str]) -> Vec<SereneId> {
     list.iter().map(|s| SereneId::from(*s)).collect()
+}
+
+/// Add `n` songs named `<prefix>-<i>` (copies of the first sample song) to the library.
+pub async fn add_tracks(env: &Env, prefix: &str, n: usize) -> Vec<String> {
+    let base = data::sample_tracks().remove(0);
+    let mut out = Vec::new();
+    for i in 0..n {
+        let id = format!("{prefix}-{i}");
+        let mut t = base.clone();
+        t.id = SereneId::from(id.as_str());
+        t.title = format!("Song {id}");
+        t.isrc = None;
+        env.store.upsert_track(&t).await.unwrap();
+        out.push(id);
+    }
+    out
 }

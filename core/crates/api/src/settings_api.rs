@@ -2,7 +2,7 @@
 //! Synced settings follow you to every device; device settings stay on this one.
 
 use crate::convert::{json_text, parse_json};
-use crate::models::{AudioSettings, SettingEntry, StreamQuality};
+use crate::models::{AudioSettings, PlayOrder, SettingEntry, StreamQuality};
 use crate::state::{self, AUDIO_SETTINGS_KEY};
 use serde::{Deserialize, Serialize};
 use serene_types as st;
@@ -135,8 +135,43 @@ pub async fn set_device_setting(key: String, value_json: String) -> anyhow::Resu
         let audio = audio_from_json(&value).map_err(|e| anyhow::anyhow!("invalid input: {e}"))?;
         return set_audio_settings(audio).await;
     }
-    Ok(state::services()?
+    let core = state::core()?;
+    core.services.library.set_device_setting(&key, &value).await?;
+    if key == PLAY_ORDER_KEY {
+        core.prepared.lock().clear();
+    }
+    Ok(())
+}
+
+/// Device setting key for the play order.
+pub(crate) const PLAY_ORDER_KEY: &str = "playback.play_order";
+
+/// Where songs play from when they exist both on the phone and online. A
+/// device-only setting; phone first when never set.
+/// Used by: Settings > Play order.
+pub async fn play_order() -> anyhow::Result<PlayOrder> {
+    let v = state::services()?
         .library
-        .set_device_setting(&key, &value)
-        .await?)
+        .device_setting(PLAY_ORDER_KEY)
+        .await?;
+    Ok(match v.as_ref().and_then(|v| v.as_str()) {
+        Some("online_first") => PlayOrder::OnlineFirst,
+        _ => PlayOrder::PhoneFirst,
+    })
+}
+
+/// Save the play order for this device. Streams prepared under the old order
+/// are dropped. Used by: Settings > Play order.
+pub async fn set_play_order(order: PlayOrder) -> anyhow::Result<()> {
+    let core = state::core()?;
+    let text = match order {
+        PlayOrder::PhoneFirst => "phone_first",
+        PlayOrder::OnlineFirst => "online_first",
+    };
+    core.services
+        .library
+        .set_device_setting(PLAY_ORDER_KEY, &serde_json::json!(text))
+        .await?;
+    core.prepared.lock().clear();
+    Ok(())
 }

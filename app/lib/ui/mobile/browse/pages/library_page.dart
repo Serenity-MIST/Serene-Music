@@ -267,12 +267,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 tooltip: 'Search',
                 onPressed: () => pushBrowse(context, const SearchPage()),
               ),
-              IconCircleButton(
+              SereneHintTarget(id: 'lib.new', text: 'New playlists and smart playlists start here.', child: IconCircleButton(
                 icon: SereneIcons.plus,
                 filled: true,
                 tooltip: 'Add',
                 onPressed: offline ? null : _plusSheet,
-              ),
+              )),
             ],
           ),
           SizedBox(height: dp(36)),

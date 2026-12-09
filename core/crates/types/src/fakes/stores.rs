@@ -150,6 +150,7 @@ struct State {
     downloads: BTreeMap<String, DownloadItem>,
     download_rules: DownloadRules,
     mobile_usage: BTreeMap<String, u64>,
+    play_days: BTreeMap<(String, String), u32>,
     local_folders: BTreeMap<String, LocalFolder>,
     local_files: BTreeMap<String, LocalFile>,
     mixes: BTreeMap<String, Mix>,
@@ -477,6 +478,7 @@ impl FakeLibraryStore {
                 downloads: BTreeMap::new(),
                 download_rules: DownloadRules::default(),
                 mobile_usage: BTreeMap::new(),
+                play_days: BTreeMap::new(),
                 local_folders: BTreeMap::new(),
                 local_files: BTreeMap::new(),
                 mixes: BTreeMap::new(),
@@ -2507,6 +2509,30 @@ impl DeviceStore for FakeLibraryStore {
 
     async fn mobile_usage(&self, month: &str) -> Result<u64> {
         Ok(self.st().mobile_usage.get(month).copied().unwrap_or(0))
+    }
+
+    async fn add_play_day(&self, track_id: &SereneId, day: &str) -> Result<()> {
+        *self
+            .st()
+            .play_days
+            .entry((track_id.as_str().to_string(), day.to_string()))
+            .or_insert(0) += 1;
+        Ok(())
+    }
+
+    async fn play_days(&self, track_id: &SereneId, since_day: &str) -> Result<Vec<u32>> {
+        Ok(self
+            .st()
+            .play_days
+            .iter()
+            .filter(|((t, d), _)| t == track_id.as_str() && d.as_str() >= since_day)
+            .map(|(_, n)| *n)
+            .collect())
+    }
+
+    async fn prune_play_days(&self, before_day: &str) -> Result<()> {
+        self.st().play_days.retain(|(_, d), _| d.as_str() >= before_day);
+        Ok(())
     }
 
     async fn add_local_folder(&self, path: &str) -> Result<LocalFolder> {

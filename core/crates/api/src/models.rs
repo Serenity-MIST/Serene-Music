@@ -656,6 +656,9 @@ pub enum PlaybackUpdateKind {
     /// background): `track` is set. No playback change: just refresh the
     /// song shown (mini player, Now Playing, lock screen).
     TrackUpdated,
+    /// The current song is changing: `track` is set and the time is 0. Show it
+    /// now; `NowPlaying` with the stream follows.
+    TrackChanging,
 }
 
 /// Playback updates the core streams to the app. Fields not used by `kind` are None.
@@ -999,6 +1002,8 @@ pub struct DownloadRequestOutcome {
 pub struct StorageUsage {
     pub manual_bytes: i64,
     pub smart_bytes: i64,
+    /// Recently played songs kept for a while (not counted in `smart_bytes`).
+    pub cache_bytes: i64,
     pub limit_bytes: i64,
     pub files: u32,
     /// Mobile data used by downloads this month.
@@ -1372,4 +1377,13 @@ pub struct TrackVersion {
     /// Already in the library database, so it can be played.
     pub track: Track,
     pub version_kind: VersionKind,
+}
+
+/// Where a song plays from when it is both on the phone and online.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayOrder {
+    /// A downloaded copy (or local file) first, then the online sources.
+    PhoneFirst,
+    /// The online sources first; the phone copy only if they all fail.
+    OnlineFirst,
 }

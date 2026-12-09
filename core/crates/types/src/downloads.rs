@@ -22,7 +22,9 @@ pub struct DownloadRules {
     pub network: NetworkPolicy,
     /// Mobile data cap per calendar month; None = no cap.
     pub monthly_mobile_cap_mb: Option<u32>,
+    /// Ignored by the smart pass since 0.4.0.
     pub include_recent_playlists: bool,
+    /// Ignored by the smart pass since 0.4.0.
     pub include_recent_albums: bool,
     pub include_liked: bool,
     pub include_daily_mixes: bool,
@@ -34,14 +36,15 @@ pub struct DownloadRules {
 }
 
 impl Default for DownloadRules {
-    /// Same defaults as the schema.
+    /// Smart downloads are on by default. The two `include_recent_*` flags
+    /// are kept for old data but the smart pass ignores them.
     fn default() -> Self {
         DownloadRules {
-            enabled: false,
+            enabled: true,
             network: NetworkPolicy::WifiOnly,
             monthly_mobile_cap_mb: None,
-            include_recent_playlists: true,
-            include_recent_albums: true,
+            include_recent_playlists: false,
+            include_recent_albums: false,
             include_liked: false,
             include_daily_mixes: false,
             recent_days: 14,
@@ -106,7 +109,8 @@ pub struct DownloadItem {
     /// The user OK'd mobile data for this manual download (survives restarts).
     #[serde(default)]
     pub allow_mobile: bool,
-    /// For smart downloads: "playlist:<id>", "album:<id>", "liked", "mix:<id>".
+    /// For smart downloads: "cache" (recently played, may expire), "played"
+    /// (a cached song played often enough to stay), "liked" or "mix:<id>".
     pub smart_reason: Option<String>,
     pub status: DownloadStatus,
     pub plugin_id: Option<PluginId>,
@@ -170,7 +174,11 @@ pub enum DownloadEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct StorageUsage {
     pub manual_bytes: u64,
+    /// Smart downloads that are kept (liked, daily mixes, played often).
     pub smart_bytes: u64,
+    /// Recently played songs kept for a while (smart reason "cache").
+    #[serde(default)]
+    pub cache_bytes: u64,
     pub limit_bytes: u64,
     pub files: u32,
     /// Mobile data used by downloads this month.

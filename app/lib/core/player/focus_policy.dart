@@ -1,0 +1,185 @@
+/// Decisions about audio focus and the media button, kept free of Android
+/// calls so they can be unit-tested. bootstrap.dart and audio_handler.dart
+/// only wire them up.
+library;
+
+import 'dart:async';
+
+/// How long Serene sits paused before it lets go of the media button.
+const Duration releaseMediaButtonAfter = Duration(minutes: 5);
+
+/// What another app (or a call) asked of us.
+enum FocusLoss {
+  /// Lower the volume for a moment.
+  duck,
+
+  /// Stop for a moment and expect us back (a call).
+  transient,
+
+  /// Another app took the sound for good.
+  permanent,
+}
+
+enum FocusAction {
+  /// Do nothing.
+  none,
+  duck,
+  unduck,
+
+  /// Pause; we may resume at the end of the interruption.
+  pause,
+
+  /// Pause, never resume, and let go of the media button.
+  pauseAndRelease,
+  resume,
+}
+
+class FocusOutcome {
+  const FocusOutcome(this.action, {required this.pausedByInterruption});
+  final FocusAction action;
+
+  /// The new value of "we paused because of this interruption".
+  final bool pausedByInterruption;
+}
+
+/// An interruption began.
+FocusOutcome onInterruptionBegin({
+  required FocusLoss loss,
+  required bool pauseOnCall,
+  required bool duckOnNotification,
+  required bool playing,
+  required bool pausedByInterruption,
+}) {
+  switch (loss) {
+    case FocusLoss.duck:
+      return FocusOutcome(
+        duckOnNotification ? FocusAction.duck : FocusAction.none,
+        pausedByInterruption: pausedByInterruption,
+      );
+    case FocusLoss.permanent:
+      // Whatever "Pause for phone calls" says.
+      return const FocusOutcome(
+        FocusAction.pauseAndRelease,
+        pausedByInterruption: false,
+      );
+    case FocusLoss.transient:
+      if (!pauseOnCall || !playing) {
+        return FocusOutcome(
+          FocusAction.none,
+          pausedByInterruption: pausedByInterruption,
+        );
+      }
+      return const FocusOutcome(
+        FocusAction.pause,
+        pausedByInterruption: true,
+      );
+  }
+}
+
+/// An interruption ended. Resume only if we paused for it and nobody else
+/// is playing.
+FocusOutcome onInterruptionEnd({
+  required FocusLoss loss,
+  required bool pausedByInterruption,
+  required bool otherMusicActive,
+}) {
+  switch (loss) {
+    case FocusLoss.duck:
+      return FocusOutcome(
+        FocusAction.unduck,
+        pausedByInterruption: pausedByInterruption,
+      );
+    case FocusLoss.permanent:
+      return const FocusOutcome(
+        FocusAction.none,
+        pausedByInterruption: false,
+      );
+    case FocusLoss.transient:
+      final resume = pausedByInterruption && !otherMusicActive;
+      return FocusOutcome(
+        resume ? FocusAction.resume : FocusAction.none,
+        pausedByInterruption: false,
+      );
+  }
+}
+
+/// May Serene start by itself (resume after a call, resume on connect, the
+/// car or headset play button)? Never while another app is playing.
+bool mayStartAutomatically({required bool otherMusicActive}) =>
+    !otherMusicActive;
+
+/// Should the media session be told about this state? Once released, it
+/// stays idle until Serene plays again.
+bool shouldPublishState({required bool released, required bool playing}) =>
+    !released || playing;
+
+typedef TimerFactory = Timer Function(Duration after, void Function() fire);
+
+/// Lets go of the media button after Serene has been paused for [after].
+class ReleaseTimer {
+  ReleaseTimer({
+    required this.onRelease,
+    this.after = releaseMediaButtonAfter,
+    TimerFactory? timerFactory,
+  }) : _factory = timerFactory ?? Timer.new;
+
+  final void Function() onRelease;
+  final Duration after;
+  final TimerFactory _factory;
+  Timer? _timer;
+  bool _released = false;
+
+  /// True between letting go and the next play.
+  bool get released => _released;
+
+  /// Tell it whether Serene is playing. Returns true when this play comes
+  /// after a release (the session must be brought back).
+  bool onPlayingChanged(bool playing) {
+    if (playing) {
+      _timer?.cancel();
+      _timer = null;
+      final wasReleased = _released;
+      _released = false;
+      return wasReleased;
+    }
+    if (_timer == null && !_released) {
+      _timer = _factory(after, _fire);
+    }
+    return false;
+  }
+
+  /// Let go now (another app took the sound for good).
+  void releaseNow() {
+    if (_released) return;
+    _fire();
+  }
+
+  void _fire() {
+    _timer?.cancel();
+    _timer = null;
+    _released = true;
+    onRelease();
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+  }
+}
+
+/// Serene's own stream can stay "active" for a moment after it pauses.
+const Duration ownSoundGrace = Duration(seconds: 2);
+
+/// Is the active music really another app's? Not if Serene played within
+/// [ownSoundGrace].
+bool isOtherMusic({
+  required bool musicActive,
+  required DateTime? lastPlayedAt,
+  required DateTime now,
+}) {
+  if (!musicActive) return false;
+  if (lastPlayedAt != null && now.difference(lastPlayedAt) <= ownSoundGrace) {
+    return false;
+  }
+  return true;
+}

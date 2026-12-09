@@ -6,6 +6,8 @@ import '../../../core/state/audio_settings_provider.dart';
 import '../../../design/design.dart';
 import '../playing/car_mode.dart';
 import 'alarm_page.dart';
+import 'play_order.dart';
+import 'settings_registry.dart' show playOrderEntryId;
 import 'settings_registry_page.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
@@ -195,7 +197,10 @@ class PlaybackPage extends ConsumerWidget {
       quality(SereneIcons.wifi, 'Wi-Fi', a.wifiQuality, n.setWifiQuality),
       quality(SereneIcons.signalBars, 'Mobile data', a.mobileQuality, n.setMobileQuality),
       quality(SereneIcons.download, 'Download quality', a.downloadQuality, n.setDownloadQuality),
-      MkGroup(children: [MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver)]),
+      MkGroup(children: [
+        MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver),
+        PlayOrderNavRow(highlight: highlight == playOrderEntryId),
+      ]),
       MkLabel('Volume', top: 26, bottom: 10, bold: true),
       MkGroup(children: [
         MkToggle(title: 'Normalise volume', subtitle: 'Loud and quiet songs play at one level', value: a.normalisation, onChanged: n.setNormalisation),

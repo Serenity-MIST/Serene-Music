@@ -236,7 +236,13 @@ pub fn merge_album(
         .pick("title", data, |p| non_empty(&p.title))
         .unwrap_or_else(|| base.title.clone());
     a.album_type = r.pick("album", data, |p| p.album_type);
-    a.track_count = r.pick("album", data, |p| p.track_count.filter(|n| *n > 0));
+    // Providers can disagree (a single or EP edition with the same title):
+    // the fullest edition wins, never the highest-ranked provider's count.
+    a.track_count = data
+        .iter()
+        .filter_map(|(_, p)| p.track_count.filter(|n| *n > 0))
+        .max()
+        .or(base.track_count);
     a.release_date = r.pick("releaseDate", data, |p| {
         p.release_date.as_deref().and_then(valid_date)
     });

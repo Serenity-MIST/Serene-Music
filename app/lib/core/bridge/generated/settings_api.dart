@@ -53,3 +53,14 @@ Future<void> setDeviceSetting({
   key: key,
   valueJson: valueJson,
 );
+
+/// Where songs play from when they exist both on the phone and online. A
+/// device-only setting; phone first when never set.
+/// Used by: Settings > Play order.
+Future<PlayOrder> playOrder() =>
+    RustLib.instance.api.crateSettingsApiPlayOrder();
+
+/// Save the play order for this device. Streams prepared under the old order
+/// are dropped. Used by: Settings > Play order.
+Future<void> setPlayOrder({required PlayOrder order}) =>
+    RustLib.instance.api.crateSettingsApiSetPlayOrder(order: order);

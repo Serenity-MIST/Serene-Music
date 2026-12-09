@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'data_parts.dart';
+import 'play_order.dart';
 import 'plugin_detail_page.dart';
 import 'sources_data.dart';
 import 'sources_page.dart' show pluginLetter;
@@ -53,6 +54,10 @@ class _SourcesListPageState extends ConsumerState<SourcesListPage> {
         const RepoUrlPill(),
         if (!(sources.isEmpty && pending.isNotEmpty)) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
         if (!(sources.isEmpty && pending.isNotEmpty)) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(sources, health, available), onRetry: () => refreshSources(ref)),
+        if (!(sources.isEmpty && pending.isNotEmpty)) ...[
+          const DataLabel('Playing'),
+          const DataGroup(children: [PlayOrderRow()]),
+        ],
         if (builtIns.isNotEmpty) ...[
           const DataLabel('Built in'),
           DataGroup(children: [

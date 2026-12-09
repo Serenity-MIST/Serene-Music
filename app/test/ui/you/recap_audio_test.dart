@@ -223,9 +223,46 @@ void main() {
     await b.dispose();
   });
 
-  test('downloads source maps done files only', () async {
-    final s = DownloadsClipSource(listDone: () async => []);
-    expect(await s.resolve(track('a')), isNull);
+  api.ResolvedStream stream(String id, String url, Map<String, String> h) =>
+      api.ResolvedStream(
+        trackId: id,
+        url: url,
+        origin: api.StreamOrigin.remote,
+        pluginId: 'p',
+        sourceRef: 'r',
+        headers: h,
+        quality: api.StreamQuality.normal,
+      );
+
+  test('preview source maps url and headers', () async {
+    final s = PreviewClipSource(
+      preview: (id) async => stream(id, 'https://x/a', {'Referer': 'r'}),
+    );
+    final c = await s.resolve(track('a'));
+    expect(c!.url, 'https://x/a');
+    expect(c.headers, {'Referer': 'r'});
+  });
+
+  test('preview source: null and errors are silent', () async {
+    final n = PreviewClipSource(preview: (id) async => null);
+    expect(await n.resolve(track('a')), isNull);
+    final t = PreviewClipSource(preview: (id) async => throw StateError('x'));
+    expect(await t.resolve(track('a')), isNull);
+  });
+
+  test('preview source caches per track', () async {
+    final calls = <String>[];
+    final s = PreviewClipSource(
+      preview: (id) async {
+        calls.add(id);
+        return id == 'b' ? null : stream(id, '/f/$id', const {});
+      },
+    );
+    await s.resolve(track('a'));
+    await s.resolve(track('a'));
+    await s.resolve(track('b'));
+    await s.resolve(track('b'));
+    expect(calls, ['a', 'b']);
   });
 }
 

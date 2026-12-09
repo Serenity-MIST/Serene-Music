@@ -77,6 +77,15 @@ pub(crate) fn spawn_background(
     });
 }
 
+/// Where the core writes `core-log.txt`: the app's external files folder,
+/// e.g. `<getExternalStorageDirectory()>/logs`. Optional: when never called
+/// (or empty) the folder is worked out from `data_dir`. Call before `init_core`.
+/// Used by: app start-up (before `init_core`).
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_log_dir(log_dir: String) {
+    crate::logging::set_log_dir(&log_dir);
+}
+
 /// Start the core: open the library and register this device. Returns as soon
 /// as the database is open; plugins, mixes and sync load in the background.
 /// Restores the last queue ("continue where you left off"). Call once at app

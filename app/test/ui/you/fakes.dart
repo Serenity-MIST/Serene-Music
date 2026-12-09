@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -210,7 +211,21 @@ class FakeBackend extends YouBackend {
   }
 
   @override
-  Future<api.StorageUsage> storageUsage() async => const api.StorageUsage(manualBytes: 1000000000, smartBytes: 500000000, limitBytes: 8000000000, files: 212, mobileBytesThisMonth: 600000000);
+  Future<api.StorageUsage> storageUsage() async => const api.StorageUsage(manualBytes: 1000000000, smartBytes: 500000000, cacheBytes: 300000000, limitBytes: 8000000000, files: 212, mobileBytesThisMonth: 600000000);
+  /// What the core recommends; null hides the recommendation.
+  int? recommendedMb = 8000;
+  @override
+  Future<int?> recommendedDownloadLimitMb() async => recommendedMb;
+
+  api.PlayOrder order = api.PlayOrder.phoneFirst;
+  @override
+  Future<api.PlayOrder> playOrder() async => order;
+  @override
+  Future<void> setPlayOrder(api.PlayOrder o) async {
+    calls.add('setPlayOrder:${o.name}');
+    order = o;
+  }
+
   @override
   Future<List<api.DownloadItem>> listDownloads() async => downloads;
   @override
@@ -274,10 +289,21 @@ class FakeBackend extends YouBackend {
   Future<List<api.PluginLogLine>> pluginLogs(String id, {int limit = 50}) async => [api.PluginLogLine(pluginId: id, at: 1, level: 'info', message: 'search ok')];
   @override
   Future<api.ProviderPriority> providerPriority() async => const api.ProviderPriority(defaultOrder: [], perField: []);
+  /// The synced (account) store, separate from [settings] (the device store).
+  final accountSettings = <String, String>{};
+  @override
+  Future<String?> getSetting(String key) async => accountSettings[key];
+  @override
+  Future<void> setSetting(String key, String v) async {
+    jsonDecode(v);
+    accountSettings[key] = v;
+    calls.add('account:$key=$v');
+  }
   @override
   Future<String?> getDeviceSetting(String key) async => settings[key];
   @override
   Future<void> setDeviceSetting(String key, String v) async {
+    jsonDecode(v); // like core (serde_json::from_str): invalid JSON text is rejected
     settings[key] = v;
     calls.add('device:$key=$v');
   }

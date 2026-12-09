@@ -146,11 +146,20 @@ class YouBackend {
   Future<void> setDownloadRules(api.DownloadRules r) =>
       api.setDownloadRules(rules: r);
   Future<api.StorageUsage> storageUsage() => api.storageUsage();
+
+  /// The core's recommended size in MB (10 % of free space, 2000..32000); null until free space is known.
+  Future<int?> recommendedDownloadLimitMb() => api.recommendedDownloadLimitMb();
+
+  /// Where a song plays from first (saved by the core, which the matcher follows).
+  Future<api.PlayOrder> playOrder() => api.playOrder();
+  Future<void> setPlayOrder(api.PlayOrder o) => api.setPlayOrder(order: o);
   Future<List<api.DownloadItem>> listDownloads() => api.listDownloads();
   Future<void> removeDownload(String trackId) =>
       api.removeDownload(trackId: trackId);
   Future<void> pauseDownloads() => api.pauseDownloads();
   Future<void> resumeDownloads() => api.resumeDownloads();
+  Stream<api.DownloadEvent> downloadEvents() => api.downloadEvents();
+  Future<void> cancelDownload(String trackId) => api.cancelDownload(trackId: trackId);
   Future<api.SmartPassReport> runSmartDownloads() => api.runSmartDownloads();
   Future<List<api.LocalFolder>> localFolders() => api.localFolders();
   Future<void> removeLocalFolder(String path) =>
@@ -199,6 +208,11 @@ class YouBackend {
       api.getDeviceSetting(key: key);
   Future<void> setDeviceSetting(String key, String valueJson) =>
       api.setDeviceSetting(key: key, valueJson: valueJson);
+
+  // Account (synced) settings
+  Future<String?> getSetting(String key) => api.getSetting(key: key);
+  Future<void> setSetting(String key, String valueJson) =>
+      api.setSetting(key: key, valueJson: valueJson);
 
   // Downloads list and Alarm pages (builder B)
   /// Songs matching [text] (the alarm "Change" picker).

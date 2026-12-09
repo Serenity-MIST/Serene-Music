@@ -1,5 +1,5 @@
 /// The tray that floats at the bottom of a page while songs are picked:
-/// "N selected", Add to playlist, Add to queue and Clear. Pages place it
+/// "N selected" and Clear, then Download and a "More actions" button (add to a playlist or the queue). Pages place it
 /// inside their own frame, so it sits above the mini player and nav.
 library;
 
@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../design/design.dart';
 import '../actions.dart';
 import '../providers.dart';
+import 'download_picked.dart';
 import 'selection.dart';
 
 class SelectionTray extends ConsumerWidget {
@@ -35,6 +36,24 @@ class SelectionTray extends ConsumerWidget {
       }
     }
 
+    /// "Add to…": a centred choice, playlist or queue.
+    Future<void> addTo() => showSereneSheet<void>(
+      context,
+      builder: (c) => SereneDialogScaffold(
+        title: 'Add ${sereneCount(ids.length, 'song')} to…',
+        actions: [
+          SereneDialogAction('Add to playlist', () {
+            Navigator.pop(c);
+            showAddToPlaylist(context, ref, List<String>.of(ids));
+          }),
+          SereneDialogAction('Add to queue', () {
+            Navigator.pop(c);
+            queue();
+          }, kind: SereneDialogActionKind.secondary),
+        ],
+      ),
+    );
+
     return Padding(
       padding: EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, dp(20)),
       child: Material(
@@ -59,19 +78,29 @@ class SelectionTray extends ConsumerWidget {
                 ],
               ),
               SizedBox(height: dp(20)),
+              // Download is the main action, wide; the rest (playlist, queue) sit behind one round
+              // 56 dp button, so the tray stays low and no label has to shrink at 360 dp and big text.
               Row(
                 children: [
                   Expanded(
                     child: PrimaryButton(
-                      label: 'Add to playlist',
+                      key: const Key('selectionDownload'),
+                      label: 'Download',
                       expand: true,
                       height: buttonH,
-                      onPressed: () => showAddToPlaylist(context, ref, List<String>.of(ids)),
+                      onPressed: () => downloadPicked(context, ref, List<String>.of(ids)),
                     ),
                   ),
                   SizedBox(width: dp(16)),
-                  Expanded(
-                    child: SecondaryButton(label: 'Add to queue', expand: true, outlined: true, height: buttonH, onPressed: queue),
+                  KeyedSubtree(
+                    key: const Key('selectionAddTo'),
+                    child: IconCircleButton(
+                      icon: SereneIcons.moreHorizontal,
+                      size: buttonH,
+                      tooltip: 'More actions',
+                      semanticLabel: 'More actions: add to a playlist or the queue',
+                      onPressed: addTo,
+                    ),
                   ),
                 ],
               ),

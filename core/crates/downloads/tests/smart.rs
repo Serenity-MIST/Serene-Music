@@ -27,20 +27,17 @@ async fn smart_env() -> Env {
 }
 
 #[tokio::test]
-async fn smart_recent_set_stays_within_the_storage_limit() {
+async fn smart_wanted_set_stays_within_the_storage_limit() {
     let env = smart_env().await;
     let limit = MB;
     // One manual download first so the size estimate is known (about 300 KB).
     env.mgr.download_tracks(&ids(&[T03]), false).await.unwrap();
     env.mgr.process_queue().await.unwrap();
-    // Late-night playlist played most recently, Sunday before it.
-    env.play(ContextType::Playlist, env.sunday.as_str(), T02, 2 * HOUR)
-        .await;
-    env.play(ContextType::Playlist, env.late_night.as_str(), T01, HOUR)
-        .await;
+    // The five liked songs are wanted, newest like first.
+    env.rules(|r| r.include_liked = true).await;
 
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!(rep.wanted, 9);
+    assert_eq!(rep.wanted, 5);
     assert_eq!(
         rep.queued, 2,
         "only two more 300 KB songs fit in 1 MB: {rep:?}"
@@ -55,15 +52,15 @@ async fn smart_recent_set_stays_within_the_storage_limit() {
         .filter(|d| d.origin == DownloadOrigin::Smart)
         .collect();
     assert_eq!(smart.len(), 2);
-    // Highest priority first: the most recent playlist.
+    // Highest priority first: the most recently liked.
     let mut got: Vec<&str> = smart.iter().map(|d| d.track_id.as_str()).collect();
     got.sort();
-    assert_eq!(got, vec![T01, T04]);
+    // The test likes T11 first and T01 last, so T01 and T04 are the newest.
+    let mut want = vec![T01, T04];
+    want.sort();
+    assert_eq!(got, want);
     for d in &smart {
-        assert_eq!(
-            d.smart_reason.as_deref(),
-            Some(format!("playlist:{}", env.late_night.as_str()).as_str())
-        );
+        assert_eq!(d.smart_reason.as_deref(), Some("liked"));
     }
     // The manual one is untouched.
     let manual = env
@@ -87,10 +84,9 @@ async fn smart_recent_set_stays_within_the_storage_limit() {
 async fn nothing_is_queued_when_even_one_song_would_not_fit() {
     let env = smart_env().await;
     env.rules(|r| r.storage_limit_mb = 5).await; // no done file: 8 MB guess
-    env.play(ContextType::Playlist, env.sunday.as_str(), T02, HOUR)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!((rep.wanted, rep.queued), (4, 0));
+    assert_eq!((rep.wanted, rep.queued), ( 5, 0));
 }
 
 #[tokio::test]
@@ -99,8 +95,7 @@ async fn eviction_removes_oldest_played_first_and_never_manual() {
     env.rules(|r| r.storage_limit_mb = 50).await;
     env.mgr.download_tracks(&ids(&[T03]), false).await.unwrap();
     env.mgr.process_queue().await.unwrap();
-    env.play(ContextType::Playlist, env.late_night.as_str(), T01, HOUR)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
     assert_eq!(rep.queued, 5);
     env.mgr.process_queue().await.unwrap();
@@ -174,8 +169,7 @@ async fn manual_downloads_alone_over_the_limit_are_never_removed() {
         .await
         .unwrap();
     env.mgr.process_queue().await.unwrap();
-    env.play(ContextType::Playlist, env.sunday.as_str(), T02, HOUR)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
     assert_eq!(rep.evicted, 0);
     assert_eq!(
@@ -204,50 +198,29 @@ async fn smart_off_reports_and_removes_nothing() {
 async fn queued_smart_songs_no_longer_wanted_are_dropped() {
     let env = smart_env().await;
     env.rules(|r| r.storage_limit_mb = 100).await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), T02, HOUR)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!(rep.queued, 4);
-    env.rules(|r| r.include_recent_playlists = false).await;
+    assert_eq!(rep.queued, 5);
+    env.rules(|r| r.include_liked = false).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
     assert_eq!((rep.wanted, rep.queued), (0, 0));
     assert!(env.mgr.list(None).await.unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn old_plays_are_outside_the_recent_window() {
-    let env = smart_env().await;
-    env.rules(|r| {
-        r.storage_limit_mb = 100;
-        r.recent_days = 7;
-    })
-    .await;
-    env.play(
-        ContextType::Playlist,
-        env.sunday.as_str(),
-        T02,
-        9 * 24 * HOUR,
-    )
-    .await;
-    let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!(rep.wanted, 0);
-}
-
-#[tokio::test]
 async fn hidden_and_local_songs_are_skipped() {
     let env = smart_env().await;
     env.rules(|r| r.storage_limit_mb = 100).await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), T02, HOUR)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     env.lib()
-        .hide(EntityType::Track, &SereneId::from(data::TRACK_07))
+        .hide(EntityType::Track, &SereneId::from(T04))
         .await
         .unwrap();
     env.dev()
         .upsert_local_file(&LocalFile {
             path: "/x/a.mp3".into(),
             folder_path: "/x".into(),
-            track_id: Some(SereneId::from(data::TRACK_09)),
+            track_id: Some(SereneId::from(T06)),
             size: 1,
             mtime: 1,
             tags: LocalTags::default(),
@@ -255,7 +228,7 @@ async fn hidden_and_local_songs_are_skipped() {
         .await
         .unwrap();
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!((rep.wanted, rep.queued), (2, 2));
+    assert_eq!((rep.wanted, rep.queued), (3, 3));
     let mut got: Vec<String> = env
         .mgr
         .list(None)
@@ -265,14 +238,13 @@ async fn hidden_and_local_songs_are_skipped() {
         .map(|d| d.track_id.0)
         .collect();
     got.sort();
-    assert_eq!(
-        got,
-        vec![data::TRACK_02.to_string(), data::TRACK_12.to_string()]
-    );
+    let mut want = vec![T11.to_string(), T10.to_string(), T01.to_string()];
+    want.sort();
+    assert_eq!(got, want);
 }
 
 #[tokio::test]
-async fn reasons_cover_albums_liked_and_daily_mixes() {
+async fn reasons_cover_liked_and_daily_mixes() {
     let env = smart_env().await;
     env.rules(|r| {
         r.storage_limit_mb = 500;
@@ -280,20 +252,10 @@ async fn reasons_cover_albums_liked_and_daily_mixes() {
         r.include_daily_mixes = true;
     })
     .await;
-    env.play(ContextType::Album, data::ALBUM_NEON, T01, HOUR)
-        .await;
-    let album_ids: Vec<String> = env
-        .lib()
-        .album_tracks(&SereneId::from(data::ALBUM_NEON))
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|t| t.id.0)
-        .collect();
     let mix_track = data::TRACKS
         .iter()
-        .find(|t| !album_ids.iter().any(|a| a == **t) && !data::LIKED_TRACKS.contains(t))
-        .expect("a track in neither");
+        .find(|t| !data::LIKED_TRACKS.contains(t))
+        .expect("a track that is not liked");
     let track = env
         .lib()
         .track(&SereneId::from(*mix_track))
@@ -320,16 +282,9 @@ async fn reasons_cover_albums_liked_and_daily_mixes() {
             .find(|d| d.track_id.as_str() == id)
             .and_then(|d| d.smart_reason.clone())
     };
-    assert_eq!(
-        reason(&album_ids[0]),
-        Some(format!("album:{}", data::ALBUM_NEON))
-    );
     assert_eq!(reason(mix_track), Some("mix:daily:1".to_string()));
-    let liked_only = data::LIKED_TRACKS
-        .iter()
-        .find(|t| !album_ids.iter().any(|a| a == **t))
-        .expect("a liked song outside the album");
-    assert_eq!(reason(liked_only), Some("liked".to_string()));
+    assert_eq!(reason(data::LIKED_TRACKS[0]), Some("liked".to_string()));
+    assert_eq!(list.len(), data::LIKED_TRACKS.len() + 1);
 }
 
 #[tokio::test]

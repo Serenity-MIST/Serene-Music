@@ -9,6 +9,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:path_provider/path_provider.dart';
 
 import 'boot/boot_timing.dart';
+import '../diagnostics/app_log.dart' show serenelogsDir;
 import 'bridge/bridge.dart';
 
 Future<void> startSereneCore() async {
@@ -32,6 +33,13 @@ Future<void> startSereneCore() async {
   );
   await downloads.create(recursive: true);
   final locale = PlatformDispatcher.instance.locale;
+  // The core sets up its log file inside initCore, so the log folder (the same
+  // external `logs/` the app log uses) must be set first. If it can't be worked
+  // out the core falls back to data_dir.
+  try {
+    final logs = await serenelogsDir();
+    if (logs != null) setLogDir(logDir: logs.path);
+  } catch (_) {}
   // Returns once the database is open; plugins, mixes and sync load in the
   // background inside the core (calls that need plugins wait for them).
   await initCore(

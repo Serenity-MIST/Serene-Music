@@ -6,6 +6,7 @@ import '../../../design/design.dart';
 import '../extras/import/import.dart';
 import 'data_parts.dart';
 import 'music_folders.dart';
+import 'play_order.dart';
 import 'plugin_detail_page.dart';
 import 'sources_data.dart';
 import 'sources_list_page.dart';
@@ -55,6 +56,9 @@ class SourcesPage extends ConsumerWidget {
         if (!(sources.isEmpty && pending.isNotEmpty)) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
         if (!(sources.isEmpty && pending.isNotEmpty)) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(context, ref, sources, health), onRetry: () => refreshSources(ref)),
         SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
+        if (!(sources.isEmpty && pending.isNotEmpty)) const DataLabel('Playing'),
+        if (!(sources.isEmpty && pending.isNotEmpty)) const DataGroup(children: [PlayOrderRow()]),
+        if (!(sources.isEmpty && pending.isNotEmpty)) SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         const RepoUrlPill(),
         const AvailableGroup(),
         const DataLabel('Metadata sources'),

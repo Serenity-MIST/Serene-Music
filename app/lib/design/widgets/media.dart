@@ -156,6 +156,7 @@ class TrackRow extends StatelessWidget {
     this.compact = false,
     this.rank,
     this.onTap,
+    this.onPressDown,
     this.onMore,
     this.onLikeTap,
     this.onArtistTap,
@@ -199,6 +200,9 @@ class TrackRow extends StatelessWidget {
   /// Optional leading rank number (Stats lists).
   final int? rank;
   final VoidCallback? onTap;
+
+  /// Fires the moment a pointer touches the row (before any tap is decided).
+  final VoidCallback? onPressDown;
   final VoidCallback? onMore;
   final VoidCallback? onLikeTap;
 
@@ -261,13 +265,17 @@ class TrackRow extends StatelessWidget {
       onSubtitleTap: unavailableOffline ? null : onArtistTap,
       unavailable: unavailableOffline,
     );
-    return rank == null
+    final out = rank == null
         ? row
         : Row(children: [
             SizedBox(width: r(28), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: nowPlaying ? SereneColors.amber : SereneColors.ink3))),
             SizedBox(width: r(8)),
             Expanded(child: row),
           ]);
+    final down = onPressDown;
+    if (down == null) return out;
+    // Fires at pointer down so playback can start before the finger lifts; taps still work.
+    return Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => down(), child: out);
   }
 }
 

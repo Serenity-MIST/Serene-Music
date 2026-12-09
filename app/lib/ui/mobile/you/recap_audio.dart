@@ -78,42 +78,35 @@ abstract class RecapClipSource {
 }
 
 final recapClipSourceProvider = Provider.autoDispose<RecapClipSource>(
-  (ref) => DownloadsClipSource(),
+  (ref) => PreviewClipSource(),
 );
 
-/// Downloaded songs only (their finished file). The list is read once per
-/// story and kept.
-class DownloadsClipSource implements RecapClipSource {
-  DownloadsClipSource({
-    Future<List<api.DownloadItem>> Function()? listDone,
-  }) : _listDone =
-           listDone ??
-           (() => api.listDownloads(status: api.DownloadStatus.done));
+/// Resolves every song with the core's `previewStream` (a downloaded file
+/// first, then the best stream), without touching the queue, history, stats
+/// or the saved pick. Each result is kept for the life of the source (one
+/// story). Errors give no clip.
+class PreviewClipSource implements RecapClipSource {
+  PreviewClipSource({
+    Future<api.ResolvedStream?> Function(String trackId)? preview,
+  }) : _preview = preview ?? ((id) => api.previewStream(trackId: id));
 
-  final Future<List<api.DownloadItem>> Function() _listDone;
-  Future<Map<String, String>>? _paths;
-
-  Future<Map<String, String>> _load() => _paths ??= () async {
-    final out = <String, String>{};
-    try {
-      for (final d in await _listDone()) {
-        final p = d.filePath;
-        if (p != null && p.isNotEmpty) out[d.trackId] = p;
-      }
-    } catch (_) {
-      _paths = null; // try again next time
-    }
-    return out;
-  }();
+  final Future<api.ResolvedStream?> Function(String trackId) _preview;
+  final Map<String, Future<ClipSource?>> _cache = {};
 
   @override
-  Future<ClipSource?> resolve(api.Track track) async {
-    final p = (await _load())[track.id];
-    if (p != null) return ClipSource(p);
-    // TODO(core): streamed and local-folder songs need
-    // `preview_stream(track_id)` (see CONTRACT-CHANGES.md, "preview_stream").
-    // Until then they have no clip.
-    return null;
+  Future<ClipSource?> resolve(api.Track track) {
+    final id = track.id;
+    return _cache[id] ??= () async {
+      try {
+        final s = await _preview(id);
+        if (s == null || s.url.isEmpty) return null;
+        return ClipSource(s.url, headers: s.headers);
+      } catch (e) {
+        _cache.remove(id); // try again next time
+        if (kDebugMode) debugPrint('recap audio: $e');
+        return null;
+      }
+    }();
   }
 }
 

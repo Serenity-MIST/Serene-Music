@@ -331,4 +331,102 @@ Add one entry per change, newest at the bottom. Keep it short.
 - What: api change, needs codegen. Please add `pub async fn preview_stream(track_id: String) -> anyhow::Result<Option<ResolvedStream>>` in `core/crates/api/src/player.rs`. It resolves the best stream for any track (the downloaded file first, then the usual source order) and returns it. It must NOT touch the queue, history, stats, listens or the saved source pick.
 - Why: the "Your year in music" story plays a short clip per card. `currentStream()` and `nextStream()` only cover the queue, and `playTracks` would replace the queue and count a play. Today only downloaded songs get a clip (`recap_audio.dart`, `TODO(core)` in `DownloadsClipSource`); every other song is silent.
 - Who needs it: Settings and the Recap music builder (`app/lib/ui/mobile/you/recap_audio.dart`), Join chat for codegen.
-- Status: requested 8 Dec 2026.
+- Status: done in 0.4.0 (C4, 9 Dec 2026). It shares the prepared-stream cache with `prepare_track`. Rust tested; Core ran the codegen.
+
+## 0.4.0 (the Core chat makes these itself this round)
+
+### Smart downloads on by default, with a recently played cache (C1)
+- Chat: Core and data
+- What: `types` and api change, needs codegen.
+  - `DownloadRules::default()`: `enabled: true`, `include_recent_playlists: false`, `include_recent_albums: false`. No fields are added or removed. The two "recent" switches are now ignored, because whole playlists and albums are no longer saved.
+  - Turn on once: smart downloads are switched on once per install (device setting `downloads.smart_on_v040`). This happens the first time the app reports free space (`set_device_conditions` with `free_bytes`), or at the next smart pass. Someone who had them off also gets the recommended size; someone who had them on keeps their size.
+  - Recommended size: 10 % of free space, at least 2000 MB and at most 32000 MB (decimal MB). There is no cap on what the setting holds. Api: `recommended_download_limit_mb() -> Option<u32>`, which is None until the app has reported free space.
+  - Recently played cache: a listen of at least 30 s, or half the song, adds a downloads row with `origin = smart` and `smart_reason = "cache"`. Replays play from the file.
+    - A cached song is removed 14 days after its last play.
+    - Within those 14 days it becomes a download when it has 3+ plays on 3 days, 2+ plays on 4 days, or 1+ play on 8 days (any days). It then has `smart_reason = "played"` and never expires.
+    - Private listens are cached but never count.
+  - One limit covers manual, smart and cache files. Over the limit, cache songs go first (fewest plays in the window, then oldest), then the other smart downloads. Manual downloads are never removed.
+  - `StorageUsage` gains `cache_bytes`; `smart_bytes` no longer includes cache songs.
+  - Inside the core:
+    - the `Downloads` trait gains `record_listen` and `recommended_limit_mb`
+    - `DeviceStore` gains `add_play_day`, `play_days` and `prune_play_days`
+    - a new device-only table, `download_play_days` (migration 0004), is never synced
+- Why: the user's rules of 9 Dec 2026 (plans/v0.4.0-plan.md C1).
+- Who needs it: Settings and You (S2: explain the cache and the play rule, show the recommended size, remove the playlist and album switches). Any `StorageUsage(...)` built by hand in Dart tests needs `cacheBytes`.
+- Status: Rust done and tested; codegen run 9 Dec 2026.
+
+### Up to 16 downloads at once (C2)
+- Chat: Core and data
+- What: behaviour only, no api change.
+  - `process_queue` runs up to 16 downloads at the same time. Progress events stay per song.
+  - When a source answers 429 (or 403 with Retry-After), that source gets fewer downloads at once: its number is halved, down to 1 at least. The song is queued again without counting a try. After ten successes in a row the source gets one slot back.
+  - `download_tracks(ids, allow_mobile)` already covers a hand-picked list.
+- Who needs it: Settings and You (S1 "Downloading now" may show up to 16 songs in progress), Browse (B1 uses `download_tracks`).
+- Status: Rust done and tested, 9 Dec 2026.
+
+### Play order setting (C3)
+- Chat: Core and data
+- What: api change, needs codegen.
+  - `models.rs`: `enum PlayOrder { PhoneFirst, OnlineFirst }`.
+  - `settings_api.rs`: `play_order() -> PlayOrder` and `set_play_order(order)`.
+  - Stored as the device-only setting `playback.play_order`; the default is phone first.
+  - Online first tries the online sources first, in the per-source order. It falls back to the download, cached copy or local file only when they all fail.
+- Who needs it: Settings and You (S3).
+- Status: Rust done and tested; codegen run 9 Dec 2026.
+
+### Fast start: `prepare_track`, `preview_stream`, `TrackChanging` (C4)
+- Chat: Core and data
+- What: api change, needs codegen.
+  - `player.rs`: `prepare_track(track_id) -> ()` finds the song's stream and keeps it in a small cache. It never touches the queue, history, listens, the saved pick or events. A second call while one is running shares the same work.
+  - The cache holds 32 songs for up to 10 minutes, and never keeps a link that expires within 60 s.
+  - `preview_stream(track_id) -> Option<ResolvedStream>` does the same and returns the stream.
+  - Starting a song uses the cache, and waits up to 10 s for a stream still being found. Preload fills the cache. The song you leave is kept, so previous starts at once.
+  - New `PlaybackUpdateKind::TrackChanging` (with `track`, time 0): next, previous and jump send it right after the queue moves, before the stream is found. `NowPlaying` follows.
+- Who needs it:
+  - Playing: P2 must handle `TrackChanging` with a new case in the `switch` in `serene_player.dart`, or the app won't compile. P3 calls `prepareTrack` on finger down.
+  - Browse: song rows may call `prepareTrack`.
+  - Settings and You: the recap clips use `previewStream`.
+- Status: Rust done and tested; codegen run 9 Dec 2026.
+
+### Save songs while they stream: `relay_url` (local relay)
+- Chat: Core and data
+- What: api and `types` change, needs codegen.
+  - `downloads_api.rs`: `relay_url(stream: ResolvedStream) -> String`. It gives the URL the player should open: `http://127.0.0.1:<port>/<token>/<track_id>`, a local relay inside the core. The relay fetches the source once (with range requests and seeking), passes the bytes to the player and writes them to `<download_dir>/<track_id>.relay` at the same time.
+  - It reads ahead to the end of the song even while paused. When the whole file is in, the song becomes a cached download (`smart_reason "cache"`, status Done), so no second download starts.
+  - It returns the stream's own URL unchanged in these cases:
+    - file:// links
+    - HLS or DASH streams
+    - smart downloads are off
+    - the first answer from the source fails or gives no size
+  - A song already saved on the phone gets its file:// URL.
+  - Wi-Fi only on mobile data: it fetches only about 4 MiB past what the player asked for, so the song isn't cached there; read-ahead resumes on Wi-Fi.
+  - The storage limit and free space are respected: a song too big to keep is played but not saved.
+  - The core keeps relay sessions only for the current and next song (`Downloads::relay_keep`, called in `begin_current`). A skipped song's part file is deleted and never counts as cached. Leftover `.relay` files are deleted on first use.
+  - `Downloads` trait: `relay_url` and `relay_keep`, with default bodies.
+- Why: the user's request of 9 Dec 2026, so that a played song is never downloaded twice.
+- Who needs it: Playing. Call `relayUrl(stream:)` for every stream from NowPlaying, Preload and StreamRefreshed, and open what it returns. Recovery code that probes the stream's host must use the original `stream.url`, not 127.0.0.1.
+- Status: Rust done and tested; codegen run 9 Dec 2026.
+
+### Relay files stay temporary until the play counts
+- Chat: Core and data
+- What: behaviour change, plus a `types` trait method with a default body. No api or codegen change.
+  - A song the relay finished stays a temporary `<id>.relay` file. It has no downloads row, no saved mark and no storage count until the play counts (30 s heard or half the song, the same rule as `record_listen`).
+  - Then it is kept with reason "cache" and the storage limit runs.
+  - A song left before that (skip, previous, a new play, app closed) has its file deleted, complete or not. A preloaded next song is never kept unless it plays and counts.
+  - A song that counted while still incomplete keeps fetching after it's left and is kept when complete. On mobile data with Wi-Fi only it is dropped, and the queued cache download fetches it on Wi-Fi.
+  - Leftover temporary files are deleted at start.
+  - `Downloads::relay_mark_counted(track_id)` is new (no-op default). The api calls it the first time a listen crosses the rule (`report_player_state`) and again in `finish_listen`. The rule is shared as `serene_downloads::play_counts`.
+- Why: the user's rule of 9 Dec 2026, so a song tapped by mistake isn't kept.
+- Status: Rust done and tested, 9 Dec 2026.
+
+### Shareable core log in every build: `set_log_dir`
+- Chat: Core and data
+- What: api change, needs codegen.
+  - `core_api.rs`: `#[frb(sync)] pub fn set_log_dir(log_dir: String)`. It is optional and must be called before `init_core`, with `getExternalStorageDirectory()/logs`. If it is never called or the string is empty, the core works the folder out from `data_dir`: `/storage/emulated/<user>/Android/data/<app id>/files/logs`. If that folder can't be written it falls back to `<data_dir>/logs`.
+  - The core log is `logs/core-log.txt`, no longer `<data_dir>/core-log.txt`. adb can read it on release builds without run-as.
+  - Level: info. Builds whose app id ends in `.test` or `.debug` also log debug for the relay, player, matcher and plugin host. Logcat is unchanged.
+  - The log is capped at 5 MB, then rotated to `core-log.1.txt`.
+  - Each line is redacted before it is written: tokens and JWTs (including the Supabase key), Authorization, Cookie and Set-Cookie values, key, token and signature parameters, URL query strings (host and path stay), and email addresses.
+  - Panics are written with a backtrace before the app aborts.
+- Who needs it: Settings and You ("Share logs" bundles `logs/core-log.txt` and `logs/core-log.1.txt` with the Dart log in the same folder). Whoever owns app start-up should call `setLogDir`.
+- Status: Rust done and tested; codegen run 9 Dec 2026.

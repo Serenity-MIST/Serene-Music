@@ -258,9 +258,9 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
         r.only_while_charging = true;
     })
     .await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), T01, 1000)
-        .await;
-    env.serve_all(&data::SUNDAY_TRACKS, pattern(1000)).await;
+    // Wanted songs: the liked ones (T11, T10, T06, T04, T01).
+    env.rules(|r| r.include_liked = true).await;
+    env.serve_all(&data::LIKED_TRACKS, pattern(1000)).await;
 
     env.set_net(NetworkKind::Wifi, false).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
@@ -269,7 +269,7 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
 
     env.set_net(NetworkKind::Wifi, true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!(rep.queued, 4);
+    assert_eq!(rep.queued, 5);
     assert!(rep.blocked_reason.is_none());
 
     // Unplugged: smart waits, a manual download still goes.
@@ -284,7 +284,7 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
             .await
             .unwrap()
             .len(),
-        4
+        5
     );
 
     // Charging again, but on mobile data with Wi-Fi-only rules: waits.
@@ -310,24 +310,22 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
             .await
             .unwrap()
             .len(),
-        5
+        6
     );
 }
 
 #[tokio::test]
 async fn manual_goes_before_smart_and_upgrade_keeps_the_file() {
     let env = Env::new(None).await;
-    env.rules(|r| r.enabled = true).await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), T01, 1000)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     env.serve_all(&data::TRACKS, pattern(500)).await;
     env.mgr.run_smart_pass().await.unwrap();
-    // T02 is in the Sunday playlist: asking for it makes it manual.
-    let out = env.mgr.download_tracks(&ids(&[T02]), false).await.unwrap();
+    // T01 is liked, so it is queued as smart: asking for it makes it manual.
+    let out = env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
     assert_eq!(out.queued, 1);
     let d = env
         .dev()
-        .download(&SereneId::from(T02))
+        .download(&SereneId::from(T01))
         .await
         .unwrap()
         .unwrap();
@@ -342,11 +340,13 @@ async fn manual_goes_before_smart_and_upgrade_keeps_the_file() {
             order.push(track_id.0);
         }
     }
-    assert_eq!(order.first().map(String::as_str), Some(T02));
-    assert_eq!(order.len(), 4);
+    // Downloads now run side by side, so completion order is not start order:
+    // check that the upgraded song and the smart ones all finished.
+    assert!(order.iter().any(|t| t == T01));
+    assert_eq!(order.len(), 5);
 
     // Asking again for a finished one counts as already downloaded.
-    let out = env.mgr.download_tracks(&ids(&[T02]), false).await.unwrap();
+    let out = env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
     assert_eq!((out.queued, out.already_downloaded), (0, 1));
 }
 

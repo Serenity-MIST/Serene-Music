@@ -1,14 +1,28 @@
 //! `host.fetch`: HTTPS only, manifest domain allow-list re-checked on every
 //! redirect hop, rate limit, retries on 429/503, per-request timeouts.
 
-use crate::shared::Shared;
+use crate::shared::{CallStats, Shared};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 use url::Url;
+
+/// A limiter wait at least this long is worth an info line.
+const LIMITER_NOTE: Duration = Duration::from_millis(100);
+
+/// The path of a URL for a log line: no query (that is where tokens live),
+/// and cut short.
+fn log_path(u: &Url) -> String {
+    let p = u.path();
+    match p.char_indices().nth(60) {
+        Some((i, _)) => format!("{}...", &p[..i]),
+        None => p.to_string(),
+    }
+}
 
 const MAX_REDIRECTS: u32 = 5;
 const MAX_RETRIES: u32 = 2;
@@ -142,7 +156,17 @@ async fn fetch(
             ));
         }
 
-        sh.limiter.acquire().await;
+        let limited = sh.limiter.acquire().await;
+        if !limited.is_zero() {
+            CallStats::add(&sh.stats.limiter_ms, limited);
+            if limited >= LIMITER_NOTE {
+                tracing::info!(
+                    "start timing: rate limiter wait plugin={} host={host} ms={}",
+                    sh.manifest.id,
+                    limited.as_millis()
+                );
+            }
+        }
 
         let remaining = sh.deadline.remaining();
         if remaining == Some(Duration::ZERO) {
@@ -158,8 +182,27 @@ async fn fetch(
         if let Some(b) = &body {
             rb = rb.body(b.clone());
         }
-        let resp = rb.send().await.map_err(|e| map_err(e, &host, timeout))?;
+        let sent = Instant::now();
+        let resp = match rb.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let spent = sent.elapsed();
+                sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
+                CallStats::add(&sh.stats.fetch_ms, spent);
+                let err = map_err(e, &host, timeout);
+                tracing::debug!(
+                    "start timing: host.fetch plugin={} host={host} path={} err={} ms={} limiter_ms={}",
+                    sh.manifest.id,
+                    log_path(&parsed),
+                    err.code,
+                    spent.as_millis(),
+                    limited.as_millis()
+                );
+                return Err(err);
+            }
+        };
         let status = resp.status();
+        let send_ms = sent.elapsed().as_millis();
 
         if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp
@@ -208,6 +251,16 @@ async fn fetch(
                 .unwrap_or_else(|| Duration::from_millis(1500 * retries as u64));
             let wait = asked.min(sh.config.max_retry_wait.min(Duration::from_secs(5)));
             drop(resp);
+            sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
+            CallStats::add(&sh.stats.fetch_ms, sent.elapsed());
+            CallStats::add(&sh.stats.retry_ms, wait);
+            tracing::info!(
+                "start timing: fetch retry plugin={} host={host} path={} status={} wait_ms={} try={retries}",
+                sh.manifest.id,
+                log_path(&parsed),
+                status.as_u16(),
+                wait.as_millis()
+            );
             tokio::time::sleep(wait).await;
             continue;
         }
@@ -223,7 +276,20 @@ async fn fetch(
                 })
                 .or_insert(v);
         }
-        let text = resp.text().await.map_err(|e| map_err(e, &host, timeout))?;
+        let text = resp.text().await;
+        let spent = sent.elapsed();
+        sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
+        CallStats::add(&sh.stats.fetch_ms, spent);
+        let text = text.map_err(|e| map_err(e, &host, timeout))?;
+        tracing::debug!(
+            "start timing: host.fetch plugin={} host={host} path={} status={} ms={} send_ms={send_ms} limiter_ms={} bytes={}",
+            sh.manifest.id,
+            log_path(&parsed),
+            status.as_u16(),
+            spent.as_millis(),
+            limited.as_millis(),
+            text.len()
+        );
         return Ok(json!({
             "status": status.as_u16(),
             "ok": status.is_success(),
@@ -251,22 +317,29 @@ fn map_err(e: reqwest::Error, host: &str, timeout: Duration) -> HostErr {
 
 /// Apply `HostConfig::host_overrides` (test seam) after the allow-list check.
 fn rewrite(sh: &Shared, u: &Url) -> Result<Url, HostErr> {
-    let overrides = &sh.config.host_overrides;
+    apply_override(&sh.config.host_overrides, u).ok_or_else(|| {
+        let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+        HostErr::new("network", format!("bad host override for {host}"))
+    })
+}
+
+/// `u` sent to its override base when one is set for its host; `None` when
+/// the override is not a valid URL. (Also used by the warm-up.)
+pub(crate) fn apply_override(overrides: &BTreeMap<String, String>, u: &Url) -> Option<Url> {
     if overrides.is_empty() {
-        return Ok(u.clone());
+        return Some(u.clone());
     }
     let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
     match overrides
         .iter()
         .find(|(k, _)| k.to_ascii_lowercase() == host)
     {
-        None => Ok(u.clone()),
+        None => Some(u.clone()),
         Some((_, base)) => {
-            let mut t = Url::parse(base)
-                .map_err(|_| HostErr::new("network", format!("bad host override for {host}")))?;
+            let mut t = Url::parse(base).ok()?;
             t.set_path(u.path());
             t.set_query(u.query());
-            Ok(t)
+            Some(t)
         }
     }
 }

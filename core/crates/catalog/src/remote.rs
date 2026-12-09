@@ -99,21 +99,35 @@ impl CatalogService {
         };
         let mut album = self.load_album(row).await?;
         let mut tracks = self.library.album_tracks(&album.id).await?;
+        // An album with no stored count was built from song references seen in
+        // search (a partial list), so it is not known to be complete. A stored
+        // count only exists after a full provider fetch, or from a provider total.
         let incomplete = tracks.is_empty()
+            || album.track_count.is_none()
             || album.track_count.is_some_and(|n| (tracks.len() as u32) < n)
             || album.artwork_url.is_none();
         if self.first_fetch(&album.id, incomplete) {
-            self.fetch_album_tracks(&album.id).await;
+            let count_was_unknown = album.track_count.is_none();
+            self.fetch_album_tracks(&album.id, count_was_unknown).await;
             tracks = self.library.album_tracks(&album.id).await?;
             if let Some(row) = self.library.album(&album.id).await? {
                 album = self.load_album(row).await?;
+            }
+            // Mark the list complete only after a full fetch got something.
+            let n = tracks.len() as u32;
+            if n > 0 && album.track_count.is_none_or(|c| c < n) {
+                album.track_count = Some(n);
+                self.library.upsert_album(&album).await?;
             }
         }
         let tracks = self.load_tracks(tracks).await?;
         Ok(Some(AlbumDetail { album, tracks }))
     }
 
-    async fn fetch_album_tracks(&self, id: &SereneId) {
+    /// Ask the album's providers for the full list. Keeps going while the
+    /// stored list is shorter than the fullest count known; with no count
+    /// known yet, every linked provider is asked so the fullest edition wins.
+    async fn fetch_album_tracks(&self, id: &SereneId, count_was_unknown: bool) {
         let links = match self.ranked_links(EntityType::Album, id).await {
             Ok(l) => l,
             Err(e) => {
@@ -135,12 +149,15 @@ impl CatalogService {
                         continue;
                     }
                     drop(_guard);
-                    if self
-                        .library
-                        .album_tracks(id)
-                        .await
-                        .is_ok_and(|t| !t.is_empty())
-                    {
+                    if count_was_unknown {
+                        continue;
+                    }
+                    let have = self.library.album_tracks(id).await.map_or(0, |t| t.len());
+                    let want = match self.library.album(id).await {
+                        Ok(Some(a)) => a.track_count.unwrap_or(0) as usize,
+                        _ => 0,
+                    };
+                    if have > 0 && have >= want {
                         break;
                     }
                 }

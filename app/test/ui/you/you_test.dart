@@ -117,7 +117,7 @@ void main() {
     expect(b.rules.onlyWhileCharging, isTrue);
     await t.tap(find.textContaining('Downloaded songs'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.textContaining('Downloaded songs · 212'), findsOneWidget);
+    expect(find.textContaining('Downloaded songs · 1'), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
     await t.tap(find.byWidgetPredicate((w) => w is SereneIcon && w.icon == SereneIcons.minus));
     await t.pump(const Duration(milliseconds: 700));

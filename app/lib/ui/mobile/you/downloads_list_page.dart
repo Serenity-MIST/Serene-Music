@@ -92,9 +92,9 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
     final usage = ref.watch(storageUsageProvider).value;
     final free = ref.watch(freeBytesProvider).value;
     final limitMb = ref.watch(downloadRulesProvider).value?.storageLimitMb;
-    final items = ref.watch(downloadsListProvider);
+    final items = ref.watch(downloadedSongsProvider);
     final all = items.value ?? const <api.DownloadItem>[];
-    final count = usage?.files ?? all.length;
+    final count = all.length;
     const labels = ['Recent', 'Largest', 'Smart first'];
     double r(double v) => SereneFit.realDp(context, v);
 
@@ -162,7 +162,10 @@ class _Summary extends StatelessWidget {
   final int? limitMb;
   @override
   Widget build(BuildContext context) {
-    final manual = usage?.manualBytes.toInt() ?? 0, smart = usage?.smartBytes.toInt() ?? 0;
+    // Smart here includes the recently played cache, so the ring and the centre number are the
+    // same total as Settings and the Downloads page (manual + smart + cache).
+    final manual = usage?.manualBytes.toInt() ?? 0;
+    final smart = (usage?.smartBytes.toInt() ?? 0) + (usage?.cacheBytes.toInt() ?? 0);
     final limit = usage?.limitBytes.toInt() ?? 0;
     final total = manual + smart + (free ?? math.max(0, limit - smart));
     Widget line(Color dot, String a, String b) => Row(children: [
@@ -192,7 +195,7 @@ class _Summary extends StatelessWidget {
         child: Column(children: [
           line(SereneColors.amber, 'You downloaded', '${formatBytes(manual)} · never auto-removed'),
           SizedBox(height: dp(20)),
-          line(SereneColors.ink.withValues(alpha: 0.55), 'Smart downloads', '${formatBytes(smart)} of ${formatMb(limitMb ?? (limit / 1e6).round())} limit'),
+          line(SereneColors.ink.withValues(alpha: 0.55), 'Smart and recently played', '${formatBytes(smart)} of ${formatMb(limitMb ?? (limit / 1e6).round())} limit'),
           SizedBox(height: dp(20)),
           line(SereneColors.ink14, 'Free on phone', free == null ? 'Not known yet' : formatBytes(free!)),
         ]),

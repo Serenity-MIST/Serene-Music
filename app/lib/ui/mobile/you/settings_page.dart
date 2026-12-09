@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/audio_settings_provider.dart';
 import '../../../design/design.dart';
+import 'about_section.dart' show AboutPage;
 import 'downloads_page.dart';
+import 'smart_downloads_data.dart' show sizeText, storageUsedMb;
 import 'stats_widgets.dart';
 import 'profile_page.dart' show syncWaiting, syncWaitingText;
 import 'playback_page.dart' show MkGroup, MkItem, MkLabel, PlaybackPage;
@@ -47,7 +49,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _show(String words) => _q.isEmpty || words.contains(_q);
 
   /// Opens a registry page; from search it also glows the row.
-  void _openPage(String id, {String? highlight}) => _open(id == 'playback' ? PlaybackPage(highlight: highlight) : RegistryPage(pageId: id, highlight: highlight));
+  void _openPage(String id, {String? highlight}) => _open(switch (id) {
+    'playback' => PlaybackPage(highlight: highlight),
+    'about' => AboutPage(highlight: highlight),
+    _ => RegistryPage(pageId: id, highlight: highlight),
+  });
 
   void _open(Widget page) => pushYou<void>(context, page);
 
@@ -66,7 +72,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         : 'Wi-Fi ${qualityName(audio.wifiQuality)} · Mobile ${qualityName(audio.mobileQuality)}';
     final downloads = rules == null
         ? 'Rules and storage'
-        : '${rules.network == api.NetworkPolicy.wifiOnly ? 'Wi-Fi only' : 'Wi-Fi and mobile'} · smart ${rules.enabled ? 'on' : 'off'}${usage == null ? '' : ' · ${formatBytes(usage.manualBytes + usage.smartBytes)}'}';
+        : '${rules.network == api.NetworkPolicy.wifiOnly ? 'Wi-Fi only' : 'Wi-Fi and mobile'} · smart ${rules.enabled ? 'on' : 'off'}${usage == null ? '' : ' · ${sizeText(storageUsedMb(usage))}'}';
     final yourData = '${syncPhaseText2(sync)}${hidden == null ? '' : ' · ${hidden.length} hidden'}';
 
     Widget sourcesLine() {
@@ -99,7 +105,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _Category(icon: SereneIcons.download, title: 'Downloads', subtitle: downloads, onTap: () => _open(const DownloadsPage())),
       if (_show('music sources plugins repo health order provider metadata'))
         _Category(icon: SereneIcons.crosshair, title: 'Music sources', line: sourcesLine(), onTap: () => _open(const SourcesPage())),
-      for (final p in settingPages.where((p) => p.id != 'playback'))
+      for (final p in settingPages.where((p) => p.id != 'playback' && p.id != 'about'))
         if (_show('${p.title} ${p.blurb}'.toLowerCase()))
           _Category(icon: _pageIcons[p.id]!, title: p.title, subtitle: p.blurb, onTap: () => _openPage(p.id)),
       if (_show('your data sync restore backup private session passphrase hidden blocked account'))

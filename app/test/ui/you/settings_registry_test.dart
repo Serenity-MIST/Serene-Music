@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,9 +41,10 @@ void main() {
       }
     });
 
-    test('Core keys are plain strings, Playing keys are JSON', () {
+    test('every value is written as valid JSON text', () {
       expect(encodeSetting(e('keep_playing_similar'), false), 'false');
-      expect(encodeSetting(e('play_count_rule'), 'percent:50'), 'percent:50');
+      expect(encodeSetting(e('play_count_rule'), 'percent:50'), '"percent:50"');
+      expect(encodeSetting(e('search.tapPlays'), 'album'), '"album"');
       expect(encodeSetting(e('fade_ms'), 300), '300');
       expect(encodeSetting(e('sleep_fade_seconds'), 60), '60');
       expect(encodeSetting(e('lyrics_preview'), true), 'true');
@@ -56,6 +59,25 @@ void main() {
       expect(decodeSetting(e('keep_playing_similar'), 'weird'), true);
     });
 
+    test('old bare text is still read as the value', () {
+      expect(decodeSetting(e('play_count_rule'), 'percent:50'), 'percent:50');
+      expect(decodeSetting(e('search.tapPlays'), 'album'), 'album');
+      expect(decodeSetting(e('play_count_rule'), '"percent:90"'), 'percent:90');
+      expect(decodeSetting(e('min_local_file_seconds'), '15'), 15);
+      expect(decodeSetting(e('min_local_file_seconds'), '"15"'), 15);
+    });
+
+    test('no setting says Coming soon: every keyed entry is read by the core or the app', () {
+      // Links open another page (no "Coming soon" tag is drawn for them); notes store nothing.
+      for (final en in settingEntries.where((x) => x.kind != SettingKind.note && x.kind != SettingKind.link)) {
+        expect(en.key != null || en.actionId != null, isTrue, reason: '${en.title} has nothing stored');
+        expect(en.coreReads, isTrue, reason: en.title);
+      }
+      for (final en in settingEntries.where((x) => x.kind == SettingKind.link)) {
+        expect(en.link != null || en.id == playOrderEntryId, isTrue, reason: en.title);
+      }
+    });
+
     test('search matches title, subtitle and page, all words', () {
       expect(searchSettings('silence').map((x) => x.key), contains('skip_silence'));
       expect(searchSettings('lyrics contrast').map((x) => x.key), ['lyrics_high_contrast']);
@@ -66,7 +88,7 @@ void main() {
   });
 
   group('pages', () {
-    for (final p in settingPages.where((p) => p.id != 'playback')) {
+    for (final p in settingPages.where((p) => p.id != 'playback' && p.id != 'about')) {
       testWidgets('${p.title} renders every row, each at least 64 dp', (t) async {
         tall(t);
         await t.pumpWidget(host(RegistryPage(pageId: p.id), FakeBackend()));
@@ -105,7 +127,7 @@ void main() {
         expect(t.getSize(row).height, greaterThanOrEqualTo(64));
         await t.tap(row);
         await settle(t);
-        expect(b.settings['play_count_rule'], v);
+        expect(b.settings['play_count_rule'], '"$v"');
       }
       await t.pumpWidget(host(const RegistryPage(pageId: 'library'), b));
       await settle(t);
@@ -153,12 +175,12 @@ void main() {
       expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
     });
 
-    testWidgets('keys the core does not read yet say Coming soon; Mini player glow is a real switch', (t) async {
+    testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {
       tall(t);
       final b = FakeBackend();
       await t.pumpWidget(host(const RegistryPage(pageId: 'look'), b));
       await settle(t);
-      expect(find.byKey(const Key('comingSoon')), findsNWidgets(1));
+      expect(find.byKey(const Key('comingSoon')), findsNothing);
       await t.tap(find.text('Mini player glow'));
       await settle(t);
       expect(b.settings['mini_player_glow'], 'true');
@@ -231,20 +253,69 @@ void main() {
       expect(b.settings['lyrics_blur_cover'], 'false');
     });
 
-    testWidgets('search tap choice writes the bare word', (t) async {
+    testWidgets('search tap choice writes a JSON string', (t) async {
       tall(t);
       final b = FakeBackend();
       await t.pumpWidget(host(const RegistryPage(pageId: 'library'), b));
       await settle(t);
       await t.tap(find.text('Play its album'));
       await settle(t);
-      expect(b.settings['search.tapPlays'], 'album');
+      expect(b.settings['search.tapPlays'], '"album"');
       await t.tap(find.text('Play the artist'));
       await settle(t);
-      expect(b.settings['search.tapPlays'], 'artist');
+      expect(b.settings['search.tapPlays'], '"artist"');
     });
 
-    testWidgets('Reset Home layout confirms, then writes []', (t) async {
+    testWidgets('the fake backend rejects invalid JSON like core does', (t) async {
+      expect(() => FakeBackend().setDeviceSetting('k', 'seconds:30'), throwsFormatException);
+    });
+
+    testWidgets('every setting changes through its control and round-trips as valid JSON', (t) async {
+      tall(t);
+      addTearDown(() => SereneHaptics.enabled = true);
+      for (final p in settingPages) {
+        final entries = [for (final en in entriesFor(p.id)) if (en.key != null && (en.kind == SettingKind.switchRow || en.kind == SettingKind.choice || en.kind == SettingKind.segmented)) en];
+        if (entries.isEmpty) continue;
+        final b = FakeBackend();
+        await t.pumpWidget(host(RegistryPage(pageId: p.id), b));
+        await settle(t);
+        for (final en in entries) {
+          final Object want;
+          final Finder control;
+          if (en.kind == SettingKind.switchRow) {
+            want = !(en.def == true);
+            control = find.text(en.title).first;
+          } else {
+            final c = en.choices.firstWhere((c) => c.value != en.def);
+            want = c.value;
+            control = en.kind == SettingKind.segmented ? find.text(c.label) : find.byKey(Key('choice:${en.key}:${c.value}'));
+          }
+          await t.ensureVisible(control);
+          await t.tap(control);
+          await settle(t);
+          final raw = b.settings[en.key];
+          expect(raw, isNotNull, reason: '${en.key} not saved');
+          expect(jsonDecode(raw!), want, reason: '${en.key} stored as JSON');
+          expect(decodeSetting(en, raw), want, reason: '${en.key} read back');
+        }
+      }
+    });
+
+    testWidgets('a raw value stored by an older build is read and rewritten as JSON', (t) async {
+      tall(t);
+      final b = FakeBackend();
+      // Seed behind the fake's JSON check, as old data could be.
+      b.settings['play_count_rule'] = 'percent:50';
+      b.settings['search.tapPlays'] = 'artist';
+      await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
+      await settle(t);
+      expect(b.settings['play_count_rule'], '"percent:50"');
+      await t.pumpWidget(host(const RegistryPage(pageId: 'library'), b));
+      await settle(t);
+      expect(b.settings['search.tapPlays'], '"artist"');
+    });
+
+    testWidgets('Reset Home layout asks first, then says it is reset', (t) async {
       tall(t);
       final b = FakeBackend();
       await t.pumpWidget(host(const RegistryPage(pageId: 'look'), b));
@@ -255,7 +326,8 @@ void main() {
       expect(b.settings['home.shelves'], isNull);
       await t.tap(find.widgetWithText(PrimaryButton, 'Reset'));
       await t.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(b.settings['home.shelves'], '[]');
+      // The reset now goes through homeShelvesProvider (not this backend), so check the result line.
+      expect(find.textContaining('Home layout reset.'), findsOneWidget);
     });
 
     testWidgets('Playback shows the new sections, with Autoplay writing its key', (t) async {
@@ -292,6 +364,26 @@ void main() {
       await t.pump(const Duration(seconds: 3));
     });
 
+    test('Play order is found by its names', () {
+      for (final q in ['play order', 'online first', 'phone first', 'downloaded first', 'offline', 'source order']) {
+        expect(searchSettings(q).map((x) => x.id), contains(playOrderEntryId), reason: q);
+      }
+    });
+
+    testWidgets('searching "online first" opens Playback with the Play order row', (t) async {
+      tall(t);
+      await t.pumpWidget(host(const SettingsPage(), FakeBackend()));
+      await settle(t);
+      await t.enterText(find.byType(TextField).first, 'online first');
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.byKey(const Key('hit:$playOrderEntryId')));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(PlaybackPage), findsOneWidget);
+      expect(find.byKey(const Key('playOrderNavRow')), findsOneWidget);
+      await t.pump(const Duration(seconds: 3));
+    });
+
     testWidgets('a Playback result opens Playback', (t) async {
       tall(t);
       await t.pumpWidget(host(const SettingsPage(), FakeBackend()));
@@ -303,6 +395,79 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byType(PlaybackPage), findsOneWidget);
       await t.pump(const Duration(seconds: 3));
+    });
+  });
+
+  group('writers and readers agree on the store', () {
+    // Hand-checked against each reader (Dart: getDeviceSetting vs getSetting;
+    // Rust: library.device_setting vs library.setting). Change a row here only
+    // together with its reader. Every registry key must appear exactly once.
+    const readers = <String, (SettingStore, String)>{
+      // core/crates/api/src/player.rs KEEP_SIMILAR_KEY, device_setting; app/lib/ui/mobile/you/playback_page.dart (getDeviceSetting)
+      'keep_playing_similar': (SettingStore.device, 'keep_playing_similar'),
+      // app/lib/core/player/player_prefs.dart (api.getDeviceSetting)
+      'fade_ms': (SettingStore.device, 'fade_ms'),
+      'skip_silence': (SettingStore.device, 'skip_silence'),
+      'resume_on_connect': (SettingStore.device, 'resume_on_connect'),
+      'pause_on_call': (SettingStore.device, 'pause_on_call'),
+      'duck_on_notification': (SettingStore.device, 'duck_on_notification'),
+      'notif_like_button': (SettingStore.device, 'notif_like_button'),
+      'lockscreen_cover_blur': (SettingStore.device, 'lockscreen_cover_blur'),
+      // app/lib/ui/mobile/playing/playing_backend.dart + sleep_sheet.dart (getDeviceSetting)
+      'sleep_fade_seconds': (SettingStore.device, 'sleep_fade_seconds'),
+      // app/lib/ui/mobile/playing/lyrics_prefs.dart (deviceSettingProvider / playingBackend.deviceSetting)
+      'np_time_left': (SettingStore.device, 'np_time_left'),
+      'lyrics_blur_cover': (SettingStore.device, 'lyrics_blur_cover'),
+      'lyrics_preview': (SettingStore.device, 'lyrics_preview'),
+      'lyrics_high_contrast': (SettingStore.device, 'lyrics_high_contrast'),
+      'lyrics_offsets': (SettingStore.device, 'lyrics_offsets'),
+      'cover_spin': (SettingStore.device, 'cover_spin'),
+      'mini_player_glow': (SettingStore.device, 'mini_player_glow'),
+      // app/lib/ui/mobile/browse/feature_providers.dart (getDeviceSetting)
+      'search.tapPlays': (SettingStore.device, 'search.tapPlays'),
+      // core/crates/downloads/src/local_files.rs MIN_SECONDS_KEY (device_setting)
+      'min_local_file_seconds': (SettingStore.device, 'min_local_file_seconds'),
+      // core/crates/catalog/src/ingest.rs SPLIT_FEAT_SETTING (device_setting)
+      'split_feat_artists': (SettingStore.device, 'split_feat_artists'),
+      // core/crates/api/src/player.rs PLAY_COUNT_RULE_KEY (device_setting)
+      'play_count_rule': (SettingStore.device, 'play_count_rule'),
+      // app/lib/ui/mobile/browse/pages/home/home_shelves.dart homeShelvesKey (api.getSetting, the synced store)
+      'home.shelves': (SettingStore.account, 'home.shelves'),
+      // app/lib/ui/mobile/you/settings_registry_page.dart applyYouPrefs (getDeviceSetting)
+      'haptics_enabled': (SettingStore.device, 'haptics_enabled'),
+    };
+
+    test('every registry entry with a key has a reader row with the same store and key', () {
+      final keyed = settingEntries.where((x) => x.key != null).toList();
+      expect({for (final x in keyed) x.key!}, readers.keys.toSet(), reason: 'registry keys and the readers table must list the same keys');
+      for (final x in keyed) {
+        final r = readers[x.key!]!;
+        expect(x.store, r.$1, reason: '${x.key} store');
+        expect(x.key, r.$2, reason: '${x.key} key');
+      }
+    });
+
+    testWidgets('writeSetting goes to the store the entry names', (t) async {
+      final b = FakeBackend();
+      final old = reloadPlayerPrefs;
+      reloadPlayerPrefs = (ref) async {};
+      addTearDown(() => reloadPlayerPrefs = old);
+      late WidgetRef probe;
+      await t.pumpWidget(ProviderScope(
+        overrides: [youBackendProvider.overrideWithValue(b)],
+        child: Consumer(builder: (c, ref, _) {
+          probe = ref;
+          return const SizedBox();
+        }),
+      ));
+      for (final x in settingEntries.where((x) => x.key != null && x.kind != SettingKind.action && x.kind != SettingKind.link)) {
+        final v = x.choices.isNotEmpty ? x.choices.first.value : (x.def ?? true);
+        await writeSetting(probe, x, v);
+        final want = x.store == SettingStore.account ? b.accountSettings : b.settings;
+        final other = x.store == SettingStore.account ? b.settings : b.accountSettings;
+        expect(want.containsKey(x.key), true, reason: '${x.key} written to ${x.store.name}');
+        expect(other.containsKey(x.key), false, reason: '${x.key} not written to the other store');
+      }
     });
   });
 }
