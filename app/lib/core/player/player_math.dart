@@ -21,6 +21,52 @@ double normalisationGain({required double? lufs, required bool enabled}) {
   return math.pow(10, db / 20).toDouble();
 }
 
+/// How "Normalise volume" works for one song.
+enum NormaliseMode {
+  /// The setting is off.
+  off,
+
+  /// The song's loudness is known: the volume gain moves it to [kTargetLufs].
+  gain,
+
+  /// No loudness known yet: played as it is (no filter: a levelling filter
+  /// would delay the start of the song).
+  none,
+}
+
+NormaliseMode normaliseModeFor({required bool enabled, required double? lufs}) {
+  if (!enabled) return NormaliseMode.off;
+  final known = lufs != null && !lufs.isNaN && !lufs.isInfinite;
+  return known ? NormaliseMode.gain : NormaliseMode.none;
+}
+
+/// The one log line per song saying which mode is used.
+String normaliseLogLine(NormaliseMode mode, double? lufs) => switch (mode) {
+  NormaliseMode.off => '[player] normalise: off',
+  NormaliseMode.gain =>
+    '[player] normalise: lufs ${lufs!.toStringAsFixed(1)} → gain x${normalisationGain(lufs: lufs, enabled: true).toStringAsFixed(2)}',
+  NormaliseMode.none => '[player] normalise: none (no loudness yet)',
+};
+
+/// Remembers the `af` value mpv has, so it is only set when it changes
+/// (setting it re-creates the filter chain, which is audible mid-song).
+class AfTracker {
+  String? _applied;
+
+  /// [wanted] if it differs from what mpv has (and is then remembered), else null.
+  /// The value mpv has now, or null before the first set.
+  String? get applied => _applied;
+
+  /// Records [value] as what mpv has (after it was set another way).
+  void force(String value) => _applied = value;
+
+  String? change(String wanted) {
+    if (wanted == _applied) return null;
+    _applied = wanted;
+    return wanted;
+  }
+}
+
 /// Final player volume (0..1): user volume x normalisation gain x fades.
 /// Capped at 1.0 because the player's own range tops out there.
 double computeVolume({
@@ -39,39 +85,31 @@ double sleepFadeFactor({required int remainingMs, required int windowMs}) {
   return (remainingMs / windowMs).clamp(0.0, 1.0).toDouble();
 }
 
-/// The mpv `af` property value for mono and/or left-right balance.
-/// Empty string = no filter (clears any earlier one).
-/// [balance] is -1.0 (left) .. 1.0 (right).
+/// mpv's `audio-channels` value: `mono` downmixes in swresample (no audio
+/// filter needed), `auto-safe` is mpv's default.
+String audioChannelsFor({required bool mono}) => mono ? 'mono' : 'auto-safe';
+
+/// The mpv `af` property value. Always empty: this phone's libmpv has no
+/// usable lavfi audio filters, so Balance and Skip silence are gone and any
+/// saved value of them is ignored. Mono is done by `audio-channels`
+/// ([audioChannelsFor]), not by a filter. Empty string = no filter (clears
+/// any earlier one).
 String buildAudioFilter({
-  required bool mono,
-  required double balance,
+  bool mono = false,
+  double balance = 0,
   bool skipSilence = false,
-}) {
-  final pan = _panFilter(mono: mono, balance: balance);
-  if (!skipSilence) return pan;
-  // Trims silence at the start of a song only (the quiet bits inside or at
-  // the end are left alone, so the song keeps its length and the clock).
-  const trim =
-      'lavfi=[silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB]';
-  return pan.isEmpty ? trim : '$pan,$trim';
-}
+}) => '';
 
-String _panFilter({required bool mono, required double balance}) {
-  final b = balance.clamp(-1.0, 1.0).toDouble();
-  final hasBalance = b.abs() >= 0.005;
-  if (!mono && !hasBalance) return '';
-  // Moving the balance right turns the left side down, and the other way.
-  final left = b > 0 ? 1.0 - b : 1.0;
-  final right = b < 0 ? 1.0 + b : 1.0;
-  String ch(String src, double gain) {
-    final g = gain.toStringAsFixed(3);
-    final parts = mono ? ['0.5*c0', '0.5*c1'] : [src];
-    final sum = parts.join('+');
-    return gain == 1.0 ? sum : '$g*($sum)';
-  }
-
-  return 'lavfi=[pan=stereo|c0=${ch('c0', left)}|c1=${ch('c1', right)}]';
-}
+/// What the player sets in mpv for the audio settings: the `af` string and
+/// the `audio-channels` value. Balance and skip silence are ignored.
+({String af, String channels}) planAudioOutput({
+  required bool mono,
+  double balance = 0,
+  bool skipSilence = false,
+}) => (
+  af: buildAudioFilter(mono: mono, balance: balance, skipSilence: skipSilence),
+  channels: audioChannelsFor(mono: mono),
+);
 
 /// What to change in the media_kit playlist for a `Preload`.
 class PreloadPlan {

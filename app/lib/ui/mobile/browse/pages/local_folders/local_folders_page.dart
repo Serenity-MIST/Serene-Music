@@ -11,6 +11,7 @@ import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
 import '../../actions.dart';
 import '../../async_view.dart';
+import '../../helpers.dart' show browseCacheExtent;
 import '../../rise_once.dart';
 import '../../swipe_row.dart';
 import '../../widgets.dart';
@@ -76,7 +77,9 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
                 failedLabel: 'Couldn’t load your folders · Try again',
                 onRetry: () => ref.invalidate(localFoldersTreeProvider),
                 builder: (nodes) => nodes.isEmpty
-                    ? const SereneEmptyState(message: 'No music files on this phone yet. Scan a folder in Settings.')
+                    ? const SereneEmptyState(
+                        message: 'No music files on this phone yet. Scan a folder in Settings.',
+                      )
                     : _body(nodes),
               ),
             ),
@@ -95,10 +98,17 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
       });
     }
     final here = trail.isEmpty ? null : trail.last;
-    final subfolders = _flat ? const <LocalFolderNode>[] : childFolders(nodes, _path);
-    final top = _path == null && !_flat; // the top of the tree holds only folders
-    final songs = top ? const AsyncData<List<LocalTrack>>([]) : ref.watch(localTracksProvider(_path));
-    final total = here?.trackCount ?? childFolders(nodes, null).fold<int>(0, (n, e) => n + e.trackCount);
+    final subfolders = _flat
+        ? const <LocalFolderNode>[]
+        : childFolders(nodes, _path);
+    final top =
+        _path == null && !_flat; // the top of the tree holds only folders
+    final songs = top
+        ? const AsyncData<List<LocalTrack>>([])
+        : ref.watch(localTracksProvider(_path));
+    final total =
+        here?.trackCount ??
+        childFolders(nodes, null).fold<int>(0, (n, e) => n + e.trackCount);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -134,9 +144,16 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
             builder: (all) {
               // In the tree a folder lists its own files; the songs of its
               // subfolders sit inside those. The flat list has every one.
-              final tracks = _flat ? all : [for (final t in all) if (t.folderPath == _path) t];
+              final tracks = _flat
+                  ? all
+                  : [
+                      for (final t in all)
+                        if (t.folderPath == _path) t,
+                    ];
               if (subfolders.isEmpty && tracks.isEmpty) {
-                return const SereneEmptyState(message: 'No songs in this folder.');
+                return const SereneEmptyState(
+                  message: 'No songs in this folder.',
+                );
               }
               return _list(subfolders, tracks, here?.name ?? 'Local music');
             },
@@ -146,12 +163,17 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
     );
   }
 
-  Widget _list(List<LocalFolderNode> subfolders, List<LocalTrack> tracks, String title) {
+  Widget _list(
+    List<LocalFolderNode> subfolders,
+    List<LocalTrack> tracks,
+    String title,
+  ) {
     final playable = [for (final t in tracks) t.track];
     final ctx = PlayContext(contextType: ContextType.local, title: title);
     var n = 0; // the row number, for the stagger
     final count = subfolders.length + tracks.length;
     final list = ListView(
+      scrollCacheExtent: browseCacheExtent(context),
       controller: _scroll,
       padding: EdgeInsets.only(bottom: dp(40)),
       children: [
@@ -159,12 +181,17 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
           _rise.item(
             n++,
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: SereneSpace.gutter,
+              ),
               child: MediaRow(
                 key: ValueKey('folder-${f.path}'),
                 title: f.name,
                 subtitle: sereneCount(f.trackCount, 'song'),
-                cover: CoverArt(color: SereneColors.surface2, icon: SereneIcons.folder),
+                cover: CoverArt(
+                  color: SereneColors.surface2,
+                  icon: SereneIcons.folder,
+                ),
                 onTap: () => _go(f.path),
               ),
             ),
@@ -196,7 +223,9 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
       controller: _scroll,
       itemCount: count,
       labelFor: (i) {
-        final t = i < subfolders.length ? subfolders[i].name : playable[i - subfolders.length].title;
+        final t = i < subfolders.length
+            ? subfolders[i].name
+            : playable[i - subfolders.length].title;
         final s = t.trim();
         return s.isEmpty ? '#' : s.substring(0, 1).toUpperCase();
       },

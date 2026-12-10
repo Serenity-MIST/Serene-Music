@@ -26,6 +26,11 @@ const MIGRATIONS: &[(u32, &str)] = &[
         3,
         include_str!("../migrations/0003_drop_unused_default_settings.sql"),
     ),
+    (4, include_str!("../migrations/0004_download_play_days.sql")),
+    (
+        5,
+        include_str!("../migrations/0005_clear_artist_cover_art.sql"),
+    ),
 ];
 
 /// `device_settings` key holding this install's id.
@@ -167,13 +172,15 @@ impl SqliteStore {
             c.busy_timeout(std::time::Duration::from_secs(5)).ok()?;
             Some(Mutex::new(c))
         });
-        Ok(SqliteStore {
+        let store = SqliteStore {
             inner: Arc::new(Inner {
                 conn: Mutex::new(conn),
                 ro,
                 device_id,
             }),
-        })
+        };
+        // The album-doubles repair (library_store/album_doubles.rs) is held back for a later version and is not run at open.
+        Ok(store)
     }
 
     /// This install's device id.

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_log.dart';
 import 'app_version.dart';
 
 class CrashEntry {
@@ -74,6 +75,9 @@ class CrashLog {
 
   /// Records one error. Never throws.
   Future<void> record(Object error, StackTrace? stack, {DateTime? at}) {
+    // Every crash entry also goes to the app log (whichever handler order
+    // main.dart installs in).
+    AppLog.error(error, stack, tag: 'crash');
     final next = _queue.then((_) => _write(error, stack, at ?? DateTime.now()));
     _queue = next.catchError((Object _) {});
     return _queue;
@@ -164,5 +168,9 @@ class CrashLog {
 /// Records [error] in the device crash log if one is set up. Never throws.
 void reportCrash(Object error, StackTrace? stack) {
   final log = CrashLog.instance;
-  if (log != null) unawaited(log.record(error, stack));
+  if (log != null) {
+    unawaited(log.record(error, stack));
+  } else {
+    AppLog.error(error, stack, tag: 'crash');
+  }
 }

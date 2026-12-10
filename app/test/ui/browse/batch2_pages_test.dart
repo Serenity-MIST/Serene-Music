@@ -31,7 +31,7 @@ void main() {
     await pumpBrowse(tester, const AlbumPageView('al1'), data: FakeData(tracks: songs));
     Opacity titleOpacity() => tester.widget<Opacity>(find.ancestor(of: find.text('Low Tide').last, matching: find.byType(Opacity)).first);
     expect(find.byType(CollapsingBar), findsOneWidget);
-    expect(titleOpacity().opacity, 0);
+    expect(find.descendant(of: find.byType(CollapsingBar), matching: find.text('Low Tide')), findsNothing); // not built until it starts to show
     await tester.drag(find.byType(ListView).first, const Offset(0, -900));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));

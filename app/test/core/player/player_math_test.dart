@@ -64,34 +64,12 @@ void main() {
     });
   });
 
-  group('buildAudioFilter', () {
-    test('empty when neither is set', () {
+  group('buildAudioFilter (always no filter)', () {
+    test('empty whatever is set', () {
       expect(buildAudioFilter(mono: false, balance: 0), '');
-      expect(buildAudioFilter(mono: false, balance: 0.001), '');
-    });
-    test('mono', () {
-      expect(
-        buildAudioFilter(mono: true, balance: 0),
-        'lavfi=[pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1]',
-      );
-    });
-    test('balance right lowers the left side', () {
-      expect(
-        buildAudioFilter(mono: false, balance: 0.5),
-        'lavfi=[pan=stereo|c0=0.500*(c0)|c1=c1]',
-      );
-    });
-    test('balance left lowers the right side', () {
-      expect(
-        buildAudioFilter(mono: false, balance: -0.25),
-        'lavfi=[pan=stereo|c0=c0|c1=0.750*(c1)]',
-      );
-    });
-    test('mono and balance together', () {
-      expect(
-        buildAudioFilter(mono: true, balance: 1),
-        'lavfi=[pan=stereo|c0=0.000*(0.5*c0+0.5*c1)|c1=0.5*c0+0.5*c1]',
-      );
+      expect(buildAudioFilter(mono: false, balance: 0.5), '');
+      expect(buildAudioFilter(mono: true, balance: -0.25), '');
+      expect(buildAudioFilter(mono: true, balance: 1, skipSilence: true), '');
     });
   });
 

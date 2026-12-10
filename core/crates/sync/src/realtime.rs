@@ -9,6 +9,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 const TOPIC: &str = "realtime:serene";
 const HEARTBEAT: Duration = Duration::from_secs(25);
+/// No frame from the server for this long (three missed heartbeats): reconnect.
+const QUIET_LIMIT: Duration = Duration::from_secs(80);
 
 fn ws_error(e: tokio_tungstenite::tungstenite::Error) -> SereneError {
     // The URL carries the key, so never print the error's own text blindly.
@@ -73,9 +75,16 @@ impl SupabaseSync {
         let mut ref_n: u64 = 1;
         let mut hb = tokio::time::interval_at(tokio::time::Instant::now() + HEARTBEAT, HEARTBEAT);
         let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
+        let sched = self.schedule();
+        let mut periodic =
+            tokio::time::interval_at(tokio::time::Instant::now() + sched.period, sched.period);
+        // When the round for local changes is due (None = nothing waiting).
+        let mut due: Option<tokio::time::Instant> = None;
+        let mut last_heard = tokio::time::Instant::now();
         loop {
             tokio::select! {
                 msg = stream.next() => {
+                    last_heard = tokio::time::Instant::now();
                     match msg {
                         None => return Err(SereneError::Network("live connection closed".into())),
                         Some(Err(e)) => return Err(ws_error(e)),
@@ -91,6 +100,12 @@ impl SupabaseSync {
                     }
                 }
                 _ = hb.tick() => {
+                    // The server answers every heartbeat. Silence for this long
+                    // means a dead connection (phone asleep, network switch),
+                    // so reconnect and catch up instead of waiting for ever.
+                    if last_heard.elapsed() > QUIET_LIMIT {
+                        return Err(SereneError::Network("live connection went quiet".into()));
+                    }
                     ref_n += 1;
                     let beat = json!({"topic": "phoenix", "event": "heartbeat", "payload": {}, "ref": ref_n.to_string()});
                     sink.send(Message::Text(beat.to_string().into())).await.map_err(ws_error)?;
@@ -106,7 +121,20 @@ impl SupabaseSync {
                     }
                 }
                 _ = self.wake.notified() => {
-                    self.upload_only().await?;
+                    // A local change (or the app resuming): one full round after
+                    // a short wait, so a burst of plays shares it.
+                    if self.resume_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        due = Some(tokio::time::Instant::now());
+                    } else if due.is_none() {
+                        due = Some(tokio::time::Instant::now() + self.schedule().debounce);
+                    }
+                }
+                _ = async { tokio::time::sleep_until(due.unwrap()).await }, if due.is_some() => {
+                    due = None;
+                    self.round().await?;
+                }
+                _ = periodic.tick() => {
+                    self.round().await?;
                 }
                 _ = tick.tick() => {
                     self.upload_only().await?;

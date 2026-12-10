@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart';
 import 'package:serene_music/core/state/library_changes_provider.dart' show mixesChangedProvider, playsChangedProvider;
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/core/player/player_providers.dart' show trackPreparerProvider;
+import 'package:serene_music/core/player/track_preparer.dart' show TrackPreparer;
 import 'package:serene_music/ui/mobile/browse/data.dart';
 import 'package:serene_music/ui/mobile/browse/providers.dart';
 
@@ -99,6 +101,10 @@ class FakeData implements BrowseData {
   @override
   Future<List<RecentItem>> recentlyPlayed(int limit) => _r(recent);
   @override
+  Future<List<RecentItem>> playedAlbums(int limit) => _r(const <RecentItem>[]);
+  @override
+  Future<List<RecentItem>> playedArtists(int limit) => _r(const <RecentItem>[]);
+  @override
   Future<List<Mix>> homeMixes() => _r(mixes);
   @override
   Future<List<Playlist>> playlists() => _r(lists);
@@ -154,6 +160,15 @@ class FakeData implements BrowseData {
   Future<void> addToQueue(List<String> ids) async => calls.add('queue:$ids');
   @override
   Future<void> playNext(List<String> ids) async => calls.add('next:$ids');
+  /// Answers downloadTracks (selection tray); the default queues every id.
+  DownloadRequestOutcome Function(List<String> ids, bool allowMobile)? onDownloadTracks;
+  @override
+  Future<DownloadRequestOutcome> downloadTracks(List<String> ids, bool allowMobile) async {
+    calls.add('dlTracks:$ids:$allowMobile');
+    return onDownloadTracks?.call(ids, allowMobile) ??
+        DownloadRequestOutcome(queued: ids.length, alreadyDownloaded: 0, needsMobileConfirmation: false);
+  }
+
   @override
   Future<DownloadRequestOutcome> downloadAlbum(String id, bool allowMobile) async {
     calls.add('dlAlbum:$id:$allowMobile');
@@ -186,6 +201,7 @@ Future<void> pumpBrowse(
   List<Override> extra = const [],
   bool settleFirst = true,
   Override? local,
+  Override? preparer,
 }) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.7;
@@ -197,6 +213,7 @@ Future<void> pumpBrowse(
         playsChangedProvider.overrideWithValue(0),
         mixesChangedProvider.overrideWithValue(0),
         networkKindProvider.overrideWith((ref) => Stream.value(offline ? NetworkKind.none : NetworkKind.wifi)),
+        preparer ?? trackPreparerProvider.overrideWithValue(NoopPreparer()),
         local ?? searchLocalProvider.overrideWith((ref, q) async => const SearchView(offline: true)),
         ...extra,
       ],
@@ -210,4 +227,22 @@ Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 120));
   }
+}
+
+/// The overrides [pumpBrowse] adds besides the data and the test's own, for tests that build
+/// their own app shell (a different text size, a 360 dp screen).
+List<Override> pumpBrowseOverrides({bool offline = false}) => [
+  playsChangedProvider.overrideWithValue(0),
+  mixesChangedProvider.overrideWithValue(0),
+  networkKindProvider.overrideWith((ref) => Stream.value(offline ? NetworkKind.none : NetworkKind.wifi)),
+  searchLocalProvider.overrideWith((ref, q) async => const SearchView(offline: true)),
+  trackPreparerProvider.overrideWithValue(NoopPreparer()),
+];
+
+/// A preparer that does nothing, so a finger going down on a song row needs no player.
+class NoopPreparer implements TrackPreparer {
+  @override
+  void touch(String trackId) {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

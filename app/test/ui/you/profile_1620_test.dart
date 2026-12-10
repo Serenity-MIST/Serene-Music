@@ -24,7 +24,7 @@ class TwoPhonesBackend extends FakeBackend {
     api.Device(id: 'd2', name: 'Phone', platform: api.DevicePlatform.android, firstSeenAt: DateTime(2026, 12, 3).millisecondsSinceEpoch, lastSeenAt: nowMs - 3600000),
   ];
   @override
-  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: nowMs);
+  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: nowMs);
   @override
   Future<api.AuthSession?> authSession() async => const api.AuthSession(userId: 'u', email: 'a@b.c', isAnonymous: false, expiresAt: 0);
   @override

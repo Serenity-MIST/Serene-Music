@@ -198,8 +198,8 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
           ),
           SizedBox(height: dp(24)),
           Container(
-            padding: EdgeInsets.symmetric(horizontal: dp(44)),
-            height: 56,
+            padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.gutter)),
+            height: SereneFit.realDp(context, SereneSizes.searchField),
             decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
             alignment: Alignment.centerLeft,
             child: TextField(

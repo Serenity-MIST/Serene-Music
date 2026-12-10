@@ -47,6 +47,19 @@ pub async fn album_page(album_id: String) -> anyhow::Result<Option<AlbumPage>> {
     }))
 }
 
+/// How many songs an album holds right now, read from the library only: no
+/// provider is asked, nothing is fetched. For download totals and lists; the
+/// album page (`album_page`) is the call that checks the catalogs.
+/// Used by: Downloads counts.
+pub async fn album_song_count(album_id: String) -> anyhow::Result<Option<u32>> {
+    let s = state::services_with_plugins().await?;
+    let aid = id(&album_id);
+    if s.library.album(&aid).await?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(s.library.album_tracks(&aid).await?.len() as u32))
+}
+
 /// An artist page: top songs, albums (newest first), similar artists and
 /// whether you follow them. None if unknown. Used by: Artist screen.
 pub async fn artist_page(artist_id: String) -> anyhow::Result<Option<ArtistPage>> {

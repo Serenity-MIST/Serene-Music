@@ -1,10 +1,16 @@
 //! Combined search: every plugin plus the local store, ingested, merged,
 //! de-duplicated by Serene id and ranked.
 
+use crate::dedupe::{dedupe_albums, dedupe_artists, dedupe_tracks};
+use crate::normalise::is_video_thumbnail;
 use crate::service::CatalogService;
 use serene_types::*;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+
+/// Plugins whose artist items carry a real artist photo (an artist entity of
+/// a catalogue). Every other source's artist pictures are dropped from search.
+const ARTIST_PHOTO_PLUGINS: [&str; 1] = ["serene.deezer"];
 
 /// Items with a relevance score. Every voter (a provider, or the local store)
 /// adds `1 / (10 + rank)`, so a song several providers return near the top
@@ -143,7 +149,14 @@ impl CatalogService {
             }
         }
         if want(SearchKind::Artist) {
-            for (i, a) in r.artists.into_iter().enumerate() {
+            for (i, mut a) in r.artists.into_iter().enumerate() {
+                // Artist items from a source that is not an artist catalogue
+                // (and any video frame) carry a cover or thumbnail, not a photo.
+                if !ARTIST_PHOTO_PLUGINS.contains(&plugin) {
+                    a.artwork.clear();
+                } else {
+                    a.artwork.retain(|x| !is_video_thumbnail(&x.url));
+                }
                 let thin = a.artwork.is_empty() && a.genres.is_empty() && a.bio.is_none();
                 match self.ingest_artist_inner(plugin, &a, thin).await {
                     Ok(x) => b.artists.push((i, x)),
@@ -231,16 +244,34 @@ impl CatalogService {
             artists.vote(a.id.clone(), i, a.clone());
         }
 
-        for t in tracks.sorted() {
+        // The same song, album or artist from two sources is one entry. The
+        // library copy wins over an online one and keeps its id.
+        let local_tracks: HashSet<SereneId> = local.tracks.iter().map(|t| t.id.clone()).collect();
+        let local_albums: HashSet<SereneId> = local.albums.iter().map(|a| a.id.clone()).collect();
+        let local_artists: HashSet<SereneId> = local.artists.iter().map(|a| a.id.clone()).collect();
+        let (sorted_tracks, _) = dedupe_tracks(tracks.sorted(), &local_tracks);
+        let (sorted_albums, album_renamed) = dedupe_albums(albums.sorted(), &local_albums);
+        let (sorted_artists, _) = dedupe_artists(artists.sorted(), &local_artists);
+        // Every cover in this result: none of them is an artist picture.
+        let result_covers: HashSet<String> = sorted_tracks
+            .iter()
+            .filter_map(|t| t.artwork_url.clone())
+            .chain(sorted_albums.iter().filter_map(|a| a.artwork_url.clone()))
+            .collect();
+
+        for mut t in sorted_tracks {
             if out.tracks.len() >= lim {
                 break;
+            }
+            // A song of a merged-away album points at the kept one.
+            if let Some(kept) = t.album_id.as_ref().and_then(|id| album_renamed.get(id)) {
+                t.album_id = Some(kept.clone());
             }
             if !self.hidden_fast(&t, hidden).await? {
                 out.tracks.push(t);
             }
         }
-        out.albums = albums
-            .sorted()
+        out.albums = sorted_albums
             .into_iter()
             .filter(|a| {
                 !a.artists
@@ -284,12 +315,26 @@ impl CatalogService {
                 out.albums[idx].artwork_url = art;
             }
         }
-        out.artists = artists
-            .sorted()
+        let mut artists: Vec<Artist> = sorted_artists
             .into_iter()
             .filter(|a| !hidden.blocked.contains(&a.id))
             .take(lim)
             .collect();
+        // Only a real artist photo is shown: not a video frame, not a cover of
+        // anything in this result, not a cover of the artist's own albums or
+        // songs. Otherwise no picture, so the app shows the letter.
+        for a in artists.iter_mut() {
+            let Some(url) = a.artwork_url.clone() else {
+                continue;
+            };
+            if is_video_thumbnail(&url)
+                || result_covers.contains(&url)
+                || self.own_covers(&a.id).await.contains(&url)
+            {
+                a.artwork_url = None;
+            }
+        }
+        out.artists = artists;
         out.playlists.truncate(lim);
         Ok(out)
     }
@@ -306,6 +351,38 @@ impl CatalogService {
         kinds: &[SearchKind],
         limit: u32,
         budget: Option<Duration>,
+        emit: Option<&mut (dyn FnMut(SearchProgress) -> bool + Send)>,
+    ) -> Result<(SearchResults, SearchStats)> {
+        self.search_inner(text, kinds, limit, budget, false, emit)
+            .await
+    }
+
+    /// Like [`CatalogService::search_progressive`], but a slow plugin is not
+    /// dropped at `budget`. At `budget` one update goes out with what has
+    /// arrived (the slow plugins named in `pending_plugins`); each plugin that
+    /// answers later adds an updated merged result. A plugin is only given up
+    /// on when it errors or passes [`LATE_SEARCH_HARD_LIMIT`] (its own
+    /// manifest limit normally ends it sooner); it is then listed in
+    /// `failed_plugins`. The last update has `done = true`.
+    pub async fn search_progressive_late(
+        &self,
+        text: &str,
+        kinds: &[SearchKind],
+        limit: u32,
+        budget: Duration,
+        emit: Option<&mut (dyn FnMut(SearchProgress) -> bool + Send)>,
+    ) -> Result<(SearchResults, SearchStats)> {
+        self.search_inner(text, kinds, limit, Some(budget), true, emit)
+            .await
+    }
+
+    async fn search_inner(
+        &self,
+        text: &str,
+        kinds: &[SearchKind],
+        limit: u32,
+        budget: Option<Duration>,
+        late: bool,
         mut emit: Option<&mut (dyn FnMut(SearchProgress) -> bool + Send)>,
     ) -> Result<(SearchResults, SearchStats)> {
         let started = Instant::now();
@@ -362,7 +439,12 @@ impl CatalogService {
             set.spawn(async move {
                 let t = Instant::now();
                 let call = sources.search_all(&q, Some(vec![id.clone()]));
-                let res = match budget {
+                let cut = if late {
+                    Some(LATE_SEARCH_HARD_LIMIT)
+                } else {
+                    budget
+                };
+                let res = match cut {
                     Some(b) => tokio::time::timeout(b, call).await.ok(),
                     None => Some(call.await),
                 };
@@ -418,8 +500,27 @@ impl CatalogService {
         }
         stats.first_ms = started.elapsed().as_millis() as u64;
 
+        // Late mode: one update at the budget, then keep waiting.
+        let tick_at = tokio::time::Instant::now() + budget.unwrap_or_default();
+        let mut tick_due = late && budget.is_some() && !ids.is_empty();
         while listening {
-            let Some(joined) = set.join_next().await else {
+            let joined = tokio::select! {
+                j = set.join_next() => j,
+                _ = tokio::time::sleep_until(tick_at), if tick_due => {
+                    tick_due = false;
+                    if let Some(f) = emit.as_mut() {
+                        let partial = self.assemble(&batches, &local, &hidden, lim).await?;
+                        listening = f(SearchProgress {
+                            results: partial,
+                            done: false,
+                            pending_plugins: pending.clone(),
+                            failed_plugins: failed.clone(),
+                        });
+                    }
+                    continue;
+                }
+            };
+            let Some(joined) = joined else {
                 break;
             };
             let Ok((idx, id, ms, res)) = joined else {
@@ -487,6 +588,10 @@ impl CatalogService {
 /// Longest an interactive search (the Search screen) waits for one plugin.
 pub const INTERACTIVE_SEARCH_BUDGET: Duration = Duration::from_secs(4);
 
+/// The most a late-result search waits for any one plugin, whatever its own
+/// manifest limit says.
+pub const LATE_SEARCH_HARD_LIMIT: Duration = Duration::from_secs(20);
+
 /// One step of a progressive search. Used by: Search screen (via the api).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SearchProgress {
@@ -539,4 +644,108 @@ struct Batch {
     albums: Vec<(usize, Album)>,
     artists: Vec<(usize, Artist)>,
     playlists: Vec<RemotePlaylist>,
+}
+
+#[cfg(test)]
+mod artist_photo_tests {
+    use super::*;
+    use serene_types::fakes::{FakeBundle, data};
+
+    const COVER: &str = "https://img.example/uzundikhokele.jpg";
+    const PHOTO: &str = "https://img.example/babalwa-photo.jpg";
+
+    fn art(url: &str) -> Vec<Artwork> {
+        vec![Artwork {
+            url: url.into(),
+            width: Some(500),
+            height: Some(500),
+        }]
+    }
+
+    fn who(id: &str, name: &str) -> ProviderArtistRef {
+        ProviderArtistRef {
+            id: Some(id.into()),
+            name: name.into(),
+            mbid: None,
+        }
+    }
+
+    fn found(plugin: &str, name: &str, picture: &str, id: &str) -> ProviderSearchResults {
+        let _ = plugin;
+        ProviderSearchResults {
+            artists: vec![ProviderArtist {
+                id: id.into(),
+                name: name.into(),
+                artwork: art(picture),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    async fn run(plugin: &str, r: ProviderSearchResults) -> SearchResults {
+        let b = FakeBundle::empty();
+        let c = CatalogService::new(b.store.clone(), b.sources.clone());
+        let all = |_k: SearchKind| true;
+        let batch = c.ingest_batch(plugin, r, &all).await;
+        let out = c
+            .assemble(&[Some(batch)], &Local::default(), &Hidden::default(), 10)
+            .await
+            .unwrap();
+        let _ = who("x", "y");
+        out
+    }
+
+    #[tokio::test]
+    async fn a_catalogue_artist_photo_is_kept() {
+        let out = run(
+            data::PLUGIN_DEEZER,
+            found(data::PLUGIN_DEEZER, "Babalwa", PHOTO, "ar-1"),
+        )
+        .await;
+        assert_eq!(out.artists.len(), 1);
+        assert_eq!(out.artists[0].artwork_url.as_deref(), Some(PHOTO));
+    }
+
+    #[tokio::test]
+    async fn a_source_artist_picture_is_dropped() {
+        let out = run(
+            data::PLUGIN_TEST_SOURCE,
+            found(data::PLUGIN_TEST_SOURCE, "Babalwa", COVER, "ch-1"),
+        )
+        .await;
+        assert_eq!(out.artists.len(), 1);
+        assert_eq!(out.artists[0].artwork_url, None);
+    }
+
+    #[tokio::test]
+    async fn a_video_thumbnail_is_dropped_even_from_a_catalogue() {
+        let out = run(
+            data::PLUGIN_DEEZER,
+            found(
+                data::PLUGIN_DEEZER,
+                "Babalwa",
+                "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
+                "ar-2",
+            ),
+        )
+        .await;
+        assert_eq!(out.artists[0].artwork_url, None);
+    }
+
+    #[tokio::test]
+    async fn a_picture_equal_to_a_cover_in_the_result_is_dropped() {
+        let mut r = found(data::PLUGIN_DEEZER, "Babalwa", COVER, "ar-3");
+        r.albums = vec![ProviderAlbum {
+            id: "al-1".into(),
+            title: "Uzundikhokele".into(),
+            artists: vec![who("ar-9", "Someone Else")],
+            artwork: art(COVER),
+            ..Default::default()
+        }];
+        let out = run(data::PLUGIN_DEEZER, r).await;
+        assert_eq!(out.artists.len(), 1);
+        assert_eq!(out.artists[0].artwork_url, None);
+        assert_eq!(out.albums[0].artwork_url.as_deref(), Some(COVER));
+    }
 }

@@ -16,7 +16,15 @@ class ListHeader extends StatelessWidget {
     this.onPlay,
     this.onShuffle,
     this.showActions = true,
+    this.titleKey,
+    this.showBack = true,
   });
+
+  /// Goes on the big title, so a collapsing top bar knows when it has scrolled away.
+  final Key? titleKey;
+
+  /// Off when the page has a top bar with its own Back button.
+  final bool showBack;
 
   /// A 260 px round cover (the shadow is added here).
   final Widget cover;
@@ -39,7 +47,7 @@ class ListHeader extends StatelessWidget {
                 child: cover,
               ),
             ),
-            if (Navigator.canPop(context))
+            if (showBack && Navigator.canPop(context))
               Positioned(
                 left: SereneSpace.gutter,
                 top: 0,
@@ -55,6 +63,7 @@ class ListHeader extends StatelessWidget {
       ),
       SizedBox(height: dp(22)),
       Padding(
+        key: titleKey,
         padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
         child: Text(
           title,

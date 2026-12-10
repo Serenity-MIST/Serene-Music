@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/design.dart';
+import '../../diagnostics/app_log.dart';
 import 'device_links.dart';
 
 /// The app-wide wrapper for `MaterialApp.builder`: fit to the phone, the launch gate,
@@ -80,6 +81,7 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
     if (r == null) return;
     appLog('sign-in link message shown: $r');
     if (r == 'signedIn') {
+      AppLog.line('auth', 'signed in, sync starting');
       try {
         widget.onSignedIn?.call(ref);
       } catch (e) {

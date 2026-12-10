@@ -28,6 +28,8 @@ class PressableSurface extends StatelessWidget {
     this.padding,
     this.alignment,
     this.minHeight,
+    this.touchMinWidth,
+    this.touchMinHeight,
     this.semanticLabel,
     this.button = false,
     this.selected,
@@ -58,6 +60,10 @@ class PressableSurface extends StatelessWidget {
 
   /// Lets the surface grow with big text instead of clipping.
   final double? minHeight;
+
+  /// Invisible touch area (see [SerenePressable.touchMinWidth]).
+  final double? touchMinWidth;
+  final double? touchMinHeight;
   final double? width;
   final EdgeInsetsGeometry? padding;
   final AlignmentGeometry? alignment;
@@ -84,6 +90,8 @@ class PressableSurface extends StatelessWidget {
       announceWhenDisabled: announceWhenDisabled,
       width: width,
       height: height,
+      touchMinWidth: touchMinWidth,
+      touchMinHeight: touchMinHeight,
       child: inner,
     );
   }
@@ -91,8 +99,8 @@ class PressableSurface extends StatelessWidget {
 
 enum ButtonKind { primary, secondary, outline, amber }
 
-/// Full-pill button, round 2 big sizes: 56 real dp high, 28 dp side padding, a 24 dp icon,
-/// 10 dp gap, 700 17.5 sp text. [small] is the 48 dp pill (the minimum a thumb can hit).
+/// Full-pill button: 48 real dp high, 20 dp side padding, a 20 dp icon, 10 dp gap, 700 16 sp
+/// text. [small] is a 40 dp pill; both have a 48 dp touch area (the minimum a thumb can hit).
 /// [height] and [sidePadding] still override (layout units), but callers should not.
 /// Base for [PrimaryButton] and [SecondaryButton].
 class SerenePillButton extends StatelessWidget {
@@ -147,6 +155,7 @@ class SerenePillButton extends StatelessWidget {
         pressed: pressed,
         borderColor: border,
         minHeight: height ?? r(small ? SereneSizes.pillButtonSmall : SereneSizes.pillButton),
+        touchMinHeight: SereneFit.minTapOf(context),
         padding: EdgeInsets.symmetric(horizontal: sidePadding ?? r(small ? SereneSizes.pillSidePad - 6 : SereneSizes.pillSidePad)),
         child: Row(
           mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
@@ -215,8 +224,8 @@ class SereneTextButton extends StatelessWidget {
   }
 }
 
-/// Round icon button (tokens.css `.round-btn`), round 2: a 48 real dp circle of ink at 8%
-/// with a 24 dp ink2 glyph (when [size] is given the glyph is half of it). Back, search, more, close. [filled] makes it an ink disc with a
+/// Round icon button (tokens.css `.round-btn`): a 40 real dp circle of ink at 8% (inside a
+/// 48 dp touch area) with a 22 dp ink2 glyph (when [size] is given the glyph is half of it). Back, search, more, close. [filled] makes it an ink disc with a
 /// ground icon (the "+" on Library); [amber] for active states; [iconColor] for the
 /// ink back arrow on content pages.
 class IconCircleButton extends StatelessWidget {
@@ -243,12 +252,12 @@ class IconCircleButton extends StatelessWidget {
   final String? semanticLabel;
   final Color? iconColor;
 
-  /// 24 real dp by default (half the button when [size] is given).
+  /// 22 real dp by default (half the button when [size] is given).
   final double? iconSize;
   final VoidCallback? onPressed;
   final bool filled;
   final bool amber;
-  /// Layout units; null means 48 real dp.
+  /// Layout units of the drawn circle; null means 40 real dp. The touch area is at least 48 real dp either way.
   final double? size;
   final String? tooltip;
 
@@ -257,7 +266,8 @@ class IconCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final box = size ?? SereneFit.realDp(context, SereneSizes.iconButton);
+    final box = size ?? SereneFit.realDp(context, SereneSizes.iconButtonVisible);
+    final tap = SereneFit.minTapOf(context);
     final glyph = iconSize ?? (size == null ? SereneFit.realDp(context, SereneSizes.iconButtonGlyph) : size! * 0.5);
     final bg = filled ? SereneColors.ink : amber ? SereneColors.amber : surface ? SereneColors.surface : SereneColors.fill;
     final fg = iconColor ?? ((filled || amber) ? SereneColors.ground : SereneColors.ink2);
@@ -271,6 +281,8 @@ class IconCircleButton extends StatelessWidget {
       pressed: (filled || amber) ? bg.withValues(alpha: 0.85) : SereneColors.surface2,
       width: box,
       height: box,
+      touchMinWidth: tap,
+      touchMinHeight: tap,
       alignment: Alignment.center,
       child: sereneGlyph(icon, size: glyph, color: fg),
     );
@@ -323,7 +335,7 @@ String? sereneIconLabel(Object icon) {
   };
 }
 
-/// Filter pill (round 2): 48 real dp high, 22 dp side padding, 15.5 sp text in ink
+/// Filter pill: 40 real dp high (48 dp touch area), 16 dp side padding, 14.3 sp text in ink
 /// 80% on ink 8%. Selected = ink fill with ground 700 text (or amber when [amber]).
 /// Library (Playlists, Albums...), Home (All, Mixes...), Search (All, Songs...), sleep timer (15 min...).
 class SereneChip extends StatelessWidget {
@@ -350,6 +362,7 @@ class SereneChip extends StatelessWidget {
         color: bg,
         pressed: on ? bg : SereneColors.fillStrong,
         minHeight: r(SereneSizes.chip),
+        touchMinHeight: r(SereneSizes.chipTouch),
         padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.chipSidePad)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (icon != null) ...[sereneGlyph(icon, size: r(SereneSizes.chipIcon), color: style.color), SizedBox(width: r(8))],
@@ -360,7 +373,7 @@ class SereneChip extends StatelessWidget {
   }
 }
 
-/// Horizontal row of chips (48 real dp tall, 10 dp gaps); scrolls when too wide. Pads by the gutter.
+/// Horizontal row of chips (48 real dp tall with 40 dp chips, 8 dp gaps); scrolls when too wide. Pads by the gutter.
 ///
 /// When there are more chips off screen a soft 24 dp fade (into the ground colour) shows
 /// on that edge: on the right while more is to come, on the left once it has scrolled.
@@ -392,8 +405,8 @@ class _ChipRowState extends State<ChipRow> {
   Widget build(BuildContext context) {
     final fade = SereneFit.realDp(context, 24);
     return SizedBox(
-      // A scroller needs a height: 48 dp, taller when the text scale makes the label taller.
-      height: SereneFit.realDp(context, SereneSizes.chip) + (MediaQuery.textScalerOf(context).scale(SereneType.chip.fontSize!) - SereneType.chip.fontSize!).clamp(0.0, 100.0) * 1.4,
+      // A scroller needs a height: the 48 dp touch area, taller when the text scale makes the label taller.
+      height: SereneFit.realDp(context, SereneSizes.chipTouch) + (MediaQuery.textScalerOf(context).scale(SereneType.chip.fontSize!) - SereneType.chip.fontSize!).clamp(0.0, 100.0) * 1.4,
       child: AnimatedBuilder(
         animation: _c,
         builder: (context, child) {
@@ -481,7 +494,8 @@ class SearchField extends StatelessWidget {
     // The text box is as tall as the pill, so the whole pill is one tap target for a
     // finger and for a screen reader (the line of text alone was about 19 dp).
     final lineH = MediaQuery.textScalerOf(context).scale(fieldStyle.fontSize ?? 16) * (fieldStyle.height ?? 1.21);
-    final padV = ((r(SereneSizes.searchField) - lineH) / 2).clamp(0.0, double.infinity);
+    // A little extra (0.5 dp) so font rounding never leaves the pill under 48 real dp.
+    final padV = ((r(SereneSizes.searchField) - lineH) / 2 + 0.5).clamp(0.0, double.infinity);
     return Container(
         constraints: BoxConstraints(minHeight: r(SereneSizes.searchField)),
         padding: EdgeInsets.only(left: r(20), right: r(onClear == null ? 20 : 4)),

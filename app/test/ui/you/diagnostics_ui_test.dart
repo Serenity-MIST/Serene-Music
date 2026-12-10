@@ -105,10 +105,10 @@ void main() {
     expect(find.text('No crashes logged'), findsOneWidget);
   });
 
-  testWidgets('about page: no repo typed asks the default Serene repo', (t) async {
+  testWidgets('about page: has no update source field and asks the Serene repo even with a saved one', (t) async {
     tall(t);
     Uri? fetched;
-    final b = FakeBackend();
+    final b = FakeBackend()..settings['update_repo'] = '"evil/repo"';
     await t.pumpWidget(app(const AboutPage(), b, extra: [
       releaseFetcherProvider.overrideWithValue((u) async {
         fetched = u;
@@ -117,6 +117,9 @@ void main() {
     ]));
     await settle(t);
     expect(find.text('About Serene'), findsOneWidget);
+    expect(find.textContaining('Update source'), findsNothing);
+    expect(find.text('Save'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     expect(find.text('Tap to check'), findsOneWidget);
     expect(find.text(pubspecVersion), findsOneWidget);
     expect(find.text('0.9.9-core'), findsOneWidget);
@@ -127,17 +130,13 @@ void main() {
     expect(find.text('Version 9.0.0 is available · tap to install'), findsOneWidget);
   });
 
-  testWidgets('about page: saving a repo, checking, then tapping installs in the app', (t) async {
+  testWidgets('about page: checking, then tapping installs in the app', (t) async {
     tall(t);
     final b = FakeBackend();
     await t.pumpWidget(app(const AboutPage(), b, extra: [
       releaseFetcherProvider.overrideWithValue((_) async => _release),
     ]));
     await settle(t);
-    await t.enterText(find.widgetWithText(TextField, '').last, 'o/r');
-    await t.tap(find.text('Save'));
-    await settle(t);
-    expect(b.settings['update_repo'], '"o/r"');
     await t.tap(find.text('Check for updates'));
     await settle(t);
     expect(find.text('Version 9.0.0 is available · tap to install'), findsOneWidget);

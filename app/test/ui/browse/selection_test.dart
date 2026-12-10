@@ -111,6 +111,9 @@ void main() {
     nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: AlbumPageView('al1'))));
     await settle(tester);
     await settle(tester);
+    // The tray (Download, Add to playlist, Add to queue) is taller than it was: a tall screen keeps the album's rows clear of it.
+    tester.view.physicalSize = const Size(1080, 4200);
+    await settle(tester);
     expect(find.text('1 selected'), findsOneWidget);
     await tester.tap(find.text('Drift Line'), warnIfMissed: false);
     await settle(tester);
@@ -122,6 +125,8 @@ void main() {
     final data = await open(tester);
     await startSelecting(tester);
     await tester.tap(find.text('Green Hour'), warnIfMissed: false);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('selectionAddTo')));
     await settle(tester);
     await tester.tap(find.text('Add to queue'));
     await settle(tester);
@@ -135,6 +140,9 @@ void main() {
     await startSelecting(tester);
     await tester.tap(find.text('Drift Line'), warnIfMissed: false);
     await settle(tester);
+    await tester.tap(find.byKey(const Key('selectionAddTo')));
+    await settle(tester);
+    expect(find.text('Add to queue'), findsOneWidget); // the choice
     await tester.tap(find.text('Add to playlist'));
     await settle(tester);
     await tester.tap(find.text('Low tide mornings'));

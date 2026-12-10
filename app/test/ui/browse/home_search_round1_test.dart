@@ -11,7 +11,7 @@ import 'fakes.dart';
 
 void main() {
   group('Search other versions', () {
-    testWidgets('shows the section with up to 5 rows', (tester) async {
+    testWidgets('versions are plain rows in the one list, with their label', (tester) async {
       final data = FakeData(
         searchResult: SearchView(
           tracks: [track('t1', 'Drift Line')],
@@ -23,11 +23,11 @@ void main() {
         ),
       );
       await pumpBrowse(tester, const SearchPage(initialQuery: 'drift'), data: data);
-      expect(find.text('Other versions'), findsOneWidget);
-      expect(find.text('Slowed · Mara Ellis'), findsOneWidget);
-      expect(find.text('Live · Ossie Reed'), findsOneWidget);
-      expect(find.textContaining('Remix '), findsNWidgets(3 + 3)); // titles and subtitles of rows 3..5
-      expect(find.text('Drift Line (Remix 6)'), findsNothing);
+      expect(find.text('Other versions'), findsNothing); // no section header
+      expect(find.text('Mara Ellis · Slowed'), findsOneWidget);
+      expect(find.text('Ossie Reed · Live'), findsOneWidget);
+      expect(find.textContaining('Remix '), findsWidgets); // every version is a row
+      expect(find.text('Drift Line (Remix 6)'), findsOneWidget);
     });
 
     testWidgets('ignores the core versions (they cost a second plugin round-trip); the title-split ones show', (tester) async {
@@ -42,9 +42,9 @@ void main() {
         ],
       );
       await pumpBrowse(tester, const SearchPage(initialQuery: 'drift'), data: data);
-      expect(find.text('Remix · Ossie Reed'), findsNothing);
-      expect(find.text('Slowed · Mara Ellis'), findsOneWidget);
-      expect(find.text('Live · Mara Ellis'), findsOneWidget);
+      expect(find.text('Ossie Reed · Remix'), findsNothing);
+      expect(find.text('Mara Ellis · Slowed'), findsOneWidget);
+      expect(find.text('Mara Ellis · Live'), findsOneWidget);
     });
 
     testWidgets('is hidden when there are no versions', (tester) async {
@@ -64,7 +64,7 @@ void main() {
     testWidgets('tapping the artist line of a row opens the artist page', (tester) async {
       final data = FakeData(searchResult: SearchView(tracks: [track('t1', 'Drift Line'), track('t2', 'Green Hour')]));
       await pumpBrowse(tester, const SearchPage(initialQuery: 'drift'), data: data);
-      await tester.tap(find.text('Song · Mara Ellis').first);
+      await tester.tap(find.text('Mara Ellis').first);
       await settle(tester);
       expect(find.byType(ArtistPageView), findsOneWidget);
     });

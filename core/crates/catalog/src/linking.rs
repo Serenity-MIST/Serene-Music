@@ -2,7 +2,7 @@
 //! Serene entry (no store access here).
 
 use crate::normalise::{TitleKey, normalise, title_key, title_similarity};
-use serene_types::{Album, MatchMethod, ProviderAlbum, ProviderTrack, Track};
+use serene_types::{Album, MatchMethod, ProviderAlbum, ProviderArtistRef, ProviderTrack, Track};
 
 /// Two lengths this close (ms) count as the same recording.
 pub const LENGTH_TOLERANCE_MS: u64 = 3000;
@@ -77,11 +77,69 @@ pub fn fuzzy_track_score(a: &TrackFacts, b: &TrackFacts) -> Option<f32> {
 #[derive(Debug, Clone)]
 pub struct AlbumFacts {
     pub title: TitleKey,
+    /// The first credited artist, normalised.
     pub artist: String,
+    /// Every credited name, normalised, with joined credits ("A & B",
+    /// "A, B", "A feat. B") split apart. Starts with the first artist.
+    pub names: Vec<String>,
+    /// How many songs the album is said to have (or holds), if known.
+    pub track_count: Option<u32>,
+    /// Release year, if known.
+    pub year: Option<i32>,
+}
+
+static CREDIT_SPLIT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\s*(?:,|&|;|\+|/)\s*|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+")
+        .expect("credit split regex")
+});
+
+/// Split one credit ("A & B", "A, B", "A feat. B", "A x B") into normalised
+/// names: the whole credit first, then each part. A single name comes back
+/// as itself.
+pub fn credit_names(raw: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |n: String| {
+        if !n.is_empty() && !out.contains(&n) {
+            out.push(n);
+        }
+    };
+    push(normalise(raw));
+    for part in CREDIT_SPLIT.split(raw) {
+        push(normalise(part));
+    }
+    out
+}
+
+fn names_of<'a>(credited: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for raw in credited {
+        for n in credit_names(raw) {
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+    }
+    names
+}
+
+/// The four-digit year at the start of a release date.
+pub fn year_of(date: Option<&str>) -> Option<i32> {
+    date.and_then(|d| d.get(..4))
+        .and_then(|y| y.parse::<i32>().ok())
+        .filter(|y| *y > 0)
 }
 
 impl AlbumFacts {
     pub fn of_provider(a: &ProviderAlbum) -> Self {
+        Self::of_provider_credited(a, &[])
+    }
+
+    /// Like [`of_provider`](Self::of_provider), with more credited artists to
+    /// match on (the artists of a song that names this album: the album's own
+    /// main artist may be any of them).
+    pub fn of_provider_credited(a: &ProviderAlbum, also: &[ProviderArtistRef]) -> Self {
+        let names = names_of(a.artists.iter().chain(also.iter()).map(|x| x.name.as_str()));
+        let held = a.tracks.as_ref().map(|t| t.len() as u32).filter(|n| *n > 0);
         AlbumFacts {
             title: title_key(&a.title, true),
             artist: a
@@ -89,10 +147,15 @@ impl AlbumFacts {
                 .first()
                 .map(|x| normalise(&x.name))
                 .unwrap_or_default(),
+            names,
+            track_count: a.track_count.filter(|n| *n > 0).or(held),
+            year: year_of(a.release_date.as_deref()),
         }
     }
 
     pub fn of_album(a: &Album) -> Self {
+        let mut raw: Vec<&str> = a.artists.iter().map(|x| x.name.as_str()).collect();
+        raw.push(a.artist_display.as_str());
         AlbumFacts {
             title: title_key(&a.title, true),
             artist: a
@@ -100,20 +163,88 @@ impl AlbumFacts {
                 .first()
                 .map(|x| normalise(&x.name))
                 .unwrap_or_else(|| normalise(&a.artist_display)),
+            names: names_of(raw),
+            track_count: a.track_count.filter(|n| *n > 0),
+            year: year_of(a.release_date.as_deref()),
         }
     }
 }
 
-/// Fuzzy "same album" score (title + main artist), 0.0..=0.9.
+/// "Various artists" is not an artist two albums can share.
+fn is_various(n: &str) -> bool {
+    matches!(n, "various artists" | "various" | "va" | "unknown artist")
+}
+
+/// Two albums share a main artist: one name in common (joined credits split
+/// apart), or both credited to "Various Artists" alone. Never true when
+/// either has no artist at all.
+pub fn albums_share_artist(a: &AlbumFacts, b: &AlbumFacts) -> bool {
+    if a.names.is_empty() || b.names.is_empty() {
+        return false;
+    }
+    if a.names.iter().all(|n| is_various(n)) && b.names.iter().all(|n| is_various(n)) {
+        return true;
+    }
+    a.names
+        .iter()
+        .any(|n| !is_various(n) && b.names.contains(n))
+}
+
+/// Words that make a title tag an edition label rather than a different work.
+fn is_edition_tag(tag: &str) -> bool {
+    const WORDS: [&str; 9] = [
+        "deluxe",
+        "expanded",
+        "edition",
+        "anniversary",
+        "collector",
+        "extended",
+        "reissue",
+        "complete",
+        "special",
+    ];
+    WORDS.iter().any(|w| tag.contains(w))
+}
+
+/// The same base title whose version tags differ only by edition labels
+/// ("Deluxe", "Expanded Edition", "25th Anniversary"). Whether it is the same
+/// album then rests on the song lists, not the title.
+pub fn edition_only_difference(a: &TitleKey, b: &TitleKey) -> bool {
+    if a.base.is_empty() || a.base != b.base || a.version == b.version {
+        return false;
+    }
+    let rest = |t: &TitleKey| -> Vec<String> {
+        t.version
+            .iter()
+            .filter(|v| !is_edition_tag(v))
+            .cloned()
+            .collect()
+    };
+    rest(a) == rest(b)
+}
+
+/// Fuzzy "same album" score (title + a shared main artist), 0.0..=0.9.
+///
+/// Titles match when they are equal or very close with the same version tags.
+/// A title that differs only by an edition label ("Deluxe") matches only when
+/// both song counts are known and equal, so a real deluxe edition with extra
+/// songs stays its own album. With no artist on either side only an exact
+/// title matches.
 pub fn fuzzy_album_score(a: &AlbumFacts, b: &AlbumFacts) -> Option<f32> {
-    if a.artist != b.artist {
-        return None;
+    let sim = match title_similarity(&a.title, &b.title) {
+        Some(sim) => sim,
+        None => {
+            let same_count = matches!((a.track_count, b.track_count), (Some(x), Some(y)) if x == y);
+            return (edition_only_difference(&a.title, &b.title)
+                && same_count
+                && albums_share_artist(a, b))
+            .then_some(0.8);
+        }
+    };
+    if a.names.is_empty() && b.names.is_empty() {
+        return (sim >= 1.0).then_some(0.9);
     }
-    let sim = title_similarity(&a.title, &b.title)?;
-    if a.artist.is_empty() && sim < 1.0 {
-        return None;
-    }
-    Some(0.9 * sim)
+    albums_share_artist(a, b).then_some(0.9 * sim)
 }
 
 /// How an existing track relates to a provider's track: ISRC, MBID or fuzzy
@@ -137,7 +268,6 @@ pub fn classify_track(entity: &Track, t: &ProviderTrack) -> (MatchMethod, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serene_types::ProviderArtistRef;
 
     fn pt(title: &str, artist: &str, dur: Option<u64>) -> ProviderTrack {
         ProviderTrack {
@@ -189,6 +319,63 @@ mod tests {
         let s = score(&a, &pt("Neon Tides", "Nova Lights", Some(1000))).unwrap();
         assert!((s - CONF_NO_LENGTH).abs() < 1e-6);
         assert!(score(&a, &pt("Neon Tide", "Nova Lights", Some(1000))).is_none());
+    }
+
+    fn album(title: &str, artists: &[&str], count: Option<u32>) -> AlbumFacts {
+        AlbumFacts::of_provider(&ProviderAlbum {
+            id: "x".into(),
+            title: title.into(),
+            artists: artists
+                .iter()
+                .map(|n| ProviderArtistRef {
+                    id: None,
+                    name: (*n).into(),
+                    mbid: None,
+                })
+                .collect(),
+            track_count: count,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn joined_credits_are_split() {
+        assert_eq!(
+            credit_names("Kelvin Momo & Babalwa M"),
+            vec!["kelvin momo and babalwa m", "kelvin momo", "babalwa m"]
+        );
+        assert_eq!(credit_names("Solo"), vec!["solo"]);
+        assert_eq!(credit_names("A feat. B"), vec!["a feat b", "a", "b"]);
+    }
+
+    #[test]
+    fn albums_share_any_main_artist() {
+        let one = album("Amukelani", &["Kelvin Momo"], None);
+        let joined = album("Amukelani", &["Kelvin Momo & Babalwa M"], None);
+        let flipped = album("Amukelani", &["Babalwa M", "Kelvin Momo"], None);
+        let other = album("Amukelani", &["Someone Else"], None);
+        assert!(fuzzy_album_score(&one, &joined).is_some());
+        assert!(fuzzy_album_score(&one, &flipped).is_some());
+        assert!(fuzzy_album_score(&one, &other).is_none());
+        let va = album("Hits", &["Various Artists"], None);
+        let va2 = album("Hits", &["Various Artists"], None);
+        let named = album("Hits", &["Nova Lights"], None);
+        assert!(fuzzy_album_score(&va, &va2).is_some());
+        assert!(fuzzy_album_score(&va, &named).is_none());
+    }
+
+    #[test]
+    fn editions_match_only_on_equal_counts() {
+        let std = album("Amukelani", &["Kelvin Momo"], Some(10));
+        let dlx = album("Amukelani (Deluxe)", &["Kelvin Momo"], Some(14));
+        let same = album("Amukelani (Deluxe Edition)", &["Kelvin Momo"], Some(10));
+        let unknown = album("Amukelani (Deluxe)", &["Kelvin Momo"], None);
+        assert!(fuzzy_album_score(&std, &dlx).is_none());
+        assert!(fuzzy_album_score(&std, &same).is_some());
+        assert!(fuzzy_album_score(&std, &unknown).is_none());
+        // a different kind of tag is never an edition label
+        let live = album("Amukelani (Live)", &["Kelvin Momo"], Some(10));
+        assert!(fuzzy_album_score(&std, &live).is_none());
     }
 
     #[test]

@@ -5,7 +5,7 @@ use parking_lot::Mutex;
 use serene_types::traits::PluginStore;
 use serene_types::{HostEnv, PluginManifest};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// The call deadline, readable from the QuickJS interrupt handler and from
@@ -63,4 +63,45 @@ pub(crate) struct Shared {
     /// Current `host.settings` as JSON.
     pub settings_json: Mutex<Arc<String>>,
     pub deadline: Deadline,
+    /// Network time of the call running now (see [`CallStats`]).
+    pub stats: CallStats,
+    /// Hosts that just failed hard (5xx, bot wall): host, when, why. Lets a
+    /// source plugin that walks a list of mirror servers skip the dead ones
+    /// in milliseconds instead of waiting for each to fail again.
+    pub host_failures: Mutex<std::collections::HashMap<String, (Instant, String)>>,
+}
+
+/// What one plugin call spent on the network, for the `start timing:` lines.
+/// A plugin's calls run one at a time on its worker, so the worker resets it
+/// before each call and reads it after.
+#[derive(Default)]
+pub(crate) struct CallStats {
+    /// `host.fetch` requests sent (redirect hops and retries each count).
+    pub fetches: AtomicU32,
+    /// Time in the HTTP requests themselves (send to the end of the body).
+    pub fetch_ms: AtomicU64,
+    /// Time waiting for the rate limiter.
+    pub limiter_ms: AtomicU64,
+    /// Time asleep for 429/503 retries.
+    pub retry_ms: AtomicU64,
+    /// Time rebuilding the JS engine before the call (after a timeout).
+    pub rebuild_ms: AtomicU64,
+}
+
+impl CallStats {
+    pub fn reset(&self) {
+        for a in [
+            &self.fetch_ms,
+            &self.limiter_ms,
+            &self.retry_ms,
+            &self.rebuild_ms,
+        ] {
+            a.store(0, Ordering::Relaxed);
+        }
+        self.fetches.store(0, Ordering::Relaxed);
+    }
+
+    pub fn add(a: &AtomicU64, d: Duration) {
+        a.fetch_add(d.as_millis() as u64, Ordering::Relaxed);
+    }
 }

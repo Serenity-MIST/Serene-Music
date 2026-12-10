@@ -29,10 +29,7 @@ void tall(WidgetTester t) {
 
 const _signedIn = api.AuthSession(userId: 'u', email: 'test@example.com', isAnonymous: false, expiresAt: 0);
 
-Future<void> openPanel(WidgetTester t) async {
-  await t.tap(find.byKey(const Key('syncRow')).first);
-  await t.pumpAndSettle(const Duration(milliseconds: 100));
-}
+Future<void> openPanel(WidgetTester t, {api.AuthSession? session}) => openAccountPanel(t, session: session);
 
 Finder fields() => find.descendant(of: find.byType(SignInSheet), matching: find.byType(TextField));
 
@@ -44,7 +41,8 @@ void main() {
     await t.pumpWidget(host(const ProfilePage(), b));
     await settle(t);
     expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
-    await openPanel(t);
+    await t.tap(find.byKey(const Key('signInPill')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
     await t.enterText(fields().at(0), 'test@example.com');
     await t.enterText(fields().at(1), 'made-up-pass');
     await t.tap(find.widgetWithText(PrimaryButton, 'Sign in').last);
@@ -54,12 +52,38 @@ void main() {
     expect(find.byKey(const Key('signedInPill')), findsOneWidget);
   });
 
+  testWidgets('signed out: Profile shows a small Sign in pill (no sync words) and a tap opens the sign-in sheet', (t) async {
+    tall(t);
+    await t.pumpWidget(host(const ProfilePage(), AccountFakeBackend()));
+    await settle(t);
+    expect(find.byKey(const Key('signInPill')), findsOneWidget);
+    expect(find.byKey(const Key('signedInPill')), findsNothing);
+    expect(find.textContaining('Sync'), findsNothing);
+    expect(t.getSize(find.byKey(const Key('signInPill'))).height, greaterThanOrEqualTo(39.9));
+    await t.tap(find.byKey(const Key('signInPill')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.byType(SignInSheet), findsOneWidget);
+  });
+
+  testWidgets('signed in: the Signed in tag opens the account panel, with a 48 dp touch area', (t) async {
+    tall(t);
+    await t.pumpWidget(host(const ProfilePage(), AccountFakeBackend(session: _signedIn)));
+    await settle(t);
+    expect(find.byKey(const Key('signInPill')), findsNothing);
+    expect(find.textContaining('Sync'), findsNothing);
+    final box = find.ancestor(of: find.byKey(const Key('signedInPill')), matching: find.byType(SizedBox)).first;
+    expect(t.getSize(box).height, greaterThanOrEqualTo(47.9));
+    await t.tap(find.byKey(const Key('signedInPill')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.text('Signed in as test@example.com'), findsOneWidget);
+  });
+
   testWidgets('signed in: card opens the account sheet with Sync now and Sign out', (t) async {
     tall(t);
     final b = AccountFakeBackend(session: _signedIn);
     await t.pumpWidget(host(const ProfilePage(), b));
     await settle(t);
-    await openPanel(t);
+    await openPanel(t, session: _signedIn);
     expect(find.text('Signed in as test@example.com'), findsOneWidget);
     await t.tap(find.text('Sync now'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
@@ -223,7 +247,7 @@ class _Restoring extends AccountFakeBackend {
 class _Waiting extends AccountFakeBackend {
   _Waiting({super.session});
   @override
-  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: session == null ? api.SyncPhase.signedOut : api.SyncPhase.upToDate, pendingChanges: 10956, failedChanges: 0);
+  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: session == null ? api.SyncPhase.signedOut : api.SyncPhase.upToDate, pendingChanges: 10956, failedChanges: 0, roundRunning: false);
 }
 
 Future<void> _openCreateFromProfile(WidgetTester t, AccountFakeBackend b) async {

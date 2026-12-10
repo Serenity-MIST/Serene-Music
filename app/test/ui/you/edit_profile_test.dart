@@ -167,8 +167,7 @@ void main() {
     tall(t);
     await t.pumpWidget(_app(AccountFakeBackend(session: _session)));
     await settle(t);
-    await t.tap(find.byKey(const Key('syncRow')).first);
-    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    await openAccountPanel(t, session: _session);
     expect(find.text('Signed in as test@example.com'), findsOneWidget);
     await t.tap(find.byKey(const Key('editProfileRow')));
     await t.pumpAndSettle(const Duration(milliseconds: 100));

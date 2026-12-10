@@ -165,8 +165,28 @@ pub fn merge_track(
     let duration = r.pick("duration", data, |p| some_u64(p.duration_ms));
     let isrc = r.pick("isrc", data, |p| p.isrc.as_deref().and_then(normalise_isrc));
     let mbid = r.pick("mbid", data, |p| p.mbid.as_deref().and_then(normalise_mbid));
-    let track_number = r.pick("trackNumber", data, |p| p.track_number.filter(|n| *n > 0));
-    let disc_number = r.pick("trackNumber", data, |p| p.disc_number.filter(|n| *n > 0));
+    // The disc and track number come from the same provider, so a disc from
+    // one edition never pairs with a track number from another.
+    // The catalog editions (Deezer, iTunes, MusicBrainz) are the album's
+    // authority on order: a source's own playlist index only counts when no
+    // catalog edition numbered the song.
+    let number_of = |p: &ProviderTrack| {
+        p.track_number
+            .filter(|n| *n > 0)
+            .map(|n| (p.disc_number.filter(|d| *d > 0), n))
+    };
+    let catalog: Vec<(PluginId, ProviderTrack)> = data
+        .iter()
+        .filter(|(p, _)| crate::remote::CATALOG_ALBUM_PROVIDERS.contains(&p.as_str()))
+        .cloned()
+        .collect();
+    let numbers = r
+        .pick("trackNumber", &catalog, number_of)
+        .or_else(|| r.pick("trackNumber", data, number_of));
+    let (disc_number, track_number) = match numbers {
+        Some((d, n)) => (d, Some(n)),
+        None => (None, None),
+    };
     let explicit = r.pick("explicit", data, |p| p.explicit);
     let release_date = r.pick("releaseDate", data, |p| {
         p.release_date.as_deref().and_then(valid_date)
@@ -208,8 +228,13 @@ pub fn merge_track(
         t.duration_ms = duration;
         t.isrc = isrc;
         t.mbid = mbid;
-        t.track_number = track_number;
-        t.disc_number = disc_number;
+        // No provider gave a number: keep the one already stored.
+        t.track_number = track_number.or(base.track_number);
+        t.disc_number = if track_number.is_some() {
+            disc_number
+        } else {
+            base.disc_number
+        };
         t.explicit = explicit;
         t.release_date = release_date;
         t.bpm = bpm;
@@ -236,7 +261,13 @@ pub fn merge_album(
         .pick("title", data, |p| non_empty(&p.title))
         .unwrap_or_else(|| base.title.clone());
     a.album_type = r.pick("album", data, |p| p.album_type);
-    a.track_count = r.pick("album", data, |p| p.track_count.filter(|n| *n > 0));
+    // Providers can disagree (a single or EP edition with the same title):
+    // the fullest edition wins, never the highest-ranked provider's count.
+    a.track_count = data
+        .iter()
+        .filter_map(|(_, p)| p.track_count.filter(|n| *n > 0))
+        .max()
+        .or(base.track_count);
     a.release_date = r.pick("releaseDate", data, |p| {
         p.release_date.as_deref().and_then(valid_date)
     });
@@ -267,8 +298,13 @@ pub fn merge_artist(
         .unwrap_or_else(|| base.name.clone());
     a.bio = r.pick("artists", data, |p| p.bio.as_deref().and_then(non_empty));
     a.mbid = r.pick("mbid", data, |p| p.mbid.as_deref().and_then(normalise_mbid));
-    a.artwork_url =
-        pick_art(&r, data, |p| best_artwork(&p.artwork)).or_else(|| base.artwork_url.clone());
+    // An artist picture comes from an artist lookup only: a video frame (a
+    // source's thumbnail) is never one, not even as the last resort.
+    a.artwork_url = r
+        .pick("artwork", data, |p| {
+            best_artwork(&p.artwork).filter(|u| !is_video_thumbnail(u))
+        })
+        .or_else(|| base.artwork_url.clone().filter(|u| !is_video_thumbnail(u)));
     a.genres = r
         .pick("genres", data, |p| list(&clean_genres(&p.genres)))
         .unwrap_or_default();

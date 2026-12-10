@@ -21,7 +21,11 @@ void refreshSources(WidgetRef ref) {
   ref.invalidate(availablePluginsProvider);
   ref.invalidate(sourceHealthProvider);
   ref.invalidate(betterPicksProvider);
+  ref.invalidate(needsKeyInfoProvider);
 }
+
+/// A row subtitle that wraps to two lines before it is cut.
+Widget wrapSub(String text) => Text(text, style: SereneType.meta, maxLines: 2, overflow: TextOverflow.ellipsis);
 
 /// How often pending sources are looked at again while some are still coming.
 const pendingPoll = Duration(milliseconds: 2500);
@@ -180,7 +184,7 @@ class AvailableGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final available = ref.watch(availablePluginsProvider).value ?? const <api.AvailablePlugin>[];
-    final rows = available.where((a) => a.installedVersion == null || (updates && a.updateAvailable)).toList()
+    final rows = available.where((a) => !isDemoPlugin(id: a.id, name: a.name, description: a.description) && (a.installedVersion == null || (updates && a.updateAvailable))).toList()
       ..sort((a, b) {
         // Sources first: they are what a fresh install is missing.
         int k(api.AvailablePlugin p) => p.kinds.contains(api.PluginKind.source) ? 0 : 1;
@@ -196,10 +200,9 @@ class AvailableGroup extends ConsumerWidget {
             key: ValueKey('available:${a.id}'),
             leading: SourceBadge(letter: a.name.isEmpty ? '?' : a.name.substring(0, 1).toUpperCase()),
             title: a.name,
-            subtitle: a.updateAvailable && a.installedVersion != null
+            subtitleWidget: wrapSub(a.updateAvailable && a.installedVersion != null
                 ? 'v${a.installedVersion} to v${a.version}'
-                : (a.description ?? 'v${a.version}'),
-            oneLine: true,
+                : (a.description ?? 'v${a.version}')),
             trailing: a.installedVersion == null
                 ? DataTag('Install', key: ValueKey('install:${a.id}'), tone: DataTagTone.ink, onTap: () => guarded(context, () async {
                     await b.installPlugin(a.repoUrl, a.id);

@@ -33,6 +33,27 @@ final _peekLineProvider = Provider.autoDispose.family<int?, String>((ref, trackI
   }));
 });
 
+/// The change between two lines: the old one fades out and floats up in the
+/// first half, then the new one fades in from below in the second half, so the
+/// two are never both visible at the same spot.
+AnimatedSwitcherTransitionBuilder peekTransition(int? current) => (child, anim) {
+      final incoming = child.key == ValueKey<int?>(current);
+      // anim runs 0..1 for the new line and 1..0 for the old one.
+      return AnimatedBuilder(
+        animation: anim,
+        child: child,
+        builder: (context, child) {
+          final v = Interval(0.5, 1, curve: Curves.easeOut).transform(anim.value);
+          final dy = incoming ? (1 - v) * dp(14) : -(1 - v) * dp(14);
+          return Opacity(
+            key: ValueKey<String>(incoming ? 'peek-in' : 'peek-out'),
+            opacity: v,
+            child: Transform.translate(offset: Offset(0, dy), child: child),
+          );
+        },
+      );
+    };
+
 class LyricsPeek extends ConsumerWidget {
   const LyricsPeek({super.key, required this.trackId, required this.onTap});
   final String trackId;
@@ -57,8 +78,10 @@ class LyricsPeek extends ConsumerWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: AnimatedSwitcher(
-          duration: SereneMotion.arrive,
-          switchInCurve: SereneMotion.expoOut,
+          duration: SereneMotion.reduced(context) ? Duration.zero : SereneMotion.medium,
+          switchInCurve: Curves.linear,
+          switchOutCurve: Curves.linear,
+          transitionBuilder: peekTransition(cur),
           child: Column(
             key: ValueKey<int?>(cur),
             mainAxisSize: MainAxisSize.min,

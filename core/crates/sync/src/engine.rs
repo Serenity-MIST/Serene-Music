@@ -17,6 +17,50 @@ const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 pub(crate) const TICK: Duration = Duration::from_secs(30);
 
+/// A local change (a play, a like, ...) starts a round after this wait, so a
+/// burst of changes shares one round.
+pub const DEBOUNCE: Duration = Duration::from_secs(8);
+/// A full round (upload and pull) at least this often while the app runs.
+pub const PERIOD: Duration = Duration::from_secs(300);
+/// A round that has not finished by then is given up on, so a hung request
+/// can never hold the round lock (and block every later round) forever.
+pub const ROUND_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// When sync rounds run. The defaults are the constants above; tests shorten them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Schedule {
+    pub debounce: Duration,
+    pub period: Duration,
+    pub round_timeout: Duration,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Schedule {
+            debounce: DEBOUNCE,
+            period: PERIOD,
+            round_timeout: ROUND_TIMEOUT,
+        }
+    }
+}
+
+/// Marks a round as running; clears the mark however the round ends
+/// (done, failed, timed out or cancelled), so it can never stick.
+struct RunningMark<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl<'a> RunningMark<'a> {
+    fn set(flag: &'a std::sync::atomic::AtomicBool) -> Self {
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        RunningMark(flag)
+    }
+}
+
+impl Drop for RunningMark<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Revives the given-up outbox changes for one more try and returns their
 /// sequence numbers. The library store provides it (the `SyncStore` trait
 /// hides given-up changes); the api wires it in with
@@ -54,6 +98,14 @@ pub struct SupabaseSync {
     pub(crate) covers_down: std::sync::atomic::AtomicU32,
     /// Gives each given-up outbox change one more try per round (see [`SupabaseSync::set_failed_retry`]).
     pub(crate) failed_retry: Mutex<Option<FailedRetry>>,
+    /// When rounds run (debounce, period, timeout).
+    pub(crate) schedule: Mutex<Schedule>,
+    /// A round is running right now.
+    pub(crate) round_running: std::sync::atomic::AtomicBool,
+    /// Rounds finished since start (any outcome); lets tests see the schedule.
+    pub(crate) rounds_done: std::sync::atomic::AtomicU32,
+    /// The app came back (resume): the live loop runs a round at once, no debounce.
+    pub(crate) resume_pending: std::sync::atomic::AtomicBool,
 }
 
 impl SupabaseSync {
@@ -91,6 +143,10 @@ impl SupabaseSync {
             covers_up: std::sync::atomic::AtomicU32::new(0),
             covers_down: std::sync::atomic::AtomicU32::new(0),
             failed_retry: Mutex::new(None),
+            schedule: Mutex::new(Schedule::default()),
+            round_running: std::sync::atomic::AtomicBool::new(false),
+            rounds_done: std::sync::atomic::AtomicU32::new(0),
+            resume_pending: std::sync::atomic::AtomicBool::new(false),
         });
         crate::register_engine(&engine);
         engine
@@ -207,11 +263,49 @@ impl SupabaseSync {
         });
     }
 
-    /// Upload then pull. Serialised with other rounds. Logs one line at the
-    /// start and one at the end (they reach `core-log.txt`).
+    /// When rounds run now.
+    pub fn schedule(&self) -> Schedule {
+        *self.schedule.lock()
+    }
+
+    /// Change when rounds run (tests use short waits).
+    pub fn set_schedule(&self, schedule: Schedule) {
+        *self.schedule.lock() = schedule;
+    }
+
+    /// True while a round is running (for Settings: "Syncing now").
+    pub fn is_round_running(&self) -> bool {
+        self.round_running.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Upload then pull. Serialised with other rounds and limited to the
+    /// round timeout (waiting for the lock counts), so a hung round frees the
+    /// lock instead of blocking every later round.
     pub(crate) async fn round(&self) -> Result<SyncReport> {
+        let limit = self.schedule().round_timeout;
+        let started = std::time::Instant::now();
+        let r = match tokio::time::timeout(limit, self.round_locked()).await {
+            Ok(r) => r,
+            Err(_) => {
+                let e = SereneError::Network("sync round timed out".into());
+                tracing::info!(
+                    "sync round: first=false secs={:.1} pushed=0 uploaded=0 downloaded=0 covers_up=0 covers_down=0 parked=0 result=err:{}",
+                    started.elapsed().as_secs_f32(),
+                    short_error(&e)
+                );
+                Err(e)
+            }
+        };
+        self.rounds_done
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        r
+    }
+
+    /// Logs one line at the start and one at the end (they reach `core-log.txt`).
+    async fn round_locked(&self) -> Result<SyncReport> {
         use std::sync::atomic::Ordering::Relaxed;
         let _g = self.round_lock.lock().await;
+        let _running = RunningMark::set(&self.round_running);
         let started = std::time::Instant::now();
         let (api, session) = match self.connect().await {
             Ok(x) => x,
@@ -313,6 +407,13 @@ impl SupabaseSync {
 
     /// Upload only, outside a round (used by the realtime loop).
     pub(crate) async fn upload_only(&self) -> Result<()> {
+        let limit = self.schedule().round_timeout;
+        tokio::time::timeout(limit, self.upload_only_locked())
+            .await
+            .map_err(|_| SereneError::Network("upload timed out".into()))?
+    }
+
+    async fn upload_only_locked(&self) -> Result<()> {
         let _g = self.round_lock.lock().await;
         let (api, session) = self.connect().await?;
         let up = self
@@ -480,6 +581,10 @@ impl SyncEngine for SupabaseSync {
 
     async fn start(&self) -> Result<()> {
         if self.is_running() {
+            // The app is back (resume): catch up now instead of waiting.
+            self.resume_pending
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.wake.notify_one();
             return Ok(());
         }
         let cfg = self.read_config().await?;

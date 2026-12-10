@@ -674,10 +674,10 @@ class UpNextPeek extends ConsumerStatefulWidget {
   /// How tall the pill is (layout dp): the compact cover plus its padding, or the one line
   /// of text at the phone's text size if that is taller. Used to see if there is room for it.
   static double heightOf(BuildContext context) {
-    final cover = SereneFit.realDp(context, SereneSizes.rowCoverCompact);
+    final cover = SereneFit.realDp(context, SereneSizes.upNextCover);
     final fs = SereneType.meta.fontSize ?? 14;
     final line = MediaQuery.textScalerOf(context).scale(fs) * (SereneType.meta.height ?? 1.4);
-    return (cover > line ? cover : line) + dp(12);
+    return (cover > line ? cover : line) + dp(8);
   }
 
   @override
@@ -722,10 +722,10 @@ class _UpNextPeekState extends ConsumerState<UpNextPeek> {
                 child: DecoratedBox(
                   decoration: const ShapeDecoration(color: SereneColors.ink7, shape: StadiumBorder()),
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(dp(8), dp(6), dp(36), dp(6)),
+                    padding: EdgeInsets.fromLTRB(dp(6), dp(4), dp(28), dp(4)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      CoverArt(image: coverImageFor(t), cover: coverPaintFor(t), size: SereneFit.realDp(context, SereneSizes.rowCoverCompact)),
-                      SizedBox(width: dp(20)),
+                      CoverArt(image: coverImageFor(t), cover: coverPaintFor(t), size: SereneFit.realDp(context, SereneSizes.upNextCover)),
+                      SizedBox(width: dp(14)),
                       Flexible(
                         child: SereneMarquee('Up next · ${t.title} · ${t.artistDisplay}', active: awake, style: SereneType.meta),
                       ),

@@ -13,17 +13,14 @@ import 'profile_1620_test.dart' show TwoPhonesBackend;
 import 'render360.dart';
 
 class _Sync extends TwoPhonesBackend {
-  _Sync(this.status, {this.signedIn = true});
+  _Sync(this.status);
   api.SyncStatus status;
-  final bool signedIn;
   @override
   Future<api.SyncStatus> syncStatus() async => status;
   @override
-  Future<api.AuthSession?> authSession() async => signedIn ? super.authSession() : null;
-  @override
   Future<api.SyncReport> syncNow() async {
     calls.add('syncNow');
-    status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+    status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
     return super.syncNow();
   }
 }
@@ -45,49 +42,39 @@ Future<void> show(WidgetTester t, FakeBackend b, {double scale = 1}) async {
   await settle(t);
 }
 
-String pillText(WidgetTester t) => t.widget<SereneFitLabel>(find.byKey(const Key('syncPillText'))).text;
-
 void main() {
   StaggerIn.enabled = false;
   final now = DateTime.now().millisecondsSinceEpoch;
   statsSplitTests();
 
-  testWidgets('synced shows "Synced · just now" and one pill, no device cards', (t) async {
-    await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: now)));
-    expect(pillText(t), 'Synced · just now');
-    expect(find.byKey(const Key('syncRow')), findsOneWidget);
-    expect(find.text('This phone'), findsNothing);
-    expect(find.textContaining('1 h ago'), findsNothing);
-  });
+  for (final st in [
+    api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: now),
+    const api.SyncStatus(phase: api.SyncPhase.syncing, pendingChanges: 2, failedChanges: 0, roundRunning: true),
+    const api.SyncStatus(phase: api.SyncPhase.offline, pendingChanges: 2, failedChanges: 0, roundRunning: false),
+    const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3, roundRunning: false),
+  ]) {
+    testWidgets('Profile shows no sync capsule or sync words (${st.phase.name}, ${st.failedChanges} failed)', (t) async {
+      await show(t, _Sync(st));
+      expect(find.byKey(const Key('syncRow')), findsNothing);
+      expect(find.byKey(const Key('syncPillText')), findsNothing);
+      expect(find.textContaining('Syncing'), findsNothing);
+      expect(find.textContaining('Synced'), findsNothing);
+      expect(find.textContaining('Sign in to sync'), findsNothing);
+      expect(find.text('This phone'), findsNothing);
+      expect(find.byKey(const Key('allTime')), findsOneWidget);
+    });
+  }
 
-  testWidgets('synced a while ago says how long', (t) async {
-    await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: now - 5 * 60000)));
-    expect(pillText(t), 'Synced · 5 min ago');
-  });
-
-  testWidgets('syncing shows "Syncing…"', (t) async {
-    await show(t, _Sync(const api.SyncStatus(phase: api.SyncPhase.syncing, pendingChanges: 2, failedChanges: 0)));
-    expect(pillText(t), 'Syncing…');
-  });
-
-  testWidgets('not synced says tap to retry, and a tap syncs again', (t) async {
-    final b = _Sync(const api.SyncStatus(phase: api.SyncPhase.offline, pendingChanges: 2, failedChanges: 0));
-    await show(t, b);
-    expect(pillText(t), 'Not synced · tap to retry');
-    await t.tap(find.byKey(const Key('syncRow')));
-    await settle(t);
-    expect(b.calls, contains('syncNow'));
-    expect(pillText(t), startsWith('Synced'));
-  });
-
-  testWidgets('signed out keeps the sign-in entry', (t) async {
-    await show(t, _Sync(const api.SyncStatus(phase: api.SyncPhase.signedOut, pendingChanges: 0, failedChanges: 0), signedIn: false));
-    expect(pillText(t), 'Sign in to sync');
+  testWidgets('the header flows into the All time card with one section gap (no empty gap)', (t) async {
+    await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: now)));
+    final gap = t.getTopLeft(find.byKey(const Key('allTimeTap'))).dy - t.getBottomLeft(find.byKey(const Key('profileCard'))).dy;
+    // One gapGroup (16 dp, drawn at the test scale): not the old 28 + 48 pill + 16 stack.
+    expect(gap, inInclusiveRange(12, 20));
   });
 
   for (final scale in [1.0, 1.3]) {
     testWidgets('"Since Dec 2026" is not cut off at 360 dp, text x$scale', (t) async {
-      await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: now)), scale: scale);
+      await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: now)), scale: scale);
       final since = find.byKey(const Key('profileSince'));
       expect(t.widget<Text>(since).data, 'Since Dec 2026');
       final box = t.renderObject<RenderParagraph>(since);
@@ -97,7 +84,7 @@ void main() {
   }
 
   testWidgets('all-time is one total and has no breakdown when every device is a phone', (t) async {
-    await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: now)));
+    await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: now)));
     expect(find.text('3 h 31 min'), findsOneWidget);
     expect(find.textContaining('Phone 2 h'), findsNothing);
     expect(find.textContaining('53 m'), findsNothing);

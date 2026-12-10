@@ -84,9 +84,23 @@ Future<void> setDeviceConditions({required DeviceConditions conditions}) =>
 Future<SmartPassReport> runSmartDownloads() =>
     RustLib.instance.api.crateDownloadsApiRunSmartDownloads();
 
+/// The URL the player should open for this stream: a local relay that saves
+/// the song while it plays, or the stream's own URL when the song is already
+/// on the phone, is HLS, or smart downloads are off. Call it for every stream
+/// the core sends (NowPlaying, Preload, StreamRefreshed). Used by: the player service.
+Future<String> relayUrl({required ResolvedStream stream}) =>
+    RustLib.instance.api.crateDownloadsApiRelayUrl(stream: stream);
+
 /// Space used by downloads and mobile data used this month. Used by: Settings > Storage.
 Future<StorageUsage> storageUsage() =>
     RustLib.instance.api.crateDownloadsApiStorageUsage();
+
+/// Recommended smart-download size in MB (1 MB = 1,000,000 bytes): 10 % of the
+/// free space the app last reported with `set_device_conditions`, at least
+/// 2000 and at most 32000. None until the app has reported free space.
+/// Used by: Settings > Smart downloads (the suggested size).
+Future<int?> recommendedDownloadLimitMb() =>
+    RustLib.instance.api.crateDownloadsApiRecommendedDownloadLimitMb();
 
 /// Live download progress (queued, progress, done, failed, waiting, storage).
 /// Subscribe once; the stream stays open. Used by: Downloads screen, download badges.

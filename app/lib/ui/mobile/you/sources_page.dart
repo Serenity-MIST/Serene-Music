@@ -5,10 +5,9 @@ import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../extras/import/import.dart';
 import 'data_parts.dart';
-import 'music_folders.dart';
+import 'play_order.dart';
 import 'plugin_detail_page.dart';
 import 'sources_data.dart';
-import 'sources_list_page.dart';
 import 'sources_parts.dart';
 import 'sources_priority_sheet.dart';
 import 'you_backend.dart';
@@ -30,38 +29,85 @@ String healthWord(api.HealthStatus? s) => switch (s) {
 
 String pluginLetter(String name) => name.isEmpty ? '?' : name.substring(0, 1).toUpperCase();
 
-/// Settings > Music sources: installed sources as letter circles, provider
-/// priority, Better picks, Import playlists.
+/// Settings > Music sources: the one page for sources and plugins. Installed
+/// sources (hold a row and drag to change which is tried first), Play order,
+/// built-in plugins, metadata sources, Better picks, Import playlists, the
+/// repos and what is available to install.
 ///
-/// The Sources chat's first-run / source-setup piece goes where [_installed]
-/// shows "No sources yet".
-class SourcesPage extends ConsumerWidget {
+/// Music folders live in Library and files, not here.
+class SourcesPage extends ConsumerStatefulWidget {
   const SourcesPage({super.key});
+  @override
+  ConsumerState<SourcesPage> createState() => _SourcesPageState();
+}
+
+class _SourcesPageState extends ConsumerState<SourcesPage> {
+  List<String>? _order;
+
+  YouBackend get _b => ref.read(youBackendProvider);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final plugins = ref.watch(installedPluginsProvider);
     final health = ref.watch(sourceHealthProvider).value ?? const <api.SourceHealth>[];
+    final available = ref.watch(availablePluginsProvider).value ?? const <api.AvailablePlugin>[];
+    final repos = ref.watch(reposProvider).value ?? const <api.RepoInfo>[];
+    final pending = ref.watch(pendingSourcesProvider).value ?? const <String>[];
     final prio = ref.watch(providerPriorityProvider).value;
     final picks = ref.watch(betterPicksProvider).value ?? const <BetterPick>[];
-    final pending = ref.watch(pendingSourcesProvider).value ?? const <String>[];
-    final sources = (plugins.value ?? const <api.InstalledPlugin>[]).where((p) => isSource(p) && !pending.contains(p.id)).toList();
+    final needsKey = ref.watch(needsKeyProvider).value ?? const <String>{};
+    var sources = (plugins.value ?? const <api.InstalledPlugin>[]).where((p) => isSource(p) && !pending.contains(p.id)).toList();
+    if (_order != null) {
+      int rank(api.InstalledPlugin p) {
+        final i = _order!.indexOf(p.id);
+        return i < 0 ? 1 << 20 : i;
+      }
+
+      sources = [...sources]..sort((a, b) => rank(a).compareTo(rank(b)));
+    }
+    final onlyPending = sources.isEmpty && pending.isNotEmpty;
+    final builtIns = builtInPlugins(plugins.value ?? const <api.InstalledPlugin>[]);
+    double r(double v) => SereneFit.realDp(context, v);
 
     return DataFrame(
       title: 'Music sources',
       subtitle: 'Every source is a plugin. Serene ships with none.',
       children: [
+        SizedBox(height: r(SereneSizes.gapGroup)),
         PendingSourcesGroup(plugins: plugins.value ?? const <api.InstalledPlugin>[]),
-        if (!(sources.isEmpty && pending.isNotEmpty)) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
-        if (!(sources.isEmpty && pending.isNotEmpty)) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(context, ref, sources, health), onRetry: () => refreshSources(ref)),
-        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         const RepoUrlPill(),
-        const AvailableGroup(),
+        if (!onlyPending) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
+        if (!onlyPending) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(sources, health, available, needsKey), onRetry: () => refreshSources(ref)),
+        if (!onlyPending) ...[
+          if (sources.any((p) => p.enabled && !needsKey.contains(p.id)))
+            Padding(
+              padding: EdgeInsets.fromLTRB(r(4), r(SereneSizes.gapInside), r(4), 0),
+              child: HealthText(sourceNote(sources, health, needsKey: needsKey), key: const Key('sourceNote')),
+            ),
+          const DataLabel('Playing'),
+          const DataGroup(children: [PlayOrderRow()]),
+        ],
+        if (builtIns.isNotEmpty) ...[
+          const DataLabel('Built in'),
+          DataGroup(children: [
+            for (final p in builtIns)
+              DataItem(
+                key: ValueKey('builtin:${p.id}'),
+                leading: SourceBadge(letter: pluginLetter(p.name)),
+                title: p.name,
+                subtitleWidget: wrapSub(p.enabled ? builtInLine(p) : 'Off · ${builtInLine(p)}'),
+                chevron: true,
+                onTap: () => pushYou<void>(context, PluginDetailPage(pluginId: p.id)),
+              ),
+          ]),
+        ],
+        const DataNote(icon: SereneIcons.sync, text: 'When a source is down, songs play from the next working one by themselves.'),
+        const AvailableGroup(label: 'Available'),
         const DataLabel('Metadata sources'),
         DataGroup(children: [_priority(context, prio)]),
         const DataLabel('Better picks'),
-        DataGroup(children: [for (final p in picks) _pick(context, ref, p)]),
-        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
+        DataGroup(children: [for (final p in picks) _pick(context, p)]),
+        SizedBox(height: r(SereneSizes.gapSectionTop)),
         DataGroup(children: [
           DataItem(
             leading: const DataIcon(SereneIcons.importTray),
@@ -70,54 +116,80 @@ class SourcesPage extends ConsumerWidget {
             onTap: () => pushYou<void>(context, const ImportPlaylistPage()),
           ),
         ]),
-        const MusicFoldersSection(),
+        if (repos.isNotEmpty) ...[
+          const DataLabel('Repos'),
+          DataGroup(children: [
+            for (final rp in repos)
+              DataItem(
+                leading: const DataIcon(SereneIcons.link),
+                title: rp.name ?? rp.url,
+                subtitleWidget: wrapSub('${rp.url}${rp.lastFetchedAt == null ? '' : ' · ${timeAgo(rp.lastFetchedAt!.toInt())}'}'),
+                trailing: DataTag('Remove', tone: DataTagTone.ghost, onTap: () => guarded(context, () async {
+                  await _b.removeRepo(rp.url);
+                  refreshSources(ref);
+                })),
+              ),
+            DataItem(
+              leading: const DataIcon(SereneIcons.refresh),
+              title: 'Refresh repos',
+              onTap: () => guarded(context, () async {
+                await _b.refreshRepos();
+                refreshSources(ref);
+              }, done: 'Repos refreshed'),
+            ),
+          ]),
+        ],
       ],
     );
   }
 
-  Widget _installed(BuildContext context, WidgetRef ref, List<api.InstalledPlugin> sources, List<api.SourceHealth> health) {
+  Widget _installed(List<api.InstalledPlugin> sources, List<api.SourceHealth> health, List<api.AvailablePlugin> available, Set<String> needsKey) {
     if (sources.isEmpty) {
-      return const DataGroup(children: [DataItem(title: 'No music source yet', subtitle: 'Paste a repo link to add one.')]);
+      return const DataGroup(children: [DataItem(title: 'No music source yet', subtitle: 'Add a repo above, then install a plugin from it.')]);
     }
-    final note = sourceNote(sources, health);
+    api.SourceHealth? of(String id) => health.where((h) => h.pluginId == id).firstOrNull;
+    final fallback = sources.where((p) => p.enabled && !needsKey.contains(p.id) && of(p.id)?.status == api.HealthStatus.working).firstOrNull?.name;
+
+    Widget row(int i) {
+      final p = sources[i];
+      final h = of(p.id);
+      final keyless = needsKey.contains(p.id);
+      final upd = available.where((a) => a.id == p.id && a.updateAvailable).firstOrNull;
+      final (word, tone, rest) = sourceStateLine(p, h, updateReady: upd != null, fallbackTo: fallback, needsKey: keyless);
+      return DataDivided(
+        first: i == 0,
+        child: DataItem(
+          leading: SourceBadge(key: ValueKey('source:${p.id}'), letter: pluginLetter(p.name), health: sourceHealthOf(p, h, needsKey: keyless)),
+          title: p.name,
+          subtitleWidget: HealthText([(word, tone), (rest, null)]),
+          // The Update button lives in the Available list below ("update ready" shows here).
+          chevron: true,
+          onTap: () => pushYou<void>(context, PluginDetailPage(pluginId: p.id)),
+        ),
+      );
+    }
+
     return Container(
+      padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
-      child: Column(children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), SereneFit.realDp(context, 16), SereneFit.realDp(context, 20), SereneFit.realDp(context, 4)),
-          child: SizedBox(
-            width: double.infinity,
-            // Big, tappable tiles: a 64 dp badge with the name under it, three to a row at 360 dp.
-            child: Wrap(
-              spacing: SereneFit.realDp(context, SereneSizes.gapGroup),
-              runSpacing: SereneFit.realDp(context, SereneSizes.gapInside),
-              children: [
-                for (final p in sources)
-                  PressDip(
-                    key: ValueKey('source:${p.id}'),
-                    onTap: () => pushYou<void>(context, const SourcesListPage()),
-                    child: Container(
-                      width: SereneFit.realDp(context, 80),
-                      padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, SereneSizes.gapInside)),
-                      child: Column(children: [
-                        SourceBadge(letter: pluginLetter(p.name), health: sourceHealthOf(p, health.where((h) => h.pluginId == p.id).firstOrNull), size: 64),
-                        SizedBox(height: SereneFit.realDp(context, 6)),
-                        Text(p.name, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: SereneType.caption.copyWith(color: SereneColors.ink2)),
-                      ]),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 16), SereneFit.realDp(context, 4), SereneFit.realDp(context, 16), SereneFit.realDp(context, 14)),
-          child: AnimatedSwitcher(
-            duration: SereneMotion.arriveShort,
-            child: HealthText(note, key: ValueKey(note.map((e) => e.$1).join()), center: true),
-          ),
-        ),
-      ]),
+      child: ReorderableListView(
+        key: const Key('sourceOrderList'),
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        padding: EdgeInsets.zero,
+        proxyDecorator: (child, i, _) => Material(color: SereneColors.surface2, borderRadius: SereneRadii.pill, child: child),
+        onReorderItem: (from, to) async {
+          final ids = [for (final p in sources) p.id];
+          ids.insert(to, ids.removeAt(from));
+          setState(() => _order = ids);
+          await guarded(context, () => _b.setSourceOrder(ids));
+        },
+        children: [
+          for (var i = 0; i < sources.length; i++)
+            ReorderableDelayedDragStartListener(key: ValueKey(sources[i].id), index: i, child: row(i)),
+        ],
+      ),
     );
   }
 
@@ -126,35 +198,33 @@ class SourcesPage extends ConsumerWidget {
     return DataItem(
       leading: const DataIcon(SereneIcons.layers),
       title: a,
-      subtitle: b,
-      oneLine: true,
+      subtitleWidget: wrapSub(b),
       trailing: DataTag('Edit', onTap: () => showProviderPriority(context)),
       onTap: () => showProviderPriority(context),
     );
   }
 
-  Widget _pick(BuildContext context, WidgetRef ref, BetterPick p) {
+  Widget _pick(BuildContext context, BetterPick p) {
     if (p.unavailable) {
       // No plugin can exist for this one: shown dimmed, with no tag and nothing to tap.
       return Opacity(
         opacity: 0.5,
-        child: DataItem(leading: DataIcon(p.icon), title: p.name, subtitle: p.subtitle, oneLine: true),
+        child: DataItem(leading: DataIcon(p.icon), title: p.name, subtitleWidget: wrapSub(p.subtitle)),
       );
     }
     return DataItem(
       leading: DataIcon(p.icon),
       title: p.name,
-      subtitle: p.subtitle,
-      oneLine: true,
+      subtitleWidget: wrapSub(p.subtitle),
       trailing: p.connected
           ? const DataTag('Connected', tone: DataTagTone.amber)
-          : DataTag('Add key', key: ValueKey('addKey:${p.id}'), tone: DataTagTone.ghost, icon: SereneIcons.plus, onTap: () => _addKey(context, ref, p)),
+          : DataTag('Add key', key: ValueKey('addKey:${p.id}'), tone: DataTagTone.ghost, icon: SereneIcons.plus, onTap: () => _addKey(context, p)),
       onTap: p.pluginId == null ? null : () => pushYou<void>(context, PluginDetailPage(pluginId: p.pluginId!)),
     );
   }
 
   /// Opens the plugin's page, where its keys go. Installs it from an added repo first when it is not installed yet.
-  Future<void> _addKey(BuildContext context, WidgetRef ref, BetterPick p) async {
+  Future<void> _addKey(BuildContext context, BetterPick p) async {
     var id = p.pluginId;
     if (id == null) {
       final from = p.repoPlugin;
@@ -162,10 +232,9 @@ class SourcesPage extends ConsumerWidget {
         showSereneMessage(context, 'Add a repo with the ${p.name} plugin first.');
         return;
       }
-      final b = ref.read(youBackendProvider);
       String? installed;
       final ok = await guarded(context, () async {
-        installed = (await b.installPlugin(from.repoUrl, from.id)).id;
+        installed = (await _b.installPlugin(from.repoUrl, from.id)).id;
         refreshSources(ref);
       }, done: '${p.name} installed');
       if (!ok || installed == null || !context.mounted) return;

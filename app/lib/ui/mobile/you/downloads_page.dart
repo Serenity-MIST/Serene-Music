@@ -4,16 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'downloads_list_page.dart';
-import 'playback_page.dart' show MkGroup, MkLabel, MkNav, MkPage, MkSubtitle, MkToggle;
+import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkNav, MkPage, MkSubtitle, MkToggle;
 import 'you_common.dart';
+import 'downloading_now.dart';
+import 'setting_anchor.dart';
+import 'smart_downloads_data.dart';
+import 'storage_size_dialog.dart';
 import 'you_providers.dart';
 
-const recentChoices = [7, 14, 30];
-
-/// The mobile data cap slider runs 0 to 5 GB, the storage limit 0 to 16 GB
-/// (the knob positions on the Downloads mockup). The far end of the cap means no cap.
+/// The mobile data cap slider runs 0 to 5 GB (the knob position on the Downloads mockup).
+/// The far end of the cap means no cap. The storage size has no slider: it is typed or picked on a wheel.
 const _capScaleMb = 5000;
-const _limitScaleMb = 16000;
+
+const cacheExplanation =
+    'Songs you play are kept on this phone for 14 days, so playing them again starts at once and uses no data. '
+    "A song you keep coming back to is saved for good: 3 plays a day on 3 days, 2 a day on 4 days, or 1 a day on 8 days "
+    "(the days don't need to be in a row). A play counts after half the song or 30 seconds. "
+    'When space runs out, the least played songs go first.';
 
 /// Settings > Downloads: the rules. The last row opens the managed list.
 class DownloadsPage extends ConsumerWidget {
@@ -23,23 +30,25 @@ class DownloadsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rules = ref.watch(downloadRulesProvider);
     final usage = ref.watch(storageUsageProvider).value;
+    final smart = ref.watch(smartDownloadsProvider).value;
     final n = ref.read(downloadRulesProvider.notifier);
 
     List<Widget> body(api.DownloadRules r) {
       final mobile = r.network == api.NetworkPolicy.any;
       final cap = r.monthlyMobileCapMb;
-      final files = usage?.files ?? 0;
+      final files = ref.watch(songsOnPhoneCountProvider).value ?? 0;
       return [
+        const DownloadingNowSection(),
         const MkSubtitle('What this phone keeps, and when. Rules stay on this phone.', top: 14),
         const MkLabel('Download over', top: 24, bottom: 10),
-        SereneSegmented<int>(
+        SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
           segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
-        ),
+        )),
         if (mobile) ...[
           SizedBox(height: dp(20)),
-          _LimitBlock(
+          SettingAnchor(id: 'downloads.cap', child: _LimitBlock(
             title: 'Monthly mobile data cap',
             value: cap == null ? 'No limit' : formatMb(cap),
             fraction: (cap ?? _capScaleMb) / _capScaleMb,
@@ -51,49 +60,30 @@ class DownloadsPage extends ConsumerWidget {
               final mb = (f * _capScaleMb / 100).round() * 100;
               n.edit((c) => copyRules(c, monthlyMobileCapMb: mb >= _capScaleMb ? null : mb.clamp(500, _capScaleMb)));
             },
-          ),
+          )),
         ],
         SizedBox(height: dp(20)),
         MkGroup(children: [
-          MkToggle(
+          SettingAnchor(id: 'downloads.smart', child: MkToggle(
             icon: SereneIcons.sparkles,
             title: 'Smart downloads',
             subtitle: 'Keeps what you play lately on this phone',
             value: r.enabled,
-            onChanged: (v) => n.edit((c) => copyRules(c, enabled: v)),
-          ),
+            onChanged: (v) => setSmartEnabled(ref, v),
+          )),
         ]),
+        const MkSubtitle(cacheExplanation, top: 12),
         const MkLabel('What counts', top: 22, bottom: 10),
         MkGroup(children: [
-          MkToggle(
-            title: 'Recent playlists and albums',
-            value: r.includeRecentPlaylists || r.includeRecentAlbums,
-            onChanged: (v) => n.edit((c) => copyRules(c, includeRecentPlaylists: v, includeRecentAlbums: v)),
-          ),
-          MkToggle(title: 'Liked songs', value: r.includeLiked, onChanged: (v) => n.edit((c) => copyRules(c, includeLiked: v))),
-          MkToggle(title: 'Daily mixes', value: r.includeDailyMixes, onChanged: (v) => n.edit((c) => copyRules(c, includeDailyMixes: v))),
+          SettingAnchor(id: 'downloads.liked', child: MkToggle(title: 'Liked songs', value: r.includeLiked, onChanged: (v) => n.edit((c) => copyRules(c, includeLiked: v)))),
+          SettingAnchor(id: 'downloads.mixes', child: MkToggle(title: 'Daily mixes', value: r.includeDailyMixes, onChanged: (v) => n.edit((c) => copyRules(c, includeDailyMixes: v)))),
         ]),
-        const MkLabel('Recent means the last', top: 22, bottom: 10),
-        SereneSegmented<int>(
-          segments: indexSegments([for (final d in recentChoices) '$d days']),
-          selected: recentChoices.contains(r.recentDays) ? recentChoices.indexOf(r.recentDays) : 1,
-          onChanged: (i) => n.edit((c) => copyRules(c, recentDays: recentChoices[i])),
-        ),
         SizedBox(height: dp(20)),
-        _LimitBlock(
-          title: 'Storage limit',
-          value: formatMb(r.storageLimitMb),
-          fraction: r.storageLimitMb / _limitScaleMb,
-          fillTo: usage == null ? 0 : usage.smartBytes / 1e6 / _limitScaleMb,
-          used: usage == null ? '0 GB' : formatBytes(usage.smartBytes),
-          usedRest: ' of ${formatMb(r.storageLimitMb)} used',
-          end: 'oldest smart ones go first',
-          onChanged: (f) => n.edit((c) => copyRules(c, storageLimitMb: ((f * _limitScaleMb / 500).round() * 500).clamp(1000, _limitScaleMb))),
-        ),
+        if (smart != null) SettingAnchor(id: 'downloads.storage', child: _StorageBlock(settings: smart)),
         SizedBox(height: dp(20)),
         MkGroup(children: [
-          MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v))),
-          MkNav(icon: SereneIcons.download, title: 'Downloaded songs · $files', subtitle: 'Never removed by the rules above', onTap: () => pushYou(context, const DownloadsListPage())),
+          SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
+          SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this phone · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
         ]),
       ];
     }
@@ -142,3 +132,57 @@ class _LimitBlock extends StatelessWidget {
   );
 }
 
+
+/// Storage row (opens the size dialog) and a plain, not draggable, usage bar.
+class _StorageBlock extends ConsumerWidget {
+  const _StorageBlock({required this.settings});
+  final SmartDownloadsSettings settings;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final used = sizeText(settings.usedMb);
+    final limit = sizeText(settings.limitMb);
+    final rec = settings.recommendedMb;
+    final cache = settings.cacheMb;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      MkGroup(children: [
+        MkItem(
+          title: 'Storage',
+          subtitle: rec == null ? null : 'Recommended: ${sizeText(rec)}',
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(limit, style: SereneType.value),
+            SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
+            SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
+          ]),
+          onTap: () async {
+            final mb = await showStorageSizeDialog(context, currentMb: settings.limitMb, recommendedMb: settings.recommendedMb);
+            if (mb != null) await setSmartLimitMb(ref, mb);
+          },
+        ),
+      ]),
+      SizedBox(height: dp(16)),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: dp(4)),
+        child: Semantics(
+          label: 'Storage used',
+          value: '$used of $limit',
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(dp(12)),
+            child: Stack(children: [
+              Container(height: dp(14), color: SereneColors.track),
+              FractionallySizedBox(widthFactor: settings.usedFraction, child: Container(height: dp(14), color: SereneColors.amber)),
+            ]),
+          ),
+        ),
+      ),
+      SizedBox(height: dp(10)),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: dp(4)),
+        child: Text.rich(TextSpan(children: [
+          TextSpan(text: used, style: const TextStyle(color: SereneColors.amber)),
+          TextSpan(text: ' of $limit used'),
+          if (cache > 0) TextSpan(text: ' · incl. ${sizeText(cache)} recently played'),
+        ]), key: const Key('storageUsedLine'), style: SereneType.meta),
+      ),
+    ]);
+  }
+}

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serene_types::traits::{Catalog, LibraryStore, SourceManager};
 use serene_types::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Default)]
@@ -22,6 +22,10 @@ pub(crate) struct State {
     merged: HashSet<SereneId>,
     /// Albums/artists whose provider pages were already fetched this session.
     pub(crate) fetched: HashSet<SereneId>,
+    /// One fetch at a time per album; concurrent page calls share it.
+    pub(crate) album_gates: HashMap<SereneId, Arc<tokio::sync::Mutex<()>>>,
+    /// Albums not to fetch again before this time.
+    pub(crate) album_cooldown: HashMap<SereneId, (std::time::Instant, u64)>,
 }
 
 /// The combined catalog over a [`LibraryStore`] and a [`SourceManager`].
@@ -32,6 +36,10 @@ pub struct CatalogService {
     pub(crate) sources: Arc<dyn SourceManager>,
     /// Serialises ingest so two searches never create the same song twice.
     pub(crate) ingest_lock: tokio::sync::Mutex<()>,
+    /// Album fetches running at once, across every album.
+    pub(crate) edition_slots: tokio::sync::Semaphore,
+    /// "album edition: open" lines logged, one per open.
+    pub(crate) open_lines: std::sync::atomic::AtomicUsize,
     state: Mutex<State>,
 }
 
@@ -42,6 +50,8 @@ impl CatalogService {
             library,
             sources,
             ingest_lock: tokio::sync::Mutex::new(()),
+            edition_slots: tokio::sync::Semaphore::new(crate::remote::MAX_ALBUM_FETCHES),
+            open_lines: std::sync::atomic::AtomicUsize::new(0),
             state: Mutex::new(State::default()),
         }
     }
@@ -167,19 +177,51 @@ impl CatalogService {
         Ok(m)
     }
 
+    /// Covers of the artist's own albums and songs. A source can give an
+    /// album or video cover as an artist "photo"; that is not a photo.
+    pub(crate) async fn own_covers(&self, id: &SereneId) -> HashSet<String> {
+        let mut covers = HashSet::new();
+        if let Ok(albums) = self.library.artist_albums(id).await {
+            covers.extend(albums.into_iter().filter_map(|a| a.artwork_url));
+        }
+        if let Ok(tracks) = self.library.artist_tracks(id, 30).await {
+            covers.extend(tracks.into_iter().filter_map(|t| t.artwork_url));
+        }
+        covers
+    }
+
     pub(crate) async fn finish_artist(
         &self,
-        base: Artist,
+        mut base: Artist,
         data: &[(PluginId, ProviderArtist)],
         is_new: bool,
         prio: &ProviderPriority,
     ) -> Result<Artist> {
-        let mut m = merge_artist(&base, data, prio);
+        let covers = if is_new {
+            HashSet::new()
+        } else {
+            self.own_covers(&base.id).await
+        };
+        let mut data = data.to_vec();
+        if !covers.is_empty() {
+            for (_, p) in data.iter_mut() {
+                p.artwork.retain(|a| !covers.contains(&a.url));
+            }
+        }
+        let original = base.clone();
+        if base
+            .artwork_url
+            .as_ref()
+            .is_some_and(|u| covers.contains(u))
+        {
+            base.artwork_url = None;
+        }
+        let mut m = merge_artist(&base, &data, prio);
         let ovs = self.library.overrides(EntityType::Artist, &m.id).await?;
         m = apply_artist(&m, &ovs);
         let mut same = m.clone();
-        same.updated_at = base.updated_at;
-        if is_new || same != base {
+        same.updated_at = original.updated_at;
+        if is_new || same != original {
             m.updated_at = now_ms();
             self.library.upsert_artist(&m).await?;
         }
@@ -345,7 +387,7 @@ impl Catalog for CatalogService {
     }
 
     async fn album(&self, id: &SereneId) -> Result<Option<AlbumDetail>> {
-        self.album_impl(id).await
+        self.album_open(id).await
     }
 
     async fn artist(&self, id: &SereneId) -> Result<Option<ArtistDetail>> {

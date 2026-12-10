@@ -43,6 +43,8 @@ pub(crate) struct Core {
     /// The concrete catalog, for the streamed, time-boxed search. `None` in
     /// tests built on fakes (search then falls back to `Catalog::search`).
     pub(crate) search_engine: RwLock<Option<Arc<serene_catalog::CatalogService>>>,
+    /// Streams resolved ahead of a tap, the next song and the song just left.
+    pub(crate) prepared: Mutex<PreparedStreams>,
 }
 
 /// Is a mix rebuild running, and should it run again when done.
@@ -67,6 +69,8 @@ pub(crate) struct Listen {
     pub(crate) listened_ms: u64,
     /// Last reported position.
     pub(crate) last_position_ms: u64,
+    /// The relay was told this play counts (30 s heard or half the song).
+    pub(crate) relay_told: bool,
 }
 
 /// Sleep timer state.
@@ -92,6 +96,9 @@ pub(crate) struct PlayerSession {
     /// Streams of the current song the player could not open
     /// (`(plugin_id, source_ref)`); cleared for each new song.
     pub(crate) failed_streams: Vec<(String, String)>,
+    /// Phone copies of the current song already retried once after a player
+    /// error (`(plugin_id, source_ref)`); cleared for each new song.
+    pub(crate) local_retried: Vec<(String, String)>,
     /// Failures reported for the current song.
     pub(crate) stream_failures: usize,
     /// Last state the player reported: playing (true) or not.
@@ -100,6 +107,152 @@ pub(crate) struct PlayerSession {
     pub(crate) repeat_remaining: Option<u32>,
 }
 
+/// Most songs kept in the prepared-stream cache.
+const PREPARED_MAX: usize = 32;
+/// A prepared stream older than this is not used.
+const PREPARED_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+/// A prepared stream that expires within this many ms is not used.
+const PREPARED_EXPIRY_MARGIN_MS: i64 = 60_000;
+
+/// One song's prepared stream: finished, or still being resolved.
+#[derive(Clone)]
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) struct Prepared {
+    /// Set once the stream is resolved. Failures are never stored.
+    pub(crate) cell: Arc<tokio::sync::OnceCell<st::ResolvedStream>>,
+    /// The streaming quality it was resolved for.
+    pub(crate) quality: st::StreamQuality,
+    pub(crate) made: std::time::Instant,
+}
+
+impl Prepared {
+    pub(crate) fn new(quality: st::StreamQuality) -> Self {
+        Prepared {
+            cell: Arc::new(tokio::sync::OnceCell::new()),
+            quality,
+            made: std::time::Instant::now(),
+        }
+    }
+
+    /// A finished entry holding `stream`.
+    pub(crate) fn finished(stream: st::ResolvedStream) -> Self {
+        let quality = stream.quality;
+        Prepared {
+            cell: Arc::new(tokio::sync::OnceCell::new_with(Some(stream))),
+            quality,
+            made: std::time::Instant::now(),
+        }
+    }
+
+    /// Right quality and young enough (a stream still being resolved counts).
+    pub(crate) fn fresh_for(&self, quality: st::StreamQuality) -> bool {
+        self.quality == quality && self.made.elapsed() < PREPARED_MAX_AGE
+    }
+
+    /// A finished stream that is still safe to start: its link is not about
+    /// to expire.
+    pub(crate) fn usable_stream(&self) -> Option<st::ResolvedStream> {
+        self.cell
+            .get()
+            .filter(|s| !s.expires_within(st::now_ms(), PREPARED_EXPIRY_MARGIN_MS))
+            .cloned()
+    }
+}
+
+/// Streams resolved ahead of the tap (song id to stream), newest last.
+#[derive(Default)]
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) struct PreparedStreams {
+    map: std::collections::HashMap<st::SereneId, Prepared>,
+    order: std::collections::VecDeque<st::SereneId>,
+}
+
+impl PreparedStreams {
+    fn forget_order(&mut self, id: &st::SereneId) {
+        self.order.retain(|o| o != id);
+    }
+
+    /// Store `entry` for `id`, dropping the oldest entries past the limit.
+    pub(crate) fn insert(&mut self, id: st::SereneId, entry: Prepared) {
+        self.forget_order(&id);
+        self.order.push_back(id.clone());
+        self.map.insert(id, entry);
+        while self.order.len() > PREPARED_MAX {
+            if let Some(old) = self.order.pop_front() {
+                self.map.remove(&old);
+            }
+        }
+    }
+
+    /// The entry for `id` when it is still worth using for `quality`; an
+    /// entry that is stale, of another quality or about to expire is dropped.
+    pub(crate) fn get_fresh(
+        &mut self,
+        id: &st::SereneId,
+        quality: st::StreamQuality,
+    ) -> Option<Prepared> {
+        let e = self.map.get(id)?;
+        let ok = e.fresh_for(quality) && (e.cell.get().is_none() || e.usable_stream().is_some());
+        if ok {
+            return Some(e.clone());
+        }
+        self.remove(id);
+        None
+    }
+
+    /// Like [`PreparedStreams::get_fresh`], and removes it from the cache.
+    pub(crate) fn take_fresh(
+        &mut self,
+        id: &st::SereneId,
+        quality: st::StreamQuality,
+    ) -> Option<Prepared> {
+        let e = self.get_fresh(id, quality)?;
+        self.remove(id);
+        Some(e)
+    }
+
+    pub(crate) fn remove(&mut self, id: &st::SereneId) {
+        self.map.remove(id);
+        self.forget_order(id);
+    }
+
+    /// Remove `id`'s entry only if it is still the one holding `cell` (a newer
+    /// entry made since is left alone). Used to never keep a failed resolve.
+    pub(crate) fn remove_if_same(
+        &mut self,
+        id: &st::SereneId,
+        cell: &Arc<tokio::sync::OnceCell<st::ResolvedStream>>,
+    ) {
+        if self.map.get(id).is_some_and(|e| Arc::ptr_eq(&e.cell, cell)) {
+            self.remove(id);
+        }
+    }
+
+    /// A loudness was just stored for `id`: a finished entry carries it from
+    /// now on (and keeps its age); one still being resolved is dropped, as it
+    /// may have read the song before the value was stored.
+    pub(crate) fn set_loudness(&mut self, id: &st::SereneId, lufs: f32) {
+        let Some(e) = self.map.get(id) else {
+            return;
+        };
+        match e.cell.get() {
+            Some(s) => {
+                let mut s = s.clone();
+                s.loudness_lufs = Some(lufs);
+                let made = e.made;
+                let mut fresh = Prepared::finished(s);
+                fresh.made = made;
+                self.map.insert(id.clone(), fresh);
+            }
+            None => self.remove(id),
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.map.clear();
+        self.order.clear();
+    }
+}
 static CORE: RwLock<Option<Arc<Core>>> = RwLock::new(None);
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
@@ -193,7 +346,70 @@ pub(crate) async fn start(config: st::CoreConfig) -> anyhow::Result<(Arc<Core>, 
     let core = Arc::new(new_core(services, config));
     *core.search_engine.write() = Some(engine);
     *CORE.write() = Some(core.clone());
+    spawn_on_plugins_ready(&core);
     Ok((core, true))
+}
+
+/// How long start-up work waits for the plugins before giving up.
+const READY_TASK_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Once the plugins are loaded: warm the sources' network paths and prepare
+/// the restored current song, both in the background (see
+/// [`on_plugins_ready`]). The queue is restored before the plugins start
+/// loading, so it is already there.
+fn spawn_on_plugins_ready(core: &Arc<Core>) {
+    let core = core.clone();
+    runtime().spawn(async move {
+        let mut rx = core.plugins_ready.subscribe();
+        let ready = matches!(
+            tokio::time::timeout(READY_TASK_WAIT, rx.wait_for(|r| *r)).await,
+            Ok(Ok(_))
+        );
+        if ready {
+            on_plugins_ready(&core).await;
+        }
+    });
+}
+
+/// The start-up work that needs the plugins. Never fails anything.
+pub(crate) async fn on_plugins_ready(core: &Core) {
+    tokio::join!(warm_sources(core), crate::player::prepare_restored(core));
+}
+
+/// Warm every enabled source's network path without calling its JS: resolve
+/// the first host of its manifest `domains` and open a pooled TLS connection
+/// on the client `host.fetch` uses (a `HEAD`, 5 s limit), so the first real
+/// call reuses it. Fire and forget: only logs, never fails.
+///
+/// Only the real plugin host has a network to warm: with the fakes (tests)
+/// there is no concrete source manager and this does nothing.
+pub(crate) async fn warm_sources(core: &Core) {
+    if crate::wiring::concrete_sources(&core.services.sources).is_none() {
+        return;
+    }
+    let started = std::time::Instant::now();
+    let manifests: Vec<st::PluginManifest> = core
+        .services
+        .runtime
+        .loaded()
+        .into_iter()
+        .filter(|m| m.is_kind(st::PluginKind::Source))
+        .collect();
+    let reports =
+        futures::future::join_all(manifests.iter().map(serene_plugin_host::warm_up)).await;
+    let warmed = reports.iter().flatten().filter(|r| r.ok).count();
+    tracing::info!(
+        "start timing: sources warmed ms={} sources={} connected={warmed}",
+        started.elapsed().as_millis(),
+        manifests.len()
+    );
+}
+
+/// [`warm_sources`] in the background: after a source is installed, updated
+/// or switched on, so its first use finds the connection open.
+pub(crate) fn warm_sources_in_background(core: &Arc<Core>) {
+    let core = core.clone();
+    runtime().spawn(async move { warm_sources(&core).await });
 }
 
 pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
@@ -212,6 +428,7 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         remote_pending: Mutex::new(Default::default()),
         plugins_ready: tokio::sync::watch::channel(false).0,
         search_engine: RwLock::new(None),
+        prepared: Mutex::new(PreparedStreams::default()),
     }
 }
 
@@ -263,10 +480,9 @@ impl Core {
     /// Streaming quality for the current network and audio settings.
     pub(crate) fn stream_quality(&self) -> st::StreamQuality {
         let audio = self.audio.read();
-        if audio.data_saver {
-            return st::StreamQuality::Low;
-        }
         match *self.network.read() {
+            // Data saver only matters on mobile data; Wi-Fi keeps its own choice.
+            st::NetworkKind::Mobile if audio.data_saver => st::StreamQuality::Low,
             st::NetworkKind::Mobile => audio.mobile_quality.into(),
             _ => audio.wifi_quality.into(),
         }
@@ -324,5 +540,31 @@ mod ready_tests {
         )
         .await
         .expect("no wait once ready");
+    }
+
+    #[tokio::test]
+    async fn data_saver_only_lowers_quality_on_mobile_data() {
+        let cfg = st::CoreConfig {
+            data_dir: "/d".into(),
+            download_dir: "/d/dl".into(),
+            cache_dir: "/d/c".into(),
+            platform: st::Platform::Android,
+            device_name: "Phone".into(),
+            country: "GB".into(),
+            locale: "en-GB".into(),
+        };
+        let core = new_core(serene_types::fakes::services(), cfg);
+        {
+            let mut a = core.audio.write();
+            a.data_saver = true;
+            a.wifi_quality = m::StreamQuality::High;
+            a.mobile_quality = m::StreamQuality::High;
+        }
+        *core.network.write() = st::NetworkKind::Wifi;
+        assert_eq!(core.stream_quality(), st::StreamQuality::High);
+        *core.network.write() = st::NetworkKind::Mobile;
+        assert_eq!(core.stream_quality(), st::StreamQuality::Low);
+        core.audio.write().data_saver = false;
+        assert_eq!(core.stream_quality(), st::StreamQuality::High);
     }
 }

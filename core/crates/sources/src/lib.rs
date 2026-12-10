@@ -9,7 +9,7 @@ mod restore;
 mod validate;
 
 pub use config::SourcesConfig;
-pub use health::health_status;
+pub use health::{health_status, stream_adjusted};
 pub use restore::{GETTING_SOURCES, RestoreSummary};
 pub use validate::{is_safe_plugin_id, is_safe_rel_path, validate_index};
 
@@ -73,6 +73,8 @@ pub struct Sources {
     pub(crate) restoring: std::sync::atomic::AtomicBool,
     /// One lock per plugin id: a restore and an on-demand fetch never download it twice.
     pub(crate) fetch_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Newest stream attempts per plugin (ok?, when); memory only.
+    pub(crate) streams: Mutex<HashMap<String, std::collections::VecDeque<(bool, UnixMs)>>>,
 }
 
 impl Sources {
@@ -120,6 +122,7 @@ impl Sources {
             op_lock: tokio::sync::Mutex::new(()),
             restoring: std::sync::atomic::AtomicBool::new(false),
             fetch_locks: Mutex::new(HashMap::new()),
+            streams: Mutex::new(HashMap::new()),
         }
     }
 
@@ -433,6 +436,64 @@ impl Sources {
         Duration::from_millis(ms as u64) + self.cfg.call_grace
     }
 
+    /// Record one call outcome for health. "Not implemented" (Unsupported)
+    /// answers are dropped: they are not the source's fault. Stream attempts
+    /// are also kept (newest few, in memory) to judge whether a source can play.
+    pub(crate) async fn record_outcome(&self, outcome: &CallOutcome) -> Result<()> {
+        if !outcome.ok && health::is_unsupported(outcome.error.as_deref()) {
+            return Ok(());
+        }
+        if outcome.function == PluginFunction::ResolveStream {
+            let mut m = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+            let q = m.entry(outcome.plugin_id.clone()).or_default();
+            q.push_back((outcome.ok, outcome.at));
+            while q.len() > health::STREAM_WINDOW {
+                q.pop_front();
+            }
+        }
+        self.store.record_health(outcome).await
+    }
+
+    /// Stream results (true = a stream came back) from the last day, oldest first.
+    pub(crate) fn recent_streams(&self, plugin_id: &str, now: UnixMs) -> Vec<bool> {
+        let m = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+        m.get(plugin_id)
+            .map(|q| {
+                q.iter()
+                    .filter(|(_, at)| now - *at <= health::STREAM_MAX_AGE_MS)
+                    .map(|(ok, _)| *ok)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The first required setting the user hasn't filled in (a secret counts
+    /// as filled when one is stored, even while secrets are locked).
+    pub async fn missing_required_setting(&self, plugin_id: &str) -> Result<Option<PluginSetting>> {
+        let p = self.installed_plugin(plugin_id).await?;
+        if !p.manifest.settings.iter().any(|s| s.required) {
+            return Ok(None);
+        }
+        let stored = self.store.plugin_settings(plugin_id).await?;
+        for s in p.manifest.settings.iter().filter(|s| s.required) {
+            let filled = match stored.get(&s.key) {
+                Some((_, true)) => true,
+                Some((v, false)) => match serde_json::from_value::<SettingValue>(v.clone()) {
+                    Ok(SettingValue::Text(t)) => !t.trim().is_empty(),
+                    Ok(_) => true,
+                    Err(_) => false,
+                },
+                None => {
+                    matches!(&s.default, Some(d) if !matches!(d, SettingValue::Text(t) if t.trim().is_empty()))
+                }
+            };
+            if !filled {
+                return Ok(Some(s.clone()));
+            }
+        }
+        Ok(None)
+    }
+
     /// Run one plugin call, record its outcome for health, return its result.
     pub(crate) async fn timed<T>(
         &self,
@@ -465,7 +526,7 @@ impl Sources {
             error: err.map(|e| e.to_string()),
             at: now_ms(),
         };
-        if let Err(e) = self.store.record_health(&outcome).await {
+        if let Err(e) = self.record_outcome(&outcome).await {
             tracing::warn!("could not record health for {plugin_id}: {e}");
         }
         res

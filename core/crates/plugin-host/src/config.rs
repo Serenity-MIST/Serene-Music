@@ -22,6 +22,11 @@ pub struct HostConfig {
     pub user_agent: String,
     /// How many `host.log` lines to keep per plugin. Default 500.
     pub log_capacity: usize,
+    /// How long a source plugin's `host.fetch` fails fast for a host that just
+    /// answered with a server error (5xx) or a bot wall ("LOGIN_REQUIRED",
+    /// "not a bot"). Cleared by the next good answer from that host. Default
+    /// 3 minutes; `Duration::ZERO` turns it off.
+    pub host_failure_cooldown: Duration,
 }
 
 impl Default for HostConfig {
@@ -33,6 +38,7 @@ impl Default for HostConfig {
             max_stack_bytes: 1024 * 1024,
             user_agent: "SereneMusic/0.1".to_string(),
             log_capacity: 500,
+            host_failure_cooldown: Duration::from_secs(180),
         }
     }
 }

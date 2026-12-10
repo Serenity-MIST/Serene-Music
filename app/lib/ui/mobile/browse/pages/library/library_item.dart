@@ -9,10 +9,13 @@ import '../../helpers.dart';
 import '../../nav.dart';
 
 class LibraryItem {
-  LibraryItem(this.e, {required this.offline, required this.ready, this.folderCovers = const []});
+  LibraryItem(this.e, {required this.offline, required this.ready, this.folderCovers = const [], this.note});
   final LibraryEntry e;
   final bool offline;
   final Set<String> ready;
+
+  /// A second line that replaces the usual one ("3 of 12 saved").
+  final String? note;
 
   /// For a folder: the playlists inside it (the first two covers are stacked).
   final List<Playlist> folderCovers;
@@ -38,7 +41,7 @@ class LibraryItem {
     LibraryEntryKind.artist => e.artist?.name ?? 'Artist',
   };
 
-  String get subtitle => switch (e.kind) {
+  String get subtitle => note ?? switch (e.kind) {
     LibraryEntryKind.liked => sereneCount(e.count, 'song'),
     LibraryEntryKind.playlist => 'Playlist · ${sereneCount(e.playlist?.trackCount ?? e.count, 'song')}',
     LibraryEntryKind.folder => 'Folder · ${e.count} ${e.count == 1 ? 'playlist' : 'playlists'}',

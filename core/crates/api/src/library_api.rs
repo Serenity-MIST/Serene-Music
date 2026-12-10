@@ -576,3 +576,34 @@ pub(crate) async fn run_import(url: String, emit: impl Fn(ImportEvent) + Send + 
         }),
     }
 }
+
+/// Keep a loudness the player measured on the first play of a song (for
+/// "Normalise volume"). Stored only when the song has none yet: a tag or a
+/// value measured at download time always wins. `lufs` outside -70..0 (or not
+/// a number) is ignored, and so is an unknown song. Returns true when the
+/// value was stored; the change syncs like any other song update.
+/// Used by: the player, after measuring a song with no known loudness.
+pub async fn set_track_loudness(track_id: String, lufs: f64) -> anyhow::Result<bool> {
+    if !lufs.is_finite() || !(-70.0..=0.0).contains(&lufs) {
+        return Ok(false);
+    }
+    let core = state::core()?;
+    let Some(mut track) = core.services.library.track(&id(&track_id)).await? else {
+        return Ok(false);
+    };
+    if track.loudness_lufs.is_some() {
+        return Ok(false);
+    }
+    track.loudness_lufs = Some(lufs as f32);
+    synced!(core, core.services.library.upsert_track(&track).await?);
+    // A stream prepared earlier (or playing now) was resolved with no loudness:
+    // give it the value so the next start, or a replay, normalises.
+    let lufs = lufs as f32;
+    core.prepared.lock().set_loudness(&id(&track_id), lufs);
+    if let Some(s) = core.player.lock().current_stream.as_mut() {
+        if s.track_id.as_str() == track_id {
+            s.loudness_lufs = Some(lufs);
+        }
+    }
+    Ok(true)
+}

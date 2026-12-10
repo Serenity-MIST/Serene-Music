@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/device/device_info.dart';
 import '../../../core/bridge/generated/history_edit_api.dart' as hist;
 import 'you_common.dart' show plainError;
 
@@ -48,6 +49,8 @@ class YouBackend {
   Future<api.DeviceInfo> deviceInfo() => api.deviceInfo();
   Future<List<api.Device>> devices() => api.devices();
   Future<api.SyncStatus> syncStatus() => api.syncStatus();
+  /// Live sync events (a round starting or ending, signed in or out).
+  Stream<api.SyncEvent> syncEvents() => api.syncEvents();
   Future<api.AuthSession?> authSession() => api.authSession();
   Future<api.SyncReport> syncNow() => api.syncNow();
   Future<api.AuthSession> signIn(String email, String password) =>
@@ -146,11 +149,25 @@ class YouBackend {
   Future<void> setDownloadRules(api.DownloadRules r) =>
       api.setDownloadRules(rules: r);
   Future<api.StorageUsage> storageUsage() => api.storageUsage();
+
+  /// The core's recommended size in MB (10 % of free space, 2000..32000); null until free space is known.
+  Future<int?> recommendedDownloadLimitMb() => api.recommendedDownloadLimitMb();
+
+  /// Where a song plays from first (saved by the core, which the matcher follows).
+  Future<api.PlayOrder> playOrder() => api.playOrder();
+  Future<void> setPlayOrder(api.PlayOrder o) => api.setPlayOrder(order: o);
   Future<List<api.DownloadItem>> listDownloads() => api.listDownloads();
   Future<void> removeDownload(String trackId) =>
       api.removeDownload(trackId: trackId);
+  /// Keep a cached or smart song for good: the core turns an existing download into a manual one.
+  Future<api.DownloadRequestOutcome> keepDownload(String trackId) => api.downloadTracks(trackIds: [trackId], allowMobile: false);
+
+  /// Try a failed download again: the core queues a failed item afresh (attempts back to 0).
+  Future<api.DownloadRequestOutcome> retryDownload(String trackId) => api.downloadTracks(trackIds: [trackId], allowMobile: false);
   Future<void> pauseDownloads() => api.pauseDownloads();
   Future<void> resumeDownloads() => api.resumeDownloads();
+  Stream<api.DownloadEvent> downloadEvents() => api.downloadEvents();
+  Future<void> cancelDownload(String trackId) => api.cancelDownload(trackId: trackId);
   Future<api.SmartPassReport> runSmartDownloads() => api.runSmartDownloads();
   Future<List<api.LocalFolder>> localFolders() => api.localFolders();
   Future<void> removeLocalFolder(String path) =>
@@ -165,6 +182,7 @@ class YouBackend {
   Future<List<api.SourceHealth>> sourceHealth() => api.sourceHealth();
   Future<List<String>> sourceOrder() => api.sourceOrder();
   Future<List<String>> pendingSources() => api.pendingSources();
+  Future<List<api.SourceNeedsKey>> sourcesNeedingKey() => api.sourcesNeedingKey();
   Future<void> setSourceOrder(List<String> ids) =>
       api.setSourceOrder(pluginIds: ids);
   Future<void> setPluginEnabled(String id, bool on) =>
@@ -200,13 +218,25 @@ class YouBackend {
   Future<void> setDeviceSetting(String key, String valueJson) =>
       api.setDeviceSetting(key: key, valueJson: valueJson);
 
+  // Account (synced) settings
+  Future<String?> getSetting(String key) => api.getSetting(key: key);
+  Future<void> setSetting(String key, String valueJson) =>
+      api.setSetting(key: key, valueJson: valueJson);
+
   // Downloads list and Alarm pages (builder B)
   /// Songs matching [text] (the alarm "Change" picker).
   Future<List<api.Track>> searchTracks(String text) async =>
       (await api.search(text: text, kinds: [api.SearchKind.track], limit: 20)).tracks;
 
-  /// Free space on the phone, in bytes; null while the core cannot tell.
-  Future<int?> freeBytes() async => null;
+  /// Free space on the phone, in bytes (asked from Android through the existing device channel);
+  /// null when it cannot be read.
+  Future<int?> freeBytes() async {
+    try {
+      return await const SereneDevice().freeBytes();
+    } catch (_) {
+      return null;
+    }
+  }
 
   // Sign-in options. The core starts sync by itself after any sign-in.
   /// Sends a password reset email.

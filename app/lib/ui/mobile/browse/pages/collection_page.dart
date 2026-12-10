@@ -7,7 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
+import '../../../../core/player/player_providers.dart'
+    show trackPreparerProvider;
 import '../actions.dart';
+import '../collection_actions.dart';
+import '../download_activity.dart';
 import '../feature_providers.dart';
 import '../list_tools.dart';
 import '../selection/selection.dart' show SongSelectScope, selectionProvider;
@@ -16,6 +20,8 @@ import '../features/home_extras.dart';
 import '../features/smart_playlist_page.dart' show openEditSmartPlaylist;
 import '../swipe_row.dart';
 import 'list_search_bar.dart';
+import '../motion/collapsing_header.dart' show CollapsingPage;
+import 'artist/artist_parts.dart' show TopRoundButton;
 import '../data.dart' show DownloadCount;
 import '../helpers.dart';
 import '../nav.dart' show pushFocused;
@@ -73,29 +79,25 @@ class CollectionView extends ConsumerWidget {
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final gradient = gradientFor(seed);
     final allDownloaded =
-        tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id) || t.isLocal);
+        tracks.isNotEmpty &&
+        tracks.every((t) => dl.contains(t.id) || t.isLocal);
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
-    final shown = filterTracks(tracks, ref.watch(listSearchProvider('collection-$seed')));
+    final shown = filterTracks(
+      tracks,
+      ref.watch(listSearchProvider('collection-$seed')),
+    );
 
     return PageFrame(
       tint: tintFor(gradient),
-      child: ListView(
+      child: CollapsingPage(
+        title: title,
+        leading: _backButton(context),
+        builder: (context, scroll, titleKey, barH) => ListView(
+        controller: scroll,
+        scrollCacheExtent: browseCacheExtent(context),
         padding: EdgeInsets.only(bottom: dp(40)),
         children: [
-          SizedBox(height: dp(30)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Navigator.canPop(context)
-                  ? IconCircleButton(
-                      icon: SereneIcons.back,
-                      tooltip: 'Back',
-                      onPressed: () => Navigator.maybePop(context),
-                    )
-                  : SizedBox(height: SereneSpace.roundBtn),
-            ),
-          ),
+          SizedBox(height: barH),
           SizedBox(height: dp(20)),
           Center(
             child: CoverArt(
@@ -107,10 +109,15 @@ class CollectionView extends ConsumerWidget {
           ),
           SizedBox(height: dp(40)),
           Padding(
+            key: titleKey,
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
             child: Column(
               children: [
-                SereneMarquee(title, textAlign: TextAlign.center, style: SereneType.title),
+                SereneMarquee(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: SereneType.title,
+                ),
                 if (description != null && description!.isNotEmpty)
                   Padding(
                     padding: EdgeInsets.only(top: dp(8)),
@@ -125,52 +132,54 @@ class CollectionView extends ConsumerWidget {
                 if (subtitle != null)
                   Padding(
                     padding: EdgeInsets.only(top: dp(8)),
-                    child: Text(subtitle!, textAlign: TextAlign.center, style: SereneType.meta),
+                    child: Text(
+                      subtitle!,
+                      textAlign: TextAlign.center,
+                      style: SereneType.meta,
+                    ),
                   ),
               ],
             ),
           ),
           SizedBox(height: dp(36)),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: dp(24),
-            runSpacing: dp(20),
-            children: [
+          CollectionActionRow(
+            onPlay: canPlay
+                ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
+                : null,
+            onShuffle: canPlay
+                ? () => playCollection(
+                    context,
+                    ref,
+                    tracks: tracks,
+                    ctx: ctx,
+                    shuffle: true,
+                  )
+                : null,
+            rounds: [
               if (saved != null)
-                IconCircleButton(
+                CollectionRound(
                   icon: saved! ? SereneIcons.check : SereneIcons.plus,
                   amber: saved!,
                   tooltip: saved! ? savedLabels.$2 : savedLabels.$1,
                   onPressed: onToggleSaved,
                 ),
-              PrimaryButton(
-                label: 'Play',
-                icon: SereneIcons.play,
-                onPressed: canPlay
-                    ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
-                    : null,
-              ),
-              SecondaryButton(
-                label: 'Shuffle',
-                icon: SereneIcons.shuffle,
-                outlined: true,
-                onPressed: canPlay
-                    ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
-                    : null,
-              ),
               if (shareTarget != null)
-                IconCircleButton(
+                CollectionRound(
                   icon: SereneIcons.share,
                   tooltip: 'Share',
-                  onPressed: () => showShareSheet(context, target: shareTarget!),
+                  onPressed: () =>
+                      showShareSheet(context, target: shareTarget!),
                 ),
               if (onDownload != null && !offline)
-                IconCircleButton(
-                  icon: allDownloaded ? SereneIcons.downloadedArrow : SereneIcons.download,
+                CollectionRound(
+                  icon: allDownloaded
+                      ? SereneIcons.downloadedArrow
+                      : SereneIcons.download,
                   amber: allDownloaded,
                   tooltip: allDownloaded ? 'Downloaded' : 'Download',
-                  onPressed: allDownloaded ? null : () => onDownload!(context, ref),
+                  onPressed: allDownloaded
+                      ? null
+                      : () => onDownload!(context, ref),
                 ),
             ],
           ),
@@ -204,10 +213,16 @@ class CollectionView extends ConsumerWidget {
               ),
           ?footer,
         ],
+        ),
       ),
     );
   }
 }
+
+/// The round Back button of a collection page's top bar (an empty box of the same size on a root page).
+Widget _backButton(BuildContext context) => Navigator.canPop(context)
+    ? TopRoundButton(icon: SereneIcons.back, tooltip: 'Back', onTap: () => Navigator.maybePop(context))
+    : SizedBox(width: SereneSpace.roundBtn, height: SereneSpace.roundBtn);
 
 /// Wraps a loading, error or empty state with a back button.
 class PageShell extends StatelessWidget {
@@ -220,7 +235,9 @@ class PageShell extends StatelessWidget {
         SizedBox(height: dp(30)),
         PageHeader(
           title: '',
-          onBack: Navigator.canPop(context) ? () => Navigator.maybePop(context) : null,
+          onBack: Navigator.canPop(context)
+              ? () => Navigator.maybePop(context)
+              : null,
         ),
         Expanded(child: child),
       ],
@@ -362,12 +379,19 @@ class PlaylistLayout extends ConsumerWidget {
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final counts = ref.watch(downloadCountsProvider).value;
-    final onPhoneHere = tracks.where((t) => dl.contains(t.id) || t.isLocal).length;
+    final onPhoneHere = tracks
+        .where((t) => dl.contains(t.id) || t.isLocal)
+        .length;
     final count = counts?[id] ?? DownloadCount(onPhoneHere, tracks.length);
     final kept = count.all;
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
-    final shown = filterTracks(tracks, ref.watch(listSearchProvider('playlist-$id')));
-    final skippedIds = skippable ? (ref.watch(skippedInPlaylistProvider(id)).value ?? const <String>{}) : const <String>{};
+    final shown = filterTracks(
+      tracks,
+      ref.watch(listSearchProvider('playlist-$id')),
+    );
+    final skippedIds = skippable
+        ? (ref.watch(skippedInPlaylistProvider(id)).value ?? const <String>{})
+        : const <String>{};
     final cover = coverFor(coverUrl, id);
     final coverSize = kept ? 300.0 : 260.0;
     final showDesc = kept && description != null && description!.isNotEmpty;
@@ -378,7 +402,13 @@ class PlaylistLayout extends ConsumerWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          boxShadow: [BoxShadow(color: SereneColors.shadow.withValues(alpha: 0.45), offset: Offset(0, dp(30)), blurRadius: dp(70))],
+          boxShadow: [
+            BoxShadow(
+              color: SereneColors.shadow.withValues(alpha: 0.45),
+              offset: Offset(0, dp(30)),
+              blurRadius: dp(70),
+            ),
+          ],
         ),
         child: PlaylistCover(id: id, coverUrl: coverUrl, size: dp(coverSize)),
       ),
@@ -406,9 +436,18 @@ class PlaylistLayout extends ConsumerWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: SereneColors.ink,
-                      boxShadow: [BoxShadow(color: SereneColors.ground, spreadRadius: dp(8))],
+                      boxShadow: [
+                        BoxShadow(
+                          color: SereneColors.ground,
+                          spreadRadius: dp(8),
+                        ),
+                      ],
                     ),
-                    child: SereneIcon(SereneIcons.edit, size: dp(40), color: SereneColors.ground),
+                    child: SereneIcon(
+                      SereneIcons.edit,
+                      size: dp(40),
+                      color: SereneColors.ground,
+                    ),
                   ),
                 ),
               ),
@@ -420,15 +459,24 @@ class PlaylistLayout extends ConsumerWidget {
 
     return PageFrame(
       tint: tintFor(cover),
-      child: Stack(
-        children: [
-          ListView(
-            padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
+      child: CollapsingPage(
+        title: title,
+        leading: _backButton(context),
+        trailing: (onEdit != null || shareTarget != null || onMoveToFolder != null)
+            ? TopRoundButton(icon: SereneIcons.moreHorizontal, tooltip: 'More', onTap: () => _more(context, ref))
+            : null,
+        builder: (context, scroll, titleKey, barH) => ListView(
+            controller: scroll,
+            scrollCacheExtent: browseCacheExtent(context),
+            padding: EdgeInsets.only(top: barH + dp(8), bottom: dp(40)),
             children: [
               Center(child: art),
               SizedBox(height: dp(kept ? 24 : 22)),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                key: titleKey,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SereneSpace.gutter,
+                ),
                 child: Text(
                   title,
                   textAlign: TextAlign.center,
@@ -439,7 +487,12 @@ class PlaylistLayout extends ConsumerWidget {
               ),
               if (showDesc)
                 Padding(
-                  padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(6), SereneSpace.gutter, 0),
+                  padding: EdgeInsets.fromLTRB(
+                    SereneSpace.gutter,
+                    dp(6),
+                    SereneSpace.gutter,
+                    0,
+                  ),
                   child: Text(
                     description!,
                     textAlign: TextAlign.center,
@@ -449,65 +502,76 @@ class PlaylistLayout extends ConsumerWidget {
                   ),
                 ),
               Padding(
-                padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(showDesc ? 4 : 6), SereneSpace.gutter, 0),
-                child: Text(subtitle, textAlign: TextAlign.center, style: SereneType.meta),
+                padding: EdgeInsets.fromLTRB(
+                  SereneSpace.gutter,
+                  dp(showDesc ? 4 : 6),
+                  SereneSpace.gutter,
+                  0,
+                ),
+                child: Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: SereneType.meta,
+                ),
               ),
               PlaylistOriginLine(playlistId: id),
               if (smart)
                 Padding(
                   padding: EdgeInsets.only(top: dp(14)),
-                  child: Center(child: SereneTag('Smart playlist · rules', icon: SereneIcons.sparkles, onTap: onEditRules)),
+                  child: Center(
+                    child: SereneTag(
+                      'Smart playlist · rules',
+                      icon: SereneIcons.sparkles,
+                      onTap: onEditRules,
+                    ),
+                  ),
                 ),
               SizedBox(height: dp(kept ? 28 : 26)),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: dp(18),
-                runSpacing: dp(18),
-                children: [
+              CollectionActionRow(
+                onPlay: canPlay
+                    ? () =>
+                          playCollection(context, ref, tracks: tracks, ctx: ctx)
+                    : null,
+                onShuffle: canPlay
+                    ? () => playCollection(
+                        context,
+                        ref,
+                        tracks: tracks,
+                        ctx: ctx,
+                        shuffle: true,
+                      )
+                    : null,
+                rounds: [
                   if (saved != null)
-                    IconCircleButton(
+                    CollectionRound(
                       icon: saved! ? SereneIcons.check : SereneIcons.plus,
                       amber: saved!,
                       tooltip: saved! ? savedLabels.$2 : savedLabels.$1,
                       onPressed: onToggleSaved,
                     )
                   else
-                    IconCircleButton(
+                    CollectionRound(
                       icon: SereneIcons.plus,
                       tooltip: 'Add to a playlist',
-                      onPressed: () => showAddToPlaylist(context, ref, [for (final t in tracks) t.id]),
+                      onPressed: () => showAddToPlaylist(context, ref, [
+                        for (final t in tracks) t.id,
+                      ]),
                     ),
-                  PrimaryButton(
-                    label: 'Play',
-                    icon: SereneIcons.play,
-                    onPressed: canPlay
-                        ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
-                        : null,
-                  ),
-                  SecondaryButton(
-                    label: 'Shuffle',
-                    icon: SereneIcons.shuffle,
-                    iconSize: dp(38),
-                    outlined: true,
-                    onPressed: canPlay
-                        ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true)
-                        : null,
-                  ),
-                  if (kept && hasCapsule) ...[
-                    const IconCircleButton(
+                  if (kept && hasCapsule)
+                    const CollectionRound(
                       icon: SereneIcons.download,
                       amber: true,
                       tooltip: 'Downloaded',
                       onPressed: null,
                     ),
-                  ],
                 ],
               ),
               if (hasCapsule) ...[
                 SizedBox(height: dp(26)),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SereneSpace.gutter,
+                  ),
                   child: _DownloadCapsule(
                     count: count,
                     offline: offline,
@@ -533,7 +597,9 @@ class PlaylistLayout extends ConsumerWidget {
                 for (var i = 0; i < shown.length; i++)
                   Padding(
                     key: ValueKey('${shown[i].id}-$i'),
-                    padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SereneSpace.gutter,
+                    ),
                     child: hiddenIds.contains(shown[i].id)
                         ? _HiddenRow(shown[i])
                         : SwipeSongRow(
@@ -555,32 +621,6 @@ class PlaylistLayout extends ConsumerWidget {
                   ),
             ],
           ),
-          Positioned(
-            top: dp(30),
-            left: SereneSpace.gutter,
-            right: SereneSpace.gutter,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (Navigator.canPop(context))
-                  IconCircleButton(
-                    icon: SereneIcons.back,
-                    iconColor: SereneColors.ink,
-                    tooltip: 'Back',
-                    onPressed: () => Navigator.maybePop(context),
-                  )
-                else
-                  SizedBox(width: SereneSpace.roundBtn),
-                if (onEdit != null || shareTarget != null || onMoveToFolder != null)
-                  IconCircleButton(
-                    icon: SereneIcons.moreHorizontal,
-                    tooltip: 'More',
-                    onPressed: () => _more(context, ref),
-                  ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -608,20 +648,40 @@ class _DownloadCapsule extends StatelessWidget {
     final sub = all
         ? 'Kept ${keptBy == null ? 'on this phone' : 'by $keptBy'}'
         : offline
-            ? (count.any
-                ? 'Offline · the other ${count.total - count.onPhone} are skipped'
-                : 'Offline · nothing here can play')
-            : (count.any ? 'Plays offline as is' : 'Streams until you download');
+        ? (count.any
+              ? 'Offline · the other ${count.total - count.onPhone} are skipped'
+              : 'Offline · nothing here can play')
+        : (count.any ? 'Plays offline as is' : 'Streams until you download');
     final getAll = !all && !offline;
     return Container(
-      constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.pillButton)),
+      constraints: BoxConstraints(
+        minHeight: SereneFit.realDp(context, SereneSizes.pillButton),
+      ),
       alignment: Alignment.center,
-      padding: EdgeInsets.fromLTRB(dp(all ? 40 : 30), 0, dp(all ? 30 : getAll ? 13 : 40), 0),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+      padding: EdgeInsets.fromLTRB(
+        dp(all ? 40 : 30),
+        0,
+        dp(
+          all
+              ? 30
+              : getAll
+              ? 13
+              : 40,
+        ),
+        0,
+      ),
+      decoration: const BoxDecoration(
+        color: SereneColors.surface,
+        borderRadius: SereneRadii.pill,
+      ),
       child: Row(
         children: [
           if (all)
-            SereneIcon(SereneIcons.download, size: dp(44), color: SereneColors.amber)
+            SereneIcon(
+              SereneIcons.download,
+              size: dp(44),
+              color: SereneColors.amber,
+            )
           else
             DownloadedMark(size: dp(56)),
           SizedBox(width: dp(22)),
@@ -630,8 +690,16 @@ class _DownloadCapsule extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SereneMarquee(title, style: SereneType.rowStrong.copyWith(fontSize: dp(32))),
-                Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.copyWith(fontSize: dp(28))),
+                SereneMarquee(
+                  title,
+                  style: SereneType.rowStrong.copyWith(fontSize: dp(32)),
+                ),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: SereneType.meta.copyWith(fontSize: dp(28)),
+                ),
               ],
             ),
           ),
@@ -653,7 +721,13 @@ class _DownloadCapsule extends StatelessWidget {
 /// A song row of the playlist page. Once every song is on the phone the rows
 /// drop their arrow marks (board 03): the capsule already says so.
 class _PlaylistRow extends ConsumerWidget {
-  const _PlaylistRow({required this.track, required this.showMarks, required this.onPlay, this.playlistId, this.skipped = false});
+  const _PlaylistRow({
+    required this.track,
+    required this.showMarks,
+    required this.onPlay,
+    this.playlistId,
+    this.skipped = false,
+  });
   final Track track;
   final bool showMarks;
   final VoidCallback onPlay;
@@ -669,9 +743,12 @@ class _PlaylistRow extends ConsumerWidget {
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final isDl = dl.contains(track.id);
+    final mark = downloadMarkFor(ref, track.id, isDl);
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
-    final animate = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
+    final animate =
+        ref.watch(isPlayingProvider) &&
+        !MediaQuery.disableAnimationsOf(context);
     final canSelect = SongSelectScope.maybeOf(context) != null;
     final row = GestureDetector(
       onLongPress: () => showTrackMore(
@@ -690,16 +767,23 @@ class _PlaylistRow extends ConsumerWidget {
       ),
       child: TrackRow(
         title: track.title,
-        artist: skipped ? '${track.artistDisplay} · skipped here' : track.artistDisplay,
+        artist: skipped
+            ? '${track.artistDisplay} · skipped here'
+            : track.artistDisplay,
         coverImage: imageFor(track.artworkUrl),
         coverGradient: coverFor(track.artworkUrl, track.albumId ?? track.id),
         duration: durationText(track.durationMs),
         downloaded: isDl && showMarks,
+        downloadStatus: showMarks ? mark.status : null,
+        downloadProgress: showMarks ? mark.progress : null,
         unavailableOffline: !playable,
         nowPlaying: playing,
         isPlayingAnimation: animate,
         compact: true,
         onTap: onPlay,
+        onPressDown: playable
+            ? () => ref.read(trackPreparerProvider).touch(track.id)
+            : null,
       ),
     );
     return skipped ? Opacity(opacity: 0.42, child: row) : row;
@@ -723,7 +807,11 @@ class _HiddenRow extends StatelessWidget {
         size: dp(88),
         grey: true,
       ),
-      trailing: const SereneTag('Hidden', icon: SereneIcons.eyeOffAlt, small: true),
+      trailing: const SereneTag(
+        'Hidden',
+        icon: SereneIcons.eyeOffAlt,
+        small: true,
+      ),
     ),
   );
 }
@@ -746,6 +834,7 @@ class PlaylistPageView extends ConsumerWidget {
       ref.invalidate(playlistProvider(id));
       ref.invalidate(playlistTracksProvider(id));
     }
+
     if (p.hasError || t.hasError) {
       return PageShell(
         child: ErrorState(
@@ -761,19 +850,28 @@ class PlaylistPageView extends ConsumerWidget {
     final pl = p.value;
     if (pl == null) {
       return const PageShell(
-        child: EmptyState(title: 'Playlist not found', message: 'It may have been deleted.'),
+        child: EmptyState(
+          title: 'Playlist not found',
+          message: 'It may have been deleted.',
+        ),
       );
     }
     final rules = ref.watch(smartRulesProvider(id)).value;
     final isSmart = rules != null;
-    final tracks = (isSmart ? ref.watch(smartTracksProvider(id)).value : null) ?? t.value!;
-    final hidden = hiddenIds ?? ref.watch(hiddenTrackIdsProvider).value ?? const <String>{};
+    final tracks =
+        (isSmart ? ref.watch(smartTracksProvider(id)).value : null) ?? t.value!;
+    final hidden =
+        hiddenIds ??
+        ref.watch(hiddenTrackIdsProvider).value ??
+        const <String>{};
     var kept = keptBy;
     if (kept == null && tracks.isNotEmpty) {
       final smart = ref.watch(smartDownloadedIdsProvider).value;
       if (smart != null) {
         final n = tracks.where((x) => smart.contains(x.id)).length;
-        kept = n == tracks.length ? 'Smart downloads' : (n == 0 ? 'hand' : null);
+        kept = n == tracks.length
+            ? 'Smart downloads'
+            : (n == 0 ? 'hand' : null);
       }
     }
     return PlaylistLayout(
@@ -781,9 +879,15 @@ class PlaylistPageView extends ConsumerWidget {
       title: pl.name,
       description: pl.description,
       coverUrl: pl.coverUrl,
-      subtitle: isSmart ? 'smart · ${sereneCount(tracks.length, 'song')}' : 'by you · ${sereneCount(pl.trackCount, 'song')} · ${sereneLength(Duration(milliseconds: pl.totalDurationMs.toInt()))}',
+      subtitle: isSmart
+          ? 'smart · ${sereneCount(tracks.length, 'song')}'
+          : 'by you · ${sereneCount(pl.trackCount, 'song')} · ${sereneLength(Duration(milliseconds: pl.totalDurationMs.toInt()))}',
       tracks: tracks,
-      ctx: PlayContext(contextType: ContextType.playlist, contextId: pl.id, title: pl.name),
+      ctx: PlayContext(
+        contextType: ContextType.playlist,
+        contextId: pl.id,
+        title: pl.name,
+      ),
       shareTarget: ShareTarget.playlist(pl),
       keptBy: kept,
       hiddenIds: hidden,
@@ -791,7 +895,8 @@ class PlaylistPageView extends ConsumerWidget {
       smart: isSmart,
       onEditRules: isSmart ? () => openEditSmartPlaylist(context, pl.id) : null,
       onEdit: () => pushFocused(context, EditPlaylistPage(pl.id)),
-      onChangeCover: () => showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
+      onChangeCover: () =>
+          showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
       onMoveToFolder: () => _moveToFolder(context, ref, pl),
       onDownload: (c, r) => runDownload(
         c,
@@ -803,7 +908,11 @@ class PlaylistPageView extends ConsumerWidget {
 }
 
 /// Move to folder: the folders plus "No folder". Browse refreshes after.
-Future<void> _moveToFolder(BuildContext context, WidgetRef ref, Playlist pl) async {
+Future<void> _moveToFolder(
+  BuildContext context,
+  WidgetRef ref,
+  Playlist pl,
+) async {
   final List<Folder> folders;
   try {
     folders = await ref.read(browseDataProvider).folders();
@@ -872,7 +981,10 @@ class MixPageView extends ConsumerWidget {
       data: (mix) {
         if (mix == null) {
           return const PageShell(
-            child: EmptyState(title: 'Mix not found', message: 'It may have been refreshed.'),
+            child: EmptyState(
+              title: 'Mix not found',
+              message: 'It may have been refreshed.',
+            ),
           );
         }
         return PlaylistLayout(
@@ -882,11 +994,17 @@ class MixPageView extends ConsumerWidget {
           subtitle: mix.subtitle ?? sereneCount(mix.tracks.length, 'song'),
           tracks: mix.tracks,
           genreChips: true,
-          ctx: PlayContext(contextType: ContextType.mix, contextId: mix.id, title: mix.title),
+          ctx: PlayContext(
+            contextType: ContextType.mix,
+            contextId: mix.id,
+            title: mix.title,
+          ),
           onDownload: (c, r) => runDownload(
             c,
             r,
-            (m) => r.read(browseDataProvider).downloadTracks([for (final t in mix.tracks) t.id], m),
+            (m) => r.read(browseDataProvider).downloadTracks([
+              for (final t in mix.tracks) t.id,
+            ], m),
           ),
         );
       },

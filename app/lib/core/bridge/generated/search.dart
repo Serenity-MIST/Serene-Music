@@ -30,8 +30,11 @@ Future<SearchResults> search({
 /// The same search as [`search`], sent in steps. The first update comes at
 /// once from the library on this device. Then one more arrives each time a
 /// source finishes (sources that take over about 4 seconds are left out),
-/// every one holding the full merged list so far. The last has `done = true`
-/// and equals what [`search`] returns. The stream closes after it.
+/// every one holding the full merged list so far. A source slower than 4
+/// seconds is NOT dropped: an update goes out at 4 s without it (it stays in
+/// `pending_plugins`), and another arrives when it answers. A source is given
+/// up on (listed in `failed_plugins`) only when it errors or passes 20 s. The
+/// last update has `done = true`. The stream closes after it.
 /// Used by: Search screen (online).
 Stream<SearchUpdate> searchStream({
   required String text,

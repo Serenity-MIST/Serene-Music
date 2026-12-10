@@ -18,6 +18,7 @@ import 'core/start_core.dart';
 import 'core/state/bundled_plugins.dart';
 import 'core/state/startup.dart';
 import 'design/design.dart';
+import 'diagnostics/app_log.dart';
 import 'diagnostics/crash_log.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
@@ -47,11 +48,12 @@ Future<void> _installCrashHandlers() async {
 Future<void> main() async {
   // First thing: starts the boot stopwatch.
   bootTiming.mark(BootStep.main);
-  await runZonedGuarded(_main, reportCrash);
+  await runZonedGuarded(_main, reportCrash, zoneSpecification: appLogZoneSpec);
 }
 
 Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppLog.start();
   attachBootFileLog();
   await _installCrashHandlers();
   // The launch bloom shows at once; the core starts underneath it.
@@ -223,6 +225,7 @@ class SereneMusicApp extends StatelessWidget {
   }
 
   Widget _app() => MaterialApp(
+    navigatorObservers: [AppLogRouteObserver()],
     title: 'Serene',
     debugShowCheckedModeBanner: false,
     theme: sereneTheme(),

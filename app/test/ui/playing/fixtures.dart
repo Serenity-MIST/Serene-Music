@@ -182,6 +182,8 @@ Map<String, String> alarmSettingFixtures() => {
 
 class FakeBackend implements PlayingBackend {
   final calls = <String>[];
+  @override
+  void prepareTrack(String trackId) => calls.add('prepare:$trackId');
   Lyrics? lyricsResult;
   QueueView? view;
   List<StreamCandidate> cands = [];

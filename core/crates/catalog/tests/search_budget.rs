@@ -342,3 +342,60 @@ async fn a_healthy_search_reports_no_failures() {
     .unwrap();
     assert!(last.unwrap().failed_plugins.is_empty());
 }
+
+/// A source that misses the budget is not dropped: one update goes out at the
+/// budget without it, and a later update (the last) has its results and no
+/// failure for it.
+#[tokio::test]
+async fn late_search_keeps_the_slow_plugin_and_delivers_it_when_it_answers() {
+    let (c, b) = slow_catalog(&[(data::PLUGIN_DEEZER, 1_200)]);
+    let mut updates: Vec<(u128, SearchProgress)> = Vec::new();
+    let t = Instant::now();
+    let mut emit = |p: SearchProgress| {
+        updates.push((t.elapsed().as_millis(), p));
+        true
+    };
+    let (final_r, _) = c
+        .search_progressive_late(
+            "Neon Tides",
+            &[SearchKind::Track],
+            20,
+            Duration::from_millis(300),
+            Some(&mut emit),
+        )
+        .await
+        .unwrap();
+    // The update at the budget: Deezer still pending, not failed.
+    let at_budget = updates
+        .iter()
+        .find(|(ms, u)| *ms >= 250 && *ms < 1_000 && !u.done)
+        .expect("an update at the budget");
+    assert!(
+        at_budget
+            .1
+            .pending_plugins
+            .iter()
+            .any(|p| p == data::PLUGIN_DEEZER)
+    );
+    assert!(at_budget.1.failed_plugins.is_empty());
+    // The last update: done, nothing pending, no failure, Deezer's songs in.
+    let last = &updates.last().unwrap().1;
+    assert!(last.done);
+    assert!(last.pending_plugins.is_empty());
+    assert!(last.failed_plugins.is_empty(), "{:?}", last.failed_plugins);
+    assert_eq!(last.results, final_r);
+    use serene_types::traits::LibraryStore;
+    let mut from_deezer = false;
+    for t in &final_r.tracks {
+        let links = b
+            .store
+            .provider_links(EntityType::Track, &t.id)
+            .await
+            .unwrap();
+        from_deezer |= links.iter().any(|l| l.plugin_id == data::PLUGIN_DEEZER);
+    }
+    assert!(
+        from_deezer,
+        "the late plugin's results are in the final list"
+    );
+}

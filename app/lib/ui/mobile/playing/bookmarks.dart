@@ -194,6 +194,8 @@ class _BookmarkRow extends ConsumerWidget {
                   onTap: remove,
                   width: SereneFit.realDp(context, SereneSizes.iconButtonSmall),
                   height: SereneFit.realDp(context, SereneSizes.iconButtonSmall),
+                  touchMinWidth: SereneFit.minTapOf(context),
+                  touchMinHeight: SereneFit.minTapOf(context),
                   alignment: Alignment.center,
                   child: PIcon(PIcons.close, size: dp(40), color: SereneColors.ink2),
                 ),

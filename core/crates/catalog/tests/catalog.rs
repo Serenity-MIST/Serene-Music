@@ -815,3 +815,111 @@ async fn feat_split_can_be_turned_off_with_the_device_setting() {
     assert_eq!(t.title, "Night Drive ft. Lena Moon");
     assert_eq!(t.artists.len(), 1);
 }
+
+fn credit_ref(name: &str) -> ProviderArtistRef {
+    ProviderArtistRef {
+        id: None,
+        name: name.into(),
+        mbid: None,
+    }
+}
+
+fn palbum(id: &str, title: &str, artists: &[&str], count: Option<u32>) -> ProviderAlbum {
+    ProviderAlbum {
+        id: id.into(),
+        title: title.into(),
+        artists: artists.iter().map(|a| credit_ref(a)).collect(),
+        track_count: count,
+        ..Default::default()
+    }
+}
+
+async fn live_album_rows(b: &FakeBundle) -> usize {
+    b.store.search("amukelani", 50).await.unwrap().albums.len()
+}
+
+#[tokio::test]
+async fn one_album_from_two_sources_is_one_row_whatever_the_credit() {
+    let (c, b) = setup();
+    let first = c
+        .ingest_album(A, &palbum("a-1", "Amukelani", &["Kelvin Momo"], Some(10)))
+        .await
+        .unwrap();
+    // a joined credit in one entry, then the featured artist first
+    let joined = c
+        .ingest_album(
+            B,
+            &palbum("b-1", "Amukelani", &["Kelvin Momo & Babalwa M"], Some(10)),
+        )
+        .await
+        .unwrap();
+    let flipped = c
+        .ingest_album(
+            "p.c",
+            &palbum("c-1", "Amukelani", &["Babalwa M", "Kelvin Momo"], None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.id, joined.id);
+    assert_eq!(first.id, flipped.id);
+    assert_eq!(live_album_rows(&b).await, 1);
+    let links = b
+        .store
+        .provider_links(EntityType::Album, &first.id)
+        .await
+        .unwrap();
+    assert_eq!(links.len(), 3);
+}
+
+#[tokio::test]
+async fn a_song_naming_its_album_joins_the_album_by_any_of_its_artists() {
+    let (c, b) = setup();
+    let album = c
+        .ingest_album(A, &palbum("a-1", "Amukelani", &["Kelvin Momo"], Some(10)))
+        .await
+        .unwrap();
+    // The song is credited to the guest first; the album is Kelvin Momo's.
+    let mut t = pt("b-t1", "Song One", "Babalwa M", Some(200_000));
+    t.artists.push(credit_ref("Kelvin Momo"));
+    t.album = Some(ProviderAlbumRef {
+        id: None,
+        title: "Amukelani".into(),
+        mbid: None,
+        upc: None,
+        artwork: vec![],
+    });
+    let stored = c.ingest_track(&tref(B, t)).await.unwrap();
+    assert_eq!(stored.album_id, Some(album.id));
+    assert_eq!(live_album_rows(&b).await, 1);
+}
+
+#[tokio::test]
+async fn a_deluxe_edition_joins_only_with_the_same_song_count() {
+    let (c, b) = setup();
+    let std = c
+        .ingest_album(A, &palbum("a-1", "Amukelani", &["Kelvin Momo"], Some(10)))
+        .await
+        .unwrap();
+    let deluxe = c
+        .ingest_album(
+            B,
+            &palbum("b-1", "Amukelani (Deluxe)", &["Kelvin Momo"], Some(14)),
+        )
+        .await
+        .unwrap();
+    assert_ne!(std.id, deluxe.id);
+    let relabelled = c
+        .ingest_album(
+            "p.c",
+            &palbum(
+                "c-1",
+                "Amukelani (Deluxe Edition)",
+                &["Kelvin Momo"],
+                Some(10),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(relabelled.id, std.id);
+    assert_eq!(live_album_rows(&b).await, 2);
+}

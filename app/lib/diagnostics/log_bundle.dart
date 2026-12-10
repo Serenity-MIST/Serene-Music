@@ -1,0 +1,166 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'app_log.dart';
+
+/// The most of each log file that goes into the bundle (its newest end), so sharing stays small.
+const logBundleMaxBytesPerFile = 8 * 1024 * 1024;
+
+/// The files in a bundle, oldest first: the core's log, then the app's. A file that is missing
+/// says "(not found)"; a missing rotated copy (".1") is left out, since most phones never have one.
+const logBundleFileNames = <String>[
+  '$coreLogFileName.1',
+  coreLogFileName,
+  '$appLogFileName.1',
+  appLogFileName,
+];
+
+/// Reads the last [maxBytes] of [name] in the logs folder, or null if it is missing.
+typedef LogFileReader = Future<List<int>?> Function(String name, int maxBytes);
+
+/// What the phone can say about itself. The model and the Android release are not exposed to
+/// Dart yet (the `music.serene/device` channel only has charging and free space), so this is
+/// the `Platform.operatingSystemVersion` line until Core adds them.
+String defaultDeviceLine() {
+  try {
+    return '${Platform.operatingSystem} · ${Platform.operatingSystemVersion}';
+  } catch (_) {
+    return 'unknown';
+  }
+}
+
+/// The last [maxBytes] of the file at [path], or null if it is not there.
+Future<List<int>?> readLogTail(String path, int maxBytes) async {
+  final f = File(path);
+  if (!await f.exists()) return null;
+  final raf = await f.open();
+  try {
+    final len = await raf.length();
+    final start = math.max(0, len - maxBytes);
+    await raf.setPosition(start);
+    return await raf.read(len - start);
+  } finally {
+    await raf.close();
+  }
+}
+
+/// Makes one plain text file of the app's logs to share: a header (versions, phone, sources),
+/// then each log under its own heading. Every header value goes through [AppLog.redact].
+/// Nothing leaves the phone here; the caller decides what to do with the file.
+///
+/// Injectable for tests: [logsDir] (else the app's logs folder), [readFile], [outDir] (else the
+/// temp folder), [now], [flush] and [redact].
+Future<File> buildLogBundle({
+  required String appVersion,
+  required String coreVersion,
+  required List<String> sources,
+  String? device,
+  Directory? logsDir,
+  Directory? supportDir,
+  LogFileReader? readFile,
+  Directory? outDir,
+  DateTime? now,
+  Future<void> Function()? flush,
+  String Function(String)? redact,
+  int maxBytesPerFile = logBundleMaxBytesPerFile,
+}) async {
+  final red = redact ?? AppLog.redact;
+  try {
+    await (flush ?? AppLog.flush)();
+  } catch (_) {}
+  final when = now ?? DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final stamp = '${when.year}${two(when.month)}${two(when.day)}-${two(when.hour)}${two(when.minute)}';
+
+  var dir = logsDir;
+  if (dir == null && readFile == null) {
+    try {
+      dir = await serenelogsDir();
+    } catch (_) {}
+  }
+  final read = readFile ?? (dir == null ? (String n, int m) async => null : (String n, int m) => readLogTail('${dir!.path}/$n', m));
+  Directory? support = supportDir;
+  if (support == null && readFile == null) {
+    try {
+      support = await getApplicationSupportDirectory();
+    } catch (_) {}
+  }
+  final logsLabel = dir?.path ?? 'logs folder';
+
+  final out = StringBuffer()
+    ..writeln('Serene logs')
+    ..writeln('Made: ${when.toIso8601String()}')
+    ..writeln('App version: ${red(appVersion)}')
+    ..writeln('Core version: ${red(coreVersion)}')
+    ..writeln('Phone: ${red(device ?? defaultDeviceLine())}')
+    ..writeln('Sources (${sources.length}):');
+  if (sources.isEmpty) out.writeln('  (none installed)');
+  for (final s in sources) {
+    out.writeln('  ${red(s)}');
+  }
+
+  for (final name in logBundleFileNames) {
+    List<int>? bytes;
+    var from = logsLabel;
+    try {
+      bytes = await read(name, maxBytesPerFile);
+    } catch (_) {}
+    // Core still writes its log to the app support folder until it moves to the logs folder.
+    if (bytes == null && name.startsWith(coreLogFileName) && support != null) {
+      try {
+        bytes = await readLogTail('${support.path}/$name', maxBytesPerFile);
+        from = support.path;
+      } catch (_) {}
+    }
+    final rotated = name.endsWith('.1');
+    if (bytes == null && rotated) continue;
+    out
+      ..writeln()
+      ..writeln('===== $name${bytes == null ? '' : ' (from $from)'} =====');
+    if (bytes == null) {
+      out.writeln('(not found)');
+      continue;
+    }
+    var text = utf8.decode(bytes, allowMalformed: true);
+    if (bytes.length >= maxBytesPerFile) {
+      // Started part way through a line: say so and start at the next full line.
+      final nl = text.indexOf('\n');
+      text = '(earlier lines left out to keep this small)\n${nl >= 0 ? text.substring(nl + 1) : text}';
+    }
+    out.write(text);
+    if (!text.endsWith('\n')) out.writeln();
+  }
+
+  final target = outDir ?? await getTemporaryDirectory();
+  await target.create(recursive: true);
+  final file = File('${target.path}/serene-logs-$stamp.txt');
+  await file.writeAsString(out.toString(), flush: true);
+  return file;
+}
+
+/// Opens the Android share sheet for [file]. Tests swap it.
+final shareLogFileProvider = Provider<Future<void> Function(File file)>(
+  (ref) => (file) async {
+    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], subject: 'Serene logs'));
+  },
+);
+
+/// The folder the bundle is written to (the app cache, so Android may clear it). Tests swap it.
+final logBundleDirProvider = Provider<Future<Directory> Function()>((ref) => getTemporaryDirectory);
+
+/// The folder the logs are read from; null means the default. Tests swap it.
+final logsDirOverrideProvider = Provider<Directory?>((ref) => null);
+
+/// The app support folder (where today's core log is); null means the default. Tests swap it.
+final logSupportDirOverrideProvider = Provider<Directory?>((ref) => null);
+
+/// Writes pending app log lines to disk before the bundle is read. Tests swap it.
+final logFlushProvider = Provider<Future<void> Function()>((ref) => AppLog.flush);
+
+/// The phone line for the header. Tests swap it.
+final logDeviceLineProvider = Provider<String Function()>((ref) => defaultDeviceLine);

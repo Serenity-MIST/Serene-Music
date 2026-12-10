@@ -425,6 +425,7 @@ fn completed_and_skipped_rules() {
         context: None,
         listened_ms: 45_000,
         last_position_ms: 45_000,
+        relay_told: false,
     };
     let dev = st::DeviceId("d".into());
     let e = player::play_event_for(&l, false, false, dev.clone()).unwrap();
@@ -443,6 +444,7 @@ fn completed_and_skipped_rules() {
     let e = player::play_event_for(
         &state::Listen {
             last_position_ms: 197_000,
+            relay_told: false,
             ..l.clone()
         },
         false,
@@ -571,6 +573,33 @@ async fn download_asks_before_using_mobile_data() {
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn recommended_download_limit_follows_free_space() {
+    let _l = LOCK.lock().await;
+    fresh();
+    assert_eq!(
+        downloads_api::recommended_download_limit_mb()
+            .await
+            .unwrap(),
+        None
+    );
+    // The test core uses the fake Downloads, which never recommends a size;
+    // the real maths is covered in the downloads crate (tests/cache.rs).
+    downloads_api::set_device_conditions(DeviceConditions {
+        network: NetworkKind::Wifi,
+        charging: false,
+        free_bytes: Some(100_000_000_000),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        downloads_api::recommended_download_limit_mb()
+            .await
+            .unwrap(),
+        None
     );
 }
 
@@ -2184,6 +2213,7 @@ fn play_count_rule_decides_what_counts_as_a_skip() {
         context: None,
         listened_ms: 40_000,
         last_position_ms: 40_000,
+        relay_told: false,
     };
     let dev = st::DeviceId("d".into());
     let with = |rule| player::play_event_with_rule(&l, false, false, dev.clone(), rule).unwrap();
@@ -2747,4 +2777,982 @@ async fn network_failures_between_definite_ones_do_not_count() {
         "{errors:?}"
     );
     assert_eq!(player::queue_state().await.unwrap().index, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Fast start: prepared streams, preview_stream, TrackChanging, record_listen
+// ---------------------------------------------------------------------------
+
+/// A matcher that counts what it is asked, can be slow, and can shorten the
+/// life of the links it gives out.
+struct CountingMatcher {
+    inner: std::sync::Arc<dyn st::traits::Matcher>,
+    resolved: parking_lot::Mutex<Vec<String>>,
+    excluding: parking_lot::Mutex<Vec<String>>,
+    delay_ms: u64,
+    expires_in_ms: Option<i64>,
+    /// Only one source exists: asking with exclusions finds nothing.
+    single_source: std::sync::atomic::AtomicBool,
+    /// The next this-many `resolve` calls fail with NoStream.
+    fail_first: std::sync::atomic::AtomicUsize,
+    /// Every `resolve` fails with this while set.
+    fail_always: parking_lot::Mutex<Option<st::SereneError>>,
+}
+
+impl CountingMatcher {
+    fn count(&self, track_id: &str) -> usize {
+        self.resolved
+            .lock()
+            .iter()
+            .filter(|t| t.as_str() == track_id)
+            .count()
+    }
+}
+
+#[async_trait::async_trait]
+impl st::traits::Matcher for CountingMatcher {
+    async fn candidates(&self, track: &st::Track) -> st::Result<Vec<st::StreamCandidate>> {
+        self.inner.candidates(track).await
+    }
+    async fn resolve(
+        &self,
+        track: &st::Track,
+        quality: st::StreamQuality,
+    ) -> st::Result<st::ResolvedStream> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.resolved.lock().push(track.id.to_string());
+        if self.delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
+        }
+        let left = self.fail_first.load(SeqCst);
+        if left > 0 {
+            self.fail_first.store(left - 1, SeqCst);
+            return Err(st::SereneError::NoStream(track.title.clone()));
+        }
+        if let Some(e) = self.fail_always.lock().clone() {
+            return Err(e);
+        }
+        let mut s = self.inner.resolve(track, quality).await?;
+        if let Some(ms) = self.expires_in_ms {
+            s.expires_at = Some(st::now_ms() + ms);
+        }
+        Ok(s)
+    }
+    async fn resolve_excluding(
+        &self,
+        track: &st::Track,
+        quality: st::StreamQuality,
+        exclude: &[(String, String)],
+    ) -> st::Result<st::ResolvedStream> {
+        self.excluding.lock().push(track.id.to_string());
+        if self.single_source.load(std::sync::atomic::Ordering::SeqCst) && !exclude.is_empty() {
+            return Err(st::SereneError::NoStream(track.title.clone()));
+        }
+        self.inner.resolve_excluding(track, quality, exclude).await
+    }
+    async fn refresh_if_expiring(
+        &self,
+        stream: &st::ResolvedStream,
+        margin_ms: i64,
+    ) -> st::Result<st::ResolvedStream> {
+        self.inner.refresh_if_expiring(stream, margin_ms).await
+    }
+    async fn pick(&self, candidate: &st::StreamCandidate) -> st::Result<()> {
+        self.inner.pick(candidate).await
+    }
+    async fn clear_pick(&self, track_id: &st::SereneId) -> st::Result<()> {
+        self.inner.clear_pick(track_id).await
+    }
+    fn score(&self, track: &st::Track, candidate: &st::ProviderTrack) -> f32 {
+        self.inner.score(track, candidate)
+    }
+    async fn match_imported(
+        &self,
+        item: &st::ImportedTrack,
+    ) -> st::Result<Option<(st::Track, f32)>> {
+        self.inner.match_imported(item).await
+    }
+    async fn import_playlist(
+        &self,
+        url: &str,
+        progress: Option<Box<dyn Fn(st::ImportProgress) + Send + Sync>>,
+    ) -> st::Result<st::ImportReport> {
+        self.inner.import_playlist(url, progress).await
+    }
+}
+
+/// A fresh core whose matcher counts calls.
+fn fresh_counting(
+    delay_ms: u64,
+    expires_in_ms: Option<i64>,
+) -> (std::sync::Arc<state::Core>, std::sync::Arc<CountingMatcher>) {
+    let mut svc = serene_types::fakes::services();
+    let cm = std::sync::Arc::new(CountingMatcher {
+        inner: svc.matcher.clone(),
+        resolved: Default::default(),
+        excluding: Default::default(),
+        delay_ms,
+        expires_in_ms,
+        single_source: Default::default(),
+        fail_first: Default::default(),
+        fail_always: Default::default(),
+    });
+    svc.matcher = cm.clone();
+    (state::install_for_tests(svc, config()), cm)
+}
+
+#[tokio::test]
+async fn prepare_track_then_play_uses_the_prepared_stream() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(0, None);
+    player::prepare_track(data::TRACK_01.into()).await.unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 1);
+    let mut rx = player::subscribe().unwrap();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    let now = next_of(&mut rx, PlaybackUpdateKind::NowPlaying).await;
+    assert_eq!(now.track.unwrap().id, data::TRACK_01);
+    assert!(!now.stream.unwrap().url.is_empty());
+    assert_eq!(cm.count(data::TRACK_01), 1, "the matcher was called again");
+}
+
+#[tokio::test]
+async fn a_second_prepare_while_one_is_running_shares_it() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(200, None);
+    let (a, b) = tokio::join!(
+        player::prepare_track(data::TRACK_01.into()),
+        player::prepare_track(data::TRACK_01.into())
+    );
+    a.unwrap();
+    b.unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 1);
+}
+
+#[tokio::test]
+async fn playing_while_a_prepare_is_running_waits_for_it() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(300, None);
+    let prep = tokio::spawn(player::prepare_track(data::TRACK_01.into()));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    prep.await.unwrap().unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 1);
+}
+
+#[tokio::test]
+async fn an_expiring_prepared_stream_is_ignored() {
+    let _l = LOCK.lock().await;
+    // Links that last only 30 s are inside the 60 s margin.
+    let (_core, cm) = fresh_counting(0, Some(30_000));
+    player::prepare_track(data::TRACK_01.into()).await.unwrap();
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 2);
+}
+
+#[tokio::test]
+async fn a_prepared_stream_of_another_quality_is_ignored() {
+    let _l = LOCK.lock().await;
+    let (core, cm) = fresh_counting(0, None);
+    player::prepare_track(data::TRACK_01.into()).await.unwrap();
+    // Off Wi-Fi the quality changes (Mobile uses the mobile quality).
+    {
+        let mut a = core.audio.write();
+        a.mobile_quality = StreamQuality::Low;
+    }
+    *core.network.write() = st::NetworkKind::Mobile;
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 2);
+}
+
+#[tokio::test]
+async fn preview_stream_touches_nothing() {
+    let _l = LOCK.lock().await;
+    let (_core, _cm) = fresh_counting(0, None);
+    let mut rx = player::subscribe().unwrap();
+    let events_before = play_events_now().await.len();
+    let s = player::preview_stream(data::TRACK_02.into())
+        .await
+        .unwrap()
+        .expect("a stream");
+    assert_eq!(s.track_id, data::TRACK_02);
+    assert!(!s.url.is_empty());
+    assert!(player::queue_state().await.unwrap().items.is_empty());
+    assert_eq!(play_events_now().await.len(), events_before);
+    assert!(rx.try_recv().is_err(), "no playback event");
+    assert!(
+        player::preview_stream("no-such-song".into())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Every update waiting on `rx`, in order.
+fn drain(rx: &mut broadcast::Receiver<PlaybackUpdate>) -> Vec<PlaybackUpdate> {
+    let mut v = Vec::new();
+    while let Ok(u) = rx.try_recv() {
+        v.push(u);
+    }
+    v
+}
+
+#[tokio::test]
+async fn next_previous_and_jump_announce_the_song_before_its_stream() {
+    let _l = LOCK.lock().await;
+    fresh();
+    player::play_tracks(
+        ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03]),
+        0,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let mut rx = player::subscribe().unwrap();
+    for (what, expect) in [
+        ("next", data::TRACK_02),
+        ("previous", data::TRACK_01),
+        ("jump", data::TRACK_03),
+    ] {
+        match what {
+            "next" => player::skip_next().await.unwrap(),
+            "previous" => player::skip_previous(0).await.unwrap(),
+            _ => player::skip_to(2).await.unwrap(),
+        };
+        let got = drain(&mut rx);
+        let changing = got
+            .iter()
+            .position(|u| u.kind == PlaybackUpdateKind::TrackChanging)
+            .unwrap_or_else(|| panic!("{what}: no TrackChanging"));
+        let now = got
+            .iter()
+            .position(|u| u.kind == PlaybackUpdateKind::NowPlaying)
+            .unwrap_or_else(|| panic!("{what}: no NowPlaying"));
+        assert!(changing < now, "{what}");
+        let c = &got[changing];
+        assert_eq!(c.track.as_ref().unwrap().id, expect, "{what}");
+        assert_eq!(c.position_ms, Some(0));
+        assert!(c.stream.is_none());
+    }
+    // Previous when it only restarts the song (3 s or more in): no change.
+    let q = player::skip_previous(10_000).await.unwrap();
+    assert_eq!(q.index, 2);
+    assert!(
+        drain(&mut rx)
+            .iter()
+            .all(|u| u.kind != PlaybackUpdateKind::TrackChanging)
+    );
+}
+
+#[tokio::test]
+async fn going_back_after_a_skip_reuses_the_old_stream() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(0, None);
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 1);
+    // The preload already resolved song two: skipping needs no new resolve.
+    player::skip_next().await.unwrap();
+    assert_eq!(cm.count(data::TRACK_02), 1);
+    player::skip_previous(0).await.unwrap();
+    assert_eq!(cm.count(data::TRACK_01), 1, "going back resolved again");
+}
+
+#[tokio::test]
+async fn the_retry_path_never_uses_the_prepared_cache() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(0, None);
+    let mut rx = player::subscribe().unwrap();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    // A prepared copy of the song exists now.
+    player::prepare_track(data::TRACK_01.into()).await.unwrap();
+    let resolved = cm.count(data::TRACK_01);
+    player::report_player_state(PlayerStatus::Playing, 4_000, Some(222_000))
+        .await
+        .unwrap();
+    player::report_player_state(PlayerStatus::Error, 4_000, Some(222_000))
+        .await
+        .unwrap();
+    next_of(&mut rx, PlaybackUpdateKind::StreamRefreshed).await;
+    assert_eq!(cm.excluding.lock().len(), 1, "asked the matcher directly");
+    assert_eq!(cm.count(data::TRACK_01), resolved);
+}
+
+// --- one source: a player error asks the source again before any skip ---------
+
+fn one_source(cm: &CountingMatcher) {
+    cm.single_source
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn with_one_source_a_player_error_resolves_afresh_and_skips_only_after_the_limit() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(0, None);
+    player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+    let mut rx = start_playing_at_4s().await;
+    one_source(&cm);
+    drain_errors(&mut rx);
+    let before = cm.count(data::TRACK_01);
+    for n in 1..=3 {
+        player_error().await;
+        let r = next_of(&mut rx, PlaybackUpdateKind::StreamRefreshed).await;
+        assert_eq!(r.position_ms, Some(4_000));
+        assert_eq!(
+            cm.count(data::TRACK_01),
+            before + n,
+            "a fresh resolve each time"
+        );
+    }
+    assert!(drain_errors(&mut rx).is_empty(), "no skip yet");
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+    // The fourth failure is over the limit.
+    player_error().await;
+    assert_eq!(drain_errors(&mut rx).len(), 1);
+    assert_eq!(player::queue_state().await.unwrap().index, 1);
+}
+
+#[tokio::test]
+async fn an_error_whose_fresh_resolve_also_fails_skips_and_a_network_failure_waits() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(0, None);
+    player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+    let mut rx = start_playing_at_4s().await;
+    one_source(&cm);
+    drain_errors(&mut rx);
+    // The fresh resolve fails with a network-class error: wait, stay put.
+    *cm.fail_always.lock() = Some(st::SereneError::Network("getting your sources".into()));
+    player_error().await;
+    assert_eq!(
+        drain_errors(&mut rx),
+        vec![player::WAITING_FOR_NETWORK.to_string()]
+    );
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+    // The fresh resolve fails definitively too: skipped.
+    *cm.fail_always.lock() = Some(st::SereneError::NoStream("Song".into()));
+    player_error().await;
+    let errors = drain_errors(&mut rx);
+    assert!(!errors.is_empty(), "{errors:?}");
+    assert!(errors[0].starts_with("Couldn't play"), "{errors:?}");
+    assert_eq!(player::queue_state().await.unwrap().index, 1);
+}
+
+#[tokio::test]
+async fn a_failed_prepare_leaves_no_cache_entry_and_the_next_start_resolves_again() {
+    let _l = LOCK.lock().await;
+    let (core, cm) = fresh_counting(0, None);
+    cm.fail_first.store(1, std::sync::atomic::Ordering::SeqCst);
+    assert!(player::prepare_track(data::TRACK_01.into()).await.is_err());
+    assert!(
+        core.prepared
+            .lock()
+            .get_fresh(&data::TRACK_01.into(), core.stream_quality())
+            .is_none(),
+        "the failure stayed in the cache"
+    );
+    assert_eq!(cm.count(data::TRACK_01), 1);
+    let mut rx = player::subscribe().unwrap();
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    next_of(&mut rx, PlaybackUpdateKind::NowPlaying).await;
+    assert_eq!(cm.count(data::TRACK_01), 2, "the matcher was asked again");
+}
+
+#[tokio::test]
+async fn a_start_that_waited_on_a_failed_preload_resolves_again_before_skipping() {
+    let _l = LOCK.lock().await;
+    let (_core, cm) = fresh_counting(200, None);
+    cm.fail_first.store(1, std::sync::atomic::Ordering::SeqCst);
+    let mut rx = player::subscribe().unwrap();
+    let prep = tokio::spawn(player::prepare_track(data::TRACK_01.into()));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    assert!(prep.await.unwrap().is_err(), "the preload failed");
+    let now = next_of(&mut rx, PlaybackUpdateKind::NowPlaying).await;
+    assert_eq!(now.track.unwrap().id, data::TRACK_01);
+    assert_eq!(cm.count(data::TRACK_01), 2, "one resolve for the start");
+    assert!(drain_errors(&mut rx).is_empty(), "the song was not skipped");
+}
+
+/// One remembered `record_listen` call.
+type ListenCall = (String, u64, Option<u64>, bool);
+
+/// Downloads that remember `record_listen` calls.
+struct ListenSpy {
+    inner: std::sync::Arc<dyn st::traits::Downloads>,
+    listens: parking_lot::Mutex<Vec<ListenCall>>,
+    keeps: parking_lot::Mutex<Vec<Vec<String>>>,
+    marks: parking_lot::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl st::traits::Downloads for ListenSpy {
+    async fn download_tracks(
+        &self,
+        track_ids: &[st::SereneId],
+        allow_mobile: bool,
+    ) -> st::Result<st::DownloadRequestOutcome> {
+        self.inner.download_tracks(track_ids, allow_mobile).await
+    }
+    async fn download_album(
+        &self,
+        album_id: &st::SereneId,
+        allow_mobile: bool,
+    ) -> st::Result<st::DownloadRequestOutcome> {
+        self.inner.download_album(album_id, allow_mobile).await
+    }
+    async fn download_playlist(
+        &self,
+        playlist_id: &st::SereneId,
+        allow_mobile: bool,
+    ) -> st::Result<st::DownloadRequestOutcome> {
+        self.inner
+            .download_playlist(playlist_id, allow_mobile)
+            .await
+    }
+    async fn remove(&self, track_id: &st::SereneId) -> st::Result<()> {
+        self.inner.remove(track_id).await
+    }
+    async fn cancel(&self, track_id: &st::SereneId) -> st::Result<()> {
+        self.inner.cancel(track_id).await
+    }
+    async fn pause_all(&self) -> st::Result<()> {
+        self.inner.pause_all().await
+    }
+    async fn resume_all(&self) -> st::Result<()> {
+        self.inner.resume_all().await
+    }
+    async fn list(&self, status: Option<st::DownloadStatus>) -> st::Result<Vec<st::DownloadItem>> {
+        self.inner.list(status).await
+    }
+    async fn rules(&self) -> st::Result<st::DownloadRules> {
+        self.inner.rules().await
+    }
+    async fn set_rules(&self, rules: st::DownloadRules) -> st::Result<()> {
+        self.inner.set_rules(rules).await
+    }
+    async fn set_conditions(&self, conditions: st::DeviceConditions) -> st::Result<()> {
+        self.inner.set_conditions(conditions).await
+    }
+    async fn run_smart_pass(&self) -> st::Result<st::SmartPassReport> {
+        self.inner.run_smart_pass().await
+    }
+    async fn process_queue(&self) -> st::Result<()> {
+        self.inner.process_queue().await
+    }
+    async fn local_path(&self, track_id: &st::SereneId) -> st::Result<Option<String>> {
+        self.inner.local_path(track_id).await
+    }
+    async fn mark_played(&self, track_id: &st::SereneId) -> st::Result<()> {
+        self.inner.mark_played(track_id).await
+    }
+    async fn record_listen(
+        &self,
+        track_id: &st::SereneId,
+        listened_ms: u64,
+        duration_ms: Option<u64>,
+        private: bool,
+    ) -> st::Result<()> {
+        self.listens
+            .lock()
+            .push((track_id.to_string(), listened_ms, duration_ms, private));
+        Ok(())
+    }
+    fn relay_keep(&self, track_ids: &[st::SereneId]) {
+        self.keeps
+            .lock()
+            .push(track_ids.iter().map(|t| t.to_string()).collect());
+    }
+    fn relay_mark_counted(&self, track_id: &st::SereneId) {
+        self.marks.lock().push(track_id.to_string());
+    }
+    async fn storage(&self) -> st::Result<st::StorageUsage> {
+        self.inner.storage().await
+    }
+    fn events(&self) -> st::EventStream<st::DownloadEvent> {
+        self.inner.events()
+    }
+}
+
+async fn spy_install() -> std::sync::Arc<ListenSpy> {
+    let mut svc = serene_types::fakes::services();
+    let spy = std::sync::Arc::new(ListenSpy {
+        inner: svc.downloads.clone(),
+        listens: Default::default(),
+        keeps: Default::default(),
+        marks: Default::default(),
+    });
+    svc.downloads = spy.clone();
+    state::install_for_tests(svc, config());
+    spy
+}
+
+#[tokio::test]
+async fn the_relay_is_told_once_when_30_seconds_have_been_heard() {
+    let _l = LOCK.lock().await;
+    let spy = spy_install().await;
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    for pos in (0..=25_000).step_by(5_000) {
+        player::report_player_state(PlayerStatus::Playing, pos, Some(222_000))
+            .await
+            .unwrap();
+    }
+    assert!(spy.marks.lock().is_empty(), "told too early");
+    for pos in (30_000..=60_000).step_by(5_000) {
+        player::report_player_state(PlayerStatus::Playing, pos, Some(222_000))
+            .await
+            .unwrap();
+    }
+    assert_eq!(spy.marks.lock().clone(), vec![data::TRACK_01.to_string()]);
+    // The listen ending does not tell it again.
+    player::skip_next().await.unwrap();
+    assert_eq!(spy.marks.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn the_relay_is_told_when_half_of_a_short_song_has_been_heard() {
+    let _l = LOCK.lock().await;
+    let spy = spy_install().await;
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    // A 40 s song.
+    state::core()
+        .unwrap()
+        .player
+        .lock()
+        .listen
+        .as_mut()
+        .unwrap()
+        .duration_ms = Some(40_000);
+    for pos in [0, 5_000, 10_000, 15_000] {
+        player::report_player_state(PlayerStatus::Playing, pos, Some(40_000))
+            .await
+            .unwrap();
+    }
+    assert!(spy.marks.lock().is_empty());
+    player::report_player_state(PlayerStatus::Playing, 20_000, Some(40_000))
+        .await
+        .unwrap();
+    assert_eq!(spy.marks.lock().clone(), vec![data::TRACK_01.to_string()]);
+}
+
+#[tokio::test]
+async fn a_song_skipped_after_five_seconds_is_never_marked() {
+    let _l = LOCK.lock().await;
+    let spy = spy_install().await;
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    for pos in [0, 5_000] {
+        player::report_player_state(PlayerStatus::Playing, pos, Some(222_000))
+            .await
+            .unwrap();
+    }
+    player::skip_next().await.unwrap();
+    assert!(spy.marks.lock().is_empty(), "{:?}", spy.marks.lock());
+}
+
+#[tokio::test]
+async fn a_finished_listen_is_reported_to_downloads() {
+    let _l = LOCK.lock().await;
+    let mut svc = serene_types::fakes::services();
+    let spy = std::sync::Arc::new(ListenSpy {
+        inner: svc.downloads.clone(),
+        listens: Default::default(),
+        keeps: Default::default(),
+        marks: Default::default(),
+    });
+    svc.downloads = spy.clone();
+    state::install_for_tests(svc, config());
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    for pos in (0..=40_000).step_by(5_000) {
+        player::report_player_state(PlayerStatus::Playing, pos, Some(222_000))
+            .await
+            .unwrap();
+    }
+    player::skip_next().await.unwrap();
+    let got = spy.listens.lock().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, data::TRACK_01);
+    assert!(got[0].1 >= 30_000, "{got:?}");
+    assert_eq!(got[0].2, Some(222_000));
+    assert!(!got[0].3);
+}
+
+#[tokio::test]
+async fn the_relay_is_told_the_current_and_next_song_on_every_change() {
+    let _l = LOCK.lock().await;
+    let mut svc = serene_types::fakes::services();
+    let spy = std::sync::Arc::new(ListenSpy {
+        inner: svc.downloads.clone(),
+        listens: Default::default(),
+        keeps: Default::default(),
+        marks: Default::default(),
+    });
+    svc.downloads = spy.clone();
+    state::install_for_tests(svc, config());
+    player::play_tracks(
+        ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03]),
+        0,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        spy.keeps.lock().last().cloned().unwrap(),
+        ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03])
+    );
+    player::skip_next().await.unwrap();
+    assert_eq!(
+        spy.keeps.lock().last().cloned().unwrap(),
+        ids(&[data::TRACK_02, data::TRACK_03, data::TRACK_01])
+    );
+    player::skip_next().await.unwrap();
+    // Last song: no next one; the two before it are kept.
+    assert_eq!(
+        spy.keeps.lock().last().cloned().unwrap(),
+        ids(&[data::TRACK_03, data::TRACK_02, data::TRACK_01])
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Start timing: the restored song is prepared once the plugins are ready
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_restored_current_song_is_prepared_when_plugins_are_ready() {
+    let _l = LOCK.lock().await;
+    let (core, cm) = fresh_counting(0, None);
+    // What `restore_saved_queue` leaves behind: a queue and no stream.
+    core.services.queue.set_queue(
+        convert::ids(ids(&[data::TRACK_01, data::TRACK_02])),
+        0,
+        None,
+        false,
+    );
+    assert!(core.player.lock().current_stream.is_none());
+    let events_before = play_events_now().await.len();
+    state::on_plugins_ready(&core).await;
+    assert_eq!(
+        cm.count(data::TRACK_01),
+        1,
+        "the current song was not prepared"
+    );
+    assert_eq!(
+        cm.count(data::TRACK_02),
+        0,
+        "only the current song is prepared"
+    );
+    // Preparing touched nothing else: no stream is "playing", no history.
+    assert!(core.player.lock().current_stream.is_none());
+    assert_eq!(play_events_now().await.len(), events_before);
+    // "Resume" then starts from the prepared stream: no second resolve.
+    let mut rx = player::subscribe().unwrap();
+    let song = player::resume_playback(false).await.unwrap().unwrap();
+    assert_eq!(song.id, data::TRACK_01);
+    let now = next_of(&mut rx, PlaybackUpdateKind::NowPlaying).await;
+    assert!(!now.stream.unwrap().url.is_empty());
+    assert_eq!(cm.count(data::TRACK_01), 1, "resume resolved again");
+}
+
+#[tokio::test]
+async fn nothing_is_prepared_without_a_current_song_or_while_playing() {
+    let _l = LOCK.lock().await;
+    let (core, cm) = fresh_counting(0, None);
+    // Empty queue: nothing to prepare.
+    state::on_plugins_ready(&core).await;
+    assert_eq!(cm.resolved.lock().len(), 0);
+    // Something already plays: the start-up prepare stays out of the way.
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    let before = cm.resolved.lock().len();
+    state::on_plugins_ready(&core).await;
+    assert_eq!(cm.resolved.lock().len(), before);
+}
+
+// ---------------------------------------------------------------------------
+// v1.0.0 fixes: relay window, prepare two ahead, phone copy retry, no-internet
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_relay_window_is_current_next_two_and_three_back() {
+    let _l = LOCK.lock().await;
+    let spy = spy_install().await;
+    let all = [
+        data::TRACK_01,
+        data::TRACK_02,
+        data::TRACK_03,
+        data::TRACK_04,
+        data::TRACK_05,
+        data::TRACK_06,
+    ];
+    player::play_tracks(ids(&all), 0, None, false)
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        player::skip_next().await.unwrap();
+    }
+    // Playing the fifth song: it, the sixth, and 4, 3, 2 back; the first is out.
+    let got = spy.keeps.lock().last().cloned().unwrap();
+    assert_eq!(
+        got,
+        ids(&[
+            data::TRACK_05,
+            data::TRACK_06,
+            data::TRACK_04,
+            data::TRACK_03,
+            data::TRACK_02
+        ])
+    );
+    assert!(!got.contains(&data::TRACK_01.to_string()));
+}
+
+#[tokio::test]
+async fn the_next_two_songs_are_prepared() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    player::play_tracks(
+        ids(&[
+            data::TRACK_01,
+            data::TRACK_02,
+            data::TRACK_03,
+            data::TRACK_04,
+        ]),
+        0,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let ready = |id: &str| {
+        core.prepared
+            .lock()
+            .get_fresh(&id.into(), core.stream_quality())
+            .is_some_and(|e| e.cell.get().is_some())
+    };
+    for _ in 0..40 {
+        if ready(data::TRACK_02) && ready(data::TRACK_03) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(ready(data::TRACK_02), "the next song");
+    assert!(ready(data::TRACK_03), "the one after");
+    assert!(!ready(data::TRACK_04), "only two ahead");
+}
+
+#[test]
+fn phone_copy_sizes() {
+    assert!(!player::phone_copy_size_ok(0, None));
+    assert!(!player::phone_copy_size_ok(64 * 1024, None));
+    assert!(player::phone_copy_size_ok(64 * 1024 + 1, None));
+    assert!(player::phone_copy_size_ok(1_000_000, Some(1_005_000)));
+    assert!(!player::phone_copy_size_ok(1_000_000, Some(1_100_000)));
+    assert!(!player::phone_copy_size_ok(500_000, Some(1_000_000)));
+}
+
+#[test]
+fn file_urls_and_hosts() {
+    assert_eq!(
+        player::file_url_path("file:///storage/a%20b.mp3").unwrap(),
+        std::path::PathBuf::from("/storage/a b.mp3")
+    );
+    assert_eq!(
+        player::file_url_path("file:///C:/Music/x.mp3").unwrap(),
+        std::path::PathBuf::from("C:/Music/x.mp3")
+    );
+    assert!(player::file_url_path("https://x/y").is_none());
+    assert_eq!(
+        player::host_port("https://a.b/c?d").as_deref(),
+        Some("a.b:443")
+    );
+    assert_eq!(
+        player::host_port("http://a.b:8080/c").as_deref(),
+        Some("a.b:8080")
+    );
+    assert_eq!(player::host_port("file:///x"), None);
+}
+
+/// Play song 1 and swap in a phone-copy stream for it, pointing at `file`.
+async fn start_with_phone_copy(file: &std::path::Path) -> broadcast::Receiver<PlaybackUpdate> {
+    let rx = start_playing_at_4s().await;
+    let core = state::core().unwrap();
+    let mut cur = core.player.lock().current_stream.clone().unwrap();
+    cur.origin = st::StreamOrigin::Downloaded;
+    cur.plugin_id = "local".into();
+    cur.source_ref = "phone".into();
+    cur.url = format!("file://{}", file.to_string_lossy().replace('\\', "/"));
+    core.player.lock().current_stream = Some(cur);
+    rx
+}
+
+#[tokio::test]
+async fn a_failed_phone_copy_with_a_good_file_is_retried_once_then_goes_online() {
+    let _l = LOCK.lock().await;
+    fresh_scripted(vec![]);
+    let dir = std::env::temp_dir().join(format!("serene-copy-ok-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.mp3");
+    std::fs::write(&file, vec![1u8; 200 * 1024]).unwrap();
+    let mut rx = start_with_phone_copy(&file).await;
+    player_error().await;
+    let first = next_of(&mut rx, PlaybackUpdateKind::StreamRefreshed).await;
+    let s = first.stream.unwrap();
+    assert_eq!(s.source_ref, "phone", "the same file");
+    assert_eq!(first.position_ms, Some(4_000));
+    assert_eq!(
+        state::core().unwrap().player.lock().stream_failures,
+        1,
+        "counted"
+    );
+    // The same copy fails again: now it goes to another source.
+    player_error().await;
+    let second = next_of(&mut rx, PlaybackUpdateKind::StreamRefreshed).await;
+    assert_ne!(second.stream.unwrap().source_ref, "phone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_failed_phone_copy_with_a_short_or_missing_file_goes_online_at_once() {
+    let _l = LOCK.lock().await;
+    fresh_scripted(vec![]);
+    let dir = std::env::temp_dir().join(format!("serene-copy-short-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let short = dir.join("short.mp3");
+    std::fs::write(&short, vec![1u8; 1000]).unwrap();
+    for file in [short, dir.join("missing.mp3")] {
+        let mut rx = start_with_phone_copy(&file).await;
+        player_error().await;
+        let got = next_of(&mut rx, PlaybackUpdateKind::StreamRefreshed).await;
+        assert_ne!(got.stream.unwrap().source_ref, "phone", "{file:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn network_none_alone_does_not_block_when_the_probe_gets_through() {
+    let _l = LOCK.lock().await;
+    fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    drain_errors(&mut rx);
+    *state::core().unwrap().network.write() = st::NetworkKind::None;
+    player_error().await;
+    next_of(&mut rx, PlaybackUpdateKind::StreamRefreshed).await;
+    assert!(drain_errors(&mut rx).is_empty());
+    // When no probe gets through, it still waits.
+    player::PROBE_OVERRIDE.store(2, std::sync::atomic::Ordering::SeqCst);
+    *state::core().unwrap().network.write() = st::NetworkKind::Wifi;
+    player_error().await;
+    assert_eq!(
+        drain_errors(&mut rx),
+        vec![player::WAITING_FOR_NETWORK.to_string()]
+    );
+    player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn sync_status_reports_round_running_and_last_synced_at() {
+    let _l = LOCK.lock().await;
+    fresh();
+    // The fakes run no round: the new fields are present and calm.
+    let status = sync_api::sync_status().await.unwrap();
+    assert!(!status.round_running);
+    assert_eq!(status.last_synced_at, None);
+}
+
+#[tokio::test]
+async fn set_track_loudness_stores_only_when_empty_and_in_range() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let s = state::services().unwrap();
+    let id = st::SereneId::from(data::TRACK_01);
+    let mut t = s.library.track(&id).await.unwrap().unwrap();
+    t.loudness_lufs = None;
+    s.library.upsert_track(&t).await.unwrap();
+    let now = || {
+        let l = s.library.clone();
+        let id = id.clone();
+        async move { l.track(&id).await.unwrap().unwrap().loudness_lufs }
+    };
+    // Out of range or not a number: rejected, nothing stored.
+    for bad in [3.0, -70.5, f64::NAN, f64::NEG_INFINITY] {
+        assert!(
+            !library_api::set_track_loudness(data::TRACK_01.into(), bad)
+                .await
+                .unwrap()
+        );
+    }
+    assert_eq!(now().await, None);
+    // Empty: stored.
+    assert!(
+        library_api::set_track_loudness(data::TRACK_01.into(), -13.5)
+            .await
+            .unwrap()
+    );
+    assert_eq!(now().await, Some(-13.5));
+    // Already there: not overwritten.
+    assert!(
+        !library_api::set_track_loudness(data::TRACK_01.into(), -9.0)
+            .await
+            .unwrap()
+    );
+    assert_eq!(now().await, Some(-13.5));
+    // Unknown song: handled cleanly.
+    assert!(
+        !library_api::set_track_loudness("no-such-track".into(), -9.0)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn set_track_loudness_updates_the_prepared_and_current_streams() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let s = state::services().unwrap();
+    let id = st::SereneId::from(data::TRACK_01);
+    let mut t = s.library.track(&id).await.unwrap().unwrap();
+    t.loudness_lufs = None;
+    s.library.upsert_track(&t).await.unwrap();
+    let mut stream = s
+        .matcher
+        .resolve(&t, st::StreamQuality::Normal)
+        .await
+        .unwrap();
+    stream.loudness_lufs = None;
+    let quality = stream.quality;
+    core.prepared
+        .lock()
+        .insert(id.clone(), state::Prepared::finished(stream.clone()));
+    core.player.lock().current_stream = Some(stream);
+    assert!(
+        library_api::set_track_loudness(data::TRACK_01.into(), -13.5)
+            .await
+            .unwrap()
+    );
+    let entry = core.prepared.lock().get_fresh(&id, quality).unwrap();
+    assert_eq!(entry.cell.get().unwrap().loudness_lufs, Some(-13.5));
+    let now = core.player.lock().current_stream.clone().unwrap();
+    assert_eq!(now.loudness_lufs, Some(-13.5));
 }

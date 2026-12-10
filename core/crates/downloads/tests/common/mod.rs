@@ -32,7 +32,12 @@ impl Matcher for TestMatcher {
             track_id: track.id.clone(),
             url: format!("{}/audio/{}", self.base, track.id),
             origin: StreamOrigin::Remote,
-            plugin_id: "test.source".into(),
+            // Songs whose id starts with "other-" come from a second source.
+            plugin_id: if track.id.as_str().starts_with("other-") {
+                "other.source".into()
+            } else {
+                "test.source".into()
+            },
             source_ref: format!("ref-{}", track.id),
             format: self.format,
             bitrate_kbps: Some(128),
@@ -255,4 +260,48 @@ pub const T11: &str = data::TRACK_11;
 
 pub fn ids(list: &[&str]) -> Vec<SereneId> {
     list.iter().map(|s| SereneId::from(*s)).collect()
+}
+
+/// Add `n` songs named `<prefix>-<i>` (copies of the first sample song) to the library.
+pub async fn add_tracks(env: &Env, prefix: &str, n: usize) -> Vec<String> {
+    let base = data::sample_tracks().remove(0);
+    let mut out = Vec::new();
+    for i in 0..n {
+        let id = format!("{prefix}-{i}");
+        let mut t = base.clone();
+        t.id = SereneId::from(id.as_str());
+        t.title = format!("Song {id}");
+        t.isrc = None;
+        env.store.upsert_track(&t).await.unwrap();
+        out.push(id);
+    }
+    out
+}
+
+/// A 16-bit stereo 48 kHz WAV of a 1 kHz sine at `dbfs`, `secs` long.
+pub fn sine_wav(dbfs: f64, secs: u32) -> Vec<u8> {
+    let rate = 48_000u32;
+    let amp = 10f64.powf(dbfs / 20.0) * f64::from(i16::MAX);
+    let mut data = Vec::new();
+    for n in 0..rate * secs {
+        let t = f64::from(n) / f64::from(rate);
+        let v = (amp * (2.0 * std::f64::consts::PI * 1000.0 * t).sin()) as i16;
+        data.extend(v.to_le_bytes());
+        data.extend(v.to_le_bytes());
+    }
+    let mut out = Vec::new();
+    out.extend(b"RIFF");
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(2u16.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * 4).to_le_bytes());
+    out.extend(4u16.to_le_bytes());
+    out.extend(16u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    out
 }

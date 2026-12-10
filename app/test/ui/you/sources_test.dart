@@ -26,6 +26,7 @@ void _phone(WidgetTester t) {
 
 class _KeyBackend extends RealLikeBackendC {
   _KeyBackend() {
+    needsKeyList = const [api.SourceNeedsKey(pluginId: 'serene.lastfm', key: 'apiKey', label: 'API key')];
     plugins = [...plugins, api.InstalledPlugin(id: 'serene.lastfm', name: 'Last.fm', version: '1', kinds: const [api.PluginKind.metadata], provides: const [api.PluginFunction.getArtist], settings: const [api.PluginSettingSpec(key: 'apiKey', settingType: api.SettingType.secret, label: 'API key', required_: true, options: [])], enabled: true, installedAt: 1, updatedAt: 1)];
   }
 }
@@ -34,16 +35,14 @@ void main() {
   setUp(() => StaggerIn.enabled = false);
   tearDown(() => StaggerIn.enabled = true);
 
-  testWidgets('source tiles start at the left, three to a row, with a big tile each', (t) async {
+  testWidgets('installed sources are rows with a badge, name and state line', (t) async {
     _phone(t);
     await t.pumpWidget(host(const SourcesPage(), RealLikeBackendC()));
     await _settle(t);
-    final a = t.getTopLeft(find.byKey(const ValueKey('source:archive-org')));
-    final b = t.getTopLeft(find.byKey(const ValueKey('source:serene.dlp')));
-    expect(a.dx, lessThan(60));
-    // A tile is 80 wide with a 16 gap (test host: scale 1), so 96 apart.
-    expect(b.dx - a.dx, closeTo(96, 1));
+    expect(find.byKey(const ValueKey('source:archive-org')), findsOneWidget);
+    expect(find.byKey(const ValueKey('source:serene.dlp')), findsOneWidget);
     expect(find.text('Internet Archive (example)'), findsOneWidget);
+    expect(find.textContaining('Working'), findsWidgets);
   });
 
   test('provider fields follow the plugin provides list', () {
@@ -84,10 +83,12 @@ void main() {
   });
 
   testWidgets('Add key opens the installed plugin page', (t) async {
-    _phone(t);
+    // Tall view: the merged page is long, so the Better picks row is on screen without scrolling.
+    t.view.physicalSize = const Size(1080, 12000);
+    t.view.devicePixelRatio = 2.7;
+    addTearDown(t.view.reset);
     await t.pumpWidget(host(const SourcesPage(), _KeyBackend()));
     await _settle(t);
-    await t.ensureVisible(find.byKey(const ValueKey('addKey:lastfm')));
     await t.tap(find.byKey(const ValueKey('addKey:lastfm')));
     await _settle(t);
     expect(find.byType(PluginDetailPage), findsOneWidget);

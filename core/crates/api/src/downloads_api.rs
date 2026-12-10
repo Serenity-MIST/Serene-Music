@@ -10,7 +10,7 @@ use crate::convert;
 use crate::frb_generated::StreamSink;
 use crate::models::{
     DeviceConditions, DownloadEvent, DownloadItem, DownloadRequestOutcome, DownloadRules,
-    DownloadStatus, LocalFolder, ScanReport, SmartPassReport, StorageUsage,
+    DownloadStatus, LocalFolder, ResolvedStream, ScanReport, SmartPassReport, StorageUsage,
 };
 use crate::state::{self, Core};
 use futures::StreamExt;
@@ -172,9 +172,39 @@ pub async fn run_smart_downloads() -> anyhow::Result<SmartPassReport> {
     Ok(report.into())
 }
 
+/// The URL the player should open for this stream: a local relay that saves
+/// the song while it plays, or the stream's own URL when the song is already
+/// on the phone, is HLS, or smart downloads are off. Call it for every stream
+/// the core sends (NowPlaying, Preload, StreamRefreshed). Used by: the player service.
+pub async fn relay_url(stream: ResolvedStream) -> anyhow::Result<String> {
+    let stream = st::ResolvedStream {
+        track_id: id(&stream.track_id),
+        url: stream.url,
+        origin: stream.origin.into(),
+        plugin_id: stream.plugin_id,
+        source_ref: stream.source_ref,
+        format: stream.format.map(Into::into),
+        bitrate_kbps: stream.bitrate_kbps,
+        sample_rate_hz: stream.sample_rate_hz,
+        expires_at: stream.expires_at,
+        headers: stream.headers.into_iter().collect(),
+        loudness_lufs: stream.loudness_lufs,
+        quality: stream.quality.into(),
+    };
+    Ok(state::services()?.downloads.relay_url(&stream).await?)
+}
+
 /// Space used by downloads and mobile data used this month. Used by: Settings > Storage.
 pub async fn storage_usage() -> anyhow::Result<StorageUsage> {
     Ok(state::services()?.downloads.storage().await?.into())
+}
+
+/// Recommended smart-download size in MB (1 MB = 1,000,000 bytes): 10 % of the
+/// free space the app last reported with `set_device_conditions`, at least
+/// 2000 and at most 32000. None until the app has reported free space.
+/// Used by: Settings > Smart downloads (the suggested size).
+pub async fn recommended_download_limit_mb() -> anyhow::Result<Option<u32>> {
+    Ok(state::services()?.downloads.recommended_limit_mb())
 }
 
 /// Live download progress (queued, progress, done, failed, waiting, storage).

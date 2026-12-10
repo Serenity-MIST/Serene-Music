@@ -11,6 +11,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `spawn_background`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
 
+/// Where the core writes `core-log.txt`: the app's external files folder,
+/// e.g. `<getExternalStorageDirectory()>/logs`. Optional: when never called
+/// (or empty) the folder is worked out from `data_dir`. Call before `init_core`.
+/// Used by: app start-up (before `init_core`).
+void setLogDir({required String logDir}) =>
+    RustLib.instance.api.crateCoreApiSetLogDir(logDir: logDir);
+
 /// Start the core: open the library and register this device. Returns as soon
 /// as the database is open; plugins, mixes and sync load in the background.
 /// Restores the last queue ("continue where you left off"). Call once at app
@@ -23,7 +30,7 @@ Future<void> initCore({required CoreConfig config}) =>
 /// true once `init_core` has run. Used by: start-up checks.
 bool isCoreStarted() => RustLib.instance.api.crateCoreApiIsCoreStarted();
 
-/// The core's version, e.g. "0.1.0". Used by: Settings > About.
+/// The core's version, e.g. "1.0.0". Used by: Settings > About.
 String coreVersion() => RustLib.instance.api.crateCoreApiCoreVersion();
 
 /// This install: device id, name, platform and core version.

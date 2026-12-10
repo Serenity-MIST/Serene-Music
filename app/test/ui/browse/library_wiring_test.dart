@@ -9,6 +9,7 @@ import 'package:serene_music/ui/mobile/browse/features/snooze.dart';
 import 'package:serene_music/ui/mobile/browse/pages/library_page.dart';
 
 import 'fakes.dart';
+import 'library_chips.dart';
 
 class Fx extends HomeExtrasBackend {
   Fx({this.snoozedList = const []});
@@ -105,8 +106,7 @@ void main() {
   testWidgets('an album can be pinned to Home too', (t) async {
     final fx = Fx();
     await openLibrary(t, fx);
-    await t.tap(find.text('Albums'));
-    await settle(t);
+    await tapLibraryChip(t, 'Albums');
     await t.longPress(find.text('Low Tide'));
     await t.pump(const Duration(milliseconds: 500));
     await t.tap(find.text('Pin to Home'));

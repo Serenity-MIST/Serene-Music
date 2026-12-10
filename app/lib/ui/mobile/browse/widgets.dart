@@ -9,6 +9,7 @@ import '../../../design/design.dart';
 import 'async_view.dart';
 import 'helpers.dart';
 import 'nav.dart' show openTrackArtist;
+import '../../../core/player/player_providers.dart' show trackPreparerProvider;
 import 'download_activity.dart';
 import 'providers.dart';
 import 'selection/selection.dart';
@@ -52,9 +53,11 @@ class PageFrame extends ConsumerWidget {
         ),
         child: SafeArea(
           bottom: false,
-          child: Stack(children: [
-            SizedBox.expand(child: child),
-            const Positioned(left: 0, right: 0, bottom: 0, child: SelectionTray()),
+          // While songs are picked the tray sits under the page (not over it), so the list ends
+          // above it and every row, the last included, can scroll clear of it.
+          child: Column(children: [
+            Expanded(child: child),
+            const SelectionTray(),
           ]),
         ),
       ),
@@ -115,7 +118,7 @@ class BrowseTrackRow extends ConsumerWidget {
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
     final animate = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
     // The mockups show no heart or more button on rows: long-press opens the more sheet.
-    return GestureDetector(
+    return SereneHintTarget(id: 'row.hold', text: 'Hold a song for its menu. Swipe right to queue, left to like.', child: GestureDetector(
       onLongPress: () => songLongPress(context, ref, track, downloaded: isDl, offline: offline),
       child: TrackRow(
         title: track.title,
@@ -132,9 +135,11 @@ class BrowseTrackRow extends ConsumerWidget {
         compact: compact,
         rank: rank,
         onTap: onPlay,
+        // A finger down gets the song ready before the tap finishes.
+        onPressDown: playable ? () => ref.read(trackPreparerProvider).touch(track.id) : null,
         onArtistTap: track.artists.isNotEmpty ? () => openTrackArtist(context, track) : null,
       ),
-    );
+    ));
   }
 }
 

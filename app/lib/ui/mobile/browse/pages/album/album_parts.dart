@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
 import '../../helpers.dart';
+import '../../../../../core/player/player_providers.dart' show trackPreparerProvider;
+import '../../download_activity.dart';
 import '../../providers.dart';
 import '../../selection/selection.dart' show songLongPress;
 import '../../list_tools.dart' show durationText;
@@ -29,6 +31,7 @@ class AlbumTrackRow extends ConsumerWidget {
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
     final isDl = dl.contains(track.id);
+    final mark = downloadMarkFor(ref, track.id, isDl);
     Widget row = SerenePressable(
       button: false,
       scale: false,
@@ -64,11 +67,23 @@ class AlbumTrackRow extends ConsumerWidget {
               ),
             ),
             SizedBox(width: dp(24)),
+            if (mark.status != SereneDownloadStatus.none) ...[
+              SereneDownloadMark(status: mark.status, progress: mark.progress),
+              SizedBox(width: dp(16)),
+            ],
             Text(durationText(track.durationMs), style: SereneType.chip.copyWith(color: SereneColors.ink2, height: 1.21)),
           ],
         ),
       ),
     );
+    // A finger down gets the song ready before the tap finishes.
+    if (playable) {
+      row = Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => ref.read(trackPreparerProvider).touch(track.id),
+        child: row,
+      );
+    }
     if (!playable) row = Opacity(opacity: 0.35, child: row);
     return Semantics(
       label: '${track.title}, ${track.artistDisplay}${playing ? ', now playing' : ''}',

@@ -19,8 +19,8 @@ const double kDialogBlurSigma = 12;
 
 /// Pop-up sizes in REAL dp (what the finger feels), turned into layout dp with the fit scale.
 const double kDialogMaxWidth = 520;
-const double kDialogButtonHeight = 56;
-const double kDialogRowHeight = 68;
+const double kDialogButtonHeight = 48;
+const double kDialogRowHeight = 60;
 
 /// Seen by everything inside a [showSereneDialog] pop-up.
 class SereneDialogScope extends InheritedWidget {
@@ -33,10 +33,10 @@ class SereneDialogScope extends InheritedWidget {
   /// The scope when inside a pop-up, otherwise null (e.g. a bottom sheet or a plain page).
   static SereneDialogScope? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SereneDialogScope>();
 
-  /// A comfortable list row height for pop-ups (68 real dp) in layout dp.
+  /// A comfortable list row height for pop-ups (60 real dp) in layout dp.
   static double rowHeightOf(BuildContext context) => kDialogRowHeight / SereneFit.scaleOf(context);
 
-  /// A big button height for pop-ups (56 real dp) in layout dp.
+  /// A big button height for pop-ups (48 real dp) in layout dp.
   static double buttonHeightOf(BuildContext context) => kDialogButtonHeight / SereneFit.scaleOf(context);
 
   @override

@@ -656,6 +656,9 @@ pub enum PlaybackUpdateKind {
     /// background): `track` is set. No playback change: just refresh the
     /// song shown (mini player, Now Playing, lock screen).
     TrackUpdated,
+    /// The current song is changing: `track` is set and the time is 0. Show it
+    /// now; `NowPlaying` with the stream follows.
+    TrackChanging,
 }
 
 /// Playback updates the core streams to the app. Fields not used by `kind` are None.
@@ -999,6 +1002,8 @@ pub struct DownloadRequestOutcome {
 pub struct StorageUsage {
     pub manual_bytes: i64,
     pub smart_bytes: i64,
+    /// Recently played songs kept for a while (not counted in `smart_bytes`).
+    pub cache_bytes: i64,
     pub limit_bytes: i64,
     pub files: u32,
     /// Mobile data used by downloads this month.
@@ -1271,6 +1276,9 @@ pub struct SyncStatus {
     /// Changes that could not be sent even after many tries (kept, retried
     /// every sync round). Filled by `sync_status()`; 0 in live `SyncEvent` statuses.
     pub failed_changes: u32,
+    /// A sync round is running right now. Filled by `sync_status()`; false in
+    /// live `SyncEvent` statuses (call `sync_status()` when one arrives).
+    pub round_running: bool,
 }
 
 /// What a sync update is.
@@ -1372,4 +1380,24 @@ pub struct TrackVersion {
     /// Already in the library database, so it can be played.
     pub track: Track,
     pub version_kind: VersionKind,
+}
+
+/// Where a song plays from when it is both on the phone and online.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayOrder {
+    /// A downloaded copy (or local file) first, then the online sources.
+    PhoneFirst,
+    /// The online sources first; the phone copy only if they all fail.
+    OnlineFirst,
+}
+
+/// A plugin that cannot work until a required setting (usually an API key) is
+/// filled in. It is not called at all until then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceNeedsKey {
+    pub plugin_id: String,
+    /// The setting key to fill in (e.g. "apiKey").
+    pub key: String,
+    /// The label the user sees for that field (e.g. "API key").
+    pub label: String,
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,9 @@ import '../../../core/state/audio_settings_provider.dart';
 import '../../../design/design.dart';
 import '../playing/car_mode.dart';
 import 'alarm_page.dart';
+import 'play_order.dart';
+import 'settings_registry.dart' show playOrderEntryId;
+import 'setting_anchor.dart';
 import 'settings_registry_page.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
@@ -36,13 +41,14 @@ String volumeSpoken(double v) => '${(v * 100).round()} percent';
 
 /// Grey label above a group (.lbl).
 class MkLabel extends StatelessWidget {
-  const MkLabel(this.text, {super.key, this.top = 36, this.bottom = 14, this.bold = false});
+  /// [top] and [bottom] (real dp) default to the token section gaps.
+  const MkLabel(this.text, {super.key, this.top, this.bottom, this.bold = false});
   final String text;
-  final double top, bottom;
+  final double? top, bottom;
   final bool bold;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(dp(44), dp(top), 0, dp(bottom)),
+    padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, SereneSizes.gutter), SereneFit.realDp(context, top ?? SereneSizes.gapSectionTop), 0, SereneFit.realDp(context, bottom ?? SereneSizes.gapSectionBottom)),
     child: Semantics(header: true, child: Text(text, style: bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta)),
   );
 }
@@ -53,13 +59,13 @@ class MkGroup extends StatelessWidget {
   final List<Widget> children;
   @override
   Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(vertical: dp(10)),
-    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: BorderRadius.circular(dp(60))),
+    padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
+    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(children: [
       for (var i = 0; i < children.length; i++)
         DecoratedBox(
           position: DecorationPosition.foreground,
-          decoration: i == 0 ? const BoxDecoration() : BoxDecoration(border: Border(top: BorderSide(color: SereneColors.line, width: dp(2)))),
+          decoration: i == 0 ? const BoxDecoration() : const BoxDecoration(border: Border(top: BorderSide(color: SereneColors.line, width: 1))),
           child: children[i],
         ),
     ]),
@@ -69,7 +75,7 @@ class MkGroup extends StatelessWidget {
 /// One row inside a [MkGroup] (.group .item): optional 48 px icon, title,
 /// second line, trailing thing.
 class MkItem extends StatelessWidget {
-  const MkItem({super.key, required this.title, this.subtitle, this.icon, this.trailing, this.onTap, this.minHeight = 96, this.vPad = 14, this.toggled});
+  const MkItem({super.key, required this.title, this.subtitle, this.icon, this.trailing, this.onTap, this.minHeight, this.vPad, this.toggled, this.selected, this.compact = false, this.color, this.extra, this.dim = false});
   final String title;
   final String? subtitle;
   final SereneIconData? icon;
@@ -78,23 +84,47 @@ class MkItem extends StatelessWidget {
 
   /// Set for a switch row: it is read as "title, on/off" in one node.
   final bool? toggled;
-  final double minHeight, vPad;
+
+  /// Set for a choice row: it is read as selected or not.
+  final bool? selected;
+  final bool compact;
+
+  /// Background of the row (a soft glow), animated.
+  final Color? color;
+
+  /// Something under the second line (a small tag).
+  final Widget? extra;
+
+  /// Dimmed: the row is there but cannot be changed.
+  final bool dim;
+
+  /// Null means the design row (60 real dp, 52 compact, 8 dp padding). A value is the
+  /// old mockup px (kept for pages that still pass one).
+  final double? minHeight, vPad;
   @override
   Widget build(BuildContext context) {
-    final row = Container(
-      constraints: BoxConstraints(minHeight: onTap == null ? dp(minHeight) : tapHeight(context, minHeight)),
-      padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(vPad)),
+    double r(double v) => SereneFit.realDp(context, v);
+    final base = minHeight == null ? r(compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH) : dp(minHeight!);
+    Widget row = AnimatedContainer(
+      duration: SereneMotion.medium,
+      curve: SereneMotion.enter,
+      constraints: BoxConstraints(minHeight: onTap == null ? base : math.max(base, SereneFit.minTapOf(context))),
+      padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.gutter), vertical: vPad == null ? r(SereneSizes.gapInside) : dp(vPad!)),
+      decoration: BoxDecoration(color: color ?? const Color(0x00000000), borderRadius: SereneRadii.group),
+      alignment: Alignment.centerLeft,
       child: Row(children: [
-        if (icon != null) ...[SereneIcon(icon!, size: dp(48), color: SereneColors.ink), SizedBox(width: dp(28))],
+        if (icon != null) ...[SereneIcon(icon!, size: r(SereneSizes.rowIcon), color: SereneColors.ink), SizedBox(width: r(14))],
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: SereneType.row),
-            if (subtitle != null) Padding(padding: EdgeInsets.only(top: dp(2)), child: Text(subtitle!, style: SereneType.meta)),
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: SereneType.row),
+            if (subtitle != null) Padding(padding: EdgeInsets.only(top: r(2)), child: Text(subtitle!, style: SereneType.meta)),
+            ?extra,
           ]),
         ),
-        if (trailing != null) ...[SizedBox(width: dp(28)), trailing!],
+        if (trailing != null) ...[SizedBox(width: r(14)), trailing!],
       ]),
     );
+    if (dim) row = Opacity(opacity: 0.5, child: row);
     if (onTap == null) return row;
     // One announced node: title, second line and state together (a switch inside is hidden).
     return MergeSemantics(
@@ -102,7 +132,8 @@ class MkItem extends StatelessWidget {
         onTap: onTap,
         shape: const RoundedRectangleBorder(),
         toggled: toggled,
-        button: toggled == null,
+        selected: selected,
+        button: toggled == null && selected == null,
         child: row,
       ),
     );
@@ -111,15 +142,17 @@ class MkItem extends StatelessWidget {
 
 /// A group row with a switch.
 class MkToggle extends StatelessWidget {
-  const MkToggle({super.key, required this.title, this.subtitle, this.icon, required this.value, required this.onChanged, this.minHeight = 96, this.vPad = 14});
+  const MkToggle({super.key, required this.title, this.subtitle, this.icon, required this.value, required this.onChanged, this.minHeight, this.vPad, this.compact = false});
   final String title;
   final String? subtitle;
   final SereneIconData? icon;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final double minHeight, vPad;
+  final double? minHeight, vPad;
+  final bool compact;
   @override
   Widget build(BuildContext context) => MkItem(
+    compact: compact,
     title: title,
     subtitle: subtitle,
     icon: icon,
@@ -144,7 +177,7 @@ class MkNav extends StatelessWidget {
     subtitle: subtitle,
     icon: icon,
     onTap: onTap,
-    trailing: SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
+    trailing: SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
   );
 }
 
@@ -166,82 +199,105 @@ final keepSimilarProvider = FutureProvider.autoDispose<bool>((ref) async {
   return raw == null ? true : raw == 'true';
 });
 
-class PlaybackPage extends ConsumerWidget {
+/// A card with a title (and an optional second line), then a control under it: the shape
+/// every choice takes on every settings page (Quality, Fade, Lyrics background).
+class MkChoiceCard extends StatelessWidget {
+  const MkChoiceCard({super.key, required this.title, this.subtitle, this.icon, required this.control, this.dim = false, this.color});
+  final String title;
+  final String? subtitle;
+  final SereneIconData? icon;
+  final Widget control;
+  final bool dim;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final pad = SereneFit.realDp(context, SereneSizes.gapGroup);
+    return MkGroup(children: [
+      MkItem(icon: icon, title: title, subtitle: subtitle, color: color),
+      Padding(padding: EdgeInsets.fromLTRB(pad, 0, pad, pad), child: dim ? Opacity(opacity: 0.5, child: control) : control),
+    ]);
+  }
+}
+
+/// Where the Sleep timer fade choice lives (the Alarm page draws it); search for it opens Playback,
+/// which hands over to the Alarm page.
+const sleepFadeKey = 'sleep_fade_seconds';
+
+class PlaybackPage extends ConsumerStatefulWidget {
   const PlaybackPage({super.key, this.highlight});
 
   /// The setting to glow when the page is opened from search.
   final String? highlight;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaybackPage> createState() => _PlaybackPageState();
+}
+
+class _PlaybackPageState extends ConsumerState<PlaybackPage> {
+  bool _handedOver = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final id = widget.highlight ?? SettingJump.maybeOf(context);
+    if (id == sleepFadeKey && !_handedOver) {
+      _handedOver = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) openSettingAt<void>(context, const AlarmPage(), sleepFadeKey);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final audio = ref.watch(audioSettingsProvider);
     final n = ref.read(audioSettingsProvider.notifier);
+    final highlight = widget.highlight;
+    double gap() => SereneFit.realDp(context, SereneSizes.gapGroup);
 
-    Widget quality(SereneIconData icon, String label, api.StreamQuality q, ValueChanged<api.StreamQuality> set) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: EdgeInsets.only(left: dp(44), bottom: dp(8)),
-        child: Row(children: [
-          SereneIcon(icon, size: dp(32), color: SereneColors.ink2),
-          SizedBox(width: dp(14)),
-          Text(label, style: SereneType.meta),
-        ]),
+    Widget quality(String anchor, SereneIconData icon, String label, api.StreamQuality q, ValueChanged<api.StreamQuality>? set, {String? note}) => SettingAnchor(
+      id: anchor,
+      child: MkChoiceCard(
+        icon: icon,
+        title: label,
+        subtitle: note,
+        dim: set == null,
+        control: SereneSegmented<int>(
+          segments: [for (var i = 0; i < _qualityNames.length; i++) SereneSegment(i, _qualityNames[i])],
+          selected: q.index,
+          onChanged: set == null ? null : (i) => set(api.StreamQuality.values[i]),
+        ),
       ),
-      SereneSegmented<int>(segments: [for (var i = 0; i < _qualityNames.length; i++) SereneSegment(i, _qualityNames[i])], selected: q.index, onChanged: (i) => set(api.StreamQuality.values[i])),
-      SizedBox(height: dp(16)),
-    ]);
+    );
 
     List<Widget> body(api.AudioSettings a) => [
-      MkLabel('Quality', top: 30, bottom: 10, bold: true),
-      quality(SereneIcons.wifi, 'Wi-Fi', a.wifiQuality, n.setWifiQuality),
-      quality(SereneIcons.signalBars, 'Mobile data', a.mobileQuality, n.setMobileQuality),
-      quality(SereneIcons.download, 'Download quality', a.downloadQuality, n.setDownloadQuality),
-      MkGroup(children: [MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver)]),
-      MkLabel('Volume', top: 26, bottom: 10, bold: true),
+      const MkLabel('Quality', bold: true),
+      quality('playback.quality.wifi', SereneIcons.wifi, 'Wi-Fi', a.wifiQuality, n.setWifiQuality),
+      SizedBox(height: gap()),
+      // Data saver plays mobile data at Low whatever is picked, so the row says so and stays still.
+      quality('playback.quality.mobile', SereneIcons.signalBars, 'Mobile data', a.dataSaver ? api.StreamQuality.low : a.mobileQuality, a.dataSaver ? null : n.setMobileQuality, note: a.dataSaver ? 'Data saver is on' : null),
+      SizedBox(height: gap()),
+      quality('playback.quality.download', SereneIcons.download, 'Download quality', a.downloadQuality, n.setDownloadQuality),
+      SizedBox(height: gap()),
       MkGroup(children: [
-        MkToggle(title: 'Normalise volume', subtitle: 'Loud and quiet songs play at one level', value: a.normalisation, onChanged: n.setNormalisation),
-        MkToggle(title: 'Mono audio', value: a.mono, onChanged: n.setMono),
+        SettingAnchor(id: 'playback.datasaver', child: MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver)),
+        PlayOrderNavRow(highlight: highlight == playOrderEntryId),
       ]),
-      SizedBox(height: dp(14)),
-      Container(
-        padding: EdgeInsets.fromLTRB(dp(48), dp(22), dp(48), dp(24)),
-        decoration: BoxDecoration(color: SereneColors.surface, borderRadius: BorderRadius.circular(dp(60))),
-        child: Column(children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-            Expanded(child: Text('Left / right balance', style: SereneType.row)),
-            Text(balanceLabel(a.balance), style: SereneType.meta),
-          ]),
-          SizedBox(height: dp(24)),
-          Row(children: [
-            Text('L', style: _lr),
-            SizedBox(width: dp(30)),
-            Expanded(
-              child: SereneSlider(
-                value: (a.balance + 1) / 2,
-                centerMark: true,
-                showValue: false,
-                semanticLabel: "Left / right balance",
-                semanticValue: balanceSpoken(a.balance),
-                onChanged: (f) {
-                  final v = f * 2 - 1;
-                  n.setBalance(v.abs() < 0.05 ? 0 : v);
-                },
-              ),
-            ),
-            SizedBox(width: dp(30)),
-            Text('R', style: _lr),
-          ]),
-        ]),
-      ),
-      ...registrySections('playback', highlight: highlight),
-      SizedBox(height: dp(20)),
+      const MkLabel('Volume', bold: true),
       MkGroup(children: [
-        MkNav(icon: SereneIcons.moon, title: 'Sleep timer and alarm', onTap: () => pushYou(context, const AlarmPage())),
+        SettingAnchor(id: 'playback.normalise', child: MkToggle(title: 'Normalise volume', subtitle: 'Loud and quiet songs play at one level', value: a.normalisation, onChanged: n.setNormalisation)),
+        SettingAnchor(id: 'playback.mono', child: MkToggle(title: 'Mono audio', value: a.mono, onChanged: n.setMono)),
+      ]),
+      ...registrySections('playback', highlight: highlight),
+      SizedBox(height: gap()),
+      MkGroup(children: [
+        SettingAnchor(id: 'playback.alarm', child: MkNav(icon: SereneIcons.moon, title: 'Alarm', subtitle: 'Wake-up alarm and sleep timer fade', onTap: () => pushYou(context, const AlarmPage()))),
         // TODO(you): the Playing chat's CarModePage reads the player snapshot, so it only works inside the full app.
-        MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage())),
+        SettingAnchor(id: 'playback.carmode', child: MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage()))),
       ]),
     ];
 
-    return MkPage(
+    final page = MkPage(
       title: 'Playback',
       children: audio.when(
         data: body,
@@ -249,10 +305,10 @@ class PlaybackPage extends ConsumerWidget {
         error: (e, _) => [ErrorState(title: 'Could not load this', message: plainError(e), onRetry: () => ref.invalidate(audioSettingsProvider))],
       ),
     );
+    return highlight == null ? page : SettingJump(id: highlight, child: page);
   }
 }
 
-final _lr = TextStyle(fontFamily: SereneType.family, fontSize: dp(30), fontWeight: FontWeight.w700, color: SereneColors.ink2);
 
 /// Closes up (fades, then the rows below move up) when [gone] turns true.
 /// Hidden songs and downloaded songs use it when a row goes.
@@ -289,6 +345,7 @@ class MkPage extends StatelessWidget {
       PageHeader(title: title, onBack: () => Navigator.of(context).maybePop(), actions: actions),
       Expanded(
         child: ListView(
+          scrollCacheExtent: jumpCacheExtent(context),
           padding: EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, dp(120)),
           children: [for (var i = 0; i < children.length; i++) StaggerIn(index: i, child: children[i])],
         ),

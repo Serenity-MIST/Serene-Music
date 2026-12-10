@@ -58,6 +58,45 @@ pub trait Downloads: Send + Sync {
     async fn local_path(&self, track_id: &SereneId) -> Result<Option<String>>;
     /// Tell downloads a song was played (eviction order).
     async fn mark_played(&self, track_id: &SereneId) -> Result<()>;
+    /// A listen ended (called for every play, also private ones). `listened_ms`
+    /// = time actually heard. Counts toward the recently played cache when at
+    /// least half the song or 30 s was heard. Private listens may be cached but
+    /// never count toward turning a cached song into a download.
+    async fn record_listen(
+        &self,
+        track_id: &SereneId,
+        listened_ms: u64,
+        duration_ms: Option<u64>,
+        private: bool,
+    ) -> Result<()> {
+        let _ = (track_id, listened_ms, duration_ms, private);
+        Ok(())
+    }
+    /// The URL the player should open for this stream. A local relay on
+    /// 127.0.0.1 that saves the song to storage while it plays (so it is never
+    /// downloaded twice), or `stream.url` unchanged when the URL is a file, the
+    /// stream is HLS or smart downloads are off. A song whose download is
+    /// finished gives its `file://` URL. Call it for every stream sent to the
+    /// player.
+    async fn relay_url(&self, stream: &ResolvedStream) -> Result<String> {
+        Ok(stream.url.clone())
+    }
+    /// The songs the player may still open (current and next). Relay sessions
+    /// of other songs stop and their part files are deleted.
+    fn relay_keep(&self, track_ids: &[SereneId]) {
+        let _ = track_ids;
+    }
+    /// The play of this song now counts (30 s heard, or half the song): the
+    /// relay keeps the file it saved while streaming. Until then the file is
+    /// temporary and is deleted when the song is left. Safe to call twice.
+    fn relay_mark_counted(&self, track_id: &SereneId) {
+        let _ = track_id;
+    }
+    /// Recommended smart-download size in MB (decimal, 1 MB = 1,000,000 bytes) from the
+    /// last free space the app reported: 10 % of free space, at least 2000, at most 32000. None if free space is unknown.
+    fn recommended_limit_mb(&self) -> Option<u32> {
+        None
+    }
     async fn storage(&self) -> Result<StorageUsage>;
     /// Live progress events.
     fn events(&self) -> EventStream<DownloadEvent>;

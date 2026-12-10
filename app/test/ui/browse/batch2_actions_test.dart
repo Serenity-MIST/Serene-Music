@@ -58,10 +58,9 @@ void main() {
       creditSearchFnProvider.overrideWithValue((q) async => const <Track>[]),
     ]);
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('In your library'), 300, scrollable: find.byType(Scrollable).last);
-    expect(find.text('In your library'), findsOneWidget);
+    expect(find.text('In your library'), findsNothing); // no sections: the match is a plain row
     expect(find.text('Quiet Water'), findsOneWidget);
-    expect(find.textContaining('in lyrics'), findsOneWidget);
+    expect(find.textContaining('in lyrics'), findsNothing); // no match reasons in Search
   });
 
   testWidgets('a failing library search leaves the results alone', (t) async {

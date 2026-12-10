@@ -9,6 +9,7 @@ import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/profile_page.dart';
 import 'package:serene_music/ui/mobile/you/sync_page.dart';
 import 'package:serene_music/ui/mobile/you/settings_page.dart';
+import 'package:serene_music/ui/mobile/you/your_data_page.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart' show StaggerIn;
 
 import 'fakes.dart';
@@ -17,7 +18,7 @@ import 'render360.dart';
 
 /// A backend whose status changes between calls.
 class _Moving extends TwoPhonesBackend {
-  api.SyncStatus status = const api.SyncStatus(phase: api.SyncPhase.syncing, pendingChanges: 2, failedChanges: 0);
+  api.SyncStatus status = const api.SyncStatus(phase: api.SyncPhase.syncing, pendingChanges: 2, failedChanges: 0, roundRunning: true);
   @override
   Future<api.SyncStatus> syncStatus() async => status;
 }
@@ -34,7 +35,7 @@ Future<void> sizeUp(WidgetTester t) async {
   addTearDown(t.view.reset);
 }
 
-String pillText(WidgetTester t) => t.widget<SereneFitLabel>(find.byKey(const Key('syncPillText'))).text;
+String capsuleText(WidgetTester t) => t.widget<RichText>(find.descendant(of: find.byKey(const Key('syncStatusCard')), matching: find.byType(RichText)).first).text.toPlainText();
 
 void main() {
   StaggerIn.enabled = false;
@@ -53,18 +54,18 @@ void main() {
 
   api.LibraryChange synced(int seq) => api.LibraryChange(kind: api.LibraryChangeKind.synced, tables: const ['likes'], seq: BigInt.from(seq));
 
-  testWidgets('Profile pill re-reads after a synced event and clears "Syncing…"', (t) async {
+  testWidgets('Your data capsule re-reads after a synced event and clears "Syncing"', (t) async {
     final b = _Moving();
-    final c = await pump(t, b, const ProfilePage());
-    expect(pillText(t), 'Syncing…');
-    b.status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+    final c = await pump(t, b, const YourDataPage());
+    expect(capsuleText(t), 'Live · syncing');
+    b.status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
     c.add(synced(1));
     await settle(t);
-    expect(pillText(t), 'Synced · just now');
-    b.status = const api.SyncStatus(phase: api.SyncPhase.offline, pendingChanges: 1, failedChanges: 0);
+    expect(capsuleText(t), 'Live · synced now');
+    b.status = const api.SyncStatus(phase: api.SyncPhase.offline, pendingChanges: 1, failedChanges: 0, roundRunning: false);
     c.add(synced(2));
     await settle(t);
-    expect(pillText(t), 'Not synced · tap to retry');
+    expect(capsuleText(t), 'Offline');
   });
 
   testWidgets('Sync page re-reads after a synced event', (t) async {
@@ -72,7 +73,7 @@ void main() {
     final c = await pump(t, b, const SyncPage());
     expect(find.textContaining('syncing', findRichText: true), findsOneWidget);
     expect(find.textContaining('synced now', findRichText: true), findsNothing);
-    b.status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+    b.status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
     c.add(synced(3));
     await settle(t);
     expect(find.textContaining('synced now', findRichText: true), findsOneWidget);
@@ -84,19 +85,19 @@ void main() {
   // so there is no "N changes couldn't sync" test.
 
   testWidgets('failed-changes line: none at 0, plural at 3 with Retry, singular at 1, Retry syncs', (t) async {
-    final b = _Moving()..status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0);
+    final b = _Moving()..status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false);
     final c = await pump(t, b, const SyncPage());
     expect(find.byKey(const Key('failedChangesLine')), findsNothing);
-    b.status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3);
+    b.status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3, roundRunning: false);
     c.add(synced(10));
     await settle(t);
     expect(find.text("3 changes couldn't sync ·"), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
-    b.status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 1);
+    b.status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 1, roundRunning: false);
     c.add(synced(11));
     await settle(t);
     expect(find.text("1 change couldn't sync ·"), findsOneWidget);
-    b.status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3);
+    b.status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3, roundRunning: false);
     c.add(synced(12));
     await settle(t);
     await t.tap(find.text('Retry'));
@@ -108,10 +109,10 @@ void main() {
     overrides: [...hostOverrides(b), libraryChangesProvider.overrideWith((ref) => const Stream<api.LibraryChange>.empty())],
     child: Scaffold(body: SafeArea(child: page)),
   );
-  final fresh = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+  final fresh = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
   testWidgets('render sync page 360dp', (t) => render360(t, 'you-sync-after', shot(fresh, const SyncPage())));
   testWidgets('render profile pill 360dp', (t) => render360(t, 'you-profile-after', shot(fresh, const ProfilePage())));
-  final failed = _Moving()..status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3, lastSyncedAt: 1);
+  final failed = _Moving()..status = const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 3, roundRunning: false, lastSyncedAt: 1);
   testWidgets('render sync page with failed changes 360dp', (t) => render360(t, 'you-sync-failed-after', shot(failed, const SyncPage())));
 
   // Every colour painted under [finder]; none may be the green of "all fine".
@@ -136,38 +137,35 @@ void main() {
   }
 
   for (final (n, words) in [(3, '3 changes waiting'), (1, '1 change waiting')]) {
-    testWidgets('failedChanges $n: header and pill say "$words", no green, pill tap syncs', (t) async {
-      final b = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: n, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+    testWidgets('failedChanges $n: header and Your data say "$words", no green', (t) async {
+      final b = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: n, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
       await pump(t, b, const SyncPage());
       expect(find.textContaining(words, findRichText: true), findsOneWidget);
       expect(find.textContaining('synced now', findRichText: true), findsNothing);
       expect(hasGreen(t, find.byKey(const Key('syncStatusCard'))), isFalse);
       await t.pumpWidget(const SizedBox());
-      await pump(t, b, const ProfilePage());
-      expect(pillText(t), words);
-      expect(hasGreen(t, find.byKey(const Key('syncRow'))), isFalse);
-      await t.tap(find.byKey(const Key('syncRow')));
-      await settle(t);
-      expect(b.calls, contains('syncNow'));
+      await pump(t, b, const YourDataPage());
+      expect(capsuleText(t), words);
+      expect(hasGreen(t, find.byKey(const Key('syncStatusCard'))), isFalse);
     });
   }
 
-  testWidgets('failedChanges 0 keeps the green header and "Synced · just now" pill', (t) async {
-    final b = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+  testWidgets('failedChanges 0 keeps the green header and "Live · synced now" on Your data', (t) async {
+    final b = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
     await pump(t, b, const SyncPage());
     expect(find.textContaining('synced now', findRichText: true), findsOneWidget);
     expect(hasGreen(t, find.byKey(const Key('syncStatusCard'))), isTrue);
     await t.pumpWidget(const SizedBox());
-    await pump(t, b, const ProfilePage());
-    expect(pillText(t), 'Synced · just now');
-    expect(hasGreen(t, find.byKey(const Key('syncRow'))), isTrue);
+    await pump(t, b, const YourDataPage());
+    expect(capsuleText(t), 'Live · synced now');
+    expect(hasGreen(t, find.byKey(const Key('syncStatusCard'))), isTrue);
   });
 
-  testWidgets('render profile with failed changes 360dp', (t) => render360(t, 'you-profile-failed-after', shot(failed, const ProfilePage())));
+  testWidgets('render profile with failed changes 360dp (no sync capsule)', (t) => render360(t, 'you-profile-failed-after', shot(failed, const ProfilePage())));
 
   testWidgets('Settings "Your data" row says "3 changes waiting", not "synced now", with 3 failed; 0 keeps it', (t) async {
     for (final (n, waiting) in [(3, true), (0, false)]) {
-      final b = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: n, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
+      final b = _Moving()..status = api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: n, roundRunning: false, lastSyncedAt: DateTime.now().millisecondsSinceEpoch);
       await t.pumpWidget(const SizedBox());
       await pump(t, b, const SettingsPage());
       t.view.physicalSize = const Size(720, 4000);

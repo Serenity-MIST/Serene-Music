@@ -71,7 +71,7 @@ pub fn build_with_engine(
     let secrets: Arc<dyn Secrets> = Arc::new(serene_secrets::SecretBox::new(library.clone()));
     let env = st::HostEnv {
         sdk: st::PLUGIN_SDK_VERSION,
-        core_version: st::CORE_VERSION.to_string(),
+        core_version: crate::core_api::CORE_VERSION.to_string(),
         platform: config.platform.as_str().to_string(),
         country: config.country.clone(),
         locale: config.locale.clone(),
@@ -106,6 +106,7 @@ pub fn build_with_engine(
         matcher.clone(),
         PathBuf::from(&config.download_dir),
     );
+    downloads.set_plugin_store(plugin_store.clone());
     let local_files = serene_downloads::LocalScanner::new(library.clone(), device_store.clone());
     let sync = serene_sync::SupabaseSync::new(
         library.clone(),

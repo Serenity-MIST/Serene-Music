@@ -155,6 +155,9 @@ pub async fn library_pool(lib: &dyn LibraryStore) -> Result<Vec<PoolTrack>> {
     }
     let mut counts: HashMap<SereneId, u32> = HashMap::new();
     for e in lib.play_events(TimeRange::all(), false).await? {
+        if e.skipped {
+            continue;
+        }
         *counts.entry(e.track_id.clone()).or_default() += 1;
     }
     let missing: Vec<SereneId> = counts

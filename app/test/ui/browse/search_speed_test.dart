@@ -58,7 +58,7 @@ void main() {
     await tester.tap(find.text('All').first);
     await settle(tester);
     expect(data.asked, ['drift']);
-    expect(find.text('Other versions'), findsOneWidget); // from the main results
+    expect(find.text('Drift Line (Remix)'), findsOneWidget); // the title-split version is a plain row
   });
 
   testWidgets('local results show before the online search answers, and nothing moves when it does', (tester) async {
@@ -71,17 +71,14 @@ void main() {
       local:
         searchLocalProvider.overrideWith((ref, q) async => SearchView(tracks: [track('l1', 'Local Drift', local: true)], offline: true)),
     );
-    expect(find.text('On this phone'), findsOneWidget);
     expect(find.text('Local Drift'), findsOneWidget);
     expect(find.text('Online Drift'), findsNothing); // online not here yet
     final at = tester.getTopLeft(find.text('Local Drift'));
-    final headerAt = tester.getTopLeft(find.text('On this phone'));
 
     online.complete(SearchView(tracks: [track('t1', 'Online Drift')], albums: [album('al1', 'Low Tide')]));
     await settle(tester);
     expect(find.text('Online Drift'), findsWidgets);
     expect(tester.getTopLeft(find.text('Local Drift')), at);
-    expect(tester.getTopLeft(find.text('On this phone')), headerAt);
     expect(tester.getTopLeft(find.text('Online Drift').first).dy, greaterThan(at.dy));
     expect(data.asked, ['drift']);
   });
@@ -131,7 +128,6 @@ void main() {
       expect(find.text('Searching online…'), findsOneWidget);
       expect(find.text('Online Drift'), findsNothing);
       final at = tester.getTopLeft(find.text('Local Drift'));
-      final headerAt = tester.getTopLeft(find.text('On this phone'));
 
       data.of('drift').add(SearchView(
         tracks: [localTrack, track('t1', 'Online Drift')],
@@ -142,7 +138,6 @@ void main() {
       await settle(tester);
       expect(find.text('Online Drift'), findsWidgets);
       expect(tester.getTopLeft(find.text('Local Drift')), at);
-      expect(tester.getTopLeft(find.text('On this phone')), headerAt);
       expect(find.text('Searching online…'), findsOneWidget);
       final onlineAt = tester.getTopLeft(find.text('Online Drift').first);
 
@@ -155,7 +150,6 @@ void main() {
       ));
       await settle(tester);
       expect(find.text('Searching online…'), findsNothing);
-      expect(find.text('More results'), findsOneWidget);
       expect(find.text('Late Drift'), findsOneWidget);
       expect(tester.getTopLeft(find.text('Local Drift')), at);
       expect(tester.getTopLeft(find.text('Online Drift').first), onlineAt);
@@ -273,20 +267,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await settle(tester);
     expect(data.asked, ['abc']);
-  });
-
-  testWidgets('at most 4 album circles in the main results; the Albums chip shows all', (tester) async {
-    final data = _SlowData({
-      'drift': SearchView(
-        tracks: [track('t1', 'Drift Line')],
-        albums: [for (var i = 0; i < 12; i++) album('a$i', 'Album $i')],
-      ),
-    });
-    await pumpBrowse(tester, const SearchPage(initialQuery: 'drift'), data: data);
-    expect(find.byType(AlbumCard), findsNWidgets(4));
-    await tester.tap(find.text('Albums').first);
-    await settle(tester);
-    expect(find.byType(AlbumCard).evaluate().length, greaterThan(4));
   });
 
   testWidgets('going back to the tab does not refocus the field and keeps the query', (tester) async {

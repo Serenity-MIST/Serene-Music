@@ -1811,3 +1811,66 @@ async fn removed_plays_are_hidden_from_events_and_recently_played() {
         2
     );
 }
+
+/// Album order is disc then track number; a song with no number goes after the
+/// numbered ones, in the order it was stored, never by name.
+#[tokio::test]
+async fn album_tracks_keep_numbers_and_leave_unnumbered_in_stored_order() {
+    let s = store();
+    let a = put_artist(&s, "a1", "Babalwa M").await;
+    s.upsert_album(&Album {
+        id: sid("acq"),
+        title: "Acquiesce".into(),
+        artists: vec![ArtistCredit {
+            artist_id: a.id.clone(),
+            name: "Babalwa M".into(),
+            featured: false,
+        }],
+        artist_display: "Babalwa M".into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    // Stored in this order: unnumbered first, then numbered out of order.
+    for (id, title, n) in [
+        ("u1", "Zulu unnumbered", None),
+        ("u2", "Alpha unnumbered", None),
+        ("t6", "Outro (Camangwini)", Some(6)),
+        ("t1", "Mamelani", Some(1)),
+        ("t2", "Abangani Bamanga", Some(2)),
+    ] {
+        let mut t = track(id, title, &a);
+        t.album_id = Some(sid("acq"));
+        t.track_number = n;
+        s.upsert_track(&t).await.unwrap();
+    }
+    let order: Vec<String> = s
+        .album_tracks(&sid("acq"))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| t.id.0)
+        .collect();
+    assert_eq!(order, vec!["t1", "t2", "t6", "u1", "u2"]);
+}
+
+#[tokio::test]
+async fn upsert_track_keeps_a_stored_loudness_when_the_new_one_is_unknown() {
+    let s = store();
+    let a = put_artist(&s, "a1", "Artist").await;
+    let mut t = track("t1", "Song", &a);
+    t.loudness_lufs = Some(-12.5);
+    s.upsert_track(&t).await.unwrap();
+    // A catalog refresh that knows nothing about loudness must not wipe it.
+    t.loudness_lufs = None;
+    s.upsert_track(&t).await.unwrap();
+    let got = s.track(&t.id).await.unwrap().unwrap();
+    assert_eq!(got.loudness_lufs, Some(-12.5));
+    // A new measured value does replace it.
+    t.loudness_lufs = Some(-9.0);
+    s.upsert_track(&t).await.unwrap();
+    assert_eq!(
+        s.track(&t.id).await.unwrap().unwrap().loudness_lufs,
+        Some(-9.0)
+    );
+}

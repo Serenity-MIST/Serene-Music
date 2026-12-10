@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/design/design.dart';
 
+import '../you/settings_registry_page.dart' show deviceSettingProvider;
 import 'playing_backend.dart';
 
 /// Device-setting keys.
@@ -42,6 +43,12 @@ abstract class _BoolSetting extends Notifier<bool> {
 
   @override
   bool build() {
+    // The Settings page writes a setting and then invalidates this provider:
+    // read the new value at once instead of at the next start.
+    ref.listen(deviceSettingProvider(key), (_, _) {
+      _written = false;
+      _load();
+    });
     _load();
     return fallback;
   }
@@ -88,6 +95,11 @@ class LyricsOffsetsNotifier extends Notifier<Map<String, int>> {
 
   @override
   Map<String, int> build() {
+    // "Reset" on the Settings page writes and invalidates this: re-read at once.
+    ref.listen(deviceSettingProvider(lyricsOffsetsKey), (_, _) {
+      _written = false;
+      _load();
+    });
     _load();
     return const {};
   }
@@ -227,3 +239,13 @@ final lyricsBlurCoverProvider = NotifierProvider<_LyricsBlurNotifier, bool>(_Lyr
 
 /// The end time shows what is left ("−2:14") instead of the length. Remembered.
 final npTimeLeftProvider = NotifierProvider<_TimeLeftNotifier, bool>(_TimeLeftNotifier.new);
+
+class _MiniGlowNotifier extends _BoolSetting {
+  @override
+  String get key => 'mini_player_glow';
+  @override
+  bool get fallback => false;
+}
+
+/// #36: a soft glow behind the mini player. Default off. Follows the Settings switch live.
+final miniGlowProvider = NotifierProvider<_MiniGlowNotifier, bool>(_MiniGlowNotifier.new);

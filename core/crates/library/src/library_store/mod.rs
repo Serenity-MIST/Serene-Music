@@ -16,6 +16,7 @@
 //! Never call `self.read`/`self.write` from inside a closure (the lock is not
 //! re-entrant); closures use the free functions here on the connection.
 
+mod album_doubles;
 mod catalog;
 mod flags;
 mod history;

@@ -5,6 +5,7 @@
 //! sandboxes. Each loaded plugin has its own worker thread, JS runtime and
 //! memory/time limits; the only way out of the sandbox is the `host` global.
 
+mod client;
 mod config;
 mod engine;
 mod fetch;
@@ -13,5 +14,6 @@ mod logs;
 mod runtime;
 mod shared;
 
+pub use client::{WARM_UP_TIMEOUT, WarmUpReport, warm_up, warm_up_with};
 pub use config::HostConfig;
 pub use runtime::QuickJsRuntime;

@@ -624,12 +624,12 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
         Positioned(
           left: f.x(44),
           top: f.y(92),
-          child: _Tap(
+          child: SereneHintTarget(id: 'np.close', text: 'Pull down anywhere to close.', child: _Tap(
             label: 'Close',
             size: f.x(96),
             onTap: () => Navigator.of(context).maybePop(),
             child: PIcon(PIcons.chevronDown, size: f.x(56)),
-          ),
+          )),
         ),
         Positioned(
           left: f.x(160),
@@ -651,12 +651,12 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
             top: f.y(92),
             child: Opacity(
               opacity: coverView,
-              child: _Tap(
+              child: SereneHintTarget(id: 'np.more', text: 'Bookmarks, sleep timer and more live here.', child: _Tap(
                 label: 'More',
                 size: f.x(96),
                 onTap: t == null ? null : () => showPlayingMenu(context, ref),
                 child: PIcon(PIcons.more, size: f.x(56)),
-              ),
+              )),
             ),
           ),
 
@@ -697,7 +697,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
             key: const ValueKey('np-gestures'),
             rect: ringBox,
             child: Center(
-              child: _CoverGestures(
+              child: SereneHintTarget(id: 'np.cover', text: 'Swipe the cover to change song. Hold it for quick actions.', child: _CoverGestures(
                 radius: ringBox.width * 412 / 844 - dp(90),
                 onDrag: _dragCover,
                 onRelease: _releaseCover,
@@ -705,7 +705,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                   SereneHaptics.confirm();
                   showCoverQuickActions(context, ref, onLyrics: _openLyricsView);
                 },
-              ),
+              )),
             ),
           ),
 
@@ -714,7 +714,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           Positioned.fromRect(
             key: const ValueKey('np-ring-seek'),
             rect: ringBox,
-            child: RingSeek(
+            child: SereneHintTarget(id: 'np.seek', text: 'Drag around the ring to move through the song.', hitPoint: const Alignment(0, -0.95), child: RingSeek(
               radius: ringBox.width * 412 / 844,
               // Narrower outside the ring while the lyric preview sits just below it.
               band: (dp(90), dp(56 - 32 * pv)),
@@ -725,7 +725,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
               }),
               onEnd: (p) => _seekTo(s, p),
               durationMs: durationOf(s)?.inMilliseconds,
-            ),
+            )),
           ),
 
         // While the finger is on the ring, the time it points at, big, in the
@@ -858,7 +858,8 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
         // gap (never over it), and is left out when the screen has no room for it below.
         Builder(builder: (context) {
           final chipH = SereneFit.realDp(context, SereneSizes.chip);
-          final top = chipTop + chipH + SereneFit.realDp(context, UpNextPeek.gapBelowChips);
+          // Below the chips' 48 dp touch area, not just their 40 dp look.
+          final top = chipTop + SereneFit.realDp(context, SereneSizes.chipTouch) / 2 + chipH / 2 + SereneFit.realDp(context, UpNextPeek.gapBelowChips);
           final frameH = math.max(f.size.height, dp(1920)) - MediaQuery.paddingOf(context).bottom;
           final room = top + UpNextPeek.heightOf(context) <= frameH;
           return Positioned(
@@ -964,19 +965,31 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
   List<Widget> _chips(_Frame f, PlayerSnapshot s, Track? t, double a, double top, double L) {
     final liked = t == null ? false : (ref.watch(trackLikedProvider(t.id)).value ?? false);
     final chipH = SereneFit.realDp(context, SereneSizes.chip);
-    Widget chip(int i, double left, double width, Widget child, {required String label, VoidCallback? onTap, VoidCallback? onLongPress, Color bg = SereneColors.fill, GlobalKey? key, bool own = false}) {
+    // The chip looks chipH tall but its tap area is chipTouch: the box grows by half the
+    // difference on each side, so the drawn chip stays where it was.
+    final touchH = SereneFit.realDp(context, SereneSizes.chipTouch);
+    final grow = (touchH - chipH) / 2;
+    Widget chip(int i, double left, double width, Widget child, {required String label, VoidCallback? onTap, VoidCallback? onLongPress, Color bg = SereneColors.fill, GlobalKey? key, bool own = false, Widget Function(Widget)? around}) {
       final k = _iv(a, 0.55 + i * 0.05, 0.9 + i * 0.05, SereneMotion.expoOut);
       return Positioned(
         left: f.x(left),
-        top: top,
+        top: top - grow,
         width: f.x(width),
-        height: chipH,
-        child: Opacity(
+        child: (around ?? (w) => w)(Opacity(
           opacity: _iv(a, 0.55 + i * 0.05, 0.75 + i * 0.05),
           child: Transform.scale(
             scale: 0.8 + 0.2 * k,
             child: own
-                ? DecoratedBox(decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()), child: Center(child: child))
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTap,
+                    child: SizedBox(
+                      height: touchH,
+                      child: Center(
+                        child: SizedBox(height: chipH, child: DecoratedBox(decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()), child: Center(child: child))),
+                      ),
+                    ),
+                  )
                 : SerenePressable(
                     key: key,
                     semanticLabel: label,
@@ -984,11 +997,13 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                     pressedColor: SereneColors.ink20,
                     onTap: onTap,
                     onLongPress: onLongPress,
+                    height: chipH,
+                    touchMinHeight: touchH,
                     alignment: Alignment.center,
                     child: Padding(padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 6)), child: child),
                   ),
           ),
-        ),
+        )),
       );
     }
 
@@ -1006,7 +1021,8 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
     final calmKey = GlobalKey();
     return [
       chip(0, sl ? 65 : 109, sl ? 170 : 220, label(PIcons.lyrics, 'Lyrics', lyricsColor),
-          label: L > 0.5 ? 'Hide lyrics' : 'Lyrics', bg: Color.lerp(SereneColors.fill, SereneColors.ink20, L)!, onTap: t == null ? null : _toggleLyrics),
+          label: L > 0.5 ? 'Hide lyrics' : 'Lyrics', bg: Color.lerp(SereneColors.fill, SereneColors.ink20, L)!, onTap: t == null ? null : _toggleLyrics,
+          around: (w) => SereneHintTarget(id: 'np.lyrics', text: 'Lyrics. Tap any line to jump there.', child: w)),
       chip(
         1,
         sl ? 255 : 356,
@@ -1042,6 +1058,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           onChanged: t == null ? null : (_) => toggleLike(ref, t.id, liked),
         ),
         label: liked ? 'Unlike' : 'Like',
+        onTap: t == null ? null : () => toggleLike(ref, t.id, liked),
         own: true,
       ),
       if (sl)
@@ -1316,6 +1333,9 @@ class _ArrivingWords extends StatelessWidget {
 /// The transport row: shuffle, previous, play/pause (the big disc), next, repeat.
 /// Sizes are real dp from [SereneSizes]; the disc has a little room round it
 /// for the buffering arc.
+/// Room around the play button (each side, real dp) for the buffering arc.
+const double _playHalo = 4;
+
 class _Controls extends ConsumerWidget {
   const _Controls({required this.snapshot, required this.onSkip});
   final PlayerSnapshot snapshot;
@@ -1329,9 +1349,9 @@ class _Controls extends ConsumerWidget {
     final q = snapshot.queue;
     final shuffle = q?.shuffle ?? false;
     final repeat = q?.repeat ?? RepeatMode.off;
-    final disc = SereneFit.realDp(context, SereneSizes.playDiscBig);
-    final skipBox = SereneFit.realDp(context, SereneSizes.iconButton) + dp(16);
-    final skipGlyph = SereneFit.realDp(context, SereneSizes.iconButtonGlyph) + dp(14);
+    final disc = SereneFit.realDp(context, SereneSizes.npPlayDisc);
+    final skipBox = SereneFit.realDp(context, SereneSizes.iconButton);
+    final skipGlyph = SereneFit.realDp(context, SereneSizes.iconButtonGlyph);
     Widget skip(String label, Object icon, bool next) => SerenePressable(
           shape: const CircleBorder(),
           semanticLabel: label,
@@ -1351,7 +1371,7 @@ class _Controls extends ConsumerWidget {
       skip('Previous', PIcons.previous, false),
       // The disc is a little larger so the buffering arc has room.
       SizedBox.square(
-        dimension: disc + dp(30),
+        dimension: disc + SereneFit.realDp(context, _playHalo * 2),
         child: Center(
           child: WaitingForNetwork(
             builder: (context, waiting) => SerenePlayPauseButton(
@@ -1364,7 +1384,7 @@ class _Controls extends ConsumerWidget {
         ),
       ),
       skip('Next', PIcons.next, true),
-      ModeToggle(
+      SereneHintTarget(id: 'np.repeat', text: 'Tap twice to repeat just this song.', child: ModeToggle(
         icon: PIcons.repeat,
         on: repeat != RepeatMode.off,
         inside: repeat == RepeatMode.one ? '1' : null,
@@ -1372,7 +1392,7 @@ class _Controls extends ConsumerWidget {
         glyphScale: 1.3,
         semanticLabel: switch (repeat) { RepeatMode.off => 'Repeat', RepeatMode.all => 'Repeat all', RepeatMode.one => 'Repeat one' },
         onTap: () => backend.setRepeat(QueueController.nextRepeat(repeat)),
-      ),
+      )),
     ]);
   }
 }
@@ -1461,8 +1481,25 @@ class _LyricsArea extends ConsumerWidget {
       error: (_, _) => message('Couldn\'t load lyrics'),
       data: (l) => _lyricsBody(ref, l),
     );
-    return Opacity(opacity: reveal, child: ClipRect(child: child));
+    // The list ends where the progress bar starts: its last rows fade out
+    // there instead of running under the bar.
+    return Opacity(opacity: reveal, child: ClipRect(child: _fadeBottom(child)));
   }
+
+  /// A soft fade over the bottom edge of the lyric list.
+  static Widget _fadeBottom(Widget child) => ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) {
+          final from = r.height <= 0 ? 1.0 : (1 - dp(150) / r.height).clamp(0.0, 1.0);
+          return LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: const [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+            stops: [0, from, 1],
+          ).createShader(r);
+        },
+        child: child,
+      );
 
   Widget _lyricsBody(WidgetRef ref, Lyrics? l) {
     Widget message(String text) => Padding(

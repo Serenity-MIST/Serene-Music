@@ -28,9 +28,27 @@ final devicesProvider = FutureProvider.autoDispose<List<api.Device>>(
   (ref) => _synced(ref).devices(),
 );
 /// Re-read on every sync event, so "Syncing…" and "Up to date" never go stale.
-final syncStatusProvider = FutureProvider.autoDispose<api.SyncStatus>(
-  (ref) => _synced(ref).syncStatus(),
-);
+///
+/// "Synced" library changes only fire when rows arrive from another device, so a round
+/// that brought nothing left "Syncing" on screen for ever. The core's status events
+/// (a round starting or ending, signed in or out) re-read it too.
+final syncStatusProvider = FutureProvider.autoDispose<api.SyncStatus>((ref) {
+  final b = _synced(ref);
+  try {
+    final sub = b.syncEvents().listen(
+      (e) {
+        if (e.kind == api.SyncEventKind.status || e.kind == api.SyncEventKind.signedIn || e.kind == api.SyncEventKind.signedOut) {
+          ref.invalidateSelf();
+        }
+      },
+      onError: (Object _) {},
+    );
+    ref.onDispose(sub.cancel);
+  } catch (_) {
+    // No live events (tests without the core): the status still loads once.
+  }
+  return b.syncStatus();
+});
 final authSessionProvider = FutureProvider.autoDispose<api.AuthSession?>(
   (ref) => _b(ref).authSession(),
 );
@@ -100,6 +118,48 @@ final downloadsListProvider =
     FutureProvider.autoDispose<List<api.DownloadItem>>(
       (ref) => _b(ref).listDownloads(),
     );
+
+/// True for a recently played cache song (not a download the person keeps).
+bool isCacheItem(api.DownloadItem d) => d.origin == api.DownloadOrigin.smart && d.smartReason == 'cache';
+
+/// The one rule for "downloaded": a finished download the person keeps. Recently played cache songs
+/// (smart, reason 'cache') and anything not finished (queued, waiting, downloading, paused, failed) do not count.
+/// A cache song that earned a place ('played'), a liked or mix smart download and a manual download all count.
+bool countsAsDownloaded(api.DownloadItem d) => d.status == api.DownloadStatus.done && !isCacheItem(d);
+
+/// The three groups on the Downloads list. In-progress items belong to none: they stay in "Downloading now".
+enum DownloadGroup { mine, smart, failed }
+
+/// A finished download the person made or promoted ('played') is "You downloaded"; a finished smart or
+/// cache song is "Smart and recently played"; a failed one is "Failed"; anything else is still in progress.
+DownloadGroup? downloadGroupOf(api.DownloadItem d) {
+  if (d.status == api.DownloadStatus.failed) return DownloadGroup.failed;
+  if (d.status != api.DownloadStatus.done) return null;
+  if (d.origin == api.DownloadOrigin.manual || d.smartReason == 'played') return DownloadGroup.mine;
+  return DownloadGroup.smart;
+}
+
+/// How many songs count as downloaded (see [countsAsDownloaded]). Both Downloads pages show this number.
+final downloadedCountProvider = FutureProvider.autoDispose<int>(
+  (ref) async => (await ref.watch(downloadsListProvider.future)).where(countsAsDownloaded).length,
+);
+
+/// Songs on this phone: finished rows in "You downloaded" plus "Smart and recently played" (failed and
+/// in-progress left out). The Downloads settings row shows this, so it equals the two list headers added up.
+final songsOnPhoneCountProvider = FutureProvider.autoDispose<int>(
+  (ref) async => (await ref.watch(downloadsListProvider.future)).where((d) {
+    final g = downloadGroupOf(d);
+    return g == DownloadGroup.mine || g == DownloadGroup.smart;
+  }).length,
+);
+
+/// The downloaded songs list: everything except recently played cache songs.
+final downloadedSongsProvider = FutureProvider.autoDispose<List<api.DownloadItem>>(
+  (ref) async => [for (final d in await ref.watch(downloadsListProvider.future)) if (!isCacheItem(d)) d],
+);
+final recommendedLimitProvider = FutureProvider.autoDispose<int?>(
+  (ref) => _b(ref).recommendedDownloadLimitMb(),
+);
 final localFoldersProvider = FutureProvider.autoDispose<List<api.LocalFolder>>(
   (ref) => _synced(ref).localFolders(),
 );

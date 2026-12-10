@@ -30,7 +30,7 @@ class YourDataPage extends ConsumerWidget {
       title: 'Your data',
       children: [
         const DataLabel('Sync', top: 40),
-        if (!sync) DataGroup(children: [DataItem(key: const Key('backupsRow'), leading: const DataIcon(SereneIcons.sync), title: 'Backups', subtitle: syncOffLine, chevron: true, onTap: () => open(const SyncPage()))]) else SyncCapsule(key: const Key('syncCapsule'), status: status, line: 'Sync and restore · backups', chevron: true, onTap: () => open(const SyncPage())),
+        if (!sync) DataGroup(children: [DataItem(key: const Key('backupsRow'), leading: const DataIcon(SereneIcons.sync), title: 'Backups', subtitle: syncOffLine, chevron: true, onTap: () => open(const SyncPage()))]) else SereneHintTarget(id: 'sync', enabled: status != null && status.signedInAs == null, text: 'Sign in to keep your library the same on every phone.', child: SyncCapsule(key: const Key('syncCapsule'), status: status, line: 'Sync and restore · backups', chevron: true, onTap: () => open(const SyncPage()))),
         const DataLabel('Privacy'),
         DataGroup(children: [
           DataItem(
@@ -42,7 +42,8 @@ class YourDataPage extends ConsumerWidget {
           ),
           DataItem(
             leading: const DataIcon(SereneIcons.block),
-            title: 'Hidden songs and artists',
+            title: 'Hidden',
+            subtitle: 'Songs and artists you hid',
             trailing: Text('${hidden?.length ?? 0}', style: SereneType.meta),
             chevron: true,
             onTap: () => open(const HiddenPage()),

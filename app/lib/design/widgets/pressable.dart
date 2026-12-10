@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../tokens.dart';
 
@@ -49,6 +52,8 @@ class SerenePressable extends StatefulWidget {
     this.height,
     this.padding,
     this.alignment,
+    this.touchMinWidth,
+    this.touchMinHeight,
   });
 
   final Widget child;
@@ -95,6 +100,12 @@ class SerenePressable extends StatefulWidget {
   final EdgeInsetsGeometry? padding;
   final AlignmentGeometry? alignment;
 
+  /// An invisible touch area: the drawn shape may be smaller, but the part that takes taps
+  /// (and the space it occupies) is at least this big, centred on it. Pass 48 real dp
+  /// (`SereneFit.minTapOf`) for a small chip, pill or round button.
+  final double? touchMinWidth;
+  final double? touchMinHeight;
+
   /// Scale while held (#84).
   static const double pressedScale = 0.97;
 
@@ -120,13 +131,15 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
 
   @override
   void dispose() {
+    _held = false;
+    _downAt = null;
     _fill.dispose();
     _sink.dispose();
     super.dispose();
   }
 
   void _press(PointerDownEvent e) {
-    if (!_enabled) return;
+    if (!mounted || !_enabled) return;
     _downAt = e.position;
     _held = true;
     _fill.value = 1;
@@ -138,6 +151,7 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
   }
 
   void _move(PointerMoveEvent e) {
+    if (!mounted) return;
     final at = _downAt;
     if (!_held || at == null) return;
     // Real (screen) distance: past a touch slop this is a scroll or a drag, not a tap.
@@ -145,7 +159,9 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
   }
 
   void _release() {
-    if (!_held) return;
+    // A late up or cancel can reach the Listener after the state is gone (a tap that pops
+    // its own route); context and the controllers are dead by then.
+    if (!mounted || !_held) return;
     _held = false;
     _downAt = null;
     if (SereneMotion.reduced(context)) {
@@ -182,6 +198,9 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
       },
       child: widget.child,
     );
+    if (widget.touchMinWidth != null || widget.touchMinHeight != null) {
+      body = SereneTouchExtent(minWidth: widget.touchMinWidth, minHeight: widget.touchMinHeight, child: body);
+    }
     final label = widget.semanticLabel;
     if (!_enabled) {
       if (!widget.announceWhenDisabled) return body;
@@ -225,4 +244,80 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
       child: body,
     );
   }
+}
+
+/// Lays its child out at its own size, then grows itself to at least [minWidth] x
+/// [minHeight] (as far as the incoming constraints allow) with the child centred. On an
+/// axis with a minimum, the child is not forced taller by a tight parent (a chip in a
+/// 48 dp scroller stays 38 dp and keeps a 48 dp touch area). Put a tap handler outside it.
+class SereneTouchExtent extends SingleChildRenderObjectWidget {
+  const SereneTouchExtent({super.key, this.minWidth, this.minHeight, super.child});
+  final double? minWidth;
+  final double? minHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderTouchExtent(minWidth, minHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderTouchExtent)
+      ..minWidth = minWidth
+      ..minHeight = minHeight;
+  }
+}
+
+class _RenderTouchExtent extends RenderShiftedBox {
+  _RenderTouchExtent(this._minWidth, this._minHeight) : super(null);
+  double? _minWidth;
+  double? _minHeight;
+
+  set minWidth(double? v) {
+    if (v == _minWidth) return;
+    _minWidth = v;
+    markNeedsLayout();
+  }
+
+  set minHeight(double? v) {
+    if (v == _minHeight) return;
+    _minHeight = v;
+    markNeedsLayout();
+  }
+
+  BoxConstraints _childConstraints(BoxConstraints c) => c.copyWith(
+        minWidth: _minWidth == null ? c.minWidth : 0,
+        minHeight: _minHeight == null ? c.minHeight : 0,
+      );
+
+  Size _sizeFor(BoxConstraints c, Size child) => c.constrain(Size(
+        _minWidth == null ? child.width : math.max(child.width, _minWidth!),
+        _minHeight == null ? child.height : math.max(child.height, _minHeight!),
+      ));
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final c = child;
+    if (c == null) return constraints.constrain(Size(_minWidth ?? 0, _minHeight ?? 0));
+    return _sizeFor(constraints, c.getDryLayout(_childConstraints(constraints)));
+  }
+
+  @override
+  void performLayout() {
+    final c = child;
+    if (c == null) {
+      size = constraints.constrain(Size(_minWidth ?? 0, _minHeight ?? 0));
+      return;
+    }
+    c.layout(_childConstraints(constraints), parentUsesSize: true);
+    size = _sizeFor(constraints, c.size);
+    (c.parentData! as BoxParentData).offset = Offset((size.width - c.size.width) / 2, (size.height - c.size.height) / 2);
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => math.max(super.computeMinIntrinsicWidth(height), _minWidth ?? 0);
+  @override
+  double computeMaxIntrinsicWidth(double height) => math.max(super.computeMaxIntrinsicWidth(height), _minWidth ?? 0);
+  @override
+  double computeMinIntrinsicHeight(double width) => math.max(super.computeMinIntrinsicHeight(width), _minHeight ?? 0);
+  @override
+  double computeMaxIntrinsicHeight(double width) => math.max(super.computeMaxIntrinsicHeight(width), _minHeight ?? 0);
 }

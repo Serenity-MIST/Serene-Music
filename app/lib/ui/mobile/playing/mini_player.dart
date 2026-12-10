@@ -5,6 +5,7 @@ import 'package:serene_music/core/state/library_changes_provider.dart' show like
 import 'package:serene_music/design/design.dart';
 
 import 'home_widget_sync.dart';
+import 'lyrics_prefs.dart' show miniGlowProvider;
 import 'now_playing.dart';
 import 'covers.dart' show coverLookReadyProvider;
 import '../browse/nav.dart' show openTrackArtist;
@@ -36,7 +37,7 @@ class _PlayingMiniPlayerState extends ConsumerState<PlayingMiniPlayer> with Widg
   String? _warmed;
   // The 10 s mark the scrub is at, for a tick each time it changes.
   int? _mark;
-  // The glow switch (#36), read from the device settings; refreshed on resume.
+  // The glow switch (#36) is miniGlowProvider: it follows Settings live.
   bool _glow = false;
   // Colours for the glow, read once per cover so they stay the same.
   final _glowColors = <String, SereneCoverColors>{};
@@ -46,27 +47,12 @@ class _PlayingMiniPlayerState extends ConsumerState<PlayingMiniPlayer> with Widg
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadGlow();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadGlow();
-  }
-
-  Future<void> _loadGlow() async {
-    var on = false;
-    try {
-      final raw = await ref.read(playingBackendProvider).deviceSetting(miniGlowSetting);
-      on = (raw ?? '').replaceAll('"', '').trim() == 'true';
-    } catch (_) {}
-    if (mounted && on != _glow) setState(() => _glow = on);
   }
 
   /// Stable colours for the glow of this cover (null until read, or without art).
@@ -87,6 +73,7 @@ class _PlayingMiniPlayerState extends ConsumerState<PlayingMiniPlayer> with Widg
   Widget build(BuildContext context) {
     ref.watch(homeWidgetSyncProvider);
     ref.watch(coverLookReadyProvider);
+    _glow = ref.watch(miniGlowProvider);
     final s = ref.watch(playerSnapshotProvider).value;
     final t = s?.track;
     if (s == null || t == null) return const SizedBox.shrink();
@@ -149,7 +136,7 @@ class _PlayingMiniPlayerState extends ConsumerState<PlayingMiniPlayer> with Widg
         onLikedChanged: (_) => toggleLike(ref, t.id, liked),
       );
 
-      return GestureDetector(
+      return SereneHintTarget(id: 'mini.swipe', text: 'Swipe sideways to change song. Swipe up to open. Drag from the cover to seek.', child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (d) {
           _dx = 0;
@@ -202,7 +189,7 @@ class _PlayingMiniPlayerState extends ConsumerState<PlayingMiniPlayer> with Widg
           value: sereneDuration(_songTime((total * shown).round())),
           child: WaitingForNetwork(builder: (context, waiting) => miniFor(waiting)),
         ),
-      );
+      ));
     });
   }
 }

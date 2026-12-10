@@ -59,6 +59,7 @@ class _OnboardingGateState extends ConsumerState<OnboardingGate> {
   @override
   void initState() {
     super.initState();
+    SereneHints.hold('onboarding'); // no tips while the first-run steps may show
     _check();
   }
 
@@ -66,25 +67,37 @@ class _OnboardingGateState extends ConsumerState<OnboardingGate> {
   /// saved, no playlists, no recents). Anyone else gets the flag written silently.
   Future<void> _check() async {
     final store = ref.read(onboardingStoreProvider);
-    if (await store.isDone()) return;
+    if (await store.isDone()) {
+      SereneHints.release('onboarding');
+      return;
+    }
     var fresh = false;
     try {
       final empty = await ref.read(homeLibraryEmptyProvider.future);
       final recent = await ref.read(recentProvider.future);
       fresh = empty && recent.isEmpty;
     } catch (_) {
+      SereneHints.release('onboarding');
       return; // can't tell: leave them alone, try again next start
     }
     if (!mounted) return;
     if (fresh) {
       setState(() => _show = true);
     } else {
+      SereneHints.release('onboarding');
       store.markDone();
     }
   }
 
+  @override
+  void dispose() {
+    SereneHints.release('onboarding');
+    super.dispose();
+  }
+
   void _finish() {
     ref.read(onboardingStoreProvider).markDone();
+    SereneHints.release('onboarding');
     setState(() => _show = false);
   }
 

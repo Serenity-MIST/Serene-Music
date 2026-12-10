@@ -1,12 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
-import 'account_sheet.dart';
+import 'account_sheet.dart' show showAccountSheet;
 import 'activity_page.dart';
 import 'data_parts.dart' as parts;
 import 'device_types.dart';
@@ -17,8 +15,7 @@ import 'you_common.dart';
 import 'settings_page.dart';
 import 'stats_page.dart';
 import 'stats_widgets.dart';
-import 'sync_page.dart' show refreshSync;
-import 'you_backend.dart' show youBackendProvider;
+import 'update_providers.dart' show updateOfferProvider;
 import 'you_providers.dart';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -49,7 +46,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final status = ref.watch(syncStatusProvider).value;
+    final hasUpdate = ref.watch(updateOfferProvider) != null;
     final session = ref.watch(authSessionProvider).value;
     final devices = ref.watch(devicesProvider).value ?? const <api.Device>[];
     // Reading TickerMode here makes this rebuild when the tab is shown or hidden.
@@ -69,7 +66,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     Widget rise(int i, Widget w) => StaggerIn(index: i, delay: SereneMotion.stagger, offset: const Offset(0, 40), child: w);
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(40), SereneSpace.gutter, dp(40)),
+      padding: EdgeInsets.fromLTRB(SereneSpace.gutter, SereneFit.realDp(context, SereneSizes.gapSectionTop), SereneSpace.gutter, SereneFit.realDp(context, SereneSizes.gapSectionTop)),
       children: [
         Row(children: [
           Expanded(
@@ -79,15 +76,32 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               onTap: openEdit,
               child: Row(children: [
           ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath),
-          SizedBox(width: dp(36)),
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, key: const Key('profileName'), maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.title),
-              SizedBox(height: dp(8)),
+              SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
               // Short on purpose; if it ever runs long it wraps to a second line, never "...".
               Text(line, key: const Key('profileSince'), maxLines: 2, overflow: TextOverflow.visible, style: SereneType.meta),
-              if (session != null) ...[SizedBox(height: dp(8)), const SereneTag('Signed in', key: Key('signedInPill'), icon: SereneIcons.check, tone: TagTone.outline)],
-              if (priv) ...[SizedBox(height: dp(8)), const SereneTag('Private session', key: Key('privatePill'), icon: SereneIcons.eyeOff, tone: TagTone.outline)],
+              // Signed in: the tag opens the account panel. Signed out: a small Sign in pill opens the sign-in sheet.
+              SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
+              if (session != null)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: openAccount,
+                  child: Semantics(
+                    button: true,
+                    label: 'Signed in, open account',
+                    excludeSemantics: true,
+                    child: SizedBox(
+                      height: SereneFit.minTapOf(context),
+                      child: const Align(alignment: Alignment.centerLeft, child: SereneTag('Signed in', key: Key('signedInPill'), icon: SereneIcons.check, tone: TagTone.outline)),
+                    ),
+                  ),
+                )
+              else
+                SecondaryButton(key: const Key('signInPill'), label: 'Sign in', small: true, onPressed: openAccount),
+              if (priv) ...[SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)), const SereneTag('Private session', key: Key('privatePill'), icon: SereneIcons.eyeOff, tone: TagTone.outline)],
             ]),
           ),
               ]),
@@ -102,15 +116,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ),
           ),
         ]),
-        SizedBox(height: dp(30)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         const UpdateCard(),
-        SizedBox(height: dp(44)),
-        rise(0, _SyncPill(status: status, session: session, onOpenAccount: openAccount)),
-        SizedBox(height: dp(28)),
-        rise(1, _AllTime(all: all, devices: devices)),
-        SizedBox(height: dp(32)),
+        // The sync state lives in Settings > Your data, not here. No gap after an empty update card.
+        if (hasUpdate) SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
+        rise(0, _AllTime(all: all, devices: devices, onTap: () => pushYou<void>(context, const StatsPage(), inTab: true))),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         rise(
-          2,
+          1,
           SettingsGroup(children: [
             NavRow(
               key: const Key('activityRow'),
@@ -140,9 +153,18 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   }
 }
 
+/// The phase to show. "Syncing" means a round is running right now ([api.SyncStatus.roundRunning]);
+/// the core keeps its phase on "syncing" while changes wait, but nothing is running then.
+api.SyncPhase? syncShownPhase(api.SyncStatus? s) {
+  if (s == null) return null;
+  if (s.roundRunning && (s.phase == api.SyncPhase.upToDate || s.phase == api.SyncPhase.syncing)) return api.SyncPhase.syncing;
+  if (s.phase == api.SyncPhase.syncing && s.lastSyncedAt != null) return api.SyncPhase.upToDate;
+  return s.phase;
+}
+
 String syncPhaseText(api.SyncStatus? s) {
   if (s == null) return 'Checking';
-  return switch (s.phase) {
+  return switch (syncShownPhase(s)!) {
     api.SyncPhase.notConfigured => 'Not set up',
     api.SyncPhase.signedOut => 'Signed out',
     api.SyncPhase.syncing => 'Syncing',
@@ -152,111 +174,16 @@ String syncPhaseText(api.SyncStatus? s) {
   };
 }
 
-SourceHealth syncHealth(api.SyncStatus? s) => switch (s?.phase) {
+SourceHealth syncHealth(api.SyncStatus? s) => switch (syncShownPhase(s)) {
   api.SyncPhase.upToDate || api.SyncPhase.syncing => SourceHealth.ok,
   api.SyncPhase.offline || api.SyncPhase.signedOut || api.SyncPhase.notConfigured || null => SourceHealth.slow,
   api.SyncPhase.error => SourceHealth.down,
 };
 
-Color healthColor(SourceHealth h) => switch (h) {
-  SourceHealth.ok => SereneColors.ok,
-  SourceHealth.slow => SereneColors.warn,
-  SourceHealth.down => SereneColors.bad,
-};
-
-/// The three things the sync pill says (plus the signed-out entry).
-enum SyncPillState { signedOut, syncing, synced, waiting, failed }
-
-SyncPillState syncPillState(api.SyncStatus? s, api.AuthSession? session, {bool retrying = false}) {
-  if (retrying) return SyncPillState.syncing;
-  if (session == null || s?.phase == api.SyncPhase.signedOut || s?.phase == api.SyncPhase.notConfigured) return SyncPillState.signedOut;
-  if ((s?.failedChanges ?? 0) > 0) return SyncPillState.waiting;
-  return switch (s?.phase) {
-    api.SyncPhase.upToDate => SyncPillState.synced,
-    api.SyncPhase.syncing || null => SyncPillState.syncing,
-    _ => SyncPillState.failed,
-  };
-}
-
-/// The one sync line on Profile: no device list (that lives in Settings > Sync).
-String syncPillText(SyncPillState st, api.SyncStatus? s, {DateTime? now}) => switch (st) {
-  SyncPillState.signedOut => 'Sign in to sync',
-  SyncPillState.syncing => 'Syncing…',
-  SyncPillState.synced => s?.lastSyncedAt == null ? 'Synced' : 'Synced · ${timeAgo(s!.lastSyncedAt!.toInt(), now: now)}',
-  SyncPillState.waiting => syncWaitingText(s!.failedChanges),
-  SyncPillState.failed => 'Not synced · tap to retry',
-};
-
-class _SyncPill extends ConsumerStatefulWidget {
-  const _SyncPill({required this.status, required this.session, required this.onOpenAccount});
-  final api.SyncStatus? status;
-  final api.AuthSession? session;
-  final VoidCallback onOpenAccount;
-  @override
-  ConsumerState<_SyncPill> createState() => _SyncPillState();
-}
-
-class _SyncPillState extends ConsumerState<_SyncPill> {
-  bool _retrying = false;
-  Timer? _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    // Keeps "Synced · 5 min ago" moving between sync events.
-    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _retry() async {
-    if (_retrying) return;
-    setState(() => _retrying = true);
-    try {
-      await ref.read(youBackendProvider).syncNow();
-    } catch (_) {
-      // The status below says "Not synced" again; the Sync page has the details.
-    }
-    if (mounted) setState(() => _retrying = false);
-    refreshSync(ref);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final st = syncPillState(widget.status, widget.session, retrying: _retrying);
-    final health = switch (st) {
-      SyncPillState.synced || SyncPillState.syncing => SourceHealth.ok,
-      SyncPillState.failed => SourceHealth.down,
-      SyncPillState.signedOut || SyncPillState.waiting => SourceHealth.slow,
-    };
-    final text = syncPillText(st, widget.status);
-    return parts.PressDip(
-      key: const Key('syncRow'),
-      onTap: st == SyncPillState.failed || st == SyncPillState.waiting ? _retry : widget.onOpenAccount,
-      scale: 0.98,
-      child: Container(
-        height: SereneFit.realDp(context, SereneSizes.pillButton),
-        padding: EdgeInsets.symmetric(horizontal: dp(44)),
-        decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
-        child: Row(children: [
-          StatusDot(st == SyncPillState.waiting ? SereneColors.ink2 : healthColor(health)),
-          SizedBox(width: dp(20)),
-          Expanded(child: SereneFitLabel(text, key: const Key('syncPillText'), textAlign: TextAlign.start, style: SereneType.rowStrong.copyWith(fontSize: dp(30)))),
-        ]),
-      ),
-    );
-  }
-}
-
 class _AllTime extends StatelessWidget {
-  const _AllTime({required this.all, required this.devices});
+  const _AllTime({required this.all, required this.devices, required this.onTap});
   final List<api.Device> devices;
+  final VoidCallback onTap;
   /// Null while the numbers are not asked for yet (shows the same-size placeholder).
   final AsyncValue<api.StatsSummary>? all;
   @override
@@ -264,12 +191,23 @@ class _AllTime extends StatelessWidget {
     final s = all?.value;
     // One total; a line underneath only when more than one kind of device listened (phones are one).
     final split = s == null ? null : typeBreakdownText(s.totals.perDevice, devices);
-    return ListeningCapsule(
-      key: const Key('allTime'),
-      label: 'All time',
-      value: s?.totals.total.text ?? '...',
-      caption: split,
-      streakDays: s?.streaks.currentDays,
+    // The whole card, the streak disc included, opens Stats like the Stats row below.
+    return Semantics(
+      button: true,
+      label: 'Open stats',
+      child: parts.PressDip(
+        key: const Key('allTimeTap'),
+        scale: 0.98,
+        onTap: onTap,
+        shape: const RoundedRectangleBorder(borderRadius: SereneRadii.capsule),
+        child: ListeningCapsule(
+          key: const Key('allTime'),
+          label: 'All time',
+          value: s?.totals.total.text ?? '...',
+          caption: split,
+          streakDays: s?.streaks.currentDays,
+        ),
+      ),
     );
   }
 }

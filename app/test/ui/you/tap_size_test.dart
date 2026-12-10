@@ -14,6 +14,7 @@ import 'package:serene_music/ui/mobile/you/downloads_list_page.dart';
 import 'package:serene_music/ui/mobile/you/data_parts.dart' as parts;
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
 import 'package:serene_music/ui/mobile/you/settings_page.dart';
+import 'package:serene_music/ui/mobile/you/settings_registry_page.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart';
 import '../../../tool/compare/harness.dart' show loadSereneFonts;
 
@@ -60,6 +61,28 @@ void main() {
     h.dispose();
   });
 
+  testWidgets('U8: a Playback row and a registry row are at most 64 real dp tall, every tap target at least 48', (t) async {
+    // Inter must be loaded here: with the test font every glyph is a full-em square, the subtitle wraps
+    // to two lines and the row grows (70 dp). Do not rely on an earlier test having loaded it.
+    await loadSereneFonts();
+    final h = t.ensureSemantics();
+    await _show(t, const PlaybackPage(), b.mockupOverrides());
+    // The app is laid out 400 wide and scaled to the 360 dp phone: real dp = layout x testScale.
+    double realH(Finder f) => t.getSize(f).height * SereneSizes.testScale;
+    final mono = find.ancestor(of: find.text('Mono audio'), matching: find.byType(MkItem)).first;
+    expect(realH(mono), inInclusiveRange(47.99, 64.01), reason: 'Playback row');
+    final saver = find.ancestor(of: find.text('Data saver'), matching: find.byType(MkItem)).first;
+    expect(realH(saver), inInclusiveRange(47.99, 64.01), reason: 'Playback row with a second line');
+    await expectLater(t, meetsGuideline(const _OurTapTargets()));
+
+    await _show(t, const RegistryPage(pageId: 'history'), b.mockupOverrides());
+    final choice = find.byKey(const Key('choice:play_count_rule:seconds:10'));
+    expect(choice, findsOneWidget);
+    expect(realH(choice), inInclusiveRange(47.99, 64.01), reason: 'registry row');
+    await expectLater(t, meetsGuideline(const _OurTapTargets()));
+    h.dispose();
+  });
+
   testWidgets('Settings: every tap target is at least 48 dp at 360 dp', (t) async {
     final h = t.ensureSemantics();
     await _show(t, const SettingsPage(), a.mockupOverrides());
@@ -84,7 +107,7 @@ void main() {
       const [],
     );
     await expectLater(t, meetsGuideline(const _OurTapTargets()));
-    // A tappable tag is drawn as a 48 dp chip, not a small tag with a bigger touch area.
+    // A tappable tag keeps a 48 dp touch area (it is drawn 40 dp high; the box grows to 48).
     final tag = t.getSize(find.byType(parts.DataTag));
     expect(tag.height * SereneSizes.testScale, greaterThanOrEqualTo(47.99));
     await t.tap(find.byType(parts.DataTag));
@@ -110,8 +133,8 @@ void alarmAndDownloadsTapTests() {
     expect(circles, findsNWidgets(7));
     final r = [for (var i = 0; i < 7; i++) t.getRect(circles.at(i))];
     for (final c in r) {
-      expect(real(c.width), greaterThanOrEqualTo(47.99));
-      expect(real(c.height), greaterThanOrEqualTo(47.99));
+      expect(c.width, greaterThanOrEqualTo(47.99));
+      expect(c.height, greaterThanOrEqualTo(47.99));
     }
     // Two centred rows: Mon to Thu, then Fri to Sun, and nothing runs off the 360 dp screen.
     expect(r[3].top, r[0].top);

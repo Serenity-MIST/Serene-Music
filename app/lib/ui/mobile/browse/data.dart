@@ -7,6 +7,7 @@ import 'dart:convert';
 import '../../../core/bridge/bridge.dart';
 import '../../../core/bridge/bridge.dart' as b;
 import '../you/device_types.dart' show typeBreakdownText;
+import 'album_totals.dart';
 import 'pages/search/timing.dart';
 import 'pages/playlist/cover_source.dart' show coverForCore;
 
@@ -49,6 +50,10 @@ class SearchView {
       remotePlaylists.isEmpty &&
       versions.isEmpty;
 }
+
+/// True for a recently played cache song (smart download, reason 'cache'). Promoted songs
+/// (smart with any other reason) and manual downloads are not.
+bool isCacheDownload(DownloadItem d) => d.origin == DownloadOrigin.smart && d.smartReason == 'cache';
 
 /// Words that mark a song as another version of a song (remix, live, cover...).
 final otherVersionPattern = RegExp(
@@ -150,6 +155,11 @@ abstract class BrowseData {
 
   // Home
   Future<List<RecentItem>> recentlyPlayed(int limit);
+
+  /// Albums / artists you have played, most played first (all time), shaped like recent items.
+  /// Counts every play of their songs, wherever it started (an album page, a playlist, Search).
+  Future<List<RecentItem>> playedAlbums(int limit);
+  Future<List<RecentItem>> playedArtists(int limit);
   Future<List<Mix>> homeMixes();
   Future<List<Playlist>> playlists();
   Future<Set<String>> downloadedIds();
@@ -216,6 +226,14 @@ abstract class BrowseData {
 
 const _recentKey = 'recent_searches';
 
+/// "3 of 12" for each album with a downloaded song: [perAlbum] is the downloaded songs per album
+/// id, [songCount] asks Core for an album's song count (null = unknown). Each album is asked
+/// once per session (R3), at the same time, and an unknown or failed one shows just what we have.
+Future<Map<String, DownloadCount>> albumDownloadCounts(Map<String, int> perAlbum, Future<int?> Function(String albumId) songCount) async {
+  final totals = await albumTotals.totalsFor(perAlbum.keys, songCount);
+  return {for (final e in perAlbum.entries) e.key: DownloadCount(e.value, totals[e.key] ?? e.value)};
+}
+
 class BridgeBrowseData implements BrowseData {
   const BridgeBrowseData();
 
@@ -280,17 +298,14 @@ class BridgeBrowseData implements BrowseData {
     }
     final liked = await likedTracks();
     out[likedCountKey] = DownloadCount(liked.where((t) => dl.contains(t.id) || t.isLocal).length, liked.length);
-    // Albums: downloaded songs per album; the total comes from the album page.
+    // Albums: downloaded songs per album; the total comes from the library's song count.
     final perAlbum = <String, int>{};
     for (final t in await downloadedTracks()) {
       final a = t.albumId;
       if (a != null) perAlbum[a] = (perAlbum[a] ?? 0) + 1;
     }
-    final albums = perAlbum.entries.toList();
-    final pages = await Future.wait([for (final e in albums) b.albumPage(albumId: e.key)]);
-    for (var i = 0; i < albums.length; i++) {
-      out[albums[i].key] = DownloadCount(albums[i].value, pages[i]?.tracks.length ?? albums[i].value);
-    }
+    // The total is the library's own song count (no album page, so no catalog fetch).
+    out.addAll(await albumDownloadCounts(perAlbum, (id) => b.albumSongCount(albumId: id)));
     return out;
   }
 
@@ -367,6 +382,30 @@ class BridgeBrowseData implements BrowseData {
   @override
   Future<List<RecentItem>> recentlyPlayed(int limit) =>
       b.recentlyPlayed(limit: limit);
+  @override
+  Future<List<RecentItem>> playedAlbums(int limit) async {
+    final top = await b.topAlbums(period: const StatsPeriod(kind: StatsPeriodKind.allTime), limit: limit);
+    return [
+      for (final t in top)
+        RecentItem(
+          contextType: ContextType.album,
+          contextId: t.album.id,
+          title: t.album.title,
+          subtitle: t.album.artistDisplay,
+          artworkUrl: t.album.artworkUrl,
+          lastPlayedAt: 0,
+        ),
+    ];
+  }
+
+  @override
+  Future<List<RecentItem>> playedArtists(int limit) async {
+    final top = await b.topArtists(period: const StatsPeriod(kind: StatsPeriodKind.allTime), limit: limit);
+    return [
+      for (final t in top)
+        RecentItem(contextType: ContextType.artist, contextId: t.artist.id, title: t.artist.name, artworkUrl: t.artist.artworkUrl, lastPlayedAt: 0),
+    ];
+  }
   @override
   Future<List<Mix>> homeMixes() => b.homeMixes();
   @override
@@ -477,6 +516,8 @@ class BridgeBrowseData implements BrowseData {
     final items = await b.listDownloads(status: DownloadStatus.done);
     final out = <Track>[];
     for (final d in items) {
+      // A recently played cache song is not a download the person keeps (same rule as Settings).
+      if (isCacheDownload(d)) continue;
       final t = await b.getTrack(trackId: d.trackId);
       if (t != null) out.add(t);
     }

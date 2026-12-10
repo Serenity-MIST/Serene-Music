@@ -32,8 +32,8 @@ class PxPill extends StatelessWidget {
         kind: kind,
         expand: expand,
         iconSize: dp(iconPx),
-        // At least a 56 dp button (MOTION.md section 11).
-        height: math.max(dp(height), SereneFit.realDp(context, SereneSizes.pillButton)),
+        // At least a small pill (48 dp touch target).
+        height: math.max(dp(height), SereneFit.realDp(context, SereneSizes.pillButtonSmall)),
         sidePadding: dp(hPad),
         onPressed: onTap,
       );
@@ -174,7 +174,7 @@ class _CarPill extends StatelessWidget {
   final Color iconColor;
   final VoidCallback onTap;
 
-  /// A big pill (at least 56 dp high) in a third of the row: the icon sits above the label so the
+  /// A pill (one regular pill high) in a third of the row: the icon sits above the label so the
   /// label gets the whole width and is one line that shrinks to fit.
   @override
   Widget build(BuildContext context) => PressableSurface(
@@ -183,7 +183,7 @@ class _CarPill extends StatelessWidget {
         semanticLabel: label,
         color: SereneColors.surface,
         pressed: SereneColors.surface2,
-        height: math.max(dp(170), SereneFit.realDp(context, SereneSizes.pillButton)),
+        height: SereneFit.realDp(context, SereneSizes.pillButton),
         padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 6)),
         alignment: Alignment.center,
         child: Column(mainAxisSize: MainAxisSize.min, children: [

@@ -34,8 +34,7 @@ class PageHeader extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) {
-    // The drawn circle stays 96 px; only the area that takes taps grows to 48 real dp
-    // (fix #21), without moving or resizing anything.
+    // The back circle is drawn 40 real dp inside a 48 dp touch area (fix #21).
     final btn = SereneFit.realDp(context, SereneSizes.iconButton);
     final slop = onBack == null ? 0.0 : math.max(0.0, (SereneFit.minTapOf(context) - btn) / 2);
     final left = padding.resolve(Directionality.of(context)).left;
@@ -212,9 +211,11 @@ class MiniPlayer extends StatelessWidget {
             SereneHeartButton(liked: liked, onChanged: onLikedChanged),
             SizedBox(width: r(4)),
           ],
-          // The play/pause morph (not two swapped icons) on the 52 dp ink disc.
+          // The play/pause morph (not two swapped icons) on the 48 dp ink disc.
           SerenePressable(
             onTap: onPlayPause,
+            touchMinWidth: SereneFit.minTapOf(context),
+            touchMinHeight: SereneFit.minTapOf(context),
             semanticLabel: playing ? 'Pause' : 'Play',
             announceWhenDisabled: true,
             shape: const CircleBorder(),

@@ -21,14 +21,17 @@ void main() {
   setUp(SereneMarquee.resetForTest);
   tearDown(SereneMarquee.resetForTest);
 
-  testWidgets('play button draws the morphing icon on a 52 dp disc, named Pause / Play', (t) async {
+  testWidgets('play button draws the morphing icon on a 48 dp disc, named Pause / Play', (t) async {
     final h = t.ensureSemantics();
     await pump(t, mini());
     expect(find.byType(SerenePlayPauseIcon), findsOneWidget);
     expect(find.byType(PlayDisc), findsNothing);
     expect(find.bySemanticsLabel('Pause'), findsOneWidget);
     final disc = find.ancestor(of: find.byType(SerenePlayPauseIcon), matching: find.byType(Container)).first;
-    expect(t.getRect(disc).width, closeTo(52, 0.6)); // real dp on the 360 dp phone
+    expect(t.getRect(disc).width, closeTo(48, 0.6)); // real dp on the 360 dp phone
+    final touch = t.getRect(find.ancestor(of: find.byType(SerenePlayPauseIcon), matching: find.byType(SereneTouchExtent)).first);
+    expect(touch.width, greaterThanOrEqualTo(48 - 0.01));
+    expect(touch.height, greaterThanOrEqualTo(48 - 0.01));
     await pump(t, mini(playing: false));
     expect(find.bySemanticsLabel('Play'), findsOneWidget);
     h.dispose();

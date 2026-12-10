@@ -22,6 +22,8 @@ import '../rise_once.dart';
 import '../shelf.dart';
 import '../widgets.dart';
 import 'library/library_item.dart';
+import '../helpers.dart' show browseCacheExtent;
+import 'library/library_derived.dart';
 import 'library/library_parts.dart';
 import 'local_folders/local_folders_data.dart';
 import 'local_folders/local_folders_page.dart';
@@ -35,7 +37,6 @@ const _chips = [
   ('Artists', _Chip.artists),
   ('Folders', _Chip.folders),
 ];
-
 
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
@@ -68,9 +69,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   };
 
   bool _inChip(LibraryItem i) => switch (_chip) {
-    _Chip.playlists => i.e.kind == LibraryEntryKind.playlist ||
-        i.e.kind == LibraryEntryKind.folder ||
-        i.e.kind == LibraryEntryKind.liked,
+    _Chip.playlists =>
+      i.e.kind == LibraryEntryKind.playlist ||
+          i.e.kind == LibraryEntryKind.folder ||
+          i.e.kind == LibraryEntryKind.liked,
     _Chip.folders => i.isFolder,
     _ => true,
   };
@@ -81,7 +83,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     try {
       final p = await ref.read(browseDataProvider).createPlaylist(name);
       refreshBrowse(ref);
-      if (mounted) showSereneMessage(context, 'Created ${p.name}', action: 'View', onAction: () => openPlaylist(context, p.id));
+      if (mounted) {
+        showSereneMessage(
+          context,
+          'Created ${p.name}',
+          action: 'View',
+          onAction: () => openPlaylist(context, p.id),
+        );
+      }
     } catch (_) {
       if (mounted) showSereneMessage(context, "Couldn't create the playlist.");
     }
@@ -94,7 +103,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       final f = await ref.read(browseDataProvider).createFolder(name);
       ref.invalidate(foldersProvider);
       refreshBrowse(ref);
-      if (mounted) showSereneMessage(context, 'Created ${f.name}', action: 'View', onAction: () => openFolder(context, f));
+      if (mounted) {
+        showSereneMessage(
+          context,
+          'Created ${f.name}',
+          action: 'View',
+          onAction: () => openFolder(context, f),
+        );
+      }
     } catch (_) {
       if (mounted) showSereneMessage(context, "Couldn't create the folder.");
     }
@@ -200,7 +216,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   }
                   ref.invalidate(libraryProvider);
                 } catch (_) {
-                  if (mounted) showSereneMessage(context, pinned ? "Couldn't unpin ${e.title}." : "Couldn't pin ${e.title}.");
+                  if (mounted) {
+                    showSereneMessage(
+                      context,
+                      pinned
+                          ? "Couldn't unpin ${e.title}."
+                          : "Couldn't pin ${e.title}.",
+                    );
+                  }
                 }
               },
             ),
@@ -221,16 +244,58 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     );
   }
 
+  /// The rows for Albums / Artists when they take in your songs; null when the page
+  /// should list what Core returned as it always did.
+  List<LibraryItem>? _derived(
+    LibraryView v,
+    List<Track> liked,
+    List<Track> downloaded,
+    List<RecentItem> played,
+    LibraryItem Function(LibraryEntry, {String? note}) item,
+  ) {
+    List<DerivedEntry>? rows;
+    if (_chip == _Chip.albums && _quick != null) {
+      rows = switch (_quick!) {
+        QuickFilter.downloaded => albumsWithSongs(
+          downloaded,
+          v.items,
+          verb: 'saved',
+        ),
+        QuickFilter.liked => albumsWithSongs(liked, v.items, verb: 'liked'),
+        QuickFilter.local => const <DerivedEntry>[],
+      };
+    } else if (_chip == _Chip.artists) {
+      rows = switch (_quick) {
+        QuickFilter.downloaded => artistsOfSongs(downloaded, v.items),
+        QuickFilter.liked => artistsOfSongs(liked, v.items),
+        QuickFilter.local => const <DerivedEntry>[],
+        null => allLibraryArtists(
+          followed: v.items,
+          songs: {
+            for (final t in [...liked, ...downloaded]) t.id: t,
+          }.values.toList(),
+          played: played,
+        ),
+      };
+    }
+    return rows == null
+        ? null
+        : [for (final r in rows) item(r.entry, note: r.note)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final query = LibraryQuery(_sortKey.core ?? LibrarySort.recent, _filter);
     final view = ref.watch(libraryProvider(query));
     final offline = ref.watch(isOfflineProvider);
-    final ready = ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
+    final ready =
+        ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
     final dlCount = ref.watch(downloadedTracksProvider).value?.length ?? 0;
     final localCount = _localCount(ref.watch(localFoldersTreeProvider).value);
     final snoozedCount = ref.watch(snoozedTracksProvider).value?.length ?? 0;
-    ref.watch(homePinsProvider); // loaded, so the long-press menu knows what is on Home
+    ref.watch(
+      homePinsProvider,
+    ); // loaded, so the long-press menu knows what is on Home
     final lists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
     final playCtx = ref.watch(playingContextProvider);
     final sortLabel = _sortKey.label;
@@ -245,13 +310,28 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         ? (ref.watch(localPlaylistIdsProvider).value ?? const <String>{})
         : const <String>{};
 
-    LibraryItem item(LibraryEntry e) => LibraryItem(
+    final wantsSongs = _chip == _Chip.albums || _chip == _Chip.artists;
+    final liked = wantsSongs
+        ? ref.watch(likedTracksProvider).value ?? const <Track>[]
+        : const <Track>[];
+    final downloaded = wantsSongs
+        ? ref.watch(downloadedTracksProvider).value ?? const <Track>[]
+        : const <Track>[];
+    final playedArtists = _chip == _Chip.artists && _quick == null
+        ? ref.watch(playedArtistsProvider).value ?? const <RecentItem>[]
+        : const <RecentItem>[];
+
+    LibraryItem item(LibraryEntry e, {String? note}) => LibraryItem(
       e,
+      note: note,
       offline: offline,
       ready: ready,
       folderCovers: e.folder == null
           ? const []
-          : [for (final p in lists) if (p.folderId == e.folder!.id) p].take(2).toList(),
+          : [
+              for (final p in lists)
+                if (p.folderId == e.folder!.id) p,
+            ].take(2).toList(),
     );
 
     return PageFrame(
@@ -267,28 +347,35 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 tooltip: 'Search',
                 onPressed: () => pushBrowse(context, const SearchPage()),
               ),
-              IconCircleButton(
-                icon: SereneIcons.plus,
-                filled: true,
-                tooltip: 'Add',
-                onPressed: offline ? null : _plusSheet,
+              SereneHintTarget(
+                id: 'lib.new',
+                text: 'New playlists and smart playlists start here.',
+                child: IconCircleButton(
+                  icon: SereneIcons.plus,
+                  filled: true,
+                  tooltip: 'Add',
+                  onPressed: offline ? null : _plusSheet,
+                ),
               ),
             ],
           ),
           SizedBox(height: dp(36)),
-          ChipRow(
+          LibraryChipLine(
             labels: [for (final f in _chips) f.$1],
             selected: _chips.indexWhere((f) => f.$2 == _chip),
             onSelected: (i) => setState(() {
               _chip = _chips[i].$2;
-              if (_chip != _Chip.albums && _sortKey.albumsOnly) _sortKey = LibrarySortKey.recent;
+              if (_chip != _Chip.albums && _sortKey.albumsOnly) {
+                _sortKey = LibrarySortKey.recent;
+              }
             }),
+            quick: _quick,
+            onFilter: () async {
+              final pick = await showQuickFilterDialog(context, _quick);
+              if (pick != null && mounted) setState(() => _quick = pick.filter);
+            },
           ),
-          SizedBox(height: dp(16)),
-          QuickFilterRow(
-            selected: _quick,
-            onChanged: (f) => setState(() => _quick = f),
-          ),
+          SizedBox(height: dp(8)),
           Expanded(
             child: SereneAsyncView<LibraryView>(
               key: ValueKey(_filter),
@@ -303,32 +390,63 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   downloadedPlaylists: ready,
                   localPlaylists: localLists,
                 );
+                // Albums and Artists with a filter, and Artists in general, also count the songs
+                // you liked or downloaded (P7), not only what you saved or followed.
+                final extras = _derived(
+                  v,
+                  liked,
+                  downloaded,
+                  playedArtists,
+                  item,
+                );
                 final pinned = [
                   for (final e in v.pinned)
-                    if (quick(item(e))) item(e),
+                    if (extras == null && quick(item(e))) item(e),
                 ];
-                final pinnedKeys = {for (final p in [for (final e in v.pinned) item(e)]) p.key};
+                final pinnedKeys = {
+                  for (final p in [for (final e in v.pinned) item(e)]) p.key,
+                };
                 final items = sortAlbums(
-                  [
-                    for (final e in v.items)
-                      if (!pinnedKeys.contains(item(e).key) && _inChip(item(e)) && quick(item(e))) item(e),
-                  ],
+                  extras ??
+                      [
+                        for (final e in v.items)
+                          if (!pinnedKeys.contains(item(e).key) &&
+                              _inChip(item(e)) &&
+                              quick(item(e)))
+                            item(e),
+                      ],
                   _sortKey,
                   albumPlays,
                 );
-                final showDl = dlCount > 0 && _chip == _Chip.playlists && (_quick == null || _quick == QuickFilter.downloaded);
-                final showLocal = localCount > 0 && _chip == _Chip.playlists && _quick == null;
-                final showSnoozed = snoozedCount > 0 && _chip == _Chip.playlists && _quick == null;
-                if (pinned.isEmpty && items.isEmpty && !showDl && !showLocal && !showSnoozed) {
+                final showDl =
+                    dlCount > 0 &&
+                    _chip == _Chip.playlists &&
+                    (_quick == null || _quick == QuickFilter.downloaded);
+                final showLocal =
+                    localCount > 0 &&
+                    _chip == _Chip.playlists &&
+                    _quick == null;
+                final showSnoozed =
+                    snoozedCount > 0 &&
+                    _chip == _Chip.playlists &&
+                    _quick == null;
+                if (pinned.isEmpty &&
+                    items.isEmpty &&
+                    !showDl &&
+                    !showLocal &&
+                    !showSnoozed) {
                   return _emptyState(offline);
                 }
                 // A long list sorted A to Z gets the fast-scroll thumb with the letter.
-                final byName = _sortKey == LibrarySortKey.alphabetical && items.length > 20;
+                final byName =
+                    _sortKey == LibrarySortKey.alphabetical &&
+                    items.length > 20;
                 final list = RefreshIndicator(
                   color: SereneColors.amber,
                   backgroundColor: SereneColors.surface,
                   onRefresh: () async => refreshBrowse(ref),
                   child: ListView(
+                    scrollCacheExtent: browseCacheExtent(context),
                     controller: _scroll,
                     padding: EdgeInsets.only(top: dp(28), bottom: dp(40)),
                     children: [
@@ -340,7 +458,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             scrollDirection: Axis.horizontal,
                             // A fling settles with a circle's start at the gutter.
                             physics: ShelfSnapPhysics(stride: dp(200) + dp(36)),
-                            padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: SereneSpace.gutter,
+                            ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -349,7 +469,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   PinnedCircle(
                                     item: pinned[i],
                                     onTap: () => pinned[i].open(context),
-                                    onLongPress: () => _pinSheet(pinned[i], true),
+                                    onLongPress: () =>
+                                        _pinSheet(pinned[i], true),
                                   ),
                                 ],
                               ],
@@ -370,15 +491,32 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       SizedBox(height: dp(20)),
                       if (_grid)
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: SereneSpace.gutter,
+                          ),
                           child: Wrap(
                             spacing: dp(40),
                             runSpacing: dp(24),
                             children: [
                               if (showLocal)
-                                _rise.item(n++, _LocalFoldersTile(onTap: () => pushBrowse(context, const LocalFoldersPage()), count: localCount)),
+                                _rise.item(
+                                  n++,
+                                  _LocalFoldersTile(
+                                    onTap: () => pushBrowse(
+                                      context,
+                                      const LocalFoldersPage(),
+                                    ),
+                                    count: localCount,
+                                  ),
+                                ),
                               if (showDl)
-                                _rise.item(n++, _DownloadedTile(onTap: () => openDownloaded(context), count: dlCount)),
+                                _rise.item(
+                                  n++,
+                                  _DownloadedTile(
+                                    onTap: () => openDownloaded(context),
+                                    count: dlCount,
+                                  ),
+                                ),
                               for (final e in items)
                                 _rise.item(
                                   n++,
@@ -393,60 +531,99 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         )
                       else ...[
                         if (showLocal)
-                          _rise.item(n++, Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                            child: MediaRow(
-                              key: const ValueKey('library-local-folders'),
-                              title: 'Folders on this phone',
-                              subtitle: '${sereneCount(localCount, 'song')} in your music files',
-                              cover: CoverArt(color: SereneColors.surface2, icon: SereneIcons.folder),
-                              onTap: () => pushBrowse(context, const LocalFoldersPage()),
-                            ),
-                          )),
-                        if (showSnoozed)
-                          _rise.item(n++, Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                            child: MediaRow(
-                              key: const ValueKey('library-snoozed'),
-                              title: 'Snoozed songs',
-                              subtitle: '${sereneCount(snoozedCount, 'song')} resting for now',
-                              cover: CoverArt(color: SereneColors.surface2, icon: SereneIcons.clock),
-                              onTap: () => openSnoozedSongs(context),
-                            ),
-                          )),
-                        if (showDl)
-                          _rise.item(n++, Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                            child: MediaRow(
-                              title: 'Downloaded songs',
-                              subtitle: '${sereneCount(dlCount, 'song')} saved on their own',
-                              cover: CoverArt(
-                                color: SereneColors.amberFaint,
-                                icon: SereneIcons.download,
-                                iconColor: SereneColors.amber,
+                          _rise.item(
+                            n++,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SereneSpace.gutter,
                               ),
-                              onTap: () => openDownloaded(context),
-                            ),
-                          )),
-                        for (final e in items)
-                          _rise.item(n++, Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              onLongPress: () => _pinSheet(e, false),
                               child: MediaRow(
-                                title: e.title,
-                                titleColor: e.isPlayingFrom(playCtx) ? SereneColors.amber : null,
-                                subtitle: e.subtitle,
-                                cover: _rowCover(e),
-                                trailing: e.isPlayingFrom(playCtx)
-                                    ? const PlayingMark()
-                                    : (e.downloaded ? const SereneDownloadMark(status: SereneDownloadStatus.done) : null),
-                                unavailable: e.unavailable,
-                                onTap: () => e.open(context),
+                                key: const ValueKey('library-local-folders'),
+                                title: 'Folders on this phone',
+                                subtitle:
+                                    '${sereneCount(localCount, 'song')} in your music files',
+                                cover: CoverArt(
+                                  color: SereneColors.surface2,
+                                  icon: SereneIcons.folder,
+                                ),
+                                onTap: () => pushBrowse(
+                                  context,
+                                  const LocalFoldersPage(),
+                                ),
                               ),
                             ),
-                          )),
+                          ),
+                        if (showSnoozed)
+                          _rise.item(
+                            n++,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SereneSpace.gutter,
+                              ),
+                              child: MediaRow(
+                                key: const ValueKey('library-snoozed'),
+                                title: 'Snoozed songs',
+                                subtitle:
+                                    '${sereneCount(snoozedCount, 'song')} resting for now',
+                                cover: CoverArt(
+                                  color: SereneColors.surface2,
+                                  icon: SereneIcons.clock,
+                                ),
+                                onTap: () => openSnoozedSongs(context),
+                              ),
+                            ),
+                          ),
+                        if (showDl)
+                          _rise.item(
+                            n++,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SereneSpace.gutter,
+                              ),
+                              child: MediaRow(
+                                title: 'Downloaded songs',
+                                subtitle:
+                                    '${sereneCount(dlCount, 'song')} saved on their own',
+                                cover: CoverArt(
+                                  color: SereneColors.amberFaint,
+                                  icon: SereneIcons.download,
+                                  iconColor: SereneColors.amber,
+                                ),
+                                onTap: () => openDownloaded(context),
+                              ),
+                            ),
+                          ),
+                        for (final e in items)
+                          _rise.item(
+                            n++,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SereneSpace.gutter,
+                              ),
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onLongPress: () => _pinSheet(e, false),
+                                child: MediaRow(
+                                  title: e.title,
+                                  titleColor: e.isPlayingFrom(playCtx)
+                                      ? SereneColors.amber
+                                      : null,
+                                  subtitle: e.subtitle,
+                                  cover: _rowCover(e),
+                                  trailing: e.isPlayingFrom(playCtx)
+                                      ? const PlayingMark()
+                                      : (e.downloaded
+                                            ? const SereneDownloadMark(
+                                                status:
+                                                    SereneDownloadStatus.done,
+                                              )
+                                            : null),
+                                  unavailable: e.unavailable,
+                                  onTap: () => e.open(context),
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ],
                   ),
@@ -470,26 +647,38 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 
   /// Songs under the top folders of the local tree (0 when there is no local music).
-  int _localCount(List<LocalFolderNode>? nodes) =>
-      nodes == null ? 0 : childFolders(nodes, null).fold<int>(0, (n, e) => n + e.trackCount);
+  int _localCount(List<LocalFolderNode>? nodes) => nodes == null
+      ? 0
+      : childFolders(nodes, null).fold<int>(0, (n, e) => n + e.trackCount);
 
   /// Nothing to show: a calm line and the one next step.
   Widget _emptyState(bool offline) {
     final message = switch (_chip) {
       _Chip.playlists when _quick != null => 'Nothing matches this filter yet.',
-      _Chip.playlists => 'Your library is empty. Make a playlist and it will gather here.',
+      _Chip.playlists =>
+        'Your library is empty. Make a playlist and it will gather here.',
       _Chip.albums => 'No albums saved yet. Find one to keep.',
       _Chip.artists => 'No artists followed yet. Find one you like.',
       _Chip.folders => 'No folders yet. Make one to group your playlists.',
     };
     final (label, action) = switch (_chip) {
-      _ when _quick != null => ('Clear filter', () => setState(() => _quick = null)),
+      _ when _quick != null => (
+        'Clear filter',
+        () => setState(() => _quick = null),
+      ),
       _Chip.playlists when !offline => ('New playlist', _create),
       _Chip.folders when !offline => ('New folder', _createFolder),
-      _Chip.albums || _Chip.artists => ('Search', () => pushBrowse(context, const SearchPage())),
+      _Chip.albums || _Chip.artists => (
+        'Search',
+        () => pushBrowse(context, const SearchPage()),
+      ),
       _ => (null, null),
     };
-    return SereneEmptyState(message: message, actionLabel: label, onAction: action);
+    return SereneEmptyState(
+      message: message,
+      actionLabel: label,
+      onAction: action,
+    );
   }
 
   Widget _rowCover(LibraryItem e) {
@@ -499,7 +688,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (e.isLiked) {
       return CoverArt(
         gradient: SereneCovers.liked,
-        child: SereneIcon(SereneIcons.heartCover, size: dp(40), color: SereneColors.ink),
+        child: SereneIcon(
+          SereneIcons.heartCover,
+          size: dp(40),
+          color: SereneColors.ink,
+        ),
       );
     }
     return libraryCover(e, SereneSpace.rowCover);
@@ -517,23 +710,29 @@ class _DownloadedTile extends StatelessWidget {
     button: false,
     child: SizedBox(
       width: SereneSpace.circleTileW,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        CoverArt(
-          color: SereneColors.amberFaint,
-          size: dp(170),
-          icon: SereneIcons.download,
-          iconColor: SereneColors.amber,
-          iconSize: dp(75),
-        ),
-        SizedBox(height: dp(12)),
-        Text(
-          'Downloaded songs',
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink),
-        ),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CoverArt(
+            color: SereneColors.amberFaint,
+            size: dp(170),
+            icon: SereneIcons.download,
+            iconColor: SereneColors.amber,
+            iconSize: dp(75),
+          ),
+          SizedBox(height: dp(12)),
+          Text(
+            'Downloaded songs',
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: SereneType.caption.copyWith(
+              height: 1.3,
+              color: SereneColors.ink,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -550,17 +749,28 @@ class _LocalFoldersTile extends StatelessWidget {
     button: false,
     child: SizedBox(
       width: SereneSpace.circleTileW,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        CoverArt(color: SereneColors.surface2, size: dp(170), icon: SereneIcons.folder, iconSize: dp(75)),
-        SizedBox(height: dp(12)),
-        Text(
-          'Folders on this phone',
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink),
-        ),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CoverArt(
+            color: SereneColors.surface2,
+            size: dp(170),
+            icon: SereneIcons.folder,
+            iconSize: dp(75),
+          ),
+          SizedBox(height: dp(12)),
+          Text(
+            'Folders on this phone',
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: SereneType.caption.copyWith(
+              height: 1.3,
+              color: SereneColors.ink,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }

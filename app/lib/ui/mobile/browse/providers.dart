@@ -2,6 +2,8 @@
 /// which tests override with a fake.
 library;
 
+import 'dart:async' show Timer;
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/painting.dart' show Color;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
@@ -12,8 +14,10 @@ import '../../../core/player/player_providers.dart' show playerSnapshotProvider;
 import '../../../core/state/conditions.dart' show networkKindFrom;
 import '../../../core/state/library_changes_provider.dart' show mixesChangedProvider, playsChangedProvider, syncedChangedProvider;
 import '../playing/covers.dart' show lookFor;
+import 'album_totals.dart';
 import 'data.dart';
 import 'pages/artist/artist_lookup.dart' show artistLookupProvider;
+import 'pages/home/played_merge.dart' show mergePlayed;
 
 /// The data layer, re-read after a sync brings changes from another device.
 BrowseData _data(Ref ref) {
@@ -103,9 +107,23 @@ final downloadedTracksProvider = FutureProvider<List<Track>>(
 );
 
 // Detail pages
-final albumPageProvider = FutureProvider.family<AlbumPage?, String>(
-  (ref, id) => _data(ref).albumPage(id),
-);
+/// One fetch per open. It re-reads only when something that really changes an album arrives:
+/// a refreshBrowse (a like, save, download or edit), or a sync from another phone, and the sync
+/// one waits a second so a burst of them is one read. Plays, downloads finishing and the player
+/// never re-read it (R3). A count that differs from the list (26 in the header, 8 songs) is shown
+/// as it is; nothing here retries it.
+final albumPageProvider = FutureProvider.family<AlbumPage?, String>((ref, id) async {
+  final data = ref.watch(browseDataProvider);
+  Timer? later;
+  ref.onDispose(() => later?.cancel());
+  ref.listen(syncedChangedProvider, (_, _) {
+    later?.cancel();
+    later = Timer(const Duration(seconds: 1), ref.invalidateSelf);
+  });
+  final page = await data.albumPage(id);
+  if (page != null) albumTotals.set(id, page.tracks.length);
+  return page;
+});
 final artistPageProvider = FutureProvider.family<ArtistPage?, String>(
   (ref, id) => _data(ref).artistPage(id),
 );
@@ -229,4 +247,39 @@ final homeLibraryEmptyProvider = FutureProvider<bool>((ref) async {
   if ((await data.playlists()).isNotEmpty) return false;
   final v = await data.libraryView(LibrarySort.recent, LibraryFilter.all);
   return v.items.isEmpty;
+});
+
+/// Home › Albums / Artists. Newest first from the recent list (a longer one than the
+/// "Jump back in" shelf reads, which is mostly playlists), then the most played from the
+/// stats, which count a play wherever it started. A failed stats read leaves the first part.
+Future<List<RecentItem>> _playedOf(Ref ref, ContextType type, Future<List<RecentItem>> Function(BrowseData) top) async {
+  ref.watch(playsChangedProvider);
+  final data = _data(ref);
+  var recent = const <RecentItem>[];
+  var most = const <RecentItem>[];
+  try {
+    recent = [for (final r in await data.recentlyPlayed(60)) if (r.contextType == type) r];
+  } catch (_) {}
+  try {
+    most = await top(data);
+  } catch (_) {}
+  return [...recent, ...most];
+}
+
+final playedAlbumsProvider = FutureProvider<List<RecentItem>>(
+  (ref) async => mergePlayed(await _playedOf(ref, ContextType.album, (d) => d.playedAlbums(40))),
+);
+/// Artists you played. An artist whose picture is really an album cover (the same image as one
+/// of the albums you played) gets no picture, so the tile shows the stand-in, never an album cover.
+final playedArtistsProvider = FutureProvider<List<RecentItem>>((ref) async {
+  final artists = await _playedOf(ref, ContextType.artist, (d) => d.playedArtists(40));
+  final albums = await ref.watch(playedAlbumsProvider.future);
+  final albumArt = {for (final a in albums) if (a.artworkUrl != null) a.artworkUrl!};
+  // The guard first, so a merge keeps the copy with a real artist picture.
+  return mergePlayed([
+    for (final r in artists)
+      r.artworkUrl != null && albumArt.contains(r.artworkUrl)
+          ? RecentItem(contextType: r.contextType, contextId: r.contextId, title: r.title, subtitle: r.subtitle, lastPlayedAt: r.lastPlayedAt)
+          : r,
+  ]);
 });

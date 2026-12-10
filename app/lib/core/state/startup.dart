@@ -3,6 +3,9 @@
 /// guarded so one failure doesn't stop the app.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -68,22 +71,145 @@ Future<void> runStartup(
   }
 }
 
-/// Wake-up alarm: play the saved queue (or some songs) fading in over 30 s.
-Future<void> _alarmPlayback(SerenePlayer player) async {
-  // Start the ramp at silence before any audio loads.
-  final fade = _guard(
-    'fade in',
-    () => player.fadeIn(const Duration(seconds: 30)),
-  );
-  await _guard('alarm playback', () async {
-    final track = await api.resumePlayback(autoplay: true);
-    if (track == null) {
-      final found = await api.search(text: 'a', kinds: [], limit: 20);
-      final ids = found.tracks.map((t) => t.id).toList();
-      if (ids.isNotEmpty) {
-        await api.playTracks(trackIds: ids, startIndex: 0, shuffle: false);
+/// What the alarm plays: a song ([AlarmTargetKind.track]), an album / playlist
+/// / mix / artist ([AlarmTargetKind.context]) or the saved queue.
+enum AlarmTargetKind { track, context, resume }
+
+class AlarmTarget {
+  const AlarmTarget.resume() : kind = AlarmTargetKind.resume, id = null, contextType = null;
+  const AlarmTarget.track(String this.id) : kind = AlarmTargetKind.track, contextType = null;
+  const AlarmTarget.context(api.ContextType this.contextType, String this.id) : kind = AlarmTargetKind.context;
+
+  final AlarmTargetKind kind;
+  final String? id;
+  final api.ContextType? contextType;
+}
+
+class AlarmPlan {
+  const AlarmPlan({this.target = const AlarmTarget.resume(), this.fadeSeconds = 30, this.volume = 0.7});
+
+  final AlarmTarget target;
+
+  /// 0 = start at full volume.
+  final int fadeSeconds;
+
+  /// 0..1.
+  final double volume;
+}
+
+/// The device settings the Alarm page writes (all JSON): `alarm_song` is a
+/// song id string or null (= last queue; "playlist:ID", "album:ID", "mix:ID",
+/// "artist:ID" and "liked:" name a context), `alarm_fade` is a bool (on = 30 s;
+/// a number is taken as seconds) and `alarm_volume` is 0..1 (a number above 1
+/// up to 100 is read as a percent). Anything malformed falls back calmly.
+AlarmPlan planAlarm(Map<String, String?> settings) {
+  Object? get(String k) {
+    final raw = settings[k];
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final song = get('alarm_song');
+  var target = const AlarmTarget.resume();
+  if (song is String && song.trim().isNotEmpty) {
+    final s = song.trim();
+    final i = s.indexOf(':');
+    const kinds = {
+      'playlist': api.ContextType.playlist,
+      'album': api.ContextType.album,
+      'mix': api.ContextType.mix,
+      'artist': api.ContextType.artist,
+      'liked': api.ContextType.liked,
+    };
+    if (i > 0 && kinds.containsKey(s.substring(0, i))) {
+      final type = kinds[s.substring(0, i)]!;
+      final id = s.substring(i + 1).trim();
+      if (type == api.ContextType.liked || id.isNotEmpty) {
+        target = AlarmTarget.context(type, id);
       }
+    } else if (s != 'last' && s != 'queue') {
+      target = AlarmTarget.track(s);
+    }
+  }
+
+  final fade = get('alarm_fade');
+  final fadeSeconds = fade is num
+      ? fade.round().clamp(0, 600).toInt()
+      : (fade == false ? 0 : 30);
+
+  final vol = get('alarm_volume');
+  var volume = 0.7;
+  if (vol is num && vol.isFinite) {
+    final v = vol.toDouble();
+    volume = (v > 1 ? v / 100 : v).clamp(0.0, 1.0).toDouble();
+  }
+  return AlarmPlan(target: target, fadeSeconds: fadeSeconds, volume: volume);
+}
+
+/// Plays [plan]: sets the alarm volume, fades in, plays the target (the saved
+/// queue if nothing was chosen or the chosen item can't be played), and puts
+/// [normalVolume] back once playback stops. Everything is injectable.
+Future<void> runAlarmPlan(
+  AlarmPlan plan, {
+  required Future<void> Function(String trackId) playTrack,
+  required Future<void> Function(api.ContextType type, String id) playContext,
+  required Future<Object?> Function() resume,
+  required Future<void> Function(Duration d) fadeIn,
+  required Future<void> Function(double v) setVolume,
+  required Stream<bool> playing,
+  double normalVolume = 1.0,
+}) async {
+  await _guard('alarm volume', () => setVolume(plan.volume));
+  // Start the ramp at silence before any audio loads.
+  final fade = _guard('fade in', () => fadeIn(Duration(seconds: plan.fadeSeconds)));
+
+  var started = false;
+  final t = plan.target;
+  if (t.kind != AlarmTargetKind.resume) {
+    started =
+        await _guard('alarm playback', () async {
+          if (t.kind == AlarmTargetKind.track) {
+            await playTrack(t.id!);
+          } else {
+            await playContext(t.contextType!, t.id ?? '');
+          }
+          return true;
+        }) ??
+        false;
+  }
+  if (!started) await _guard('alarm resume', resume);
+
+  // Give the person's own volume back when playback is paused or stopped.
+  var wasPlaying = false;
+  late StreamSubscription<bool> sub;
+  sub = playing.listen((p) {
+    if (p) {
+      wasPlaying = true;
+    } else if (wasPlaying) {
+      sub.cancel();
+      _guard('restore volume', () => setVolume(normalVolume));
     }
   });
   await fade;
+}
+
+/// Wake-up alarm: plays what the Alarm page chose, at its volume and fade.
+Future<void> _alarmPlayback(SerenePlayer player) async {
+  final settings = <String, String?>{};
+  for (final k in const ['alarm_song', 'alarm_fade', 'alarm_volume']) {
+    settings[k] = await _guard<String?>('alarm setting $k', () => api.getDeviceSetting(key: k));
+  }
+  await runAlarmPlan(
+    planAlarm(settings),
+    playTrack: (id) => api.playTracks(trackIds: [id], startIndex: 0, shuffle: false),
+    playContext: (type, id) => api.playContext(contextType: type, contextId: id, shuffle: false),
+    resume: () => api.resumePlayback(autoplay: true),
+    fadeIn: player.fadeIn,
+    setVolume: player.setUserVolume,
+    playing: player.snapshots.map((s) => s.playing).distinct(),
+  );
 }

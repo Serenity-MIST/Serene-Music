@@ -95,6 +95,7 @@ class MockupBackend extends FakeBackend {
   Future<api.StorageUsage> storageUsage() async => const api.StorageUsage(
     manualBytes: 3100000000,
     smartBytes: 4200000000,
+    cacheBytes: 0,
     limitBytes: 8000000000,
     files: 212,
     mobileBytesThisMonth: 600000000,

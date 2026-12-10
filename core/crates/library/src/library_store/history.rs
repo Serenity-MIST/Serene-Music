@@ -57,9 +57,17 @@ fn recent_display(
         ContextType::Playlist => {
             load_playlist(conn, cid)?.map(|p| (p.name, Some("Playlist".to_string()), p.cover_url))
         }
-        ContextType::Artist => {
-            load_artist(conn, cid)?.map(|a| (a.name, Some("Artist".to_string()), a.artwork_url))
-        }
+        ContextType::Artist => match load_artist(conn, cid)? {
+            Some(a) => {
+                // Only a real artist picture: never an album or song cover.
+                let art = match a.artwork_url {
+                    Some(u) if crate::art_guard::is_cover_art(conn, &u)? => None,
+                    other => other,
+                };
+                Some((a.name, Some("Artist".to_string()), art))
+            }
+            None => None,
+        },
         ContextType::Liked => {
             let n: i64 = conn
                 .query_row("SELECT count(*) FROM likes WHERE deleted = 0", [], |r| {
@@ -199,6 +207,11 @@ impl SqliteStore {
                 }
                 let (ct, cid) = match (ctype, cid) {
                     (Some(ContextType::Liked), _) => (ContextType::Liked, String::new()),
+                    // Plays of an album that was merged into another count for the one kept.
+                    (Some(ContextType::Album), Some(id)) if !id.is_empty() => {
+                        let kept = survivor(c, "albums", &id)?.unwrap_or(id);
+                        (ContextType::Album, kept)
+                    }
                     (Some(ct), Some(id)) if !id.is_empty() => (ct, id),
                     (Some(ct), _) => (ct, track_id.clone()),
                     (None, _) => (ContextType::Other, track_id.clone()),

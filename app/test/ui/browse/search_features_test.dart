@@ -146,7 +146,7 @@ void main() {
   });
 
   group('#162 late results never move rows', () {
-    testWidgets('the versions group arrives with the main results, below them, and fades in', (tester) async {
+    testWidgets('versions arrive with the main results as rows below the songs, then the album grid', (tester) async {
       final data = _Data(
         searchResult: SearchView(
           tracks: [track('t1', 'Drift Line'), track('t2', 'Green Hour')],
@@ -155,9 +155,11 @@ void main() {
         ),
       );
       await pumpBrowse(tester, const SearchPage(initialQuery: 'drift'), data: data);
-      expect(find.text('Other versions'), findsOneWidget);
-      expect(find.text('Remix · Ossie Reed'), findsOneWidget);
-      expect(tester.getTopLeft(find.text('Other versions')).dy, greaterThan(tester.getTopLeft(find.text('Albums and playlists')).dy));
+      expect(find.text('Other versions'), findsNothing);
+      expect(find.text('Ossie Reed · Remix'), findsOneWidget);
+      final remix = tester.getTopLeft(find.text('Ossie Reed · Remix')).dy;
+      expect(remix, greaterThan(tester.getTopLeft(find.text('Green Hour')).dy));
+      expect(tester.getTopLeft(find.text('Low Tide')).dy, greaterThan(remix));
     });
   });
 }

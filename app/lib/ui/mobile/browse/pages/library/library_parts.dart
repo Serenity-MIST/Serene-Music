@@ -33,32 +33,62 @@ Widget libraryCover(LibraryItem p, double size, {bool hero = true}) {
   return id == null || !hero ? art : CoverHero(id: id, child: art);
 }
 
-/// Quick filters under the type chips: Downloaded, Local, Liked. Tap one to
-/// switch it on, tap it again to clear. Same big chip size as the type chips.
-class QuickFilterRow extends StatelessWidget {
-  const QuickFilterRow({super.key, required this.selected, required this.onChanged});
-  final QuickFilter? selected;
-  final ValueChanged<QuickFilter?> onChanged;
+/// Library top, one line (U4): the type chips scroll (fading at the edges) and a
+/// "Filter" chip stays at the end. It lights up amber while a filter is on and opens
+/// a centred dialog with Downloaded, Local and Liked.
+class LibraryChipLine extends StatelessWidget {
+  const LibraryChipLine({
+    super.key,
+    required this.labels,
+    required this.selected,
+    required this.onSelected,
+    required this.quick,
+    required this.onFilter,
+  });
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelected;
+  final QuickFilter? quick;
+  final VoidCallback onFilter;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: SereneSpace.chipH,
-    child: ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-      itemCount: QuickFilter.values.length,
-      separatorBuilder: (_, _) => SizedBox(width: dp(18)),
-      itemBuilder: (_, i) {
-        final f = QuickFilter.values[i];
-        return SereneChip(
-          label: f.label,
-          amber: true,
-          selected: selected == f,
-          onTap: () => onChanged(selected == f ? null : f),
-        );
-      },
-    ),
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Expanded(
+        child: ChipRow(
+          labels: labels,
+          selected: selected,
+          onSelected: onSelected,
+          padding: EdgeInsets.only(left: SereneSpace.gutter, right: dp(12)),
+        ),
+      ),
+      SereneChip(label: 'Filter', amber: true, selected: quick != null, onTap: onFilter),
+      const SizedBox(width: SereneSpace.gutter),
+    ],
   );
 }
+
+/// The Filter dialog: pick one of Downloaded, Local, Liked, or show everything.
+/// Returns the pick wrapped (so "show everything" is a pick too); null if dismissed.
+Future<({QuickFilter? filter})?> showQuickFilterDialog(BuildContext context, QuickFilter? current) =>
+    showSereneDialog<({QuickFilter? filter})>(
+      context,
+      semanticLabel: 'Filter',
+      builder: (ctx) => SereneDialogScaffold(
+        title: 'Filter',
+        subtitle: current == null ? 'Show only' : 'Showing only ${current.label.toLowerCase()}',
+        actions: [
+          for (final f in QuickFilter.values)
+            SereneDialogAction(
+              f.label,
+              () => Navigator.of(ctx).pop((filter: f)),
+              kind: current == f ? SereneDialogActionKind.primary : SereneDialogActionKind.secondary,
+            ),
+          if (current != null) SereneDialogAction('Show everything', () => Navigator.of(ctx).pop((filter: null))),
+        ],
+      ),
+    );
 
 /// A folder: its first two playlist covers stacked on a surface-2 disc (the
 /// mockup draws 96 px covers at 24,40 and 80,70 on a 200 px disc, 6 px ring).

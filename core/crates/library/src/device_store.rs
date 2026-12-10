@@ -370,6 +370,52 @@ impl DeviceStore for SqliteStore {
         })
     }
 
+    async fn add_play_day(&self, track_id: &SereneId, day: &str) -> Result<()> {
+        self.write(|ctx| {
+            ctx.tx
+                .execute(
+                    "INSERT INTO download_play_days (track_id, day, plays) VALUES (?1, ?2, 1) \
+                     ON CONFLICT(track_id, day) DO UPDATE SET plays = plays + 1",
+                    params![track_id.as_str(), day],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
+    async fn play_days(&self, track_id: &SereneId, since_day: &str) -> Result<Vec<u32>> {
+        self.read(|c| {
+            let mut st = c
+                .prepare(
+                    "SELECT plays FROM download_play_days \
+                     WHERE track_id = ?1 AND day >= ?2 AND plays > 0 ORDER BY day",
+                )
+                .db()?;
+            let rows = st
+                .query_map(params![track_id.as_str(), since_day], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .db()?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.db()?.max(0) as u32);
+            }
+            Ok(out)
+        })
+    }
+
+    async fn prune_play_days(&self, before_day: &str) -> Result<()> {
+        self.write(|ctx| {
+            ctx.tx
+                .execute(
+                    "DELETE FROM download_play_days WHERE day < ?1",
+                    params![before_day],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
     async fn add_local_folder(&self, path: &str) -> Result<LocalFolder> {
         if path.trim().is_empty() {
             return Err(SereneError::InvalidInput("empty folder path".into()));
@@ -608,7 +654,17 @@ mod tests {
     #[tokio::test]
     async fn download_rules_round_trip() {
         let s = store();
-        assert_eq!(s.download_rules().await.unwrap(), DownloadRules::default());
+        // The stored defaults are still the 0001 schema ones; the download
+        // manager turns smart downloads on once (see `downloads.smart_on_v040`).
+        assert_eq!(
+            s.download_rules().await.unwrap(),
+            DownloadRules {
+                enabled: false,
+                include_recent_playlists: true,
+                include_recent_albums: true,
+                ..DownloadRules::default()
+            }
+        );
         let r = DownloadRules {
             enabled: true,
             network: NetworkPolicy::Any,
@@ -639,6 +695,24 @@ mod tests {
         s.add_mobile_usage("2026-11", 7).await.unwrap();
         assert_eq!(s.mobile_usage("2026-12").await.unwrap(), 3_500);
         assert_eq!(s.mobile_usage("2026-11").await.unwrap(), 7);
+    }
+
+    #[tokio::test]
+    async fn play_days_count_filter_prune() {
+        let s = store();
+        let t = SereneId::from_string("t1".to_string());
+        let u = SereneId::from_string("t2".to_string());
+        assert!(s.play_days(&t, "2026-01-01").await.unwrap().is_empty());
+        s.add_play_day(&t, "2026-12-01").await.unwrap();
+        s.add_play_day(&t, "2026-12-01").await.unwrap();
+        s.add_play_day(&t, "2026-12-05").await.unwrap();
+        s.add_play_day(&u, "2026-12-05").await.unwrap();
+        assert_eq!(s.play_days(&t, "2026-12-01").await.unwrap(), vec![2, 1]);
+        assert_eq!(s.play_days(&t, "2026-12-02").await.unwrap(), vec![1]);
+        s.prune_play_days("2026-12-03").await.unwrap();
+        assert_eq!(s.play_days(&t, "2026-12-01").await.unwrap(), vec![1]);
+        assert_eq!(s.play_days(&u, "2026-12-01").await.unwrap(), vec![1]);
+        assert_eq!(outbox_count(&s), 0);
     }
 
     fn lfile(path: &str, folder: &str, track: Option<&str>) -> LocalFile {

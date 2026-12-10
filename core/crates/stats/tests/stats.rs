@@ -368,8 +368,11 @@ async fn sample_data_totals_match_non_private_events() {
     let st = Arc::new(FakeLibraryStore::with_sample_data());
     let s = StatsService::new(st.clone());
     let all = st.play_events(TimeRange::all(), true).await.unwrap();
-    let public: Vec<&PlayEvent> = all.iter().filter(|e| !e.private).collect();
-    assert_eq!(all.len() - public.len(), PRIVATE_PLAY_EVENT_COUNT);
+    let public: Vec<&PlayEvent> = all.iter().filter(|e| !e.private && !e.skipped).collect();
+    assert_eq!(
+        all.iter().filter(|e| e.private).count(),
+        PRIVATE_PLAY_EVENT_COUNT
+    );
 
     let t = s.totals(StatsPeriod::AllTime).await.unwrap();
     assert_eq!(t.plays as usize, public.len());
@@ -760,4 +763,174 @@ async fn genres_merge_case_insensitively_with_first_spelling() {
     // the same genre twice counts once per play.
     assert_eq!(g[0].item.name, "Synthpop");
     assert_eq!(g[0].plays, 2);
+}
+
+/// Plays with no context (a song played from Search) still give the album and
+/// the artist: both come from the played song, not from the play context.
+#[tokio::test]
+async fn plays_without_a_context_still_give_albums_and_artists() {
+    let st = store_with(&[
+        ev(
+            1,
+            TRACK_01,
+            DEVICE_PHONE,
+            utc(2026, 11, 4, 10, 0),
+            100,
+            false,
+            120,
+        ),
+        ev(
+            2,
+            TRACK_06,
+            DEVICE_PHONE,
+            utc(2026, 11, 4, 11, 0),
+            100,
+            false,
+            120,
+        ),
+    ])
+    .await;
+    let s = service(&st, utc(2026, 12, 1, 12, 0));
+    let albums = s.top_albums(StatsPeriod::AllTime, 10).await.unwrap();
+    assert!(!albums.is_empty(), "no albums from the played songs");
+    let artists = s.top_artists(StatsPeriod::AllTime, 10).await.unwrap();
+    assert!(!artists.is_empty(), "no artists from the played songs");
+}
+
+/// An artist whose stored "picture" is really the cover of an album they were
+/// played on gets no picture; a real photo is kept.
+#[tokio::test]
+async fn an_artist_picture_that_is_an_album_cover_is_dropped() {
+    let st = store_with(&[ev(
+        1,
+        TRACK_01,
+        DEVICE_PHONE,
+        utc(2026, 11, 4, 10, 0),
+        100,
+        false,
+        120,
+    )])
+    .await;
+    let t = st.track(&sid(TRACK_01)).await.unwrap().unwrap();
+    let album = st
+        .album(t.album_id.as_ref().expect("sample song has an album"))
+        .await
+        .unwrap()
+        .unwrap();
+    let nova = st.artist(&t.artists[0].artist_id).await.unwrap().unwrap();
+    let s = service(&st, utc(2026, 12, 1, 12, 0));
+
+    let mut with_cover = nova.clone();
+    with_cover.artwork_url = Some("https://img.example/cover-of-the-album.jpg".into());
+    let mut al = album.clone();
+    al.artwork_url = with_cover.artwork_url.clone();
+    st.upsert_album(&al).await.unwrap();
+    st.upsert_artist(&with_cover).await.unwrap();
+    let top = s.top_artists(StatsPeriod::AllTime, 10).await.unwrap();
+    assert_eq!(top[0].item.artwork_url, None);
+
+    let mut photo = nova;
+    photo.artwork_url = Some("https://img.example/a-real-photo.jpg".into());
+    st.upsert_artist(&photo).await.unwrap();
+    let top = s.top_artists(StatsPeriod::AllTime, 10).await.unwrap();
+    assert_eq!(
+        top[0].item.artwork_url.as_deref(),
+        Some("https://img.example/a-real-photo.jpg")
+    );
+}
+
+/// A played song with an album name but no album link still gives its album.
+#[tokio::test]
+async fn a_song_with_an_album_name_but_no_link_still_counts_for_the_album() {
+    let st = store_with(&[ev(
+        1,
+        TRACK_01,
+        DEVICE_PHONE,
+        utc(2026, 11, 4, 10, 0),
+        100,
+        false,
+        120,
+    )])
+    .await;
+    let mut t = st.track(&sid(TRACK_01)).await.unwrap().unwrap();
+    let album = st
+        .album(t.album_id.as_ref().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    t.album_title = Some(album.title.clone());
+    t.album_id = None;
+    st.upsert_track(&t).await.unwrap();
+    let s = service(&st, utc(2026, 12, 1, 12, 0));
+    let albums = s.top_albums(StatsPeriod::AllTime, 10).await.unwrap();
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[0].item.id, album.id);
+}
+
+#[tokio::test]
+async fn skipped_plays_stay_out_of_totals_tops_and_summaries() {
+    let mut events = history();
+    // A 5 s listen of T10, saved as a skip by the "when a play counts" rule.
+    let mut skip = ev(
+        20,
+        TRACK_10,
+        DEVICE_PHONE,
+        utc(2026, 11, 4, 11, 0),
+        5,
+        false,
+        120,
+    );
+    skip.completed = false;
+    skip.skipped = true;
+    events.push(skip);
+    let st = store_with(&events).await;
+    let s = service(&st, now());
+
+    let totals = s.totals(StatsPeriod::AllTime).await.unwrap();
+    assert_eq!(totals.plays, 8, "the skip is not a play");
+    let tracks = s.top_tracks(StatsPeriod::AllTime, 20).await.unwrap();
+    let t10 = tracks.iter().find(|t| t.item.id.0 == TRACK_10).unwrap();
+    assert_eq!(t10.plays, 1, "only the counted play of T10");
+    let sum = s.summary(StatsPeriod::AllTime).await.unwrap();
+    assert_eq!(sum.totals.plays, 8);
+    assert_eq!(
+        s.recap(2026)
+            .await
+            .unwrap()
+            .top_tracks
+            .iter()
+            .find(|t| t.item.id.0 == TRACK_10)
+            .unwrap()
+            .plays,
+        1
+    );
+
+    // A track played only as a skip does not appear anywhere.
+    let mut only = ev(
+        21,
+        TRACK_06,
+        DEVICE_PHONE,
+        utc(2026, 11, 4, 11, 5),
+        3,
+        false,
+        120,
+    );
+    only.completed = false;
+    only.skipped = true;
+    let st2 = store_with(&[only]).await;
+    let s2 = service(&st2, now());
+    assert_eq!(s2.totals(StatsPeriod::AllTime).await.unwrap().plays, 0);
+    assert!(
+        s2.top_tracks(StatsPeriod::AllTime, 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        s2.top_artists(StatsPeriod::AllTime, 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(s2.streaks().await.unwrap().current_days == 0);
 }

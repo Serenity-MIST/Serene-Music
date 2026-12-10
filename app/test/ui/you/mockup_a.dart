@@ -77,7 +77,7 @@ class MockupBackend extends FakeBackend {
     api.Device(id: 'd2', name: 'PC', platform: api.DevicePlatform.windows, firstSeenAt: _march2026, lastSeenAt: DateTime.now().subtract(const Duration(minutes: 2)).millisecondsSinceEpoch),
   ];
   @override
-  Future<api.StorageUsage> storageUsage() async => const api.StorageUsage(manualBytes: 1200000000, smartBytes: 700000000, limitBytes: 8000000000, files: 212, mobileBytesThisMonth: 0);
+  Future<api.StorageUsage> storageUsage() async => const api.StorageUsage(manualBytes: 1200000000, smartBytes: 700000000, cacheBytes: 0, limitBytes: 8000000000, files: 212, mobileBytesThisMonth: 0);
   @override
   Future<List<api.SourceHealth>> sourceHealth() async => [
     for (var i = 0; i < 5; i++)

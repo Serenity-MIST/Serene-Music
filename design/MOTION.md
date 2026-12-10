@@ -45,6 +45,7 @@ Only these three curves are used. Colour and opacity changes use **enter** or a 
 | **Tabs** (#96) | The nav pill slides (move, medium). Only the page content fades through: out 100, in 200. |
 | **Settings sub-pages** (#97) | Slide in from the right, medium, enter; leave to the right, about 200 ms. |
 | **Launch** (#180–182; the user, 8 Dec) | The bloom is Serene's signature and is never removed, shortened or skipped. The native splash and the first Flutter frame are identical. **Cold start** (first open): the full sequence of disc, petals, inner flower, the "Serene" letters and "Music", about 0.7 s. **Warm start** (reopened while the process still lives): the flower blooming only, with no words. Both **always play to their end**: they are never cut short when Home is ready early, never on a tap, and never skipped. Then the overlay alone fades out (250 ms) while Home rises 10 dp underneath. Home itself is never faded. If start-up is slow, the last frame breathes gently until Home is ready. Switching apps and coming straight back plays nothing. |
+| **Hints** (D1) | First-time tip: the dim and the bubble fade in over short (200 ms) on the enter curve while the bubble rises 8 dp; leaving is leaveFor(short) (about 133 ms) on the leave curve. Reduced motion: no rise, a plain fade over fast (100 ms). No haptics. A hint comes about 700 ms after its screen settles, the next about 350 ms after Got it. Code: `SereneHintTarget` (hints.dart). |
 | **Heart** (#82) | Fill and one small burst in under 500 ms. No bounce when un-liking. |
 | **Download done** (#172) | The ring fills, then the arrow pops 100 → 115 → 100% over 250 ms. |
 | **Empty-state petal** (#164) | One petal drifts once and stops. Never loops. |
@@ -92,15 +93,25 @@ One vibration per meaning, fired **on the same frame** as the visual moment (the
 - **Scrolling titles:** song, album, artist and playlist names that don't fit in a title place keep scrolling. Title places are Now Playing, the mini player, page headers and the playing song's row (see §11). They wait 1.5–2 s, scroll at about 30 dp/s, pause 1 s at the end, leave about a 40 dp gap, and have soft faded edges. More than one can move at once, for example the mini player and the playing row (the user, 8 Dec). They stop while you're touching the screen. In dense list rows a title ends in a plain "…", and long-pressing it shows the full title in a small centred dialog. Code: `SereneMarquee(text, style:, scroll: true)`; pass `scroll: false` for the plain ellipsis that keeps the long-press.
 - **Spacing on a 4 dp grid:** 8 dp inside a group, 16 dp between groups, 24–32 dp above a section title, 12 dp below it. Code: `SereneSpace`.
 
-## 11. Sizes (the user's firm call)
-Controls are big, like Spotify's:
-| Control | Size |
-|---|---|
-| Buttons | 56 dp |
-| Chips | at least 48 dp |
-| Rows | 64–72 dp, with larger covers |
-| Icon buttons | 48 dp target, with bigger icons |
-| Mini player and nav | at least 64 dp |
+## 11. Sizes (the user, 1.0.0, U8: "a little bigger", not gigantic)
+Normal phone sizes, a touch bigger than stock. **What you see** shrank in 1.0.0, but **what you can tap is still at least 48 dp** everywhere: the hit area extends invisibly around smaller shapes (`touchMinWidth`/`touchMinHeight`, `SereneTouchExtent`).
+
+| Control | Visible | Touch |
+|---|---|---|
+| Main pill buttons | 48 dp | 48 |
+| Small pills | 40 dp | 48 |
+| Chips | 40 dp | 48 |
+| Round icon buttons | 40 dp circle, 22 dp glyph | 48 |
+| Segmented choices | 40 dp thumb | 48 |
+| Play disc / big / Now Playing | 48 / 64 / 64 dp | ≥ 48 |
+| Rows | 64 dp (compact 56), 48 dp covers | – |
+| Settings rows | 60 dp minimum (compact 52) | – |
+| Mini player | 64 dp, 48 cover, 48 play | – |
+| Nav | 60 dp, 24 dp icons | – |
+| Search field | 48 dp | – |
+| Home "Made for you" card | about 160 dp | – |
+
+Text came down only slightly (body 16 dp, meta 13.3, chip 14.3, button 16). We don't use DESIGN.md's literal 1080 px type, because it gives 12 dp body text.
 
 Exact tokens: `SereneSizes`, listed in `app/lib/design/READY.md`.
 

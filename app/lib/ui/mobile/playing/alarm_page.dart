@@ -19,22 +19,42 @@ Future<void> openAlarm(BuildContext context) => pushYou<void>(context, const you
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
-/// Next time [h]:[m] falls on one of [days] (0 = Monday); any day if empty.
+/// Next time [h]:[m] falls on one of [days] (1 = Monday ... 7 = Sunday, like
+/// `DateTime.weekday`); any day if empty.
 DateTime nextAlarmTime(DateTime now, int h, int m, Set<int> days) {
   for (var d = 0; d < 8; d++) {
     final c = DateTime(now.year, now.month, now.day + d, h, m);
-    if (c.isAfter(now) && (days.isEmpty || days.contains(c.weekday - 1))) return c;
+    if (c.isAfter(now) && (days.isEmpty || days.contains(c.weekday))) return c;
   }
   return DateTime(now.year, now.month, now.day + 1, h, m);
 }
+
+/// The saved `alarm_days` is 1–7 (Monday = 1 ... Sunday = 7, `DateTime.weekday`),
+/// the same as Settings' alarm page. An older version of this page saved 0–6
+/// (Monday = 0 ... Sunday = 6).
+///
+/// A list holding a 0 can only be the old format: each value moves up by one
+/// and anything outside 0–6 is dropped. A list without 0 is taken as 1–7
+/// (values outside 1–7 are dropped). A pre-fix list without 0 (say Tue–Fri
+/// saved as [1,2,3,4]) can't be told from a new one; reading it as 1–7 is the
+/// safe choice, because the other page has always saved 1–7 and reading every
+/// one of its lists as old would shift all its days.
+Set<int> normaliseAlarmDays(List<Object?> raw) {
+  final v = [for (final e in raw) if (e is num) e.toInt()];
+  if (v.contains(0)) return {for (final d in v) if (d >= 0 && d <= 6) d + 1};
+  return {for (final d in v) if (d >= 1 && d <= 7) d};
+}
+
+/// Was [raw] saved in the old 0–6 format (so it should be saved back as 1–7)?
+bool alarmDaysAreOldFormat(List<Object?> raw) => raw.any((e) => e is num && e.toInt() == 0);
 
 String _daysLabel(Set<int> d) {
   const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   if (d.isEmpty) return 'once';
   if (d.length == 7) return 'every day';
-  if (d.length == 5 && !d.contains(5) && !d.contains(6)) return 'weekdays';
-  if (d.length == 2 && d.contains(5) && d.contains(6)) return 'weekends';
-  return (d.toList()..sort()).map((i) => names[i]).join(', ');
+  if (d.length == 5 && !d.contains(6) && !d.contains(7)) return 'weekdays';
+  if (d.length == 2 && d.contains(6) && d.contains(7)) return 'weekends';
+  return (d.toList()..sort()).map((i) => names[i - 1]).join(', ');
 }
 
 String _ringsIn(Duration d) {
@@ -54,7 +74,7 @@ class AlarmPage extends ConsumerStatefulWidget {
 class _AlarmPageState extends ConsumerState<AlarmPage> {
   bool _on = false;
   int _h = 7, _m = 0;
-  Set<int> _days = {0, 1, 2, 3, 4};
+  Set<int> _days = {1, 2, 3, 4, 5};
   bool _fade = true;
   double _volume = 0.7;
   DateTime? _at;
@@ -86,9 +106,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
     try {
       next = await _b.nextAlarm();
     } catch (_) {}
+    // An old 0–6 list is saved back once as 1–7, so both alarm pages agree.
+    if (days is List && alarmDaysAreOldFormat(days.cast<Object?>())) {
+      _save('alarm_days', normaliseAlarmDays(days.cast<Object?>()).toList()..sort());
+    }
     if (!mounted) return;
     setState(() {
-      if (days is List) _days = days.whereType<num>().map((e) => e.toInt()).where((e) => e >= 0 && e < 7).toSet();
+      if (days is List) _days = normaliseAlarmDays(days.cast<Object?>());
       if (fade is bool) _fade = fade;
       if (vol is num) _volume = vol.toDouble().clamp(0.0, 1.0);
       if (time is String && time.contains(':')) {
@@ -186,9 +210,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage> {
             for (var i = 0; i < 7; i++)
               DayCircle(
                 label: 'MTWTFSS'[i],
-                on: _days.contains(i),
+                on: _days.contains(i + 1),
                 onTap: () {
-                  setState(() => _days.contains(i) ? _days.remove(i) : _days.add(i));
+                  final day = i + 1; // 1 = Monday ... 7 = Sunday
+                  setState(() => _days.contains(day) ? _days.remove(day) : _days.add(day));
                   _save('alarm_days', (_days.toList()..sort()));
                   _reschedule();
                 },

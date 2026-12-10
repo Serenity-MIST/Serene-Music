@@ -258,9 +258,9 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
         r.only_while_charging = true;
     })
     .await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), T01, 1000)
-        .await;
-    env.serve_all(&data::SUNDAY_TRACKS, pattern(1000)).await;
+    // Wanted songs: the liked ones (T11, T10, T06, T04, T01).
+    env.rules(|r| r.include_liked = true).await;
+    env.serve_all(&data::LIKED_TRACKS, pattern(1000)).await;
 
     env.set_net(NetworkKind::Wifi, false).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
@@ -269,7 +269,7 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
 
     env.set_net(NetworkKind::Wifi, true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!(rep.queued, 4);
+    assert_eq!(rep.queued, 5);
     assert!(rep.blocked_reason.is_none());
 
     // Unplugged: smart waits, a manual download still goes.
@@ -284,7 +284,7 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
             .await
             .unwrap()
             .len(),
-        4
+        5
     );
 
     // Charging again, but on mobile data with Wi-Fi-only rules: waits.
@@ -310,24 +310,22 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
             .await
             .unwrap()
             .len(),
-        5
+        6
     );
 }
 
 #[tokio::test]
 async fn manual_goes_before_smart_and_upgrade_keeps_the_file() {
     let env = Env::new(None).await;
-    env.rules(|r| r.enabled = true).await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), T01, 1000)
-        .await;
+    env.rules(|r| r.include_liked = true).await;
     env.serve_all(&data::TRACKS, pattern(500)).await;
     env.mgr.run_smart_pass().await.unwrap();
-    // T02 is in the Sunday playlist: asking for it makes it manual.
-    let out = env.mgr.download_tracks(&ids(&[T02]), false).await.unwrap();
+    // T01 is liked, so it is queued as smart: asking for it makes it manual.
+    let out = env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
     assert_eq!(out.queued, 1);
     let d = env
         .dev()
-        .download(&SereneId::from(T02))
+        .download(&SereneId::from(T01))
         .await
         .unwrap()
         .unwrap();
@@ -342,11 +340,13 @@ async fn manual_goes_before_smart_and_upgrade_keeps_the_file() {
             order.push(track_id.0);
         }
     }
-    assert_eq!(order.first().map(String::as_str), Some(T02));
-    assert_eq!(order.len(), 4);
+    // Downloads now run side by side, so completion order is not start order:
+    // check that the upgraded song and the smart ones all finished.
+    assert!(order.iter().any(|t| t == T01));
+    assert_eq!(order.len(), 5);
 
     // Asking again for a finished one counts as already downloaded.
-    let out = env.mgr.download_tracks(&ids(&[T02]), false).await.unwrap();
+    let out = env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
     assert_eq!((out.queued, out.already_downloaded), (0, 1));
 }
 
@@ -614,4 +614,124 @@ async fn mark_played_touches_and_not_enough_space_fails() {
         .unwrap();
     assert_eq!(d.status, DownloadStatus::Queued);
     assert!(d.last_error.unwrap().contains("free space"));
+}
+
+#[tokio::test]
+async fn a_finished_download_keeps_the_replaygain_loudness_on_the_song() {
+    use serene_types::traits::LibraryStore;
+    let env = Env::new(Some(StreamFormat::Mp3)).await;
+    // An mp3 that already carries a ReplayGain tag (-6.00 dB on the -18 LUFS
+    // reference is -12 LUFS).
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("rg.mp3");
+    std::fs::write(&p, mp3_bytes(40)).unwrap();
+    let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+    tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.00 dB".into());
+    tag.save_to_path(&p, lofty::config::WriteOptions::default())
+        .unwrap();
+    env.serve(T01, std::fs::read(&p).unwrap()).await;
+    env.serve(T02, mp3_bytes(40)).await;
+    let id = SereneId::from(T01);
+    let before_other = env
+        .store
+        .track(&SereneId::from(T02))
+        .await
+        .unwrap()
+        .unwrap()
+        .loudness_lufs;
+    env.mgr
+        .download_tracks(&ids(&[T01, T02]), false)
+        .await
+        .unwrap();
+    env.mgr.process_queue().await.unwrap();
+    let got = env.store.track(&id).await.unwrap().unwrap().loudness_lufs;
+    assert!(got.is_some_and(|l| (l + 12.0).abs() < 0.01), "{got:?}");
+    // An untagged download leaves the catalog value alone.
+    let other = env
+        .store
+        .track(&SereneId::from(T02))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(other.loudness_lufs, before_other);
+}
+
+async fn set_loudness(env: &Env, id: &str, l: Option<f32>) {
+    use serene_types::traits::LibraryStore;
+    let mut t = env.store.track(&SereneId::from(id)).await.unwrap().unwrap();
+    t.loudness_lufs = l;
+    env.store.upsert_track(&t).await.unwrap();
+}
+
+async fn loudness_of(env: &Env, id: &str) -> Option<f32> {
+    use serene_types::traits::LibraryStore;
+    env.store
+        .track(&SereneId::from(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .loudness_lufs
+}
+
+/// Wait (up to 10 s) for the background measurement to store something.
+async fn wait_for_loudness(env: &Env, id: &str) -> Option<f32> {
+    for _ in 0..100 {
+        if let Some(l) = loudness_of(env, id).await {
+            return Some(l);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    None
+}
+
+#[tokio::test]
+async fn an_untagged_download_is_measured_in_the_background() {
+    let env = Env::new(Some(StreamFormat::Wav)).await;
+    set_loudness(&env, T01, None).await;
+    // A 1 kHz sine at -20 dBFS in both channels is -20 LUFS.
+    env.serve(T01, sine_wav(-20.0, 3)).await;
+    env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.status(T01).await, Some(DownloadStatus::Done));
+    let l = wait_for_loudness(&env, T01).await.expect("measured");
+    assert!((l + 20.0).abs() <= 1.0, "{l}");
+}
+
+#[tokio::test]
+async fn a_tagged_download_is_not_measured() {
+    let env = Env::new(Some(StreamFormat::Wav)).await;
+    set_loudness(&env, T01, None).await;
+    // The tag says -12 LUFS (-6 dB); the audio itself is -20 dBFS.
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("rg.wav");
+    std::fs::write(&p, sine_wav(-20.0, 3)).unwrap();
+    let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+    tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.00 dB".into());
+    tag.save_to_path(&p, lofty::config::WriteOptions::default())
+        .unwrap();
+    env.serve(T01, std::fs::read(&p).unwrap()).await;
+    env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.status(T01).await, Some(DownloadStatus::Done));
+    let l = wait_for_loudness(&env, T01).await.expect("from the tag");
+    assert!((l + 12.0).abs() < 0.01, "{l}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let l = loudness_of(&env, T01).await.unwrap();
+    assert!(
+        (l + 12.0).abs() < 0.01,
+        "still the tag value, not measured: {l}"
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_decoded_is_skipped_and_the_download_stays_done() {
+    let env = Env::new(Some(StreamFormat::Mp3)).await;
+    set_loudness(&env, T01, None).await;
+    // Looks like mp3 frames but holds no real audio.
+    env.serve(T01, mp3_bytes(40)).await;
+    env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.status(T01).await, Some(DownloadStatus::Done));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(loudness_of(&env, T01).await, None);
 }

@@ -13,6 +13,7 @@ import '../../../../design/design.dart';
 import '../../extras/edit/edit_sheet.dart';
 import '../actions.dart';
 import '../async_view.dart';
+import '../collection_actions.dart';
 import '../feature_providers.dart';
 import '../list_tools.dart';
 import '../motion/collapsing_header.dart';
@@ -125,26 +126,45 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
       title: a.title,
     );
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
-    final allDownloaded = tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id));
-    final shown = filterTracks(tracks, ref.watch(listSearchProvider('album-${a.id}')));
+    final allDownloaded =
+        tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id));
+    final shown = filterTracks(
+      tracks,
+      ref.watch(listSearchProvider('album-${a.id}')),
+    );
     final year = a.releaseDate != null && a.releaseDate!.length >= 4
         ? a.releaseDate!.substring(0, 4)
         : null;
     final count = a.trackCount ?? tracks.length;
-    final rest = [_kind(a.albumType), ?year, sereneCount(count, 'song')].join(' · ');
+    final rest = [
+      _kind(a.albumType),
+      ?year,
+      sereneCount(count, 'song'),
+    ].join(' · ');
     final artistId = a.artists.isEmpty ? null : a.artists.first.artistId;
     final artistName = a.artists.isEmpty ? '' : a.artists.first.name;
-    _artistTap ??= a.artists.isEmpty || (artistId!.isEmpty && artistName.isEmpty)
+    _artistTap ??=
+        a.artists.isEmpty || (artistId!.isEmpty && artistName.isEmpty)
         ? null
-        : (TapGestureRecognizer()..onTap = () => openArtist(context, artistId, name: artistName));
+        : (TapGestureRecognizer()
+            ..onTap = () => openArtist(context, artistId, name: artistName));
     final barH = SereneFit.realDp(context, 64);
     final topInset = MediaQuery.viewPaddingOf(context).top;
     final image = imageFor(a.artworkUrl);
-    void play({bool shuffle = false}) => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: shuffle);
+    void play({bool shuffle = false}) => playCollection(
+      context,
+      ref,
+      tracks: tracks,
+      ctx: ctx,
+      shuffle: shuffle,
+    );
 
     Widget list = ListView(
+      scrollCacheExtent: browseCacheExtent(context),
       controller: _scroll,
-      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       padding: EdgeInsets.only(bottom: dp(40)),
       children: [
         SizedBox(height: barH),
@@ -180,28 +200,36 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
         SizedBox(height: dp(4)),
         _rise.item(
           1,
-          Column(children: [
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: a.artistDisplay, recognizer: _artistTap),
-                  TextSpan(text: ' · $rest'),
-                ],
+          Column(
+            children: [
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: a.artistDisplay, recognizer: _artistTap),
+                    TextSpan(text: ' · $rest'),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: SereneType.meta,
               ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: SereneType.meta,
-            ),
-            if (allDownloaded) ...[
-              SizedBox(height: dp(12)),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                const SereneDownloadMark(status: SereneDownloadStatus.done, markSize: SereneDownloadMarkSize.big),
-                SizedBox(width: dp(12)),
-                Text('Downloaded', style: SereneType.caption),
-              ]),
+              if (allDownloaded) ...[
+                SizedBox(height: dp(12)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SereneDownloadMark(
+                      status: SereneDownloadStatus.done,
+                      markSize: SereneDownloadMarkSize.big,
+                    ),
+                    SizedBox(width: dp(12)),
+                    Text('Downloaded', style: SereneType.caption),
+                  ],
+                ),
+              ],
             ],
-          ]),
+          ),
         ),
         SizedBox(height: dp(31)),
         _rise.item(2, _actions(ctx, canPlay)),
@@ -222,7 +250,9 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             _rise.item(
               3 + i,
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SereneSpace.gutter,
+                ),
                 child: SwipeSongRow(
                   track: shown[i],
                   child: AlbumTrackRow(
@@ -254,7 +284,10 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
       builder: (context, tint) => Stack(
         clipBehavior: Clip.none,
         children: [
-          TintBackdrop(tint: tint ?? ref.watch(currentTintProvider), full: true),
+          TintBackdrop(
+            tint: tint ?? ref.watch(currentTintProvider),
+            full: true,
+          ),
           NotificationListener<ScrollStartNotification>(
             onNotification: (_) {
               if (_menu) setState(() => _menu = false);
@@ -268,7 +301,11 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             title: a.title,
             height: barH,
             topInset: topInset,
-            leading: TopRoundButton(icon: SereneIcons.back, tooltip: 'Back', onTap: () => Navigator.maybePop(context)),
+            leading: TopRoundButton(
+              icon: SereneIcons.back,
+              tooltip: 'Back',
+              onTap: () => Navigator.maybePop(context),
+            ),
             trailing: TopRoundButton(
               icon: SereneIcons.moreHorizontal,
               tooltip: 'More',
@@ -308,41 +345,40 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
   Widget _actions(PlayContext ctx, bool canPlay) {
     final a = widget.album;
     final tracks = widget.tracks;
-    // A centred Wrap, not fixed positions: with bigger text or a narrow phone the
-    // buttons drop to a second line instead of running off the screen.
-    return Padding(
+    // One Row, never a Wrap: Play and Shuffle share the width and shrink their labels,
+    // then the heart and the download as round buttons.
+    return KeyedSubtree(
       key: _actionsKey,
-      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: dp(24),
-        runSpacing: dp(20),
-        children: [
-          AlbumRoundButton(
+      child: CollectionActionRow(
+        onPlay: canPlay
+            ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
+            : null,
+        onShuffle: canPlay
+            ? () => playCollection(
+                context,
+                ref,
+                tracks: tracks,
+                ctx: ctx,
+                shuffle: true,
+              )
+            : null,
+        rounds: [
+          CollectionRound(
+            key: const Key('albumHeart'),
             icon: widget.saved ? SereneIcons.heartFilled : SereneIcons.heart,
-            label: widget.saved ? 'Remove from library' : 'Save album',
+            tooltip: widget.saved ? 'Remove from library' : 'Save album',
             amber: widget.saved,
-            onTap: widget.onToggleSaved,
+            onPressed: widget.onToggleSaved,
           ),
-          AlbumPill(
-            label: 'Play',
-            icon: SereneIcons.play,
-            iconSize: 44,
-            width: 290,
-            primary: true,
-            onTap: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
-          ),
-          AlbumPill(
-            label: 'Shuffle',
-            icon: SereneIcons.shuffle,
-            width: 320,
-            onTap: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true) : null,
-          ),
-          AlbumRoundButton(
+          CollectionRound(
+            key: const Key('albumDownload'),
             icon: SereneIcons.download,
-            label: 'Download album',
-            onTap: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
+            tooltip: 'Download album',
+            onPressed: () => runDownload(
+              context,
+              ref,
+              (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m),
+            ),
           ),
         ],
       ),

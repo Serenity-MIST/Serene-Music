@@ -1,4 +1,4 @@
-use crate::health::{health_status, status_rank};
+use crate::health::{health_status, status_rank, stream_adjusted};
 use crate::*;
 use async_trait::async_trait;
 use serene_types::traits::SourceManager;
@@ -300,8 +300,24 @@ impl SourceManager for Sources {
     async fn plugins_providing(&self, function: PluginFunction) -> Result<Vec<PluginId>> {
         let loaded: HashSet<String> = self.runtime.loaded().into_iter().map(|m| m.id).collect();
         let installed = self.store.plugins().await?;
+        // A plugin that still needs its key is not called at all.
+        let mut needs_key: HashSet<String> = HashSet::new();
+        for p in &installed {
+            if p.enabled
+                && p.manifest.provides(function)
+                && self
+                    .missing_required_setting(&p.manifest.id)
+                    .await?
+                    .is_some()
+            {
+                needs_key.insert(p.manifest.id.clone());
+            }
+        }
         let ok = |p: &InstalledPlugin| {
-            p.enabled && p.manifest.provides(function) && loaded.contains(&p.manifest.id)
+            p.enabled
+                && p.manifest.provides(function)
+                && loaded.contains(&p.manifest.id)
+                && !needs_key.contains(&p.manifest.id)
         };
         let mut out: Vec<PluginId> = Vec::new();
         for id in self.source_order().await? {
@@ -333,9 +349,11 @@ impl SourceManager for Sources {
     }
 
     async fn health(&self) -> Result<Vec<SourceHealth>> {
+        // Two days: old failures (and fixed bugs) stop weighing on a source quickly.
+        const HEALTH_DAYS: u32 = 2;
         let mut by_id: BTreeMap<String, SourceHealth> = self
             .store
-            .health(7)
+            .health(HEALTH_DAYS)
             .await?
             .into_iter()
             .map(|h| (h.plugin_id.clone(), h))
@@ -353,7 +371,10 @@ impl SourceManager for Sources {
                 last_error: None,
                 last_ok_at: None,
             });
-            h.status = health_status(&h);
+            h.status = stream_adjusted(
+                health_status(&h),
+                &self.recent_streams(&h.plugin_id, now_ms()),
+            );
             out.push(h);
         }
         out.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
@@ -361,7 +382,7 @@ impl SourceManager for Sources {
     }
 
     async fn record_call(&self, outcome: CallOutcome) -> Result<()> {
-        self.store.record_health(&outcome).await
+        self.record_outcome(&outcome).await
     }
 
     async fn search_all(

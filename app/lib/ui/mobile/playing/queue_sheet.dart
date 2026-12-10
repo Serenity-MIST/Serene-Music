@@ -208,9 +208,9 @@ class _QueuePageState extends ConsumerState<QueuePage> {
             child: Padding(
               padding: EdgeInsets.only(top: gap),
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: real(SereneSizes.playDiscBig)),
+                constraints: BoxConstraints(minHeight: real(SereneSizes.queueNowCover)),
                 child: Row(children: [
-                  CoverArt(image: coverImageFor(cur.track), cover: coverPaintFor(cur.track), size: real(SereneSizes.playDiscBig), ring: real(3)),
+                  CoverArt(image: coverImageFor(cur.track), cover: coverPaintFor(cur.track), size: real(SereneSizes.queueNowCover), ring: real(3)),
                   SizedBox(width: real(SereneSizes.gapGroup)),
                   Expanded(
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -312,6 +312,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
                 child: _Row(
                   track: t,
                   onTap: () => _addSuggested(t),
+                  onTouchDown: () => _backend.prepareTrack(t.id),
                   handle: Padding(
                     padding: EdgeInsets.only(left: real(SereneSizes.rowGap)),
                     child: PIcon(PIcons.plus, size: real(SereneSizes.iconButtonGlyph), color: SereneColors.ink3),
@@ -465,8 +466,11 @@ class _UpcomingListState extends ConsumerState<UpcomingList> {
 
 /// A compact row: 72 dp at least, with a bigger cover and the handle on the right.
 class _Row extends StatelessWidget {
-  const _Row({required this.track, required this.handle, this.onLongPress, this.onTap});
+  const _Row({required this.track, required this.handle, this.onLongPress, this.onTap, this.onTouchDown});
   final Track track;
+
+  /// A finger came down on the row (before the tap is finished).
+  final VoidCallback? onTouchDown;
   final VoidCallback? onLongPress;
   final VoidCallback? onTap;
   final Widget handle;
@@ -475,7 +479,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = track;
     double real(double v) => SereneFit.realDp(context, v);
-    return SerenePressable(
+    final row = SerenePressable(
       onTap: onTap,
       onLongPress: onLongPress,
       semanticLabel: '${t.title}, ${t.artistDisplay}',
@@ -496,5 +500,7 @@ class _Row extends StatelessWidget {
         ]),
       ),
     );
+    if (onTouchDown == null) return row;
+    return Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => onTouchDown!(), child: row);
   }
 }

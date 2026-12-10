@@ -48,7 +48,9 @@ impl StatsService {
         (self.clock)()
     }
 
-    /// Non-private events in `period`, oldest first (ties by id).
+    /// Non-private events that counted as a play (not skipped, by the "when a
+    /// play counts" rule applied when the play was saved) in `period`, oldest
+    /// first (ties by id).
     async fn events(&self, period: StatsPeriod, now: UnixMs) -> Result<Vec<PlayEvent>> {
         let Some(range) = period::query_range(period, now) else {
             tracing::debug!(?period, "stats period has no valid window");
@@ -59,7 +61,7 @@ impl StatsService {
             .play_events(range, false)
             .await?
             .into_iter()
-            .filter(|e| !e.private && period::matches(period, e, now))
+            .filter(|e| !e.private && !e.skipped && period::matches(period, e, now))
             .collect();
         ev.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.id.cmp(&b.id)));
         Ok(ev)

@@ -124,3 +124,15 @@ String describeScan(api.ScanReport r) {
   if (r.filesSeen == 0 && r.added + r.updated + r.removed == 0) return 'No songs found in this folder.';
   return r.added + r.updated + r.removed == 0 ? 'Nothing new found' : 'Found ${r.added} new, ${r.updated} updated, ${r.removed} gone';
 }
+
+/// Library and files > Music folders: the folders on this phone Serene reads songs from.
+class MusicFoldersPage extends StatelessWidget {
+  const MusicFoldersPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => const DataFrame(
+    title: 'Music folders',
+    subtitle: 'Choose the folders Serene reads.',
+    children: [MusicFoldersSection()],
+  );
+}

@@ -70,19 +70,10 @@ void main() {
     });
   });
 
-  group('skip silence filter', () {
-    test('off leaves the filter as before', () {
-      expect(buildAudioFilter(mono: false, balance: 0), '');
-    });
-    test('on trims the start only', () {
-      final f = buildAudioFilter(mono: false, balance: 0, skipSilence: true);
-      expect(f, contains('silenceremove=start_periods=1'));
-      expect(f, isNot(contains('stop_periods')));
-    });
-    test('joins with mono', () {
-      final f = buildAudioFilter(mono: true, balance: 0, skipSilence: true);
-      expect(f, startsWith('lavfi=[pan=stereo'));
-      expect(f, contains(',lavfi=[silenceremove'));
+  group('skip silence is ignored', () {
+    test('a saved skip_silence never builds a filter', () {
+      expect(buildAudioFilter(mono: false, balance: 0, skipSilence: true), '');
+      expect(buildAudioFilter(mono: true, balance: 0, skipSilence: true), '');
     });
   });
 

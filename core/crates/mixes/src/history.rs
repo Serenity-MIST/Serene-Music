@@ -128,7 +128,7 @@ impl MixService {
             .play_events(range, false)
             .await?
             .into_iter()
-            .filter(|e| !e.private)
+            .filter(|e| !e.private && !e.skipped)
             .collect();
         events.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.id.cmp(&b.id)));
         let tz = events.last().map(|e| e.tz_offset_min).unwrap_or(0);
@@ -173,7 +173,7 @@ impl MixService {
             .play_events(TimeRange::all(), false)
             .await?
             .into_iter()
-            .filter(|e| !e.private)
+            .filter(|e| !e.private && !e.skipped)
             .max_by_key(|e| e.started_at)
             .map(|e| e.tz_offset_min)
             .unwrap_or(0))

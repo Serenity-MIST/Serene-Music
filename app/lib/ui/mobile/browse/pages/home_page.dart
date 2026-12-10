@@ -1,7 +1,6 @@
-/// Home (round 2 polish; board 05 was a template). Online: the greeting, chips and a
-/// swipeable "Made for you" carousel over a backdrop that follows the card in view,
-/// then "Jump back in" (recent things, two per row), "More mixes" and the week's
-/// listening. A fresh install gets one starter card. Offline: "Ready offline" and
+/// Home (round 2 polish; board 05 was a template). Online: the greeting, chips, then
+/// "Jump back in" (recent things, two per row) at the top, the other shelves, and
+/// "Made for you" last as a normal row of mix cards. A fresh install gets one starter card. Offline: "Ready offline" and
 /// "Needs a connection" with an offline pill, under the same backdrop.
 library;
 
@@ -11,9 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../extras/import/import.dart';
+import '../../you/music_folders.dart' show MusicFoldersPage;
 import '../../you/sources_page.dart';
+import '../../you/stats_page.dart' show StatsPage;
 import '../../you/you_common.dart' show pushYou;
-import '../actions.dart';
 import '../data.dart';
 import '../helpers.dart';
 import '../nav.dart';
@@ -24,14 +24,14 @@ import '../features/mood_mix.dart';
 import '../features/on_this_day.dart';
 import '../features/pins.dart';
 import '../widgets.dart';
+import 'home/card_colors.dart';
 import 'home/home_polish.dart';
+import 'home/played_merge.dart';
+import 'search/grid.dart';
 import 'home/home_shelves.dart';
 import 'home/home_widgets.dart';
 
 const _homeChips = ['All', 'Mixes', 'Playlists', 'Albums', 'Artists'];
-
-/// How many mixes ride in the carousel; the rest go in "More mixes".
-const _carouselMixes = 4;
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -81,6 +81,8 @@ class _HeaderThen extends ConsumerWidget {
 
 void _refresh(WidgetRef ref) {
   ref.invalidate(recentProvider);
+  ref.invalidate(playedAlbumsProvider);
+  ref.invalidate(playedArtistsProvider);
   ref.invalidate(homeMixesProvider);
   ref.invalidate(playlistsProvider);
   ref.invalidate(offlineReadyPlaylistsProvider);
@@ -106,16 +108,6 @@ class _NothingHere extends StatelessWidget {
 }
 
 /// Circles that wrap onto rows (filtered views).
-class _CircleGrid extends StatelessWidget {
-  const _CircleGrid({required this.children});
-  final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-        child: Wrap(spacing: dp(40), runSpacing: dp(30), children: children),
-      );
-}
-
 class _OnlineHome extends ConsumerStatefulWidget {
   const _OnlineHome();
   @override
@@ -125,60 +117,20 @@ class _OnlineHome extends ConsumerStatefulWidget {
 class _OnlineHomeState extends ConsumerState<_OnlineHome> {
   int _chip = 0;
 
-  /// The carousel card in view; until the user swipes, a playing song's colours win.
-  int _page = 0;
-  bool _swiped = false;
-
   Widget _gap(double px) => SizedBox(height: dp(px));
 
-  Widget _recentCircle(RecentItem r, Map<String, DownloadCount> counts, {double size = 170}) {
-    final liked = r.contextType == ContextType.liked;
-    return AlbumCard(
-      title: r.title,
-      image: imageFor(r.artworkUrl),
-      gradient: liked ? SereneCovers.liked : coverFor(r.artworkUrl, r.contextId),
-      coverSize: dp(size),
-      downloaded: _isDone(counts, liked ? likedCountKey : r.contextId),
-      heroTag: CoverHero.tag(r.contextId),
-      coverChild: liked ? SereneIcon(SereneIcons.heartFilled, size: dp(size * 60 / 170), color: SereneColors.ink) : null,
-      onTap: () => openContext(context, r.contextType, r.contextId),
-    );
-  }
-
-  Widget _capsule(Mix m, Map<String, DownloadCount> counts) => HomeCapsule(
+  /// [covers]: the cover each mix shows (no two the same where another is on offer).
+  Widget _capsule(Mix m, Map<String, DownloadCount> counts, Map<String, String?> covers) => HomeCapsule(
         id: m.id,
         title: m.title,
         subtitle: m.subtitle ?? songsLabel(m.tracks.length),
-        artworkUrl: m.artworkUrls.firstOrNull,
+        artworkUrl: covers[m.id] ?? m.artworkUrls.firstOrNull,
         downloaded: _isDone(counts, m.id),
         onTap: () => openMix(context, m.id),
       );
 
   bool _isCurrent(PlayContext? now, ContextType type, String id) =>
       now != null && now.contextType == type && (type == ContextType.liked || now.contextId == id);
-
-  void _playMix(Mix m) => playCollection(
-        context,
-        ref,
-        tracks: m.tracks,
-        ctx: PlayContext(contextType: ContextType.mix, contextId: m.id, title: m.title),
-      );
-
-  MadeForYouItem _heroItem(Mix m, PlayContext? now, bool audible) {
-    final art = m.artworkUrls.firstOrNull;
-    final image = imageFor(art);
-    return MadeForYouItem(
-      title: m.title,
-      subtitle: m.subtitle ?? songsLabel(m.tracks.length),
-      label: 'Made for you',
-      image: image,
-      cover: image == null ? paintedCoverFor(art, m.id) : null,
-      playing: audible && _isCurrent(now, ContextType.mix, m.id),
-      heroTag: CoverHero.tag(m.id),
-      onTap: () => openMix(context, m.id),
-      onPlay: () => _playMix(m),
-    );
-  }
 
   List<JumpBackInItem> _jumpItems(List<RecentItem> recent, List<Playlist> lists, PlayContext? now, int? likedCount) {
     if (recent.isNotEmpty) {
@@ -189,7 +141,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
             subtitle: jumpSubtitle(r, likedCount),
             image: imageFor(r.artworkUrl),
             cover: imageFor(r.artworkUrl) == null ? paintedCoverFor(r.artworkUrl, r.contextId, liked: r.contextType == ContextType.liked) : null,
-            art: r.contextType == ContextType.playlist ? PlaylistCover(id: r.contextId, coverUrl: r.artworkUrl, size: SereneFit.realDp(context, 52), grey: false, shadow: false) : null,
+            art: r.contextType == ContextType.playlist ? PlaylistCover(id: r.contextId, coverUrl: r.artworkUrl, size: SereneFit.realDp(context, SereneSizes.rowCover), grey: false, shadow: false) : null,
             playing: _isCurrent(now, r.contextType, r.contextId),
             onTap: () => openContext(context, r.contextType, r.contextId),
           ),
@@ -202,7 +154,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
           subtitle: 'Playlist',
           image: imageFor(p.coverUrl),
           cover: imageFor(p.coverUrl) == null ? paintedCoverFor(p.coverUrl, p.id) : null,
-          art: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: SereneFit.realDp(context, 52), grey: false, shadow: false),
+          art: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: SereneFit.realDp(context, SereneSizes.rowCover), grey: false, shadow: false),
           playing: _isCurrent(now, ContextType.playlist, p.id),
           onTap: () => openPlaylist(context, p.id),
         ),
@@ -251,8 +203,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
             SizedBox(height: dp(48)),
             HomeStarterCard(
               onAddSource: () => pushYou<void>(context, const SourcesPage()),
-              // Music folders live inside Music sources.
-              onScanFiles: () => pushYou<void>(context, const SourcesPage()),
+              onScanFiles: () => pushYou<void>(context, const MusicFoldersPage()),
               onImport: () => pushBrowse(context, const ImportPlaylistPage()),
             ),
           ]),
@@ -274,29 +225,15 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
       for (final m in mixList) if (m.kind != MixKind.daily) m,
     ];
 
-    final heroMixes = orderedMixes.take(_carouselMixes).toList();
-    final heroes = [for (final m in heroMixes) _heroItem(m, now, audible)];
-    final page = _page.clamp(0, heroes.isEmpty ? 0 : heroes.length - 1);
+    final mixCovers = chooseMixCovers(orderedMixes);
 
-    // Backdrop: the playing song's colours until the user swipes, then the card in view.
-    Color? tint;
-    ImageProvider? bImage;
-    SereneCover? bCover;
-    final showCarousel = _chip == 0 && heroes.isNotEmpty;
-    if (showCarousel && (_swiped || ref.watch(nowPlayingIdProvider) == null)) {
-      final m = heroMixes[page];
-      final art = m.artworkUrls.firstOrNull;
-      bImage = imageFor(art);
-      bCover = paintedCoverFor(art, m.id);
-    } else {
-      tint = _playingTint(ref);
-    }
+    // Backdrop: the playing song's colours.
+    final tint = _playingTint(ref);
 
     final body = <Widget>[];
     switch (_chip) {
       case 0:
         final jump = _jumpItems(recentItems, playlistList, now, _ok(ref.watch(likedCountProvider)));
-        final more = orderedMixes.skip(_carouselMixes).toList();
         // Each shelf is one list item: its content, or a calm "Couldn't load" pill in
         // the same place when its data failed. Hidden shelves are left out.
         final shelves = <String, (String, Widget)>{};
@@ -318,11 +255,14 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
         } else if (jump.isNotEmpty) {
           shelves['jump'] = (
             recentItems.isNotEmpty ? 'Jump back in' : 'Your playlists',
-            JumpBackInGrid(items: jump, maxItems: 8, animateIndicator: audible),
+            HomeJumpList(items: jump, maxItems: 6, animateIndicator: audible),
           );
         }
-        if (more.isNotEmpty) {
-          shelves['more'] = ('More mixes', HStrip(height: SereneSpace.capsuleH, gap: dp(30), children: [for (final m in more) _capsule(m, counts)]));
+        // Made for you: a normal row of mix cards, like the other shelves (last by default).
+        if (mixes.hasError && !mixes.hasValue) {
+          shelves['made'] = ('Made for you', ShelfFailedPill(onRetry: () => ref.invalidate(homeMixesProvider)));
+        } else if (orderedMixes.isNotEmpty) {
+          shelves['made'] = ('Made for you', HStrip(height: SereneSpace.capsuleH, gap: dp(30), children: [for (final m in orderedMixes) _capsule(m, counts, mixCovers)]));
         }
         if (weekAsync.hasError && !weekAsync.hasValue) {
           shelves['week'] = ('This week', ShelfFailedPill(onRetry: () => ref.invalidate(weekListeningProvider)));
@@ -331,11 +271,16 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
             'This week',
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-              child: StatPill(
-                label: 'This week',
-                value: week.total,
-                caption: week.split.isNotEmpty ? week.split : null, // all phones are one: no line when only phones listened
-                trailing: HomeWeekBars(minutes: week.days),
+              child: SerenePressable(
+                shape: const RoundedRectangleBorder(borderRadius: SereneRadii.pill),
+                semanticLabel: 'This week, ${week.total}, open stats',
+                onTap: () => pushYou<void>(context, const StatsPage(), inTab: true),
+                child: StatPill(
+                  label: 'This week',
+                  value: week.total,
+                  caption: week.split.isNotEmpty ? week.split : null, // all phones are one: no line when only phones listened
+                  trailing: HomeWeekBars(minutes: week.days),
+                ),
               ),
             ),
           );
@@ -374,37 +319,72 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
       case 1:
         body.add(const SectionHeader(title: 'Mixes'));
         body.add(_gap(20));
-        body.add(orderedMixes.isEmpty
-            ? const _NothingHere('No mixes yet. They build up as you listen.')
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-                child: Wrap(spacing: dp(30), runSpacing: dp(30), children: [for (final m in orderedMixes) _capsule(m, counts)]),
-              ));
+        if (orderedMixes.isEmpty) {
+          body.add(const _NothingHere('No mixes yet. They build up as you listen.'));
+        } else {
+          // The same even two-column grid as Search: filling the width, 16 dp sides and gaps.
+          body.addAll(evenGridRows([
+            for (final m in orderedMixes)
+              HomeMixCard(
+                id: m.id,
+                title: m.title,
+                subtitle: m.subtitle ?? songsLabel(m.tracks.length),
+                artworkUrl: mixCovers[m.id] ?? m.artworkUrls.firstOrNull,
+                downloaded: _isDone(counts, m.id),
+                onTap: () => openMix(context, m.id),
+              ),
+          ], keyPrefix: 'home-mix-row'));
+        }
       case 2:
         body.add(const SectionHeader(title: 'Your playlists'));
         body.add(_gap(18));
-        body.add(playlistList.isEmpty
-            ? const _NothingHere('No playlists yet.')
-            : _CircleGrid(children: [
-                for (final p in playlistList)
-                  AlbumCard(
-                    title: p.name,
-                    image: imageFor(p.coverUrl),
-                    gradient: coverFor(p.coverUrl, p.id),
-                    downloaded: _isDone(counts, p.id),
-                    heroTag: CoverHero.tag(p.id),
-                    onTap: () => openPlaylist(context, p.id),
-                  ),
-              ]));
+        if (playlistList.isEmpty) {
+          body.add(const _NothingHere('No playlists yet.'));
+        } else {
+          // The same even grid; one entry per playlist id.
+          final seenLists = <String>{};
+          body.addAll(searchGridRows([
+            for (final p in playlistList)
+              if (seenLists.add(p.id))
+                SearchGridItem(
+                  title: p.name,
+                  subtitle: songsLabel(p.trackCount),
+                  round: true,
+                  downloaded: _isDone(counts, p.id),
+                  heroTag: CoverHero.tag(p.id),
+                  keyValue: 'home-playlist-${p.id}',
+                  artBuilder: (size) => PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: size, grey: false),
+                  onTap: () => openPlaylist(context, p.id),
+                ),
+          ]));
+        }
       case 3:
       case 4:
         final type = _chip == 3 ? ContextType.album : ContextType.artist;
-        final items = [for (final r in recentItems) if (r.contextType == type) r];
+        // Played albums / artists: recent plus the most played, not just the 12 newest of everything.
+        final played = ref.watch(_chip == 3 ? playedAlbumsProvider : playedArtistsProvider).value;
+        final items = played ?? mergePlayed([for (final r in recentItems) if (r.contextType == type) r]);
         body.add(SectionHeader(title: _chip == 3 ? 'Albums' : 'Artists'));
         body.add(_gap(18));
-        body.add(items.isEmpty
-            ? _NothingHere(_chip == 3 ? 'No albums played yet.' : 'No artists played yet.')
-            : _CircleGrid(children: [for (final r in items) _recentCircle(r, counts)]));
+        if (items.isEmpty) {
+          body.add(_NothingHere(_chip == 3 ? 'No albums played yet.' : 'No artists played yet.'));
+        } else {
+          // The same even two-column grid as Search: filling the width, 16 dp sides and gaps; albums
+          // are rounded squares, artists round.
+          body.addAll(searchGridRows([
+            for (final r in items)
+              SearchGridItem(
+                title: r.title,
+                subtitle: _chip == 3 ? (r.subtitle ?? 'Album') : 'Artist',
+                image: imageFor(r.artworkUrl),
+                round: _chip == 4,
+                downloaded: _isDone(counts, r.contextId),
+                heroTag: CoverHero.tag(r.contextId),
+                keyValue: 'home-played-${r.contextType.name}-${r.contextId}',
+                onTap: () => openContext(context, r.contextType, r.contextId),
+              ),
+          ]));
+        }
     }
 
     return RefreshIndicator(
@@ -416,29 +396,10 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
         children: [
           HomeKeepAlive(key: const ValueKey('home-top'), child: HomeBackdrop(
             tint: tint,
-            image: bImage,
-            cover: bCover,
             child: SereneStagger(children: [
               const _Greeting(),
               _gap(28),
               ChipRow(labels: _homeChips, selected: _chip, onSelected: (i) => setState(() => _chip = i)),
-              if (showCarousel) ...[
-                _gap(36),
-                MadeForYouCarousel(
-                  items: heroes,
-                  initialPage: page,
-                  onPageChanged: (i) => setState(() {
-                    _page = i;
-                    _swiped = true;
-                  }),
-                ),
-              ],
-              // Made for you failed: it keeps its place as a calm pill.
-              if (_chip == 0 && mixes.hasError && !mixes.hasValue) ...[
-                const SectionHeader(title: 'Made for you'),
-                _gap(24),
-                ShelfFailedPill(onRetry: () => ref.invalidate(homeMixesProvider)),
-              ],
             ]),
           )),
           const PinsWidgetSyncer(), // zero size: tells the pins widget once
@@ -503,6 +464,7 @@ class _OfflineHome extends ConsumerWidget {
     bool onPhone(String id) => (counts[id]?.any ?? false) || readyIds.contains(id);
 
     final readyMixes = [for (final m in mixList) if (_isDone(counts, m.id)) m];
+    final readyCovers = chooseMixCovers(readyMixes);
 
     // Two-up tiles: playlists, then the albums and Liked Songs played lately, with what is on the phone.
     final tiles = <Widget>[];
@@ -600,7 +562,7 @@ class _OfflineHome extends ConsumerWidget {
                   id: m.id,
                   title: m.title,
                   subtitle: m.subtitle ?? songsLabel(m.tracks.length),
-                  artworkUrl: m.artworkUrls.firstOrNull,
+                  artworkUrl: readyCovers[m.id] ?? m.artworkUrls.firstOrNull,
                   downloaded: true,
                   onTap: () => openMix(context, m.id),
                 ),

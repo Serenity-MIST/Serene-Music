@@ -1,6 +1,7 @@
 //! Serene core: `matcher` module. See README.md and core/CONTRACTS.md.
 //! The trait this crate implements lives in `serene_types::traits`.
 
+mod cooldown;
 mod import;
 mod normalise;
 mod resolve;
@@ -30,6 +31,8 @@ pub struct StreamMatcher {
     /// The source order the last-good memory was made under; a different
     /// order (the user dragged sources) clears it so the new order is used.
     pub(crate) last_order: Mutex<Vec<String>>,
+    /// Sources whose stream calls just failed hard, left alone for a while.
+    pub(crate) cooldowns: cooldown::Cooldowns,
 }
 
 impl StreamMatcher {
@@ -61,6 +64,7 @@ impl StreamMatcher {
             clock,
             last_good: Mutex::new(HashMap::new()),
             last_order: Mutex::new(Vec::new()),
+            cooldowns: Default::default(),
         }
     }
 }

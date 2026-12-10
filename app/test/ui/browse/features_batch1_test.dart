@@ -124,7 +124,8 @@ void main() {
       await pump(t, fx, const Scaffold(body: MoodShelf()), data: data);
       await t.scrollUntilVisible(find.text('Party'), 100, scrollable: find.byType(Scrollable).first);
       expect(find.text('Party'), findsOneWidget);
-      await t.scrollUntilVisible(find.text('Calm'), -100, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(find.text('Calm')); // scrollUntilVisible stops while Calm is still half off the left edge
+      await t.pump();
       expect(find.text('Calm'), findsOneWidget);
       await t.tap(find.text('Calm'));
       await t.pump(const Duration(milliseconds: 300));

@@ -16,12 +16,17 @@ pub async fn configure_sync(url: String, anon_key: String) -> anyhow::Result<()>
         url: url.trim().to_string(),
         anon_key: anon_key.trim().to_string(),
     };
+    crate::logging::add_secret(&config.anon_key);
     Ok(state::services()?.sync.configure(config).await?)
 }
 
 /// The saved Supabase config, or None. Used by: Settings > Sync.
 pub async fn sync_config() -> anyhow::Result<Option<SupabaseConfig>> {
-    Ok(state::services()?.sync.config().await?.map(Into::into))
+    let cfg = state::services()?.sync.config().await?;
+    if let Some(c) = &cfg {
+        crate::logging::add_secret(&c.anon_key);
+    }
+    Ok(cfg.map(Into::into))
 }
 
 /// Forget the Supabase config and sign out. Used by: Settings > Sync "Disconnect".
@@ -37,11 +42,9 @@ pub async fn sync_qr_payload() -> anyhow::Result<String> {
 
 /// Configure sync from a scanned QR code. Used by: Settings > Sync "Scan QR code".
 pub async fn apply_sync_qr_payload(payload: String) -> anyhow::Result<SupabaseConfig> {
-    Ok(state::services()?
-        .sync
-        .apply_qr_payload(&payload)
-        .await?
-        .into())
+    let cfg = state::services()?.sync.apply_qr_payload(&payload).await?;
+    crate::logging::add_secret(&cfg.anon_key);
+    Ok(cfg.into())
 }
 
 /// Sign in with email and password, then start syncing. Used by: Sync sign-in screen.
@@ -80,6 +83,7 @@ pub async fn ensure_sync_config(url: String, anon_key: String) -> anyhow::Result
     if url.is_empty() || anon_key.is_empty() {
         return Ok(false);
     }
+    crate::logging::add_secret(&anon_key);
     let s = state::services()?;
     if s.sync.config().await?.is_some() {
         return Ok(false);
@@ -213,6 +217,8 @@ pub async fn sync_status() -> anyhow::Result<SyncStatus> {
     let s = state::services()?;
     let mut status: SyncStatus = s.sync.status().into();
     status.failed_changes = failed_count(&s).await;
+    status.round_running =
+        serene_sync::engine_for_library(&s.library).is_some_and(|e| e.is_round_running());
     Ok(status)
 }
 

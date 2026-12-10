@@ -178,18 +178,18 @@ void main() {
       expect(t.hasRunningAnimations, isFalse);
     });
 
-    testWidgets('rows are 72 dp tall with a round 56 dp cover; compact rows 64 dp', (t) async {
+    testWidgets('rows are 64 dp tall with a round 48 dp cover; compact rows 56 dp', (t) async {
       await t.pumpWidget(_app(const SereneSkeleton(child: Column(children: [SereneSkeletonRow(), SereneSkeletonRow(compact: true)]))));
       final rows = find.byType(SereneSkeletonRow);
-      expect(t.getSize(rows.at(0)).height, 72);
-      expect(t.getSize(rows.at(1)).height, 64);
+      expect(t.getSize(rows.at(0)).height, 64);
+      expect(t.getSize(rows.at(1)).height, 56);
       final circle = find.descendant(of: rows.at(0), matching: find.byWidgetPredicate((w) => w is DecoratedBox && (w.decoration as BoxDecoration).shape == BoxShape.circle));
-      expect(t.getSize(circle), const Size(56, 56));
+      expect(t.getSize(circle), const Size(48, 48));
     });
 
-    testWidgets('tiles are a 64 dp pill', (t) async {
+    testWidgets('tiles are a 56 dp pill', (t) async {
       await t.pumpWidget(_app(const SereneSkeleton(child: SereneSkeletonTile())));
-      expect(t.getSize(find.byType(SereneSkeletonTile)).height, 64);
+      expect(t.getSize(find.byType(SereneSkeletonTile)).height, 56);
     });
 
     testWidgets('hidden from screen readers', (t) async {

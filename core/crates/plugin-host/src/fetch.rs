@@ -1,14 +1,28 @@
 //! `host.fetch`: HTTPS only, manifest domain allow-list re-checked on every
 //! redirect hop, rate limit, retries on 429/503, per-request timeouts.
 
-use crate::shared::Shared;
+use crate::shared::{CallStats, Shared};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 use url::Url;
+
+/// A limiter wait at least this long is worth an info line.
+const LIMITER_NOTE: Duration = Duration::from_millis(100);
+
+/// The path of a URL for a log line: no query (that is where tokens live),
+/// and cut short.
+fn log_path(u: &Url) -> String {
+    let p = u.path();
+    match p.char_indices().nth(60) {
+        Some((i, _)) => format!("{}...", &p[..i]),
+        None => p.to_string(),
+    }
+}
 
 const MAX_REDIRECTS: u32 = 5;
 const MAX_RETRIES: u32 = 2;
@@ -142,7 +156,25 @@ async fn fetch(
             ));
         }
 
-        sh.limiter.acquire().await;
+        if let Some(err) = recent_failure(sh, &host) {
+            tracing::info!(
+                "start timing: host.fetch fast-fail plugin={} host={host} (failed recently)",
+                sh.manifest.id
+            );
+            return Err(err);
+        }
+
+        let limited = sh.limiter.acquire().await;
+        if !limited.is_zero() {
+            CallStats::add(&sh.stats.limiter_ms, limited);
+            if limited >= LIMITER_NOTE {
+                tracing::info!(
+                    "start timing: rate limiter wait plugin={} host={host} ms={}",
+                    sh.manifest.id,
+                    limited.as_millis()
+                );
+            }
+        }
 
         let remaining = sh.deadline.remaining();
         if remaining == Some(Duration::ZERO) {
@@ -158,8 +190,27 @@ async fn fetch(
         if let Some(b) = &body {
             rb = rb.body(b.clone());
         }
-        let resp = rb.send().await.map_err(|e| map_err(e, &host, timeout))?;
+        let sent = Instant::now();
+        let resp = match rb.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let spent = sent.elapsed();
+                sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
+                CallStats::add(&sh.stats.fetch_ms, spent);
+                let err = map_err(e, &host, timeout);
+                tracing::debug!(
+                    "start timing: host.fetch plugin={} host={host} path={} err={} ms={} limiter_ms={}",
+                    sh.manifest.id,
+                    log_path(&parsed),
+                    err.code,
+                    spent.as_millis(),
+                    limited.as_millis()
+                );
+                return Err(err);
+            }
+        };
         let status = resp.status();
+        let send_ms = sent.elapsed().as_millis();
 
         if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp
@@ -208,6 +259,16 @@ async fn fetch(
                 .unwrap_or_else(|| Duration::from_millis(1500 * retries as u64));
             let wait = asked.min(sh.config.max_retry_wait.min(Duration::from_secs(5)));
             drop(resp);
+            sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
+            CallStats::add(&sh.stats.fetch_ms, sent.elapsed());
+            CallStats::add(&sh.stats.retry_ms, wait);
+            tracing::info!(
+                "start timing: fetch retry plugin={} host={host} path={} status={} wait_ms={} try={retries}",
+                sh.manifest.id,
+                log_path(&parsed),
+                status.as_u16(),
+                wait.as_millis()
+            );
             tokio::time::sleep(wait).await;
             continue;
         }
@@ -223,7 +284,21 @@ async fn fetch(
                 })
                 .or_insert(v);
         }
-        let text = resp.text().await.map_err(|e| map_err(e, &host, timeout))?;
+        let text = resp.text().await;
+        let spent = sent.elapsed();
+        sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
+        CallStats::add(&sh.stats.fetch_ms, spent);
+        let text = text.map_err(|e| map_err(e, &host, timeout))?;
+        note_host_result(sh, &host, status, &text);
+        tracing::debug!(
+            "start timing: host.fetch plugin={} host={host} path={} status={} ms={} send_ms={send_ms} limiter_ms={} bytes={}",
+            sh.manifest.id,
+            log_path(&parsed),
+            status.as_u16(),
+            spent.as_millis(),
+            limited.as_millis(),
+            text.len()
+        );
         return Ok(json!({
             "status": status.as_u16(),
             "ok": status.is_success(),
@@ -231,6 +306,69 @@ async fn fetch(
             "headers": out_headers,
             "text": text,
         }));
+    }
+}
+
+/// Does this answer say the host is down or refusing us (server error, or a
+/// bot wall that every request will hit for a while)?
+pub(crate) fn is_host_failure(status: u16, body: &str) -> bool {
+    if status >= 500 {
+        return true;
+    }
+    // Bot walls come back as 4xx, 5xx or even 200 with an error body. Only
+    // look at short bodies so a song title never trips it.
+    if body.len() > 4096 || (status < 400 && body.len() > 600) {
+        return false;
+    }
+    let b = body.to_ascii_lowercase();
+    b.contains("login_required") || b.contains("not a bot") || b.contains("sign in to confirm")
+}
+
+/// A source plugin's host that failed hard in the last
+/// `host_failure_cooldown`: the error to hand back without a request.
+fn recent_failure(sh: &Shared, host: &str) -> Option<HostErr> {
+    let cool = sh.config.host_failure_cooldown;
+    if cool.is_zero() || !sh.manifest.is_kind(serene_types::PluginKind::Source) {
+        return None;
+    }
+    let mut map = sh.host_failures.lock();
+    let (at, why) = map.get(host)?;
+    match cool.checked_sub(at.elapsed()) {
+        Some(left) if !left.is_zero() => Some(HostErr::new(
+            "network",
+            format!(
+                "{host} failed recently ({why}), skipping it for {} s",
+                left.as_secs().max(1)
+            ),
+        )),
+        _ => {
+            map.remove(host);
+            None
+        }
+    }
+}
+
+/// Remember a hard failure of `host`, or forget it after a good answer.
+fn note_host_result(sh: &Shared, host: &str, status: StatusCode, body: &str) {
+    if sh.config.host_failure_cooldown.is_zero()
+        || !sh.manifest.is_kind(serene_types::PluginKind::Source)
+    {
+        return;
+    }
+    let mut map = sh.host_failures.lock();
+    if is_host_failure(status.as_u16(), body) {
+        let why = if status.as_u16() >= 500 {
+            format!("HTTP {}", status.as_u16())
+        } else {
+            "bot wall".to_string()
+        };
+        tracing::info!(
+            "start timing: host.fetch host marked down plugin={} host={host} why={why}",
+            sh.manifest.id
+        );
+        map.insert(host.to_string(), (Instant::now(), why));
+    } else if status.is_success() {
+        map.remove(host);
     }
 }
 
@@ -251,29 +389,46 @@ fn map_err(e: reqwest::Error, host: &str, timeout: Duration) -> HostErr {
 
 /// Apply `HostConfig::host_overrides` (test seam) after the allow-list check.
 fn rewrite(sh: &Shared, u: &Url) -> Result<Url, HostErr> {
-    let overrides = &sh.config.host_overrides;
+    apply_override(&sh.config.host_overrides, u).ok_or_else(|| {
+        let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+        HostErr::new("network", format!("bad host override for {host}"))
+    })
+}
+
+/// `u` sent to its override base when one is set for its host; `None` when
+/// the override is not a valid URL. (Also used by the warm-up.)
+pub(crate) fn apply_override(overrides: &BTreeMap<String, String>, u: &Url) -> Option<Url> {
     if overrides.is_empty() {
-        return Ok(u.clone());
+        return Some(u.clone());
     }
     let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
     match overrides
         .iter()
         .find(|(k, _)| k.to_ascii_lowercase() == host)
     {
-        None => Ok(u.clone()),
+        None => Some(u.clone()),
         Some((_, base)) => {
-            let mut t = Url::parse(base)
-                .map_err(|_| HostErr::new("network", format!("bad host override for {host}")))?;
+            let mut t = Url::parse(base).ok()?;
             t.set_path(u.path());
             t.set_query(u.query());
-            Ok(t)
+            Some(t)
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::domain_allowed;
+    use super::{domain_allowed, is_host_failure};
+
+    #[test]
+    fn host_failures_are_server_errors_and_bot_walls() {
+        assert!(is_host_failure(500, ""));
+        assert!(is_host_failure(502, "<html>"));
+        assert!(is_host_failure(403, "{\"error\":\"LOGIN_REQUIRED\"}"));
+        assert!(is_host_failure(200, "Sign in to confirm you're not a bot"));
+        assert!(!is_host_failure(404, "no such video"));
+        assert!(!is_host_failure(200, "ok"));
+    }
 
     fn d(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()

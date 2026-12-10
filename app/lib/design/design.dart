@@ -32,3 +32,4 @@ export 'widgets/pressable.dart';
 export 'widgets/controls.dart';
 export 'widgets/loading.dart';
 export 'widgets/marquee.dart';
+export 'widgets/hints.dart';
