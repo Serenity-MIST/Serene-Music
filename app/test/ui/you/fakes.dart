@@ -3,12 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart' show Finder, WidgetTester, find;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/state/audio_settings_provider.dart';
 import 'package:serene_music/core/state/library_changes_provider.dart';
 import 'package:serene_music/core/state/private_session_provider.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/ui/mobile/you/account_sheet.dart' show AccountPanel;
 import 'package:serene_music/ui/mobile/you/recap_audio.dart';
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/ui/mobile/you/you_providers.dart';
@@ -132,7 +134,7 @@ class FakeBackend extends YouBackend {
   @override
   Future<List<api.Device>> devices() async => [];
   @override
-  Future<api.SyncStatus> syncStatus() async => const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0);
+  Future<api.SyncStatus> syncStatus() async => const api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false);
   @override
   Future<api.AuthSession?> authSession() async => null;
   @override
@@ -217,6 +219,11 @@ class FakeBackend extends YouBackend {
   @override
   Future<int?> recommendedDownloadLimitMb() async => recommendedMb;
 
+  /// Free bytes on the phone; null means not known.
+  int? free = 64000000000;
+  @override
+  Future<int?> freeBytes() async => free;
+
   api.PlayOrder order = api.PlayOrder.phoneFirst;
   @override
   Future<api.PlayOrder> playOrder() async => order;
@@ -228,6 +235,26 @@ class FakeBackend extends YouBackend {
 
   @override
   Future<List<api.DownloadItem>> listDownloads() async => downloads;
+  api.DownloadItem _with(api.DownloadItem d, {required api.DownloadOrigin origin, String? reason, required api.DownloadStatus status}) => api.DownloadItem(
+    trackId: d.trackId, origin: origin, smartReason: reason, status: status, bytesTotal: d.bytesTotal, bytesDone: d.bytesDone, attempts: 0, requestedAt: d.requestedAt, completedAt: d.completedAt);
+  /// When true, Keep and Retry answer "Wi-Fi only on mobile data" and change nothing, like the core.
+  bool needsMobile = false;
+  @override
+  Future<api.DownloadRequestOutcome> keepDownload(String id) async {
+    calls.add('keepDownload:$id');
+    if (needsMobile) return const api.DownloadRequestOutcome(queued: 0, alreadyDownloaded: 0, needsMobileConfirmation: true);
+    downloads = [for (final d in downloads) d.trackId == id ? _with(d, origin: api.DownloadOrigin.manual, status: d.status) : d];
+    return const api.DownloadRequestOutcome(queued: 0, alreadyDownloaded: 1, needsMobileConfirmation: false);
+  }
+
+  @override
+  Future<api.DownloadRequestOutcome> retryDownload(String id) async {
+    calls.add('retryDownload:$id');
+    if (needsMobile) return const api.DownloadRequestOutcome(queued: 0, alreadyDownloaded: 0, needsMobileConfirmation: true);
+    downloads = [for (final d in downloads) d.trackId == id ? _with(d, origin: d.origin, reason: d.smartReason, status: api.DownloadStatus.queued) : d];
+    return const api.DownloadRequestOutcome(queued: 1, alreadyDownloaded: 0, needsMobileConfirmation: false);
+  }
+
   @override
   Future<void> removeDownload(String id) async {
     calls.add('removeDownload:$id');
@@ -259,6 +286,11 @@ class FakeBackend extends YouBackend {
     calls.add('scan');
     return const api.ScanReport(folders: 1, filesSeen: 0, added: 0, updated: 0, removed: 0, errors: []);
   }
+
+  /// Sources the fake core says need a key.
+  List<api.SourceNeedsKey> needsKeyList = const [];
+  @override
+  Future<List<api.SourceNeedsKey>> sourcesNeedingKey() async => needsKeyList;
 
   /// Ids the fake reports as still being installed after sign-in; [pendingReads] counts the asks.
   List<String> pending = const [];
@@ -345,6 +377,19 @@ class FakePrivate extends PrivateSessionNotifier {
   Future<bool> build() async => false;
   @override
   Future<void> set(bool on) async => state = AsyncData(on);
+}
+
+/// Opens the sign-in panel (session null) or the account sheet, the way Sync and restore does
+/// (Profile no longer has a sync pill to tap). [anchor] is any widget under the app.
+Future<void> openAccountPanel(WidgetTester t, {api.AuthSession? session, Finder? anchor}) async {
+  final ctx = t.element((anchor ?? find.byType(Scaffold)).first);
+  final container = ProviderScope.containerOf(ctx);
+  // What Sync and restore does when the sheet closes.
+  showSereneSheet<void>(ctx, builder: (_) => AccountPanel(session: session)).then((_) {
+    container.invalidate(authSessionProvider);
+    container.invalidate(syncStatusProvider);
+  });
+  await t.pumpAndSettle(const Duration(milliseconds: 100));
 }
 
 Widget host(Widget child, FakeBackend backend, {FakeAudio? audio}) => ProviderScope(

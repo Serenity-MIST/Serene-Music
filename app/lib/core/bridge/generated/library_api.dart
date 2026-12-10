@@ -252,3 +252,17 @@ Future<List<RecentItem>> recentlyPlayed({required int limit}) =>
 /// Used by: Import playlist screen.
 Stream<ImportEvent> importPlaylist({required String url}) =>
     RustLib.instance.api.crateLibraryApiImportPlaylist(url: url);
+
+/// Keep a loudness the player measured on the first play of a song (for
+/// "Normalise volume"). Stored only when the song has none yet: a tag or a
+/// value measured at download time always wins. `lufs` outside -70..0 (or not
+/// a number) is ignored, and so is an unknown song. Returns true when the
+/// value was stored; the change syncs like any other song update.
+/// Used by: the player, after measuring a song with no known loudness.
+Future<bool> setTrackLoudness({
+  required String trackId,
+  required double lufs,
+}) => RustLib.instance.api.crateLibraryApiSetTrackLoudness(
+  trackId: trackId,
+  lufs: lufs,
+);

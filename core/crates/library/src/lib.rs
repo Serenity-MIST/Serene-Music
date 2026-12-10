@@ -7,6 +7,7 @@
 //! - `wire`: converting SQLite rows to and from the JSON rows Supabase sees.
 //! - `library_store`, `plugin_store`, `device_store`, `sync_store`: one trait each.
 
+mod art_guard;
 mod db;
 mod device_store;
 mod library_store;

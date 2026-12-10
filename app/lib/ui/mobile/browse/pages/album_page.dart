@@ -126,26 +126,45 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
       title: a.title,
     );
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
-    final allDownloaded = tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id));
-    final shown = filterTracks(tracks, ref.watch(listSearchProvider('album-${a.id}')));
+    final allDownloaded =
+        tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id));
+    final shown = filterTracks(
+      tracks,
+      ref.watch(listSearchProvider('album-${a.id}')),
+    );
     final year = a.releaseDate != null && a.releaseDate!.length >= 4
         ? a.releaseDate!.substring(0, 4)
         : null;
     final count = a.trackCount ?? tracks.length;
-    final rest = [_kind(a.albumType), ?year, sereneCount(count, 'song')].join(' · ');
+    final rest = [
+      _kind(a.albumType),
+      ?year,
+      sereneCount(count, 'song'),
+    ].join(' · ');
     final artistId = a.artists.isEmpty ? null : a.artists.first.artistId;
     final artistName = a.artists.isEmpty ? '' : a.artists.first.name;
-    _artistTap ??= a.artists.isEmpty || (artistId!.isEmpty && artistName.isEmpty)
+    _artistTap ??=
+        a.artists.isEmpty || (artistId!.isEmpty && artistName.isEmpty)
         ? null
-        : (TapGestureRecognizer()..onTap = () => openArtist(context, artistId, name: artistName));
+        : (TapGestureRecognizer()
+            ..onTap = () => openArtist(context, artistId, name: artistName));
     final barH = SereneFit.realDp(context, 64);
     final topInset = MediaQuery.viewPaddingOf(context).top;
     final image = imageFor(a.artworkUrl);
-    void play({bool shuffle = false}) => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: shuffle);
+    void play({bool shuffle = false}) => playCollection(
+      context,
+      ref,
+      tracks: tracks,
+      ctx: ctx,
+      shuffle: shuffle,
+    );
 
     Widget list = ListView(
+      scrollCacheExtent: browseCacheExtent(context),
       controller: _scroll,
-      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       padding: EdgeInsets.only(bottom: dp(40)),
       children: [
         SizedBox(height: barH),
@@ -181,28 +200,36 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
         SizedBox(height: dp(4)),
         _rise.item(
           1,
-          Column(children: [
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: a.artistDisplay, recognizer: _artistTap),
-                  TextSpan(text: ' · $rest'),
-                ],
+          Column(
+            children: [
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: a.artistDisplay, recognizer: _artistTap),
+                    TextSpan(text: ' · $rest'),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: SereneType.meta,
               ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: SereneType.meta,
-            ),
-            if (allDownloaded) ...[
-              SizedBox(height: dp(12)),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                const SereneDownloadMark(status: SereneDownloadStatus.done, markSize: SereneDownloadMarkSize.big),
-                SizedBox(width: dp(12)),
-                Text('Downloaded', style: SereneType.caption),
-              ]),
+              if (allDownloaded) ...[
+                SizedBox(height: dp(12)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SereneDownloadMark(
+                      status: SereneDownloadStatus.done,
+                      markSize: SereneDownloadMarkSize.big,
+                    ),
+                    SizedBox(width: dp(12)),
+                    Text('Downloaded', style: SereneType.caption),
+                  ],
+                ),
+              ],
             ],
-          ]),
+          ),
         ),
         SizedBox(height: dp(31)),
         _rise.item(2, _actions(ctx, canPlay)),
@@ -223,7 +250,9 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             _rise.item(
               3 + i,
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SereneSpace.gutter,
+                ),
                 child: SwipeSongRow(
                   track: shown[i],
                   child: AlbumTrackRow(
@@ -255,7 +284,10 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
       builder: (context, tint) => Stack(
         clipBehavior: Clip.none,
         children: [
-          TintBackdrop(tint: tint ?? ref.watch(currentTintProvider), full: true),
+          TintBackdrop(
+            tint: tint ?? ref.watch(currentTintProvider),
+            full: true,
+          ),
           NotificationListener<ScrollStartNotification>(
             onNotification: (_) {
               if (_menu) setState(() => _menu = false);
@@ -269,7 +301,11 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             title: a.title,
             height: barH,
             topInset: topInset,
-            leading: TopRoundButton(icon: SereneIcons.back, tooltip: 'Back', onTap: () => Navigator.maybePop(context)),
+            leading: TopRoundButton(
+              icon: SereneIcons.back,
+              tooltip: 'Back',
+              onTap: () => Navigator.maybePop(context),
+            ),
             trailing: TopRoundButton(
               icon: SereneIcons.moreHorizontal,
               tooltip: 'More',
@@ -314,8 +350,18 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
     return KeyedSubtree(
       key: _actionsKey,
       child: CollectionActionRow(
-        onPlay: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx) : null,
-        onShuffle: canPlay ? () => playCollection(context, ref, tracks: tracks, ctx: ctx, shuffle: true) : null,
+        onPlay: canPlay
+            ? () => playCollection(context, ref, tracks: tracks, ctx: ctx)
+            : null,
+        onShuffle: canPlay
+            ? () => playCollection(
+                context,
+                ref,
+                tracks: tracks,
+                ctx: ctx,
+                shuffle: true,
+              )
+            : null,
         rounds: [
           CollectionRound(
             key: const Key('albumHeart'),
@@ -328,7 +374,11 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             key: const Key('albumDownload'),
             icon: SereneIcons.download,
             tooltip: 'Download album',
-            onPressed: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
+            onPressed: () => runDownload(
+              context,
+              ref,
+              (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m),
+            ),
           ),
         ],
       ),

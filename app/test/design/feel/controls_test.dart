@@ -149,7 +149,7 @@ void main() {
       await t.pumpAndSettle();
       final end = thumbLeft(t);
       expect(picked, [3]);
-      expect(start, closeTo(0, 0.01));
+      expect(start, closeTo(4, 0.01)); // the thumb starts at the track's 4 dp padding
       expect(mid, allOf(greaterThan(start + 1), lessThan(end - 1)), reason: 'half way at half time');
       expect(end, greaterThan(100));
       expect(_calls, ['HapticFeedbackType.lightImpact']);

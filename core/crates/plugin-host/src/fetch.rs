@@ -156,6 +156,14 @@ async fn fetch(
             ));
         }
 
+        if let Some(err) = recent_failure(sh, &host) {
+            tracing::info!(
+                "start timing: host.fetch fast-fail plugin={} host={host} (failed recently)",
+                sh.manifest.id
+            );
+            return Err(err);
+        }
+
         let limited = sh.limiter.acquire().await;
         if !limited.is_zero() {
             CallStats::add(&sh.stats.limiter_ms, limited);
@@ -281,6 +289,7 @@ async fn fetch(
         sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
         CallStats::add(&sh.stats.fetch_ms, spent);
         let text = text.map_err(|e| map_err(e, &host, timeout))?;
+        note_host_result(sh, &host, status, &text);
         tracing::debug!(
             "start timing: host.fetch plugin={} host={host} path={} status={} ms={} send_ms={send_ms} limiter_ms={} bytes={}",
             sh.manifest.id,
@@ -297,6 +306,69 @@ async fn fetch(
             "headers": out_headers,
             "text": text,
         }));
+    }
+}
+
+/// Does this answer say the host is down or refusing us (server error, or a
+/// bot wall that every request will hit for a while)?
+pub(crate) fn is_host_failure(status: u16, body: &str) -> bool {
+    if status >= 500 {
+        return true;
+    }
+    // Bot walls come back as 4xx, 5xx or even 200 with an error body. Only
+    // look at short bodies so a song title never trips it.
+    if body.len() > 4096 || (status < 400 && body.len() > 600) {
+        return false;
+    }
+    let b = body.to_ascii_lowercase();
+    b.contains("login_required") || b.contains("not a bot") || b.contains("sign in to confirm")
+}
+
+/// A source plugin's host that failed hard in the last
+/// `host_failure_cooldown`: the error to hand back without a request.
+fn recent_failure(sh: &Shared, host: &str) -> Option<HostErr> {
+    let cool = sh.config.host_failure_cooldown;
+    if cool.is_zero() || !sh.manifest.is_kind(serene_types::PluginKind::Source) {
+        return None;
+    }
+    let mut map = sh.host_failures.lock();
+    let (at, why) = map.get(host)?;
+    match cool.checked_sub(at.elapsed()) {
+        Some(left) if !left.is_zero() => Some(HostErr::new(
+            "network",
+            format!(
+                "{host} failed recently ({why}), skipping it for {} s",
+                left.as_secs().max(1)
+            ),
+        )),
+        _ => {
+            map.remove(host);
+            None
+        }
+    }
+}
+
+/// Remember a hard failure of `host`, or forget it after a good answer.
+fn note_host_result(sh: &Shared, host: &str, status: StatusCode, body: &str) {
+    if sh.config.host_failure_cooldown.is_zero()
+        || !sh.manifest.is_kind(serene_types::PluginKind::Source)
+    {
+        return;
+    }
+    let mut map = sh.host_failures.lock();
+    if is_host_failure(status.as_u16(), body) {
+        let why = if status.as_u16() >= 500 {
+            format!("HTTP {}", status.as_u16())
+        } else {
+            "bot wall".to_string()
+        };
+        tracing::info!(
+            "start timing: host.fetch host marked down plugin={} host={host} why={why}",
+            sh.manifest.id
+        );
+        map.insert(host.to_string(), (Instant::now(), why));
+    } else if status.is_success() {
+        map.remove(host);
     }
 }
 
@@ -346,7 +418,17 @@ pub(crate) fn apply_override(overrides: &BTreeMap<String, String>, u: &Url) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::domain_allowed;
+    use super::{domain_allowed, is_host_failure};
+
+    #[test]
+    fn host_failures_are_server_errors_and_bot_walls() {
+        assert!(is_host_failure(500, ""));
+        assert!(is_host_failure(502, "<html>"));
+        assert!(is_host_failure(403, "{\"error\":\"LOGIN_REQUIRED\"}"));
+        assert!(is_host_failure(200, "Sign in to confirm you're not a bot"));
+        assert!(!is_host_failure(404, "no such video"));
+        assert!(!is_host_failure(200, "ok"));
+    }
 
     fn d(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()

@@ -14,7 +14,7 @@
 //! [`DownloadManager::relay_finish`]). A song left before that is deleted.
 
 use crate::manager::{DownloadManager, MB, REASON_CACHE, new_item};
-use crate::util::{ext_for_content_type, ext_for_format};
+use crate::util::{ext_for_content_type, ext_for_format, format_for_ext, sniff_ext};
 use futures::StreamExt;
 use serene_types::*;
 use std::collections::HashMap;
@@ -81,7 +81,9 @@ enum Status {
     Dropped,
     /// Finished. `kept` = the file is a cached download; otherwise the
     /// `.relay` file stays (for the player) until the song leaves the queue window.
-    Complete { kept: bool },
+    Complete {
+        kept: bool,
+    },
 }
 
 struct Sess {
@@ -286,10 +288,7 @@ impl RelayCore {
                     if go_on {
                         st.outside = true;
                         st.released = true;
-                        tracing::info!(
-                            "relay: waiting to finish (counted) track={}",
-                            s.track_id
-                        );
+                        tracing::info!("relay: waiting to finish (counted) track={}", s.track_id);
                     }
                     go_on
                 });
@@ -398,8 +397,9 @@ async fn send_status(
     reason: &str,
     extra: &str,
 ) -> std::io::Result<()> {
-    let head =
-        format!("HTTP/1.1 {code} {reason}\r\n{extra}Content-Length: 0\r\nConnection: close\r\n\r\n");
+    let head = format!(
+        "HTTP/1.1 {code} {reason}\r\n{extra}Content-Length: 0\r\nConnection: close\r\n\r\n"
+    );
     sock.write_all(head.as_bytes()).await?;
     sock.shutdown().await
 }
@@ -915,7 +915,11 @@ async fn fetch_piece(
             retryable: false,
         })?;
         pos += data.len() as u64;
-        let complete_to = if pos >= total { sess_chunks(total) } else { (pos / CHUNK) as usize };
+        let complete_to = if pos >= total {
+            sess_chunks(total)
+        } else {
+            (pos / CHUNK) as usize
+        };
         if complete_to > next_mark {
             file.flush().await.map_err(|e| FetchErr {
                 msg: e.to_string(),
@@ -1097,11 +1101,7 @@ impl DownloadManager {
 
     /// An existing session for this song: reuse it, switch it to a refreshed
     /// link, or start over when the source differs.
-    fn relay_reuse(
-        &self,
-        s: &Arc<Session>,
-        stream: &ResolvedStream,
-    ) -> Reuse {
+    fn relay_reuse(&self, s: &Arc<Session>, stream: &ResolvedStream) -> Reuse {
         let mut st = s.sl();
         if st.stream.source_ref != stream.source_ref {
             return Reuse::No;
@@ -1249,13 +1249,17 @@ impl DownloadManager {
         let id = &sess.track_id;
         let rules = self.devices.download_rules().await?;
         let row = self.devices.download(id).await?;
-        let manual = row.as_ref().is_some_and(|d| d.origin == DownloadOrigin::Manual);
+        let manual = row
+            .as_ref()
+            .is_some_and(|d| d.origin == DownloadOrigin::Manual);
         if self.is_downloading(id) {
             return Ok(Err("a normal download of this song is running".into()));
         }
         if row.as_ref().is_some_and(|d| {
             d.status == DownloadStatus::Done
-                && d.file_path.as_deref().is_some_and(|p| Path::new(p).is_file())
+                && d.file_path
+                    .as_deref()
+                    .is_some_and(|p| Path::new(p).is_file())
         }) {
             return Ok(Err("the song is already downloaded".into()));
         }
@@ -1273,8 +1277,21 @@ impl DownloadManager {
             .and_then(ext_for_format)
             .or_else(|| ext_for_content_type(ctype))
             .unwrap_or("bin");
-        let final_path = self.download_dir.join(format!("{id}.{ext}"));
         let part = sess.part.clone();
+        // The extension comes from the real bytes; the format/header is the fallback.
+        let sniff_part = part.clone();
+        let sniffed = tokio::task::spawn_blocking(move || sniff_ext(&sniff_part))
+            .await
+            .ok()
+            .flatten();
+        let ext = sniffed.unwrap_or(ext);
+        let mut format = stream.format;
+        if sniffed.is_some() && format.is_some_and(|old| ext_for_format(old) != Some(ext)) {
+            if let Some(f) = format_for_ext(ext) {
+                format = Some(f);
+            }
+        }
+        let final_path = self.download_dir.join(format!("{id}.{ext}"));
         let _ = tokio::fs::remove_file(&final_path).await;
         let mut moved = Err(std::io::Error::from(std::io::ErrorKind::Other));
         for _ in 0..10 {
@@ -1297,7 +1314,7 @@ impl DownloadManager {
         item.file_path = Some(final_path.to_string_lossy().into_owned());
         item.plugin_id = Some(stream.plugin_id.clone());
         item.source_ref = Some(stream.source_ref.clone());
-        item.format = stream.format;
+        item.format = format;
         item.bitrate_kbps = stream.bitrate_kbps;
         item.bytes_total = Some(total);
         item.bytes_done = total;
@@ -1309,6 +1326,7 @@ impl DownloadManager {
             track_id: id.clone(),
             file_path: item.file_path.clone().unwrap_or_default(),
         });
+        self.note_loudness(id, &final_path).await;
         self.emit_storage().await;
         self.evict(&rules, None).await?;
         Ok(Ok(final_path))

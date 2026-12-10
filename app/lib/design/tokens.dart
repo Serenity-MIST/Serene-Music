@@ -148,10 +148,7 @@ class SereneCovers {
   static const all = [lowTide, lantern, north, bloom, dust, liked, ember, mist, artist];
 }
 
-/// Type scale (Inter 400/700/900). Sizes are px/2.7. Round 2 (8 Dec): row, meta, chip,
-/// button, nav label, section and caption are raised so that on the 360 dp test phone
-/// (scale 0.9) they are real sp: row 17, meta 14, chip 15.5, button 17.5, nav label 11.7,
-/// section 17.4, caption 12.7. tracking is em * size. A null
+/// Type scale (Inter 400/700/900). Sizes are px/2.7. Round 3 (9 Dec): raised in round 2, brought down a little so they sit in the smaller controls. On the 360 dp test phone (scale 0.9) the real sizes are: row 16, meta 13.3, chip 14.3, button 16, section 16.7, caption 12.3, nav label 11.7. tracking is em * size. A null
 /// height is CSS "normal" (Inter: 1.21), used where the mockup sets no line height.
 class SereneType {
   SereneType._();
@@ -170,21 +167,21 @@ class SereneType {
 
   static final hero = _s(96, FontWeight.w900, 1.02, -0.03, SereneColors.ink);
   static final title = _s(64, FontWeight.w700, 1.1, -0.02, SereneColors.ink);
-  static final section = _s(52, FontWeight.w700, 1.2, -0.01, SereneColors.ink);
-  static final row = _s(51, FontWeight.w400, 1.25, 0, SereneColors.ink);
-  static final rowStrong = _s(50, FontWeight.w700, 1.25, 0, SereneColors.ink);
-  static final meta = _s(42, FontWeight.w400, 1.3, 0, SereneColors.ink2);
+  static final section = _s(50, FontWeight.w700, 1.2, -0.01, SereneColors.ink);
+  static final row = _s(48, FontWeight.w400, 1.25, 0, SereneColors.ink);
+  static final rowStrong = _s(48, FontWeight.w700, 1.25, 0, SereneColors.ink);
+  static final meta = _s(40, FontWeight.w400, 1.3, 0, SereneColors.ink2);
   static final lyrics = _s(68, FontWeight.w700, 1.2, 0, SereneColors.ink);
   static final wordmark = _s(150, FontWeight.w900, 1.0, -0.04, SereneColors.ink);
-  static final chip = _s(47, FontWeight.w400, null, 0, SereneColors.chipText);
-  static final chipOn = _s(47, FontWeight.w700, null, 0, SereneColors.ground);
+  static final chip = _s(43, FontWeight.w400, null, 0, SereneColors.chipText);
+  static final chipOn = _s(43, FontWeight.w700, null, 0, SereneColors.ground);
   static final navLabel = _s(36, FontWeight.w400, null, 0, SereneColors.ink3);
   static final tag = _s(36, FontWeight.w700, null, 0, SereneColors.ink);
-  static final button = _s(52, FontWeight.w700, null, 0, SereneColors.ink);
-  static final buttonSmall = _s(46, FontWeight.w700, null, 0, SereneColors.ink);
-  static final field = _s(48, FontWeight.w400, 1.2, 0, SereneColors.ink);
-  static final value = _s(48, FontWeight.w700, 1.2, 0, SereneColors.ink);
-  static final caption = _s(38, FontWeight.w400, 1.25, 0, SereneColors.ink2);
+  static final button = _s(48, FontWeight.w700, null, 0, SereneColors.ink);
+  static final buttonSmall = _s(43, FontWeight.w700, null, 0, SereneColors.ink);
+  static final field = _s(46, FontWeight.w400, 1.2, 0, SereneColors.ink);
+  static final value = _s(46, FontWeight.w700, 1.2, 0, SereneColors.ink);
+  static final caption = _s(37, FontWeight.w400, 1.25, 0, SereneColors.ink2);
 }
 
 /// Spacing and sizes (from tokens.css and DESIGN.md "Shapes and sizes").
@@ -250,52 +247,57 @@ class SereneSizes {
   static const gutter = 20.0; // screen side padding
 
   // ---- Buttons ----
-  static const pillButton = 56.0; // primary and secondary pills, tall
-  static const pillButtonSmall = 48.0; // the "small" pill
-  static const pillSidePad = 28.0;
-  static const pillIcon = 24.0;
-  static const playDisc = 56.0; // main play button
-  static const playDiscBig = 72.0; // top result and big play buttons
+  static const pillButton = 48.0; // primary and secondary pills
+  static const pillButtonSmall = 40.0; // the "small" pill (visible; touch is 48)
+  static const pillSidePad = 20.0;
+  static const pillIcon = 20.0;
+  static const playDisc = 48.0; // main play button
+  static const playDiscBig = 64.0; // top result and big play buttons
+  static const npPlayDisc = 64.0; // Now Playing main play button (for the Playing pages)
   static const iconButton = 48.0; // IconCircleButton touch target
-  static const iconButtonGlyph = 24.0; // its glyph
-  static const iconButtonSmall = 40.0; // inline buttons inside a row (TrackRow "more", clear)
-  static const iconButtonSmallGlyph = 22.0;
-  /// Default icon size (IconTheme): 26.5 real dp.
-  static const themeIcon = 26.5;
+  static const iconButtonVisible = 40.0; // the drawn circle
+  static const iconButtonGlyph = 22.0; // its glyph
+  static const iconButtonSmall = 36.0; // drawn size of inline buttons inside a row (touch is 48)
+  static const iconButtonSmallGlyph = 20.0;
+  /// Default icon size (IconTheme): 24 real dp.
+  static const themeIcon = 24.0;
 
   // ---- Chips and filters ----
-  static const chip = 48.0;
-  static const chipSidePad = 22.0;
-  static const chipGap = 10.0;
-  static const chipIcon = 20.0;
+  static const chip = 40.0; // visible chip height
+  static const chipTouch = 48.0; // its touch area
+  static const chipSidePad = 16.0;
+  static const chipGap = 8.0;
+  static const chipIcon = 18.0;
 
   // ---- Rows ----
-  static const rowH = 72.0; // MediaRow, TrackRow
-  static const rowHCompact = 64.0;
-  static const rowCover = 56.0;
-  static const rowCoverCompact = 52.0;
-  static const rowGap = 14.0; // cover to text
-  static const settingsRowH = 72.0; // ToggleRow, NavRow grouped
-  static const settingsRowHCompact = 64.0;
-  static const navPillH = 80.0; // Settings home category pill
-  static const navPillDisc = 56.0;
-  static const rowIcon = 26.0; // icon at the start of a settings row
+  static const rowH = 64.0; // MediaRow, TrackRow
+  static const rowHCompact = 56.0;
+  static const rowCover = 48.0;
+  static const rowCoverCompact = 44.0;
+  static const queueNowCover = 56.0; // the queue's now-playing cover (for the Playing pages)
+  static const upNextCover = 40.0; // the Up next cover (for the Playing pages)
+  static const rowGap = 12.0; // cover to text
+  static const settingsRowH = 60.0; // ToggleRow, NavRow grouped
+  static const settingsRowHCompact = 52.0;
+  static const navPillH = 64.0; // Settings home category pill
+  static const navPillDisc = 44.0;
+  static const rowIcon = 24.0; // icon at the start of a settings row
   static const chevron = 22.0;
 
   // ---- Chrome ----
-  static const miniPlayer = 68.0;
-  static const miniCover = 52.0;
-  static const miniPlay = 52.0;
-  static const nav = 68.0;
-  static const navIcon = 28.0;
-  static const searchField = 56.0;
+  static const miniPlayer = 64.0;
+  static const miniCover = 48.0;
+  static const miniPlay = 48.0;
+  static const nav = 60.0;
+  static const navIcon = 24.0;
+  static const searchField = 48.0;
 
   // ---- Controls ----
-  static const switchW = 52.0;
-  static const switchH = 32.0;
-  static const switchKnob = 24.0;
-  static const segH = 48.0; // each choice in a segmented control
-  static const sliderKnob = 26.0;
+  static const switchW = 48.0;
+  static const switchH = 28.0;
+  static const switchKnob = 20.0;
+  static const segH = 40.0; // each choice in a segmented control (visible; touch is 48)
+  static const sliderKnob = 22.0;
   static const sliderTrack = 6.0;
   static const tag = 32.0;
   static const tagSmall = 28.0;

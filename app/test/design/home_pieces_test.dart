@@ -98,11 +98,14 @@ void main() {
     expect(find.text('Made for you · updated today'), findsOneWidget);
     final size = t.getSize(find.byType(MadeForYouHero));
     expect(size.width, closeTo(400, 0.5)); // laid out at 400 dp, scaled to 360 by SereneFit
+    expect(size.height * 0.9, closeTo(160, 1.5)); // about 160 real dp tall (U8: was 200)
+    final disc = t.getSize(find.byType(PlayDisc));
+    expect(disc.width * 0.9, closeTo(48, 0.6)); // 48 real dp play disc
 
     await t.tap(find.byType(PlayDisc));
     await t.pump();
     expect((card, play), (0, 1));
-    await t.tapAt(t.getTopRight(find.byType(PlayDisc)).translate(0, -120));
+    await t.tapAt(t.getTopRight(find.byType(PlayDisc)).translate(0, -60));
     await t.pump();
     expect(card, 1);
     expect(play, 1);
@@ -169,13 +172,13 @@ void main() {
     await _phone(t, const MadeForYouHero(title: 'Mix', colors: SereneCoverColors.fallback, image: NetworkImage('http://invalid.test/x.png'), art: SizedBox(key: key), breathe: false));
     expect(find.byType(CoverArt), findsNothing);
     expect(find.byType(Image), findsNothing);
-    expect(t.getSize(find.byKey(key)), Size(dp(420), dp(420)));
+    expect(t.getSize(find.byKey(key)), Size(dp(336), dp(336)));
     expect(find.ancestor(of: find.byKey(key), matching: find.byType(ClipOval)), findsOneWidget);
 
     const key2 = Key('item-art');
     await _phone(t, const MadeForYouCarousel(breathe: false, items: [MadeForYouItem(title: 'Mix', gradient: [Color(0xFF223344), Color(0xFF445566)], art: SizedBox(key: key2))]));
     expect(find.byType(CoverArt), findsNothing);
-    expect(t.getSize(find.byKey(key2)), Size(dp(420), dp(420)));
+    expect(t.getSize(find.byKey(key2)), Size(dp(336), dp(336)));
     expect(t.takeException(), isNull);
   });
 

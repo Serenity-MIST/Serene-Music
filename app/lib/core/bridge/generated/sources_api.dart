@@ -98,9 +98,17 @@ Future<List<String>> sourceOrder() =>
 Future<void> setSourceOrder({required List<String> pluginIds}) =>
     RustLib.instance.api.crateSourcesApiSetSourceOrder(pluginIds: pluginIds);
 
-/// Health of every installed plugin over the last 7 days. Used by: Sources list (health dots).
+/// Health of every installed plugin over the last 2 days. Stream attempts
+/// weigh most: a source whose recent streams all fail is "Down" however good
+/// its searches are; "not implemented" answers never count. Used by: Sources list (health dots).
 Future<List<SourceHealth>> sourceHealth() =>
     RustLib.instance.api.crateSourcesApiSourceHealth();
+
+/// Enabled or not, plugins that need a required setting (like the Last.fm
+/// "apiKey") filled in. They are not called until it is; show "Needs a key"
+/// and name the field. Empty when none. Used by: Sources list, plugin page.
+Future<List<SourceNeedsKey>> sourcesNeedingKey() =>
+    RustLib.instance.api.crateSourcesApiSourcesNeedingKey();
 
 /// The newest `limit` log lines of a plugin (0 = 200), oldest first.
 /// Used by: plugin page "Logs".

@@ -33,7 +33,7 @@ void main() {
     expect(find.byType(SereneHeartButton), findsOneWidget);
     expect(find.byType(ModeToggle), findsNWidgets(2));
     final disc = t.getSize(find.descendant(of: find.byType(SerenePlayPauseButton), matching: find.byType(SizedBox)).first);
-    expect(disc.shortestSide, greaterThanOrEqualTo(SereneFit.realDp(t.element(find.byType(NowPlayingPage)), SereneSizes.playDiscBig)));
+    expect(disc.shortestSide, greaterThanOrEqualTo(SereneFit.realDp(t.element(find.byType(NowPlayingPage)), SereneSizes.npPlayDisc)));
     final f = FakeBackend();
     await openPage(t, f, nowPlayingSnap());
     await t.tap(find.byType(SerenePlayPauseButton));
@@ -121,6 +121,23 @@ void main() {
     await g.up();
     await settle(t);
     expect(f.calls, isNot(contains('next')));
+  });
+
+  testWidgets('every chip and transport button has a 48 dp tap area', (t) async {
+    await openPage(t, FakeBackend(), nowPlayingSnap());
+    final min = SereneFit.minTapOf(t.element(find.byType(NowPlayingPage))) - 0.01;
+    Finder pressable(String label) => find.byWidgetPredicate((w) => w is SerenePressable && w.semanticLabel == label);
+    for (final label in ['Lyrics', 'Calm mode', 'Queue', 'Previous', 'Next']) {
+      expect(t.getSize(pressable(label)).height, greaterThanOrEqualTo(min), reason: '$label height');
+      expect(t.getSize(pressable(label)).width, greaterThanOrEqualTo(min), reason: '$label width');
+    }
+    // The heart chip is drawn 40 dp tall but taps over a 48 dp box.
+    final heartBox = find.ancestor(of: find.byType(SereneHeartButton), matching: find.byType(GestureDetector)).last;
+    expect(t.getSize(heartBox).height, greaterThanOrEqualTo(min));
+    for (final b in find.byType(ModeToggle).evaluate()) {
+      expect(t.getSize(find.byWidget(b.widget)).shortestSide, greaterThanOrEqualTo(min));
+    }
+    expect(t.getSize(find.byType(SerenePlayPauseButton)).shortestSide, greaterThanOrEqualTo(min));
   });
 
   testWidgets('the optional spin turns the cover while playing and rests when paused (#139)', (t) async {

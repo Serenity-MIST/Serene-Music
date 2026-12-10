@@ -156,7 +156,8 @@ void main() {
     });
     tearDown(() => rig.close());
 
-    test('empty repo setting asks the default Serene repo', () async {
+    test('a saved repo setting is ignored: always asks the Serene repo', () async {
+      rig.backend.settings['update_repo'] = '"evil/repo"';
       await found();
       expect(rig.fetched.single.toString(), 'https://api.github.com/repos/Serenity-MIST/Serene-Music/releases/latest');
       expect(c.read(updateProvider), isNotNull);

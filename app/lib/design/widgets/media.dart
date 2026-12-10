@@ -455,10 +455,10 @@ class MediaTile extends StatelessWidget {
         onTap: onTap,
         button: true,
         color: SereneColors.surface,
-        minHeight: SereneFit.realDp(context, 64),
+        minHeight: SereneFit.realDp(context, 56),
         padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 6), SereneFit.realDp(context, 6), SereneFit.realDp(context, 16), SereneFit.realDp(context, 6)),
         child: Row(children: [
-          ExcludeSemantics(child: _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: SereneFit.realDp(context, 52)))),
+          ExcludeSemantics(child: _hero(heroTag, CoverArt(image: image, gradient: gradient, cover: cover, size: SereneFit.realDp(context, 44)))),
           SizedBox(width: SereneFit.realDp(context, 12)),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -520,7 +520,7 @@ class TopResultCard extends StatelessWidget {
       );
 }
 
-/// Ink disc: the main play button, 56 real dp by default ([size] in layout units), with a
+/// Ink disc: the main play button, 48 real dp by default ([size] in layout units), with a
 /// ground play or pause glyph at 46% of the disc.
 class PlayDisc extends StatelessWidget {
   const PlayDisc({super.key, required this.playing, this.onPressed, this.size});
@@ -537,6 +537,8 @@ class PlayDisc extends StatelessWidget {
           announceWhenDisabled: true,
           shape: const CircleBorder(),
           pressedColor: SereneColors.transparent,
+          touchMinWidth: SereneFit.minTapOf(context),
+          touchMinHeight: SereneFit.minTapOf(context),
           child: Container(
             width: size,
             height: size,

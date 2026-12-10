@@ -96,6 +96,9 @@ pub(crate) struct PlayerSession {
     /// Streams of the current song the player could not open
     /// (`(plugin_id, source_ref)`); cleared for each new song.
     pub(crate) failed_streams: Vec<(String, String)>,
+    /// Phone copies of the current song already retried once after a player
+    /// error (`(plugin_id, source_ref)`); cleared for each new song.
+    pub(crate) local_retried: Vec<(String, String)>,
     /// Failures reported for the current song.
     pub(crate) stream_failures: usize,
     /// Last state the player reported: playing (true) or not.
@@ -103,7 +106,6 @@ pub(crate) struct PlayerSession {
     /// "Repeat this song N more times" (None = off).
     pub(crate) repeat_remaining: Option<u32>,
 }
-
 
 /// Most songs kept in the prepared-stream cache.
 const PREPARED_MAX: usize = 32;
@@ -190,8 +192,7 @@ impl PreparedStreams {
         quality: st::StreamQuality,
     ) -> Option<Prepared> {
         let e = self.map.get(id)?;
-        let ok = e.fresh_for(quality)
-            && (e.cell.get().is_none() || e.usable_stream().is_some());
+        let ok = e.fresh_for(quality) && (e.cell.get().is_none() || e.usable_stream().is_some());
         if ok {
             return Some(e.clone());
         }
@@ -224,6 +225,26 @@ impl PreparedStreams {
     ) {
         if self.map.get(id).is_some_and(|e| Arc::ptr_eq(&e.cell, cell)) {
             self.remove(id);
+        }
+    }
+
+    /// A loudness was just stored for `id`: a finished entry carries it from
+    /// now on (and keeps its age); one still being resolved is dropped, as it
+    /// may have read the song before the value was stored.
+    pub(crate) fn set_loudness(&mut self, id: &st::SereneId, lufs: f32) {
+        let Some(e) = self.map.get(id) else {
+            return;
+        };
+        match e.cell.get() {
+            Some(s) => {
+                let mut s = s.clone();
+                s.loudness_lufs = Some(lufs);
+                let made = e.made;
+                let mut fresh = Prepared::finished(s);
+                fresh.made = made;
+                self.map.insert(id.clone(), fresh);
+            }
+            None => self.remove(id),
         }
     }
 
@@ -374,7 +395,8 @@ pub(crate) async fn warm_sources(core: &Core) {
         .into_iter()
         .filter(|m| m.is_kind(st::PluginKind::Source))
         .collect();
-    let reports = futures::future::join_all(manifests.iter().map(serene_plugin_host::warm_up)).await;
+    let reports =
+        futures::future::join_all(manifests.iter().map(serene_plugin_host::warm_up)).await;
     let warmed = reports.iter().flatten().filter(|r| r.ok).count();
     tracing::info!(
         "start timing: sources warmed ms={} sources={} connected={warmed}",
@@ -458,10 +480,9 @@ impl Core {
     /// Streaming quality for the current network and audio settings.
     pub(crate) fn stream_quality(&self) -> st::StreamQuality {
         let audio = self.audio.read();
-        if audio.data_saver {
-            return st::StreamQuality::Low;
-        }
         match *self.network.read() {
+            // Data saver only matters on mobile data; Wi-Fi keeps its own choice.
+            st::NetworkKind::Mobile if audio.data_saver => st::StreamQuality::Low,
             st::NetworkKind::Mobile => audio.mobile_quality.into(),
             _ => audio.wifi_quality.into(),
         }
@@ -519,5 +540,31 @@ mod ready_tests {
         )
         .await
         .expect("no wait once ready");
+    }
+
+    #[tokio::test]
+    async fn data_saver_only_lowers_quality_on_mobile_data() {
+        let cfg = st::CoreConfig {
+            data_dir: "/d".into(),
+            download_dir: "/d/dl".into(),
+            cache_dir: "/d/c".into(),
+            platform: st::Platform::Android,
+            device_name: "Phone".into(),
+            country: "GB".into(),
+            locale: "en-GB".into(),
+        };
+        let core = new_core(serene_types::fakes::services(), cfg);
+        {
+            let mut a = core.audio.write();
+            a.data_saver = true;
+            a.wifi_quality = m::StreamQuality::High;
+            a.mobile_quality = m::StreamQuality::High;
+        }
+        *core.network.write() = st::NetworkKind::Wifi;
+        assert_eq!(core.stream_quality(), st::StreamQuality::High);
+        *core.network.write() = st::NetworkKind::Mobile;
+        assert_eq!(core.stream_quality(), st::StreamQuality::Low);
+        core.audio.write().data_saver = false;
+        assert_eq!(core.stream_quality(), st::StreamQuality::High);
     }
 }

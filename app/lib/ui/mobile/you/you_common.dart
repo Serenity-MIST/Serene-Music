@@ -288,7 +288,7 @@ class NoteLine extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(dp(44), dp(20), dp(44), 0),
+    padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, SereneSizes.gutter), SereneFit.realDp(context, SereneSizes.gapGroup), SereneFit.realDp(context, SereneSizes.gutter), 0),
     child: Text(text, style: SereneType.meta),
   );
 }
@@ -321,8 +321,9 @@ class FormField2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     margin: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapInside)),
-    padding: EdgeInsets.symmetric(horizontal: dp(44)),
-    height: SereneFit.realDp(context, SereneSizes.pillButton),
+    padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.gutter)),
+    // 48 real dp: the field is its own touch target.
+    height: SereneFit.realDp(context, SereneSizes.searchField),
     decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
     alignment: Alignment.centerLeft,
     child: TextField(

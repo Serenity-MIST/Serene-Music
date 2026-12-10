@@ -175,7 +175,7 @@ class _PlayOrderNavRowState extends ConsumerState<PlayOrderNavRow> {
       key: const Key('playOrderNavRow'),
       duration: SereneMotion.medium,
       curve: SereneMotion.enter,
-      decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: BorderRadius.circular(dp(40))),
+      decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
       child: MkNav(icon: SereneIcons.sort, title: 'Play order', subtitle: playOrderSummary(o), onTap: () => showPlayOrder(context)),
     );
   }

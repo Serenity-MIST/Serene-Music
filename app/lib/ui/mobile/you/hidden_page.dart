@@ -66,10 +66,10 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
                 _Sample(songs.first, cover: SongCoverArt(id: songs.first.entityId, size: cover)),
               ],
               Padding(
-                padding: EdgeInsets.fromLTRB(dp(44), dp(36), dp(44), 0),
+                padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, SereneSizes.gutter), SereneFit.realDp(context, SereneSizes.gapSectionTop), SereneFit.realDp(context, SereneSizes.gutter), 0),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Padding(padding: EdgeInsets.only(top: dp(2)), child: SereneIcon(SereneIcons.info, size: dp(36), color: SereneColors.ink2)),
-                  SizedBox(width: dp(20)),
+                  Padding(padding: EdgeInsets.only(top: dp(2)), child: SereneIcon(SereneIcons.info, size: SereneFit.realDp(context, SereneSizes.rowIcon - 4), color: SereneColors.ink2)),
+                  SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
                   Expanded(child: Text('Hidden songs stay in their playlists, greyed out, and are skipped. Hidden artists never come up in mixes or radio.', style: SereneType.meta)),
                 ]),
               ),
@@ -134,8 +134,8 @@ class _Sample extends ConsumerWidget {
               Padding(padding: EdgeInsets.only(top: dp(2)), child: Text([if (artist != null && artist.isNotEmpty) artist, 'hidden'].join(' · '), style: SereneType.meta)),
             ]),
           ),
-          SizedBox(width: dp(28)),
-          SereneIcon(SereneIcons.block, size: dp(40), color: SereneColors.ink),
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
+          SereneIcon(SereneIcons.block, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink),
         ]),
       ),
     );

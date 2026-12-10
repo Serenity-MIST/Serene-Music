@@ -140,6 +140,33 @@ void main() {
     }
   });
 
+  group('"[app] " echo of a captured line', () {
+    late DebugPrintCallback orig;
+    setUp(() {
+      orig = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) {};
+    });
+    tearDown(() async {
+      await AppLog.resetForTests();
+      debugPrint = orig;
+    });
+
+    test('is written once; new and late "[app]" lines still land', () async {
+      var now = DateTime(2026, 12, 9, 12);
+      AppLog.clock = () => now;
+      await AppLog.start(dir: dir);
+      debugPrint('[boot] step=main ms=5');
+      debugPrint('[app] [boot] step=main ms=5');
+      debugPrint('[app] sign-in link received');
+      now = now.add(const Duration(seconds: 3));
+      debugPrint('[app] [boot] step=main ms=5');
+      final t = await text();
+      expect('[dart] [boot] step=main ms=5'.allMatches(t).length, 1);
+      expect('[dart] [app] [boot] step=main ms=5'.allMatches(t).length, 1);
+      expect(t, contains('[dart] [app] sign-in link received'));
+    });
+  });
+
   test('the zone print hook logs print once, not twice after debugPrint', () async {
     await AppLog.start(dir: dir);
     final zone = Zone.current.fork(specification: appLogZoneSpec);

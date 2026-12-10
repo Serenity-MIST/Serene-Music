@@ -208,9 +208,9 @@ class _QueuePageState extends ConsumerState<QueuePage> {
             child: Padding(
               padding: EdgeInsets.only(top: gap),
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: real(SereneSizes.playDiscBig)),
+                constraints: BoxConstraints(minHeight: real(SereneSizes.queueNowCover)),
                 child: Row(children: [
-                  CoverArt(image: coverImageFor(cur.track), cover: coverPaintFor(cur.track), size: real(SereneSizes.playDiscBig), ring: real(3)),
+                  CoverArt(image: coverImageFor(cur.track), cover: coverPaintFor(cur.track), size: real(SereneSizes.queueNowCover), ring: real(3)),
                   SizedBox(width: real(SereneSizes.gapGroup)),
                   Expanded(
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

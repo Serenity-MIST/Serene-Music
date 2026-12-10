@@ -97,21 +97,18 @@ fn row_exists(tx: &Transaction, table: &str, key_cols: &[&str], key_vals: &[Sql]
 }
 
 /// Replace `track_artists` from the wire `artists_json` (`[{"artist_id","role"}]`).
-fn rewrite_track_artists(tx: &Transaction, track_id: &str, list: &[Value]) -> Result<()> {
+fn rewrite_track_artists(tx: &Transaction, track_id: &str, list: &[Value]) -> Result<bool> {
     tx.execute("DELETE FROM track_artists WHERE track_id = ?1", [track_id])
         .db()?;
     let mut position = 0i64;
+    let mut complete = true;
     for entry in list {
         let Some(artist_id) = entry.get("artist_id").and_then(Value::as_str) else {
             tracing::warn!(track = track_id, "track artist entry without artist_id");
             continue;
         };
         if !artist_exists(tx, artist_id)? {
-            tracing::warn!(
-                track = track_id,
-                artist = artist_id,
-                "unknown artist skipped"
-            );
+            complete = false;
             continue;
         }
         let role = match entry.get("role").and_then(Value::as_str) {
@@ -125,14 +122,15 @@ fn rewrite_track_artists(tx: &Transaction, track_id: &str, list: &[Value]) -> Re
         .db()?;
         position += 1;
     }
-    Ok(())
+    Ok(complete)
 }
 
 /// Replace `album_artists` from the wire `artists_json` (`["artist id", ...]`).
-fn rewrite_album_artists(tx: &Transaction, album_id: &str, list: &[Value]) -> Result<()> {
+fn rewrite_album_artists(tx: &Transaction, album_id: &str, list: &[Value]) -> Result<bool> {
     tx.execute("DELETE FROM album_artists WHERE album_id = ?1", [album_id])
         .db()?;
     let mut position = 0i64;
+    let mut complete = true;
     for entry in list {
         let id = entry
             .as_str()
@@ -142,11 +140,7 @@ fn rewrite_album_artists(tx: &Transaction, album_id: &str, list: &[Value]) -> Re
             continue;
         };
         if !artist_exists(tx, artist_id)? {
-            tracing::warn!(
-                album = album_id,
-                artist = artist_id,
-                "unknown artist skipped"
-            );
+            complete = false;
             continue;
         }
         tx.execute(
@@ -155,6 +149,137 @@ fn rewrite_album_artists(tx: &Transaction, album_id: &str, list: &[Value]) -> Re
         )
         .db()?;
         position += 1;
+    }
+    Ok(complete)
+}
+
+/// `sync_state` key holding the artist lists that could not be fully applied.
+const PENDING_LINKS_KEY: &str = "pending_artist_links";
+/// A parked list that never completes is dropped (and logged once) after this.
+const PENDING_MAX_AGE_MS: i64 = 30 * 24 * 3600 * 1000;
+/// Never park more owners than this.
+const PENDING_MAX: usize = 5000;
+
+type Pending = serde_json::Map<String, Value>;
+
+fn load_pending(tx: &Transaction) -> Result<Pending> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT value_json FROM sync_state WHERE key = ?1",
+            [PENDING_LINKS_KEY],
+            |r| r.get(0),
+        )
+        .optional()
+        .db()?;
+    Ok(raw
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default())
+}
+
+fn save_pending(tx: &Transaction, pending: &Pending) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (key, value_json) VALUES (?1, ?2) \
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+        params![
+            PENDING_LINKS_KEY,
+            Value::Object(pending.clone()).to_string()
+        ],
+    )
+    .db()?;
+    Ok(())
+}
+
+/// Record (or clear) the artist list of a track/album after it was applied:
+/// an incomplete list is parked and retried when artists arrive.
+fn note_pending(
+    tx: &Transaction,
+    table: &str,
+    id: &str,
+    list: &[Value],
+    complete: bool,
+) -> Result<()> {
+    let mut pending = load_pending(tx)?;
+    let key = format!("{table}:{id}");
+    if complete {
+        if pending.remove(&key).is_some() {
+            save_pending(tx, &pending)?;
+        }
+        return Ok(());
+    }
+    if let Some(entry) = pending.get_mut(&key) {
+        entry["list"] = Value::Array(list.to_vec());
+    } else if pending.len() >= PENDING_MAX {
+        tracing::warn!(
+            table,
+            id,
+            "too many parked artist links; this one is dropped"
+        );
+        return Ok(());
+    } else {
+        tracing::warn!(
+            table,
+            id,
+            "artist not stored yet; link parked until it arrives"
+        );
+        pending.insert(key, serde_json::json!({"list": list, "since": now_ms()}));
+    }
+    save_pending(tx, &pending)
+}
+
+/// Re-apply parked artist lists whose artists have arrived. Drops (logging
+/// once) lists parked longer than `PENDING_MAX_AGE_MS`.
+fn retry_pending(tx: &Transaction) -> Result<()> {
+    let mut pending = load_pending(tx)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let now = now_ms();
+    let mut changed = false;
+    for key in pending.keys().cloned().collect::<Vec<_>>() {
+        let entry = pending[&key].clone();
+        let since = entry.get("since").and_then(Value::as_i64).unwrap_or(now);
+        let list: Vec<Value> = entry
+            .get("list")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let Some((table, id)) = key.split_once(':') else {
+            pending.remove(&key);
+            changed = true;
+            continue;
+        };
+        let mut any_known = false;
+        for e in &list {
+            let aid = e
+                .as_str()
+                .or_else(|| e.get("artist_id").and_then(Value::as_str));
+            if let Some(aid) = aid {
+                if artist_exists(tx, aid)? {
+                    any_known = true;
+                    break;
+                }
+            }
+        }
+        if any_known && row_exists(tx, table, &["id"], &[Sql::Text(id.to_string())])? {
+            let complete = match table {
+                "tracks" => rewrite_track_artists(tx, id, &list)?,
+                _ => rewrite_album_artists(tx, id, &list)?,
+            };
+            if complete {
+                pending.remove(&key);
+                changed = true;
+                continue;
+            }
+        }
+        if now - since > PENDING_MAX_AGE_MS {
+            tracing::warn!(table, id, "artist never arrived; parked link dropped");
+            pending.remove(&key);
+            changed = true;
+        }
+    }
+    if changed {
+        save_pending(tx, &pending)?;
     }
     Ok(())
 }
@@ -268,7 +393,14 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
         let updates: Vec<String> = pairs
             .iter()
             .filter(|(c, _)| !key_cols.contains(c))
-            .map(|(c, _)| format!("{c} = excluded.{c}"))
+            .map(|(c, _)| {
+                if table == "tracks" && *c == "loudness_lufs" {
+                    // Another device that never measured it must not wipe ours.
+                    format!("{c} = COALESCE(excluded.{c}, {table}.{c})")
+                } else {
+                    format!("{c} = excluded.{c}")
+                }
+            })
             .collect();
         let conflict = if updates.is_empty() {
             "DO NOTHING".to_string()
@@ -286,12 +418,35 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
         if let Some(list) = obj.get("artists_json").and_then(Value::as_array) {
             let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
             match table {
-                "tracks" => rewrite_track_artists(tx, id, list)?,
-                "albums" => rewrite_album_artists(tx, id, list)?,
+                "tracks" => {
+                    let ok = rewrite_track_artists(tx, id, list)?;
+                    note_pending(tx, table, id, list, ok)?;
+                }
+                "albums" => {
+                    let ok = rewrite_album_artists(tx, id, list)?;
+                    note_pending(tx, table, id, list, ok)?;
+                }
                 _ => {}
             }
         }
+        // An artist picture is never a cover or a video thumbnail, whichever
+        // order the rows arrive in.
+        match table {
+            "artists" => {
+                let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
+                crate::art_guard::clear_for_artist(tx, id)?;
+            }
+            "tracks" | "albums" => {
+                let cover = obj.get("artwork_url").and_then(Value::as_str);
+                crate::art_guard::clear_for_cover(tx, cover)?;
+            }
+            _ => {}
+        }
         applied += 1;
+    }
+    // Artists may have just arrived for albums or tracks parked earlier.
+    if matches!(table, "artists" | "albums" | "tracks") {
+        retry_pending(tx)?;
     }
     Ok((applied, skipped))
 }
@@ -567,6 +722,75 @@ mod tests {
     fn wire_artist(id: &str, at: i64) -> Value {
         json!({"id": id, "name": "Daft Punk", "created_at": 5, "updated_at": at, "updated_by": "dev",
                "deleted": false, "extra_server_column": 1})
+    }
+
+    fn wire_album(id: &str, artists: &[&str]) -> Value {
+        json!({
+            "id": id, "title": id, "artist_display": "x", "album_type": "album",
+            "created_at": 1, "updated_at": 100, "updated_by": "dev", "deleted": false,
+            "artists_json": artists
+        })
+    }
+
+    #[tokio::test]
+    async fn albums_pulled_before_their_artists_end_with_every_link() {
+        let s = store();
+        let albums: Vec<Value> = (0..5)
+            .map(|i| wire_album(&format!("al{i}"), &["ar1", "ar2"]))
+            .collect();
+        s.apply_remote("albums", &albums).await.unwrap();
+        assert_eq!(count(&s, "SELECT count(*) FROM albums"), 5);
+        assert_eq!(count(&s, "SELECT count(*) FROM album_artists"), 0);
+        // One artist arrives: still parked for the other.
+        s.apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        assert_eq!(count(&s, "SELECT count(*) FROM album_artists"), 5);
+        // Next round: the second parent arrives and the lists complete in order.
+        s.apply_remote("artists", &[wire_artist("ar2", 100)])
+            .await
+            .unwrap();
+        assert_eq!(count(&s, "SELECT count(*) FROM album_artists"), 10);
+        assert_eq!(
+            count(
+                &s,
+                "SELECT artist_id = 'ar2' FROM album_artists WHERE album_id = 'al0' AND position = 1"
+            ),
+            1
+        );
+        // Nothing stays parked.
+        assert_eq!(
+            s.sync_state("pending_artist_links").await.unwrap(),
+            Some(json!({}))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_parked_link_never_loops_and_old_ones_are_dropped() {
+        let s = store();
+        s.apply_remote("albums", &[wire_album("al1", &["never"])])
+            .await
+            .unwrap();
+        // Other batches come and go without the artist: no error, still parked.
+        s.apply_remote("artists", &[wire_artist("ar1", 100)])
+            .await
+            .unwrap();
+        let parked = s.sync_state("pending_artist_links").await.unwrap().unwrap();
+        assert!(parked.get("albums:al1").is_some());
+        // Age it past the cap: the next batch drops it.
+        let mut old = parked.clone();
+        old["albums:al1"]["since"] = json!(1);
+        s.set_sync_state("pending_artist_links", &old)
+            .await
+            .unwrap();
+        s.apply_remote("artists", &[wire_artist("ar2", 100)])
+            .await
+            .unwrap();
+        assert_eq!(
+            s.sync_state("pending_artist_links").await.unwrap(),
+            Some(json!({}))
+        );
+        assert_eq!(count(&s, "SELECT count(*) FROM albums"), 1);
     }
 
     #[tokio::test]
@@ -949,5 +1173,48 @@ mod tests {
         let mut bad = data;
         bad.version = 2;
         assert!(b.import_all(&bad).await.is_err());
+    }
+
+    fn stored_loudness(s: &SqliteStore) -> Option<f64> {
+        s.read(|c| {
+            c.query_row(
+                "SELECT loudness_lufs FROM tracks WHERE id = 'tl1'",
+                [],
+                |r| r.get::<_, Option<f64>>(0),
+            )
+            .db()
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_newer_pulled_track_without_loudness_keeps_the_measured_value() {
+        let s = store();
+        let mut row = wire_track("tl1", 100, "dev-a", "Song");
+        row["loudness_lufs"] = json!(-9.0);
+        s.apply_remote("tracks", &[row]).await.unwrap();
+        assert_eq!(stored_loudness(&s), Some(-9.0));
+        // Newer row from another device that never measured it.
+        let mut newer = wire_track("tl1", 200, "dev-b", "Song (remaster)");
+        newer["loudness_lufs"] = Value::Null;
+        s.apply_remote("tracks", &[newer]).await.unwrap();
+        assert_eq!(stored_loudness(&s), Some(-9.0), "kept");
+        let title: String = s
+            .read(|c| {
+                c.query_row("SELECT title FROM tracks WHERE id = 'tl1'", [], |r| {
+                    r.get(0)
+                })
+                .db()
+            })
+            .unwrap();
+        assert_eq!(
+            title, "Song (remaster)",
+            "the rest of the row still updated"
+        );
+        // A newer row that has a value replaces it.
+        let mut newest = wire_track("tl1", 300, "dev-b", "Song (remaster)");
+        newest["loudness_lufs"] = json!(-7.0);
+        s.apply_remote("tracks", &[newest]).await.unwrap();
+        assert_eq!(stored_loudness(&s), Some(-7.0));
     }
 }

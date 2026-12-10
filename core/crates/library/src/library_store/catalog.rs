@@ -71,6 +71,113 @@ fn move_flag(
     Ok(())
 }
 
+/// What else points at an album besides its songs, saves and provider links:
+/// a pin in the library list, the user's own edits (an edit on the kept album
+/// wins), and the artist credits when the kept album has none.
+fn move_album_extras(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
+    let conn: &Connection = ctx.tx;
+    let pin: Option<String> = conn
+        .query_row(
+            "SELECT position FROM pins WHERE entity_type = 'album' AND entity_id = ?1 AND deleted = 0",
+            [from],
+            |r| r.get(0),
+        )
+        .optional()
+        .db()?;
+    if let Some(position) = pin {
+        let into_live: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pins WHERE entity_type = 'album' AND entity_id = ?1 AND deleted = 0)",
+                [into],
+                |r| r.get(0),
+            )
+            .db()?;
+        if !into_live {
+            conn.execute(
+                "INSERT INTO pins (entity_type, entity_id, position, updated_at, updated_by, deleted)                  VALUES ('album', ?1, ?2, ?3, ?4, 0) ON CONFLICT(entity_type, entity_id) DO UPDATE SET                  position = excluded.position, updated_at = excluded.updated_at,                  updated_by = excluded.updated_by, deleted = 0",
+                params![into, position, ctx.now, ctx.device],
+            )
+            .db()?;
+            ctx.record_change(
+                "pins",
+                key_json(&[("entity_type", "album"), ("entity_id", into)]),
+                OutboxOp::Upsert,
+            )?;
+        }
+        tombstone(
+            ctx,
+            "pins",
+            &[("entity_type", "album"), ("entity_id", from)],
+        )?;
+    }
+
+    let edits: Vec<(String, String)> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT field, value_json FROM overrides                  WHERE entity_type = 'album' AND entity_id = ?1 AND deleted = 0 ORDER BY field",
+            )
+            .db()?;
+        stmt.query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))
+            .db()?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .db()?
+    };
+    for (field, value) in edits {
+        let into_live: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM overrides WHERE entity_type = 'album'                    AND entity_id = ?1 AND field = ?2 AND deleted = 0)",
+                params![into, field],
+                |r| r.get(0),
+            )
+            .db()?;
+        if !into_live {
+            conn.execute(
+                "INSERT INTO overrides (entity_type, entity_id, field, value_json, updated_at, updated_by, deleted)                  VALUES ('album', ?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(entity_type, entity_id, field) DO UPDATE SET                  value_json = excluded.value_json, updated_at = excluded.updated_at,                  updated_by = excluded.updated_by, deleted = 0",
+                params![into, field, value, ctx.now, ctx.device],
+            )
+            .db()?;
+            ctx.record_change(
+                "overrides",
+                key_json(&[
+                    ("entity_type", "album"),
+                    ("entity_id", into),
+                    ("field", &field),
+                ]),
+                OutboxOp::Upsert,
+            )?;
+        }
+        tombstone(
+            ctx,
+            "overrides",
+            &[
+                ("entity_type", "album"),
+                ("entity_id", from),
+                ("field", &field),
+            ],
+        )?;
+    }
+
+    let has_credits: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM album_artists WHERE album_id = ?1)",
+            [into],
+            |r| r.get(0),
+        )
+        .db()?;
+    if !has_credits {
+        let n = conn
+            .execute(
+                "INSERT INTO album_artists (album_id, position, artist_id)                  SELECT ?1, position, artist_id FROM album_artists WHERE album_id = ?2",
+                params![into, from],
+            )
+            .db()?;
+        if n > 0 {
+            bump(ctx, "albums", into)?;
+        }
+    }
+    Ok(())
+}
+
 fn ids_for(conn: &Connection, sql: &str, arg: &str) -> Result<Vec<String>> {
     let mut stmt = conn.prepare_cached(sql).db()?;
     let list = stmt
@@ -121,7 +228,7 @@ impl SqliteStore {
                        explicit = excluded.explicit, release_date = excluded.release_date, \
                        bpm = excluded.bpm, genres_json = excluded.genres_json, \
                        credits_json = excluded.credits_json, artwork_url = excluded.artwork_url, \
-                       loudness_lufs = excluded.loudness_lufs, updated_at = excluded.updated_at, \
+                       loudness_lufs = COALESCE(excluded.loudness_lufs, tracks.loudness_lufs), updated_at = excluded.updated_at, \
                        updated_by = excluded.updated_by, deleted = 0",
                     params![
                         t.id.as_str(),
@@ -164,6 +271,7 @@ impl SqliteStore {
                     )
                     .db()?;
             }
+            crate::art_guard::clear_for_cover(ctx.tx, t.artwork_url.as_deref())?;
             ctx.record_change("tracks", json!({"id": t.id.as_str()}), OutboxOp::Upsert)
         })
     }
@@ -218,6 +326,7 @@ impl SqliteStore {
                     )
                     .db()?;
             }
+            crate::art_guard::clear_for_cover(ctx.tx, a.artwork_url.as_deref())?;
             ctx.record_change("albums", json!({"id": a.id.as_str()}), OutboxOp::Upsert)
         })
     }
@@ -247,6 +356,8 @@ impl SqliteStore {
                     ],
                 )
                 .db()?;
+            // An artist picture is never a cover or a video thumbnail.
+            crate::art_guard::clear_for_artist(ctx.tx, a.id.as_str())?;
             ctx.record_change("artists", json!({"id": a.id.as_str()}), OutboxOp::Upsert)
         })
     }
@@ -258,7 +369,7 @@ impl SqliteStore {
             query_tracks(
                 c,
                 "WHERE t.album_id = ?1 AND t.deleted = 0 AND t.merged_into IS NULL \
-                 ORDER BY coalesce(t.disc_number, 1), coalesce(t.track_number, 4294967295), t.title, t.id",
+                 ORDER BY (t.track_number IS NULL), coalesce(t.disc_number, 1), t.track_number, t.pk",
                 [target],
             )
         })
@@ -378,7 +489,19 @@ impl SqliteStore {
                 "cannot merge an entity into itself".into(),
             ));
         }
-        self.write(|ctx| {
+        self.write(|ctx| Self::merge_entities_in(ctx, entity_type, table, from, into))
+    }
+
+    /// The merge itself, inside a transaction the caller owns (so a batch of
+    /// merges can commit or roll back together).
+    pub(super) fn merge_entities_in(
+        ctx: &Ctx,
+        entity_type: EntityType,
+        table: &str,
+        from: &SereneId,
+        into: &SereneId,
+    ) -> Result<()> {
+        {
             let conn: &Connection = ctx.tx;
             let from = from.as_str();
             if !live_exists(conn, table, from)? {
@@ -473,7 +596,13 @@ impl SqliteStore {
                             )
                             .db()?;
                         if !into_live {
-                            write_stream_pick(ctx, into, &plugin_id, &source_ref, label.as_deref())?;
+                            write_stream_pick(
+                                ctx,
+                                into,
+                                &plugin_id,
+                                &source_ref,
+                                label.as_deref(),
+                            )?;
                         }
                         tombstone(ctx, "stream_picks", &[("track_id", from)])?;
                     }
@@ -493,9 +622,17 @@ impl SqliteStore {
                         .db()?;
                         ctx.record_change("tracks", json!({"id": t}), OutboxOp::Upsert)?;
                     }
+                    move_album_extras(ctx, from, into)?;
                 }
                 EntityType::Artist => {
-                    move_flag(ctx, "followed_artists", "artist_id", "followed_at", from, into)?;
+                    move_flag(
+                        ctx,
+                        "followed_artists",
+                        "artist_id",
+                        "followed_at",
+                        from,
+                        into,
+                    )?;
                     for (child, owner, owner_table) in [
                         ("track_artists", "track_id", "tracks"),
                         ("album_artists", "album_id", "albums"),
@@ -521,7 +658,7 @@ impl SqliteStore {
                 _ => {}
             }
             Ok(())
-        })
+        }
     }
 
     pub(super) fn link_provider_sync(&self, link: &ProviderLink) -> Result<()> {

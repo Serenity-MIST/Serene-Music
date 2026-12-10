@@ -177,6 +177,9 @@ void main() {
       expect(find.text('1:30'), findsOneWidget);
       expect(find.text('chorus'), findsOneWidget);
       expect(find.text('6:40'), findsOneWidget);
+      // The remove button looks small but keeps a 48 dp tap area.
+      final rm = find.descendant(of: find.byKey(const ValueKey('bookmark-a')), matching: find.byType(SerenePressable)).last;
+      expect(t.getSize(rm).shortestSide, greaterThanOrEqualTo(SereneFit.minTapOf(t.element(rm)) - 0.01));
 
       await t.enterText(find.byType(TextField), 'the bridge');
       await t.tap(find.text('Add here'));

@@ -45,7 +45,10 @@ impl Respond for Ranged {
             .and_then(|r| r.split_once('-'))
             .map(|(a, b)| {
                 let a: usize = a.parse().unwrap();
-                let b: usize = b.parse().map(|b: usize| b.min(total - 1)).unwrap_or(total - 1);
+                let b: usize = b
+                    .parse()
+                    .map(|b: usize| b.min(total - 1))
+                    .unwrap_or(total - 1);
                 (a, b)
             });
         let t = match range {
@@ -54,11 +57,18 @@ impl Respond for Ranged {
                 .set_body_bytes(self.data[a..=b].to_vec()),
             None => ResponseTemplate::new(200).set_body_bytes(self.data.to_vec()),
         };
-        t.insert_header("content-type", "audio/mpeg").set_delay(self.delay)
+        t.insert_header("content-type", "audio/mpeg")
+            .set_delay(self.delay)
     }
 }
 
-async fn serve_ranged(env: &Env, id: &str, data: Vec<u8>, delay_ms: u64, ok_requests: Option<usize>) {
+async fn serve_ranged(
+    env: &Env,
+    id: &str,
+    data: Vec<u8>,
+    delay_ms: u64,
+    ok_requests: Option<usize>,
+) {
     Mock::given(method("GET"))
         .and(path(format!("/audio/{id}")))
         .respond_with(Ranged {
@@ -159,7 +169,10 @@ async fn events_for(stream: &mut serene_types::EventStream<DownloadEvent>) -> Ve
 }
 
 async fn wait_done(env: &Env, id: &str) {
-    until("the song is cached", || async { matches!(row(env, id).await, Some(d) if d.status == DownloadStatus::Done) }).await;
+    until("the song is cached", || async {
+        matches!(row(env, id).await, Some(d) if d.status == DownloadStatus::Done)
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -174,7 +187,10 @@ async fn relay_serves_the_upstream_bytes_for_full_and_range_requests() {
     let r = get(&url, None).await;
     assert_eq!(r.status().as_u16(), 200);
     assert_eq!(r.headers()["accept-ranges"], "bytes");
-    assert_eq!(r.headers()["content-length"], data.len().to_string().as_str());
+    assert_eq!(
+        r.headers()["content-length"],
+        data.len().to_string().as_str()
+    );
     assert_eq!(r.headers()["content-type"], "audio/mpeg");
     assert_eq!(r.bytes().await.unwrap().as_ref(), &data[..]);
 
@@ -184,7 +200,10 @@ async fn relay_serves_the_upstream_bytes_for_full_and_range_requests() {
         r.headers()["content-range"],
         format!("bytes 1000000-1999999/{}", data.len()).as_str()
     );
-    assert_eq!(r.bytes().await.unwrap().as_ref(), &data[1_000_000..2_000_000]);
+    assert_eq!(
+        r.bytes().await.unwrap().as_ref(),
+        &data[1_000_000..2_000_000]
+    );
 
     let r = get(&url, Some("bytes=3000000-")).await;
     assert_eq!(r.status().as_u16(), 206);
@@ -196,17 +215,16 @@ async fn relay_serves_the_upstream_bytes_for_full_and_range_requests() {
 
     let head = reqwest::Client::new().head(&url).send().await.unwrap();
     assert_eq!(head.status().as_u16(), 200);
-    assert_eq!(head.headers()["content-length"], data.len().to_string().as_str());
+    assert_eq!(
+        head.headers()["content-length"],
+        data.len().to_string().as_str()
+    );
 
     let r = get(&url, Some(&format!("bytes={}-", data.len() + 5))).await;
     assert_eq!(r.status().as_u16(), 416);
 
     // A wrong token or an unknown song is a 404.
-    let bad = url.replacen(
-        url.split('/').nth(3).unwrap(),
-        "not-the-token",
-        1,
-    );
+    let bad = url.replacen(url.split('/').nth(3).unwrap(), "not-the-token", 1);
     assert_eq!(get(&bad, None).await.status().as_u16(), 404);
     let other = url.replace(&format!("/{T01}"), "/nope");
     assert_eq!(get(&other, None).await.status().as_u16(), 404);
@@ -229,7 +247,10 @@ async fn a_full_read_caches_the_song_and_the_next_relay_url_is_the_file() {
     assert_eq!(d.smart_reason.as_deref(), Some("cache"));
     assert_eq!(d.bytes_total, Some(data.len() as u64));
     assert_eq!(d.plugin_id.as_deref(), Some("test.source"));
-    assert_eq!(d.source_ref.as_deref(), Some("ref-".to_string() + T02).as_deref());
+    assert_eq!(
+        d.source_ref.as_deref(),
+        Some("ref-".to_string() + T02).as_deref()
+    );
     assert_eq!(d.format, Some(StreamFormat::Mp3));
     assert!(d.completed_at.is_some() && d.last_played_at.is_some());
     let file = env.file_of(T02, "mp3");
@@ -275,7 +296,11 @@ async fn a_seek_far_ahead_is_answered_before_the_fetcher_would_get_there() {
     let r = get(&url, Some(&format!("bytes={at}-{}", at + 99))).await;
     assert_eq!(r.bytes().await.unwrap().as_ref(), &data[at..at + 100]);
     // Sequentially that is 15 pieces of 150 ms.
-    assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_millis(1500),
+        "{:?}",
+        began.elapsed()
+    );
     let starts = upstream_starts(&env).await;
     let jump = starts
         .iter()
@@ -295,13 +320,19 @@ async fn relay_keep_without_the_song_deletes_the_part_file_and_makes_no_row() {
     let env = env().await;
     serve_ranged(&env, T06, pattern(12 * MIB), 300, None).await;
     env.mgr.relay_url(&stream(&env, T06)).await.unwrap();
-    until("the part file exists", || async { part_of(&env, T06).exists() }).await;
+    until("the part file exists", || async {
+        part_of(&env, T06).exists()
+    })
+    .await;
     // Keeping the song keeps its file.
     env.mgr.relay_keep(&[sid(T06), sid(T01)]);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(part_of(&env, T06).exists());
     env.mgr.relay_keep(&[sid(T01), sid(T02)]);
-    until("the part file is gone", || async { !part_of(&env, T06).exists() }).await;
+    until("the part file is gone", || async {
+        !part_of(&env, T06).exists()
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(!part_of(&env, T06).exists());
     assert!(row(&env, T06).await.is_none());
@@ -379,7 +410,10 @@ async fn a_song_bigger_than_the_whole_limit_is_not_kept() {
     let r = get(&url, Some("bytes=5-9")).await;
     assert_eq!(r.bytes().await.unwrap().as_ref(), &data[5..10]);
     env.mgr.relay_keep(&[]);
-    until("the temporary file is gone", || async { !part_of(&env, T11).exists() }).await;
+    until("the temporary file is gone", || async {
+        !part_of(&env, T11).exists()
+    })
+    .await;
     assert!(row(&env, T11).await.is_none());
 }
 
@@ -412,11 +446,14 @@ async fn leftover_part_files_are_deleted_on_first_use() {
     let a = part_of(&env, "old-song");
     let b = env.dir.path().join("keep-me.mp3");
     std::fs::write(&a, b"stale").unwrap();
+    let lrc = env.dir.path().join("keep-me.lrc");
     std::fs::write(&b, b"a real download").unwrap();
+    std::fs::write(&lrc, b"[00:01.00]words").unwrap();
     serve_ranged(&env, T01, pattern(MIB), 0, None).await;
     env.mgr.relay_url(&stream(&env, T01)).await.unwrap();
     assert!(!a.exists());
     assert!(b.exists());
+    assert!(lrc.exists(), "a lyrics sidecar must survive the cleanup");
 }
 
 #[tokio::test]
@@ -497,7 +534,10 @@ async fn a_refreshed_link_keeps_the_bytes() {
     let reqs = env.server.received_requests().await.unwrap();
     assert!(reqs.iter().any(|r| r.url.path() == "/audio2/t10"));
     // The first link did not serve the whole song again.
-    let first_link = reqs.iter().filter(|r| r.url.path() == format!("/audio/{T10}")).count();
+    let first_link = reqs
+        .iter()
+        .filter(|r| r.url.path() == format!("/audio/{T10}"))
+        .count();
     assert!(first_link < 6, "{first_link}");
 }
 
@@ -510,7 +550,10 @@ async fn a_complete_file_stays_temporary_until_the_play_counts() {
     let data = pattern(2 * MIB + 5);
     serve_ranged(&env, T02, data.clone(), 0, None).await;
     let url = env.mgr.relay_url(&stream(&env, T02)).await.unwrap();
-    assert_eq!(get(&url, None).await.bytes().await.unwrap().as_ref(), &data[..]);
+    assert_eq!(
+        get(&url, None).await.bytes().await.unwrap().as_ref(),
+        &data[..]
+    );
     wait_complete(&env, T02, data.len()).await;
     assert!(part_of(&env, T02).exists());
     assert!(row(&env, T02).await.is_none());
@@ -518,7 +561,10 @@ async fn a_complete_file_stays_temporary_until_the_play_counts() {
     assert_eq!(env.mgr.storage().await.unwrap().cache_bytes, 0);
     let seen = events_for(&mut ev).await;
     assert!(
-        !seen.iter().any(|e| matches!(e, DownloadEvent::Done { .. } | DownloadEvent::Storage { .. })),
+        !seen.iter().any(|e| matches!(
+            e,
+            DownloadEvent::Done { .. } | DownloadEvent::Storage { .. }
+        )),
         "{seen:?}"
     );
     // Still playable from the relay (seeking).
@@ -526,13 +572,19 @@ async fn a_complete_file_stays_temporary_until_the_play_counts() {
     assert_eq!(r.bytes().await.unwrap().as_ref(), &data[10..20]);
     // Left before the play counted: the file goes and no row appears.
     env.mgr.relay_keep(&[sid(T01), sid(T03)]);
-    until("the temporary file is gone", || async { !part_of(&env, T02).exists() }).await;
+    until("the temporary file is gone", || async {
+        !part_of(&env, T02).exists()
+    })
+    .await;
     assert!(row(&env, T02).await.is_none());
     assert!(!env.file_of(T02, "mp3").exists());
     assert_eq!(env.mgr.storage().await.unwrap().cache_bytes, 0);
     let seen = events_for(&mut ev).await;
     assert!(
-        !seen.iter().any(|e| matches!(e, DownloadEvent::Done { .. } | DownloadEvent::Storage { .. })),
+        !seen.iter().any(|e| matches!(
+            e,
+            DownloadEvent::Done { .. } | DownloadEvent::Storage { .. }
+        )),
         "{seen:?}"
     );
 }
@@ -554,10 +606,15 @@ async fn counting_the_play_of_a_complete_file_keeps_it_as_a_cache_download() {
     assert_eq!(d.smart_reason.as_deref(), Some("cache"));
     assert_eq!(std::fs::read(env.file_of(T02, "mp3")).unwrap(), data);
     assert!(!part_of(&env, T02).exists());
-    assert_eq!(env.mgr.storage().await.unwrap().cache_bytes, data.len() as u64);
+    assert_eq!(
+        env.mgr.storage().await.unwrap().cache_bytes,
+        data.len() as u64
+    );
     let seen = events_for(&mut ev).await;
     assert_eq!(
-        seen.iter().filter(|e| matches!(e, DownloadEvent::Done { .. })).count(),
+        seen.iter()
+            .filter(|e| matches!(e, DownloadEvent::Done { .. }))
+            .count(),
         1,
         "{seen:?}"
     );
@@ -570,7 +627,10 @@ async fn a_counted_song_still_coming_in_keeps_fetching_after_it_is_left() {
     serve_ranged(&env, T06, data.clone(), 200, None).await;
     let url = env.mgr.relay_url(&stream(&env, T06)).await.unwrap();
     get(&url, Some("bytes=0-99")).await.bytes().await.unwrap();
-    until("the part file exists", || async { part_of(&env, T06).exists() }).await;
+    until("the part file exists", || async {
+        part_of(&env, T06).exists()
+    })
+    .await;
     counted(&env, T06);
     assert!(row(&env, T06).await.is_none(), "not complete yet");
     // The song is left (skipped): the session goes on to the end.
@@ -579,7 +639,10 @@ async fn a_counted_song_still_coming_in_keeps_fetching_after_it_is_left() {
     assert!(part_of(&env, T06).exists());
     wait_done(&env, T06).await;
     assert_eq!(std::fs::read(env.file_of(T06, "mp3")).unwrap(), data);
-    assert_eq!(row(&env, T06).await.unwrap().smart_reason.as_deref(), Some("cache"));
+    assert_eq!(
+        row(&env, T06).await.unwrap().smart_reason.as_deref(),
+        Some("cache")
+    );
     assert!(!part_of(&env, T06).exists());
     // A counted session that finished is gone: a new look at the window changes nothing.
     env.mgr.relay_keep(&[]);
@@ -594,10 +657,16 @@ async fn a_counted_song_left_while_read_ahead_is_held_back_is_deleted() {
     serve_ranged(&env, T10, data.clone(), 0, None).await;
     let url = env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
     get(&url, Some("bytes=0-1023")).await.bytes().await.unwrap();
-    until("the part file exists", || async { part_of(&env, T10).exists() }).await;
+    until("the part file exists", || async {
+        part_of(&env, T10).exists()
+    })
+    .await;
     counted(&env, T10);
     env.mgr.relay_keep(&[sid(T01)]);
-    until("the part file is gone", || async { !part_of(&env, T10).exists() }).await;
+    until("the part file is gone", || async {
+        !part_of(&env, T10).exists()
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!part_of(&env, T10).exists());
     assert!(row(&env, T10).await.is_none());
@@ -618,7 +687,10 @@ async fn the_preloaded_next_song_is_deleted_when_it_never_counts() {
     assert!(row(&env, T02).await.is_none());
     // The queue moved on without playing it.
     env.mgr.relay_keep(&[sid(T03)]);
-    until("the temporary file is gone", || async { !part_of(&env, T02).exists() }).await;
+    until("the temporary file is gone", || async {
+        !part_of(&env, T02).exists()
+    })
+    .await;
     assert!(row(&env, T02).await.is_none());
     assert!(!env.file_of(T02, "mp3").exists());
 }
@@ -635,7 +707,10 @@ async fn replaying_a_live_temporary_song_reuses_its_bytes() {
     // "Previous" restarts the same song: it is still in the window.
     env.mgr.relay_keep(&[sid(T03)]);
     assert_eq!(env.mgr.relay_url(&s).await.unwrap(), url);
-    assert_eq!(get(&url, None).await.bytes().await.unwrap().as_ref(), &data[..]);
+    assert_eq!(
+        get(&url, None).await.bytes().await.unwrap().as_ref(),
+        &data[..]
+    );
     assert_eq!(upstream_starts(&env).await, before, "fetched again");
     assert!(row(&env, T03).await.is_none());
 }
@@ -658,4 +733,32 @@ async fn temporary_files_are_deleted_when_the_manager_is_created() {
     assert!(!partial.exists());
     assert!(!complete.exists());
     assert!(real.exists());
+}
+
+#[tokio::test]
+async fn the_window_keeps_three_songs_back_and_deletes_the_fourth() {
+    let env = env().await;
+    let data = pattern(MIB);
+    let songs = [T01, T02, T03, T04];
+    for id in songs {
+        serve_ranged(&env, id, data.clone(), 0, None).await;
+        env.mgr.relay_url(&stream(&env, id)).await.unwrap();
+        wait_complete(&env, id, data.len()).await;
+    }
+    // Now playing a fifth song: the window is it plus the last three back.
+    env.mgr
+        .relay_keep(&[sid(T06), sid(T04), sid(T03), sid(T02)]);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!part_of(&env, T01).exists(), "the fourth back is deleted");
+    for id in [T02, T03, T04] {
+        assert!(part_of(&env, id).exists(), "{id} is still in the window");
+    }
+    // Going back to one of them reuses its bytes.
+    let before = upstream_starts(&env).await;
+    let url = env.mgr.relay_url(&stream(&env, T02)).await.unwrap();
+    assert_eq!(
+        get(&url, None).await.bytes().await.unwrap().as_ref(),
+        &data[..]
+    );
+    assert_eq!(upstream_starts(&env).await, before, "fetched again");
 }

@@ -356,15 +356,15 @@ class ChoiceRow extends StatelessWidget {
   final bool compact;
   final Color background;
 
-  /// Height of each choice in layout units; defaults to 44 real dp (40 when [compact]).
+  /// Drawn height of each choice in layout units; defaults to 40 real dp (36 when [compact]).
+  /// Each choice still has a touch area of at least 48 real dp.
   final double? segHeight;
 
   /// Overrides the space above the title when it is a [GroupLabel] (dp).
   final double? titleTop;
   @override
   Widget build(BuildContext context) {
-    // Every choice is a tap target: never under 48 real dp.
-    final h = math.max(segHeight ?? SereneFit.realDp(context, compact ? SereneSizes.segH - 4 : SereneSizes.segH), SereneFit.minTapOf(context));
+    final h = segHeight ?? SereneFit.realDp(context, compact ? SereneSizes.segH - 4 : SereneSizes.segH);
     double r(double v) => SereneFit.realDp(context, v);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (icon != null)
@@ -395,7 +395,7 @@ class _Seg extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
-        padding: EdgeInsets.all(SereneFit.realDp(context, 4)),
+        padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 4)),
         decoration: BoxDecoration(color: background, borderRadius: SereneRadii.pill),
         // Labels are one line (they shrink to fit), so every choice has the same height (a min height each).
         child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
@@ -407,6 +407,8 @@ class _Seg extends StatelessWidget {
                 semanticLabel: options[i],
                 selected: i == selected,
                 pressedColor: SereneColors.fill,
+                // Every choice is a tap target: the track is at least 48 real dp high.
+                touchMinHeight: math.max(height + 2 * SereneFit.realDp(context, 4), SereneFit.minTapOf(context)),
                 onTap: () => onChanged(i),
                 child: AnimatedContainer(
                   duration: SereneMotion.quick,

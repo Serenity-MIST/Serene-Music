@@ -130,10 +130,14 @@ pub fn is_core_started() -> bool {
     state::is_started()
 }
 
-/// The core's version, e.g. "0.1.0". Used by: Settings > About.
+/// The one place the core's version lives (the workspace version in the frozen
+/// `Cargo.toml` stays as it is). Bump it here at each release.
+pub(crate) const CORE_VERSION: &str = "1.0.0";
+
+/// The core's version, e.g. "1.0.0". Used by: Settings > About.
 #[flutter_rust_bridge::frb(sync)]
 pub fn core_version() -> String {
-    st::CORE_VERSION.to_string()
+    CORE_VERSION.to_string()
 }
 
 /// This install: device id, name, platform and core version.
@@ -144,11 +148,20 @@ pub async fn device_info() -> anyhow::Result<DeviceInfo> {
         device_id: core.services.library.device_id().0,
         device_name: core.config.device_name.clone(),
         platform: core.config.platform.into(),
-        core_version: st::CORE_VERSION.to_string(),
+        core_version: CORE_VERSION.to_string(),
     })
 }
 
 /// Every device that has used this library (synced). Used by: Settings > Devices.
 pub async fn devices() -> anyhow::Result<Vec<Device>> {
     Ok(convert::vec(state::services()?.library.devices().await?))
+}
+
+#[cfg(test)]
+mod version_tests {
+    #[test]
+    fn the_core_reports_1_0_0_from_one_place() {
+        assert_eq!(super::CORE_VERSION, "1.0.0");
+        assert_eq!(super::core_version(), "1.0.0");
+    }
 }

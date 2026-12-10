@@ -76,10 +76,10 @@ void _expectOneRow(WidgetTester t, int buttons) {
   for (var i = 1; i < rects.length; i++) {
     expect(rects[i].left, greaterThan(rects[i - 1].right - 0.5), reason: 'left to right, no overlap');
   }
-  // The pills first, then the round ones (56 dp).
+  // The pills first, then the round ones (48 dp touch area).
   for (var i = 2; i < buttons; i++) {
-    expect(rects[i].width, closeTo(56, 0.5));
-    expect(rects[i].height, closeTo(56, 0.5));
+    expect(rects[i].width, closeTo(48, 0.5));
+    expect(rects[i].height, closeTo(48, 0.5));
   }
   expect(t.takeException(), isNull);
 }

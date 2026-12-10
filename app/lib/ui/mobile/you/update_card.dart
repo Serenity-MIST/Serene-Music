@@ -91,12 +91,12 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
     final notes = plainReleaseNotes(u.notes);
     final long = notes.length > 180 || '\n'.allMatches(notes).length >= 4;
     final busy = st is InstallPreparing || st is InstallDownloading || st is InstallVerifying;
-    final gap = SizedBox(height: dp(20));
+    final gap = SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup));
 
     Widget progress(double? f) => ClipRRect(
       borderRadius: SereneRadii.pill,
       child: SizedBox(
-        height: dp(12),
+        height: SereneFit.realDp(context, SereneSizes.gapInside),
         child: Stack(children: [
           const Positioned.fill(child: ColoredBox(color: SereneColors.tagFill)),
           Positioned.fill(
@@ -117,7 +117,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
     final Widget action = switch (st) {
       InstallDownloading() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         progress(st.fraction),
-        SizedBox(height: dp(14)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
         Text(
           st.fraction == null ? megabytesLine(st.received, st.total) : '${(st.fraction! * 100).floor()}% · ${megabytesLine(st.received, st.total)}',
           key: const Key('updateProgress'),
@@ -141,7 +141,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
         gap,
         Row(children: [
           Expanded(child: PrimaryButton(key: const Key('updateRetry'), label: 'Retry', expand: true, onPressed: n.start)),
-          SizedBox(width: dp(20)),
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
           SereneTextButton('Not now', onPressed: () => ref.read(updateDismissedProvider.notifier).dismiss(u.version)),
         ]),
       ]),
@@ -157,7 +157,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
     return Container(
       key: const Key('updateCard'),
       width: double.infinity,
-      padding: EdgeInsets.all(dp(40)),
+      padding: EdgeInsets.all(SereneFit.realDp(context, SereneSizes.gutter)),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SereneFitLabel('Update available · v${u.version}', key: const Key('updateTitle'), style: SereneType.rowStrong, textAlign: TextAlign.left),

@@ -22,8 +22,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 /// The log file rotates when it reaches this size.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 const LOG_NAME: &str = "core-log.txt";
 
 // ---------------------------------------------------------------- settings
@@ -59,6 +61,7 @@ pub(crate) fn add_secret(value: &str) {
 
 // ----------------------------------------------------------------- folders
 
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 fn components(path: &str) -> Vec<String> {
     path.replace('\\', "/")
         .split('/')
@@ -69,6 +72,7 @@ fn components(path: &str) -> Vec<String> {
 
 /// `/data/user/<N>/<pkg>/...` or `/data/data/<pkg>/...` becomes
 /// `(/storage/emulated/<N or 0>/Android/data/<pkg>/files/logs, <pkg>)`.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn derive_log_dir(data_dir: &str) -> Option<(String, String)> {
     let c = components(data_dir);
     let (user, pkg) = match c.as_slice() {
@@ -87,6 +91,7 @@ pub(crate) fn derive_log_dir(data_dir: &str) -> Option<(String, String)> {
 }
 
 /// The package folder name in `.../Android/data/<pkg>/...`.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 fn app_id_from_external(path: &str) -> Option<String> {
     let c = components(path);
     c.windows(3)
@@ -95,11 +100,13 @@ fn app_id_from_external(path: &str) -> Option<String> {
 }
 
 /// Non-prod builds end in `.test` or `.debug`.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn is_non_prod(app_id: Option<&str>) -> bool {
     app_id.is_some_and(|a| a.ends_with(".test") || a.ends_with(".debug"))
 }
 
 /// The filter for the log file.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn file_filter(app_id: Option<&str>) -> String {
     let mut f = String::from("info,rquickjs=warn");
     if is_non_prod(app_id) {
@@ -113,6 +120,7 @@ pub(crate) fn file_filter(app_id: Option<&str>) -> String {
 
 /// Open the log: the wanted folder first, then `<data_dir>/logs`. Returns the
 /// file, the app id (if known) and a note when the fallback was used.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn open_log(
     wanted: Option<&str>,
     data_dir: &str,
@@ -137,11 +145,10 @@ pub(crate) fn open_log(
         }
     }
     let fallback = Path::new(data_dir).join("logs");
-    try_open(&fallback, cap)
-        .ok()
-        .map(|f| (f, app_id, note))
+    try_open(&fallback, cap).ok().map(|f| (f, app_id, note))
 }
 
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 fn try_open(dir: &Path, cap: u64) -> std::io::Result<LogFile> {
     std::fs::create_dir_all(dir)?;
     LogFile::open_with_cap(&dir.join(LOG_NAME), cap)
@@ -206,6 +213,7 @@ impl LogFile {
         Self::open_with_cap(path, MAX_LOG_BYTES)
     }
 
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fn open_with_cap(path: &Path, cap: u64) -> std::io::Result<Self> {
         let mut inner = Inner {
             file: None,
@@ -773,7 +781,10 @@ mod tests {
             redact("resp Set-Cookie: sid=9; Path=/"),
             "resp Set-Cookie: [redacted]"
         );
-        assert_eq!(redact("got Bearer zzz999 back"), "got Bearer [redacted] back");
+        assert_eq!(
+            redact("got Bearer zzz999 back"),
+            "got Bearer [redacted] back"
+        );
     }
 
     #[test]

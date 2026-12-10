@@ -7,6 +7,7 @@ import 'downloads_list_page.dart';
 import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkNav, MkPage, MkSubtitle, MkToggle;
 import 'you_common.dart';
 import 'downloading_now.dart';
+import 'setting_anchor.dart';
 import 'smart_downloads_data.dart';
 import 'storage_size_dialog.dart';
 import 'you_providers.dart';
@@ -35,19 +36,19 @@ class DownloadsPage extends ConsumerWidget {
     List<Widget> body(api.DownloadRules r) {
       final mobile = r.network == api.NetworkPolicy.any;
       final cap = r.monthlyMobileCapMb;
-      final files = ref.watch(downloadedSongsProvider).value?.length ?? 0;
+      final files = ref.watch(songsOnPhoneCountProvider).value ?? 0;
       return [
         const DownloadingNowSection(),
         const MkSubtitle('What this phone keeps, and when. Rules stay on this phone.', top: 14),
         const MkLabel('Download over', top: 24, bottom: 10),
-        SereneSegmented<int>(
+        SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
           segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
-        ),
+        )),
         if (mobile) ...[
           SizedBox(height: dp(20)),
-          _LimitBlock(
+          SettingAnchor(id: 'downloads.cap', child: _LimitBlock(
             title: 'Monthly mobile data cap',
             value: cap == null ? 'No limit' : formatMb(cap),
             fraction: (cap ?? _capScaleMb) / _capScaleMb,
@@ -59,30 +60,30 @@ class DownloadsPage extends ConsumerWidget {
               final mb = (f * _capScaleMb / 100).round() * 100;
               n.edit((c) => copyRules(c, monthlyMobileCapMb: mb >= _capScaleMb ? null : mb.clamp(500, _capScaleMb)));
             },
-          ),
+          )),
         ],
         SizedBox(height: dp(20)),
         MkGroup(children: [
-          MkToggle(
+          SettingAnchor(id: 'downloads.smart', child: MkToggle(
             icon: SereneIcons.sparkles,
             title: 'Smart downloads',
             subtitle: 'Keeps what you play lately on this phone',
             value: r.enabled,
             onChanged: (v) => setSmartEnabled(ref, v),
-          ),
+          )),
         ]),
         const MkSubtitle(cacheExplanation, top: 12),
         const MkLabel('What counts', top: 22, bottom: 10),
         MkGroup(children: [
-          MkToggle(title: 'Liked songs', value: r.includeLiked, onChanged: (v) => n.edit((c) => copyRules(c, includeLiked: v))),
-          MkToggle(title: 'Daily mixes', value: r.includeDailyMixes, onChanged: (v) => n.edit((c) => copyRules(c, includeDailyMixes: v))),
+          SettingAnchor(id: 'downloads.liked', child: MkToggle(title: 'Liked songs', value: r.includeLiked, onChanged: (v) => n.edit((c) => copyRules(c, includeLiked: v)))),
+          SettingAnchor(id: 'downloads.mixes', child: MkToggle(title: 'Daily mixes', value: r.includeDailyMixes, onChanged: (v) => n.edit((c) => copyRules(c, includeDailyMixes: v)))),
         ]),
         SizedBox(height: dp(20)),
-        if (smart != null) _StorageBlock(settings: smart),
+        if (smart != null) SettingAnchor(id: 'downloads.storage', child: _StorageBlock(settings: smart)),
         SizedBox(height: dp(20)),
         MkGroup(children: [
-          MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v))),
-          MkNav(icon: SereneIcons.download, title: 'Downloaded songs · $files', subtitle: 'Never removed by the rules above', onTap: () => pushYou(context, const DownloadsListPage())),
+          SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
+          SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this phone · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
         ]),
       ];
     }
@@ -149,8 +150,8 @@ class _StorageBlock extends ConsumerWidget {
           subtitle: rec == null ? null : 'Recommended: ${sizeText(rec)}',
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(limit, style: SereneType.value),
-            SizedBox(width: dp(16)),
-            SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
+            SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
+            SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
           ]),
           onTap: () async {
             final mb = await showStorageSizeDialog(context, currentMb: settings.limitMb, recommendedMb: settings.recommendedMb);

@@ -5,14 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
-import 'data_parts.dart' show DataTag;
 import 'playback_page.dart' show MkCollapse, MkPage;
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
 import 'song_cover.dart';
 
-enum _Sort { recent, largest, smart }
+enum _Sort { recent, largest, oldest }
 
 /// Settings > Downloads > Downloaded songs: storage, and the list where you
 /// remove songs. Songs are managed here, not played.
@@ -51,6 +50,26 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
     });
   }
 
+  /// Keep: the core turns the smart or cached song into a real download, so it moves to 'You downloaded'.
+  Future<void> _keep(String id) async {
+    var wait = false;
+    final ok = await guarded(context, () async => wait = (await _b.keepDownload(id)).needsMobileConfirmation);
+    if (!mounted || !ok) return;
+    if (wait) showSereneMessage(context, 'Connect to Wi-Fi to keep this song');
+    ref.invalidate(downloadsListProvider);
+    ref.invalidate(storageUsageProvider);
+  }
+
+  /// Retry: the core queues the failed song again, so it leaves 'Failed' for 'Downloading now'.
+  Future<void> _retry(String id) async {
+    var wait = false;
+    final ok = await guarded(context, () async => wait = (await _b.retryDownload(id)).needsMobileConfirmation);
+    if (!mounted || !ok) return;
+    if (wait) showSereneMessage(context, 'Connect to Wi-Fi to retry this song');
+    ref.invalidate(downloadsListProvider);
+    ref.invalidate(storageUsageProvider);
+  }
+
   Future<void> _removeAllSmart(List<api.DownloadItem> items) async {
     final smart = [for (final d in items) if (d.origin == api.DownloadOrigin.smart) d.trackId];
     if (smart.isEmpty) {
@@ -74,16 +93,15 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
 
   List<api.DownloadItem> _sorted(List<api.DownloadItem> l) {
     final s = [...l];
+    int when(api.DownloadItem d) => (d.completedAt ?? d.requestedAt).toInt();
     switch (_sort) {
       case _Sort.recent:
-        s.sort((a, b) => (b.completedAt ?? b.requestedAt).compareTo(a.completedAt ?? a.requestedAt));
+        s.sort((a, b) => when(b).compareTo(when(a)));
       case _Sort.largest:
         s.sort((a, b) => (b.bytesTotal ?? 0).compareTo(a.bytesTotal ?? 0));
-      case _Sort.smart:
-        s.sort((a, b) => (b.origin == api.DownloadOrigin.smart ? 1 : 0).compareTo(a.origin == api.DownloadOrigin.smart ? 1 : 0));
+      case _Sort.oldest:
+        s.sort((a, b) => when(a).compareTo(when(b)));
     }
-    // Songs still coming down stay on top.
-    s.sort((a, b) => (b.status == api.DownloadStatus.done ? 0 : 1).compareTo(a.status == api.DownloadStatus.done ? 0 : 1));
     return s;
   }
 
@@ -92,11 +110,33 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
     final usage = ref.watch(storageUsageProvider).value;
     final free = ref.watch(freeBytesProvider).value;
     final limitMb = ref.watch(downloadRulesProvider).value?.storageLimitMb;
-    final items = ref.watch(downloadedSongsProvider);
+    final items = ref.watch(downloadsListProvider);
     final all = items.value ?? const <api.DownloadItem>[];
-    final count = all.length;
-    const labels = ['Recent', 'Largest', 'Smart first'];
+    const labels = ['Recent', 'Largest', 'Oldest'];
     double r(double v) => SereneFit.realDp(context, v);
+
+    Widget group(DownloadGroup g, String title, List<api.DownloadItem> rows) {
+      if (rows.isEmpty) return const SizedBox.shrink();
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(height: r(SereneSizes.gapSectionTop)),
+        Text('$title · ${rows.length}', key: Key('group:${g.name}'), style: SereneType.section),
+        SizedBox(height: r(SereneSizes.gapSectionBottom)),
+        for (final d in _sorted(rows))
+          MkCollapse(
+            gone: _gone.contains(d.trackId),
+            child: _Row(
+              d,
+              group: g,
+              select: _select,
+              picked: _picked.contains(d.trackId),
+              onPick: () => setState(() => _picked.contains(d.trackId) ? _picked.remove(d.trackId) : _picked.add(d.trackId)),
+              onRemove: () => _remove([d.trackId]),
+              onKeep: () => _keep(d.trackId),
+              onRetry: () => _retry(d.trackId),
+            ),
+          ),
+      ]);
+    }
 
     return MkPage(
       title: 'Downloads',
@@ -106,9 +146,18 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
         SizedBox(height: r(SereneSizes.gapGroup + SereneSizes.gapInside)),
         SecondaryButton(label: 'Remove smart downloads', icon: SereneIcons.trash, outlined: true, expand: true, onPressed: () => _removeAllSmart(all)),
         SizedBox(height: r(SereneSizes.gapSectionTop)),
-        // The title and the select button share a row; the three sort choices are chips under it.
+        // The sort chips and the select button share a row.
         Row(children: [
-          Expanded(child: Text('Downloaded songs · $count', style: SereneType.section)),
+          Expanded(
+            child: ChipRow(
+              key: const Key('sortChips'),
+              labels: labels,
+              selected: _sort.index,
+              padding: EdgeInsets.zero,
+              onSelected: (i) => setState(() => _sort = _Sort.values[i]),
+            ),
+          ),
+          SizedBox(width: r(SereneSizes.gapInside)),
           IconCircleButton(
             key: const Key('selectSongs'),
             icon: SereneIcons.checkCircle,
@@ -120,33 +169,19 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
             }),
           ),
         ]),
-        SizedBox(height: r(SereneSizes.gapInside)),
-        ChipRow(
-          key: const Key('sortChips'),
-          labels: labels,
-          selected: _sort.index,
-          padding: EdgeInsets.zero,
-          onSelected: (i) => setState(() => _sort = _Sort.values[i]),
-        ),
         SizedBox(height: r(SereneSizes.gapGroup)),
         if (_select && _picked.isNotEmpty) ...[
           SerenePillButton(kind: ButtonKind.amber, label: 'Remove ${_picked.length} song${_picked.length == 1 ? '' : 's'}', expand: true, onPressed: () => _remove(_picked.toList())),
           SizedBox(height: r(SereneSizes.gapGroup)),
         ],
         asyncBody<List<api.DownloadItem>>(items, (list) {
-          if (list.isEmpty) return const SereneEmptyState(message: 'No downloads yet. Find something to keep.');
-          return Column(children: [
-            for (final d in _sorted(list))
-              MkCollapse(
-                gone: _gone.contains(d.trackId),
-                child: _Row(
-                  d,
-                  select: _select,
-                  picked: _picked.contains(d.trackId),
-                  onPick: () => setState(() => _picked.contains(d.trackId) ? _picked.remove(d.trackId) : _picked.add(d.trackId)),
-                  onRemove: () => _remove([d.trackId]),
-                ),
-              ),
+          List<api.DownloadItem> of(DownloadGroup g) => [for (final d in list) if (downloadGroupOf(d) == g) d];
+          final mine = of(DownloadGroup.mine), smart = of(DownloadGroup.smart), failed = of(DownloadGroup.failed);
+          if (mine.isEmpty && smart.isEmpty && failed.isEmpty) return const SereneEmptyState(message: 'No downloads yet. Find something to keep.');
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            group(DownloadGroup.mine, 'You downloaded', mine),
+            group(DownloadGroup.smart, 'Smart and recently played', smart),
+            group(DownloadGroup.failed, 'Failed', failed),
           ]);
         }, onRetry: () => ref.invalidate(downloadsListProvider)),
       ],
@@ -229,49 +264,76 @@ class _StoragePainter extends CustomPainter {
 }
 
 class _Row extends ConsumerWidget {
-  const _Row(this.item, {required this.select, required this.picked, required this.onPick, required this.onRemove});
+  const _Row(
+    this.item, {
+    required this.group,
+    required this.select,
+    required this.picked,
+    required this.onPick,
+    required this.onRemove,
+    required this.onKeep,
+    required this.onRetry,
+  });
   final api.DownloadItem item;
+  final DownloadGroup group;
   final bool select, picked;
-  final VoidCallback onPick, onRemove;
+  final VoidCallback onPick, onRemove, onKeep, onRetry;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(trackLabelProvider(item.trackId)).value;
-    final smart = item.origin == api.DownloadOrigin.smart;
     final artist = (info?.$2 ?? '');
-    final done = item.status == api.DownloadStatus.done;
     final total = item.bytesTotal?.toInt() ?? 0;
-    final progress = total > 0 ? (item.bytesDone.toInt() / total).clamp(0.0, 1.0) : 0.0;
+    double r(double v) => SereneFit.realDp(context, v);
 
-    Widget sub;
-    if (done) {
-      sub = SubtitleLine([if (artist.isNotEmpty) artist, if (total > 0) formatBytes(total)].join(' · '));
-    } else {
-      final (text, color) = switch (item.status) {
-        api.DownloadStatus.downloading => ('Downloading · ${(progress * 100).round()}%', SereneColors.amber),
-        api.DownloadStatus.queued => ('Queued', SereneColors.ink2),
-        api.DownloadStatus.waitingWifi => ('Waiting for Wi-Fi', SereneColors.ink2),
-        api.DownloadStatus.paused => ('Paused', SereneColors.ink2),
-        _ => ('Failed', SereneColors.bad),
-      };
+    // One calm line: "Artist · 1.5 MB", with a small label after it for smart songs ("Smart",
+    // "Recently played"). Both parts stay on one line and end with ... when the row is too narrow; sizes never change.
+    final meta = [if (artist.isNotEmpty) artist, if (total > 0) formatBytes(total)].join(' · ');
+    final label = group == DownloadGroup.smart ? (isCacheItem(item) ? 'Recently played' : 'Smart') : null;
+    final Widget sub;
+    if (group == DownloadGroup.failed) {
+      // No red: failed uses the muted state colour, the same as waiting and paused.
       sub = Text.rich(
-        TextSpan(children: [TextSpan(text: text, style: TextStyle(color: color)), if (artist.isNotEmpty) TextSpan(text: ' · $artist')]),
+        TextSpan(children: [TextSpan(text: 'Failed', style: TextStyle(color: SereneColors.ink2)), if (artist.isNotEmpty) TextSpan(text: ' · $artist')]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: SereneType.meta,
       );
+    } else {
+      sub = Row(children: [
+        Flexible(child: Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
+        if (label != null) Flexible(child: Text(meta.isEmpty ? label : ' · $label', key: Key('label:${item.trackId}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
+      ]);
     }
 
-    double r(double v) => SereneFit.realDp(context, v);
     final cover = r(SereneSizes.rowCover);
-    final mark = switch (item.status) {
-      api.DownloadStatus.done => SereneDownloadStatus.done,
-      api.DownloadStatus.downloading => SereneDownloadStatus.downloading,
-      api.DownloadStatus.queued || api.DownloadStatus.waitingWifi || api.DownloadStatus.paused => SereneDownloadStatus.queued,
-      _ => SereneDownloadStatus.none,
-    };
-    final art = SongCoverArt(id: item.trackId, size: cover);
-    final lead = art;
+    final lead = SongCoverArt(id: item.trackId, size: cover);
+
+    Widget action() {
+      if (select) {
+        return IconCircleButton(
+          key: Key('pick:${item.trackId}'),
+          icon: SereneIcons.check,
+          amber: picked,
+          surface: !picked,
+          iconColor: picked ? SereneColors.ground : SereneColors.ink3,
+          tooltip: picked ? 'Selected' : 'Select',
+          onPressed: onPick,
+        );
+      }
+      // Visible 48 dp buttons, not small marks with a bigger touch area.
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        if (group == DownloadGroup.smart) ...[
+          IconCircleButton(key: Key('keep:${item.trackId}'), icon: SereneIcons.download, amber: true, tooltip: 'Keep', onPressed: onKeep),
+          SizedBox(width: r(SereneSizes.gapInside)),
+        ],
+        if (group == DownloadGroup.failed) ...[
+          IconCircleButton(key: Key('retry:${item.trackId}'), icon: SereneIcons.refresh, surface: true, tooltip: 'Retry', onPressed: onRetry),
+          SizedBox(width: r(SereneSizes.gapInside)),
+        ],
+        IconCircleButton(key: Key('remove:${item.trackId}'), icon: SereneIcons.minus, surface: true, tooltip: 'Remove download', onPressed: onRemove),
+      ]);
+    }
 
     final row = Container(
       constraints: BoxConstraints(minHeight: r(SereneSizes.rowH)),
@@ -283,37 +345,16 @@ class _Row extends ConsumerWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(info?.$1 ?? '...', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
             Padding(padding: EdgeInsets.only(top: r(2)), child: sub),
-            if (smart && done)
-              Padding(
-                padding: EdgeInsets.only(top: r(SereneSizes.gapInside)),
-                child: const Align(alignment: Alignment.centerLeft, child: DataTag('Smart download')),
-              ),
           ]),
         ),
         SizedBox(width: r(SereneSizes.gapInside)),
-        SereneDownloadMark(status: mark, progress: progress),
-        SizedBox(width: r(SereneSizes.gapInside)),
-        // A visible 48 dp button, not a small mark with a bigger touch area.
-        select
-            ? IconCircleButton(
-                key: Key('pick:${item.trackId}'),
-                icon: SereneIcons.check,
-                amber: picked,
-                surface: !picked,
-                iconColor: picked ? SereneColors.ground : SereneColors.ink3,
-                tooltip: picked ? 'Selected' : 'Select',
-                onPressed: onPick,
-              )
-            : IconCircleButton(
-                key: Key('remove:${item.trackId}'),
-                icon: SereneIcons.minus,
-                surface: true,
-                tooltip: 'Remove download',
-                onPressed: onRemove,
-              ),
+        if (group == DownloadGroup.mine && !select) ...[
+          const SereneDownloadMark(status: SereneDownloadStatus.done, progress: 0),
+          SizedBox(width: r(SereneSizes.gapInside)),
+        ],
+        action(),
       ]),
     );
     return select ? SerenePressable(onTap: onPick, scale: false, button: false, shape: const RoundedRectangleBorder(), child: row) : row;
   }
 }
-

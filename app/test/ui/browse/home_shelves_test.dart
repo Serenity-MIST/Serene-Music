@@ -94,7 +94,14 @@ void main() {
       expect([for (final p in parseShelves(null)) p.id], homeShelfIds);
       expect([for (final p in parseShelves('not json')) p.id], homeShelfIds);
       final p = parseShelves('[{"id":"week","hidden":true},{"id":"nope"},{"id":"week"},{"id":"jump"}]');
-      expect([for (final s in p) s.id], ['pins', 'mood', 'week', 'jump', 'more', 'onthisday']); // pins and mood join at the top, the rest at the end
+      expect([for (final s in p) s.id], ['pins', 'mood', 'week', 'jump', 'onthisday', 'made']); // pins and mood join at the top, the rest at the end
+      // A layout that is just the old default (no hides) gets the new default order.
+      final oldDefault = encodeShelves([for (final id in ['pins', 'mood', 'jump', 'more', 'week', 'onthisday']) HomeShelfPref(id)]);
+      expect([for (final x in parseShelves(oldDefault)) x.id], ['jump', 'pins', 'mood', 'week', 'onthisday', 'made']);
+      // A custom order is kept.
+      expect([for (final x in parseShelves('[{"id":"week"},{"id":"jump"}]')) x.id], ['pins', 'mood', 'week', 'jump', 'onthisday', 'made']);
+      expect(defaultShelves().first.id, 'jump');
+      expect(defaultShelves().last.id, 'made');
       expect(p.firstWhere((s) => s.id == 'week').hidden, isTrue);
       expect(parseShelves(encodeShelves(p)), p);
       expect(homeShelvesKey, 'home.shelves');
@@ -107,7 +114,7 @@ void main() {
   group('Home shelves', () {
     testWidgets('long-press a title: Hide, Move up, Move down, Reset, all big rows', (tester) async {
       await pumpHome(tester, flaky(), MemShelfStore());
-      await longPress(tester, 'More mixes');
+      await longPress(tester, 'Made for you');
       for (final l in ['Hide', 'Move up', 'Move down', 'Reset Home layout']) {
         expect(find.text(l), findsOneWidget);
         expect(tester.getSize(find.ancestor(of: find.text(l), matching: find.byType(SizedBox)).first).height, greaterThanOrEqualTo(48));
@@ -117,52 +124,51 @@ void main() {
     testWidgets('hide removes the shelf, saves it, and a pill brings it back', (tester) async {
       final store = MemShelfStore();
       await pumpHome(tester, flaky(), store);
-      await longPress(tester, 'More mixes');
+      await longPress(tester, 'Made for you');
       await tester.tap(find.text('Hide'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('More mixes'), findsNothing);
-      expect(store.json, contains('"id":"more","hidden":true'));
-      expect(find.text('Made for you'), findsWidgets); // never hidden
+      expect(find.text('Made for you'), findsNothing);
+      expect(store.json, contains('"id":"made","hidden":true'));
       await tester.scrollUntilVisible(find.textContaining('Show all'), 300, scrollable: find.byType(Scrollable).first);
       await tester.tap(find.textContaining('Show all'));
       await tester.pump();
-      await tester.scrollUntilVisible(find.text('More mixes'), 300, scrollable: find.byType(Scrollable).first);
-      expect(find.text('More mixes'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Made for you'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Made for you'), findsOneWidget);
       expect(store.json, '[]'); // Show all resets to the default layout
     });
 
     testWidgets('move down swaps with the next shelf; first can not move up', (tester) async {
       final store = MemShelfStore();
       await pumpHome(tester, flaky(), store);
-      // "Mood mixes" is the first shelf (no pins here).
-      expect(top(tester, 'Mood mixes'), lessThan(top(tester, 'Jump back in')));
-      await longPress(tester, 'Mood mixes');
+      // "Jump back in" is the first shelf (no pins here).
+      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'Mood mixes')));
+      await longPress(tester, 'Jump back in');
       await tester.tap(find.text('Move up')); // disabled: the dialog stays
       await tester.pump();
       expect(find.text('Move down'), findsOneWidget);
       await tester.tap(find.text('Move down'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'Mood mixes')));
-      expect(store.json!.indexOf('"jump"'), lessThan(store.json!.indexOf('"mood"')));
+      expect(top(tester, 'Mood mixes'), lessThan(top(tester, 'Jump back in')));
+      expect(store.json!.indexOf('"mood"'), lessThan(store.json!.indexOf('"jump"')));
     });
 
     testWidgets('a saved layout is used, and Reset puts it back', (tester) async {
-      final store = MemShelfStore('[{"id":"more","hidden":false},{"id":"jump","hidden":false},{"id":"week","hidden":false}]');
+      final store = MemShelfStore('[{"id":"made","hidden":false},{"id":"jump","hidden":false},{"id":"week","hidden":false}]');
       await pumpHome(tester, flaky(), store);
-      expect(top(tester, 'More mixes'), lessThan(top(tester, 'Jump back in')));
+      expect(top(tester, 'Made for you'), lessThan(top(tester, 'Jump back in')));
       await longPress(tester, 'Jump back in');
       await tester.tap(find.text('Reset Home layout'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'More mixes')));
+      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'Made for you')));
     });
   });
 
   group('Reset from Settings', () {
     testWidgets('reset() shows the default order at once and stores []', (tester) async {
-      final store = MemShelfStore('[{"id":"more","hidden":false},{"id":"jump","hidden":true},{"id":"week","hidden":false}]');
+      final store = MemShelfStore('[{"id":"made","hidden":false},{"id":"jump","hidden":true},{"id":"week","hidden":false}]');
       await pumpHome(tester, flaky(), store);
       expect(find.text('Jump back in'), findsNothing);
       final saves = store.saves;
@@ -170,7 +176,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Jump back in'), findsOneWidget);
-      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'More mixes')));
+      expect(top(tester, 'Jump back in'), lessThan(top(tester, 'Made for you')));
       expect(store.json, '[]');
       expect(store.saves, saves + 1);
     });
@@ -183,7 +189,7 @@ void main() {
       expect(find.text('Jump back in'), findsOneWidget);
       expect(find.textContaining('Try again'), findsOneWidget);
       expect(find.byType(ErrorState), findsNothing);
-      expect(find.text('More mixes'), findsOneWidget); // the other shelves are untouched
+      expect(find.text('Made for you'), findsOneWidget); // the other shelves are untouched
       final before = data.recentCalls;
       data.failRecent = false;
       await tester.tap(find.textContaining('Try again'));
@@ -203,7 +209,6 @@ void main() {
 
     testWidgets('mixes fail: Made for you keeps its place with a pill', (tester) async {
       await pumpHome(tester, flaky(failMixes: true), MemShelfStore());
-      expect(find.byType(MadeForYouCarousel), findsNothing);
       expect(find.text('Made for you'), findsOneWidget);
       expect(find.textContaining('Try again'), findsOneWidget);
       expect(find.text('Jump back in'), findsOneWidget);
@@ -244,7 +249,7 @@ void main() {
 
     testWidgets('tab switch keeps the scroll and does not fade in again', (tester) async {
       await pumpShell(tester, flaky());
-      await tester.scrollUntilVisible(find.text('More mixes'), 200, scrollable: find.descendant(of: find.byType(HomePage), matching: find.byType(Scrollable)).first);
+      await tester.scrollUntilVisible(find.text('Made for you'), 200, scrollable: find.descendant(of: find.byType(HomePage), matching: find.byType(Scrollable)).first);
       await tester.pump(const Duration(seconds: 1));
       final at = offset(tester);
       expect(at, greaterThan(0));

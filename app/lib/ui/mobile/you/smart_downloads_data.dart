@@ -10,42 +10,66 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import 'you_providers.dart';
 
-/// Any size a person may type, in whole GB.
+/// Any size a person may type, in GB (one decimal place is allowed, such as 3.2).
 const int minSizeGb = 1;
 const int maxSizeGb = 2000;
 
 /// What the scroll wheel offers, in GB (phones from 32 GB to 1 TB).
 const List<int> wheelStepsGb = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1000];
 
-/// Index of the wheel step nearest to [gb].
-int nearestWheelIndex(int gb) {
+/// The wheel's steps in MB: the standard steps plus any exact [extraMb] values (the current
+/// limit, the recommendation), so the wheel can show them exactly. Sorted, no repeats.
+List<int> wheelStepsMb([Iterable<int?> extraMb = const []]) {
+  final set = <int>{for (final g in wheelStepsGb) g * 1000};
+  for (final m in extraMb) {
+    if (m != null && m >= minSizeGb * 1000 && m <= maxSizeGb * 1000) set.add(m);
+  }
+  return set.toList()..sort();
+}
+
+/// Index of the step in [stepsMb] nearest to [mb].
+int nearestStepIndex(List<int> stepsMb, int mb) {
   var best = 0;
-  for (var i = 1; i < wheelStepsGb.length; i++) {
-    if ((wheelStepsGb[i] - gb).abs() < (wheelStepsGb[best] - gb).abs()) best = i;
+  for (var i = 1; i < stepsMb.length; i++) {
+    if ((stepsMb[i] - mb).abs() < (stepsMb[best] - mb).abs()) best = i;
   }
   return best;
 }
 
-/// The typed text as whole GB, or null when it is empty, not a whole number, or outside 1..2000.
-int? parseSizeGb(String text) {
+/// Index of the standard wheel step nearest to [gb].
+int nearestWheelIndex(int gb) => nearestStepIndex(wheelStepsMb(), gb * 1000);
+
+/// "3.2", "8": GB with at most one decimal, no trailing ".0".
+String gbText(int mb) {
+  final v = (mb / 1000).toStringAsFixed(1);
+  return v.endsWith('.0') ? v.substring(0, v.length - 2) : v;
+}
+
+final _sizePattern = RegExp(r'^[0-9]{1,4}([.,][0-9])?$');
+
+/// The typed text ("8", "3.2", "3,2") as MB, or null when it is empty, not a number with at most
+/// one decimal, or outside 1..2000 GB.
+int? parseSizeMb(String text) {
   final t = text.trim();
-  if (t.isEmpty || !RegExp(r'^\d{1,6}$').hasMatch(t)) return null;
-  final n = int.parse(t);
-  return n < minSizeGb || n > maxSizeGb ? null : n;
+  if (t.isEmpty || !_sizePattern.hasMatch(t)) return null;
+  final mb = (double.parse(t.replaceFirst(',', '.')) * 1000).round();
+  return mb < minSizeGb * 1000 || mb > maxSizeGb * 1000 ? null : mb;
 }
 
 /// A calm line for text that is not a usable size (no red), or null when it is fine.
 String? sizeHint(String text) {
   final t = text.trim();
-  if (t.isEmpty) return 'Type a whole number of GB, from $minSizeGb to $maxSizeGb.';
-  if (!RegExp(r'^\d+$').hasMatch(t)) return 'Use digits only, in whole GB.';
-  final n = int.tryParse(t);
-  if (n == null || n > maxSizeGb) return 'That is more than $maxSizeGb GB. Try a smaller size.';
+  if (t.isEmpty) return 'Type a number of GB, from $minSizeGb to $maxSizeGb.';
+  if (!RegExp(r'^[0-9]+([.,][0-9]*)?$').hasMatch(t)) return 'Use digits only, such as 8 or 3.2.';
+  if (RegExp(r'[.,][0-9]{2,}$').hasMatch(t)) return 'One decimal at most, such as 3.2.';
+  final n = double.tryParse(t.replaceFirst(',', '.'));
+  if (n == null) return 'Use digits only, such as 8 or 3.2.';
+  if (n > maxSizeGb) return 'That is more than $maxSizeGb GB. Try a smaller size.';
   if (n < minSizeGb) return 'Pick at least $minSizeGb GB.';
   return null;
 }
 
-/// "8 GB" for whole GB sizes in MB, "500 MB" below 1 GB.
+/// "8 GB" or "3.2 GB" for sizes in MB, "500 MB" below 1 GB.
 String sizeText(int mb) => mb >= 1000 ? '${(mb / 1000).toStringAsFixed(mb % 1000 == 0 ? 0 : 1)} GB' : '$mb MB';
 
 class SmartDownloadsSettings {
@@ -55,7 +79,7 @@ class SmartDownloadsSettings {
   /// One limit for smart downloads and the recently played cache together.
   final int limitMb;
 
-  /// The core's recommended size; null until the phone's free space is known (then it is not shown).
+  /// The core's recommended size; null while the phone's free space is unknown (then it is not shown).
   final int? recommendedMb;
 
   /// Manual plus smart downloads plus the cache.
@@ -86,7 +110,9 @@ SmartDownloadsSettings smartSettingsFrom(api.DownloadRules rules, api.StorageUsa
 final smartDownloadsProvider = Provider.autoDispose<AsyncValue<SmartDownloadsSettings>>((ref) {
   final rules = ref.watch(downloadRulesProvider);
   final usage = ref.watch(storageUsageProvider).value;
-  final rec = ref.watch(recommendedLimitProvider).value;
+  // A recommendation only makes sense against known free space; without it, none is shown.
+  final free = ref.watch(freeBytesProvider).value;
+  final rec = free == null ? null : ref.watch(recommendedLimitProvider).value;
   return rules.whenData((r) => smartSettingsFrom(r, usage, recommendedMb: rec));
 });
 

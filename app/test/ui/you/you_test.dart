@@ -8,7 +8,6 @@ import 'package:serene_music/ui/mobile/you/hidden_page.dart';
 import 'package:serene_music/ui/mobile/you/passphrase_page.dart';
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
 import 'package:serene_music/ui/mobile/you/recap_page.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/stats_page.dart';
 import 'package:serene_music/ui/mobile/you/account_sheet.dart';
@@ -37,7 +36,7 @@ void main() {
     tall(t);
     await t.pumpWidget(host(const SettingsPage(), FakeBackend()));
     await settle(t);
-    for (final name in ['Playback', 'Downloads', 'Music sources', 'Lyrics', 'Library and files', 'Listening history and stats', 'Notifications and widgets', 'Look and feel', 'Your data']) {
+    for (final name in ['Playback', 'Downloads', 'Music sources', 'Lyrics', 'Library', 'History and stats', 'Notifications', 'Look and feel', 'Your data']) {
       expect(find.text(name), findsOneWidget);
     }
     expect(find.textContaining('Wi-Fi Very high'), findsOneWidget);
@@ -49,12 +48,15 @@ void main() {
     expect(find.byKey(const Key('hit:sleep_fade_seconds')), findsOneWidget);
   });
 
-  testWidgets('profile has the header, sync state and only Stats and Recap', (t) async {
+  testWidgets('profile has the header, no sync capsule and only Stats and Recap', (t) async {
     tall(t);
     await t.pumpWidget(host(const ProfilePage(), FakeBackend()));
     await settle(t);
     expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
-    expect(t.widget<SereneFitLabel>(find.byKey(const Key('syncPillText'))).text, 'Sign in to sync');
+    expect(find.byKey(const Key('syncRow')), findsNothing);
+    expect(find.byKey(const Key('syncPillText')), findsNothing);
+    expect(find.textContaining('Sync'), findsNothing);
+    expect(find.byKey(const Key('signInPill')), findsOneWidget); // signed out: a small Sign in pill
     expect(find.byType(NavRow), findsNWidgets(3)); // My activity, Stats, Recap
     expect(find.text('My activity'), findsOneWidget);
     expect(find.text('Stats'), findsOneWidget);
@@ -115,9 +117,9 @@ void main() {
     await t.tap(find.text('Only while charging'));
     await settle(t);
     expect(b.rules.onlyWhileCharging, isTrue);
-    await t.tap(find.textContaining('Downloaded songs'));
+    await t.tap(find.textContaining('Songs on this phone'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.textContaining('Downloaded songs · 1'), findsOneWidget);
+    expect(find.textContaining('Smart and recently played · 1'), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
     await t.tap(find.byWidgetPredicate((w) => w is SereneIcon && w.icon == SereneIcons.minus));
     await t.pump(const Duration(milliseconds: 700));
@@ -131,11 +133,8 @@ void main() {
     await t.pumpWidget(host(const SourcesPage(), b));
     await settle(t);
     expect(find.text('Harbor'), findsOneWidget);
-    // A source circle opens the Sources list; a row there opens the plugin.
-    await t.tap(find.text('Harbor'));
-    await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.textContaining('Working · v2.3.1'), findsOneWidget);
-    await t.tap(find.descendant(of: find.byType(SourcesListPage), matching: find.text('Harbor')));
+    await t.tap(find.text('Harbor'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     await t.tap(find.text('Enabled'));
     await settle(t);

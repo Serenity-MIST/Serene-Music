@@ -392,7 +392,9 @@ impl DeviceStore for SqliteStore {
                 )
                 .db()?;
             let rows = st
-                .query_map(params![track_id.as_str(), since_day], |r| r.get::<_, i64>(0))
+                .query_map(params![track_id.as_str(), since_day], |r| {
+                    r.get::<_, i64>(0)
+                })
                 .db()?;
             let mut out = Vec::new();
             for r in rows {

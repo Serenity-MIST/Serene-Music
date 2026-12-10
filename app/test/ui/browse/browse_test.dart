@@ -30,8 +30,9 @@ void main() {
       await pumpBrowse(tester, const HomePage(), data: data);
       expect(find.text('Jump back in'), findsOneWidget);
       expect(find.text('Low Tide'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Made for you'), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text('Made for you'), findsWidgets);
-      expect(find.text('Daily Mix 1'), findsOneWidget);
+      expect(find.text('Daily Mix 1'), findsWidgets);
       expect(find.text('On Repeat'), findsWidgets);
       expect(find.byType(OfflinePill), findsNothing);
       // Chips filter the sections: Playlists shows the playlists, hides the mixes.
@@ -78,7 +79,7 @@ void main() {
   });
 
   group('Search', () {
-    testWidgets('online groups results with a top result', (tester) async {
+    testWidgets('online shows one list: songs, then the album and the artist, no sections', (tester) async {
       final data = FakeData(
         searchResult: SearchView(
           tracks: songs,
@@ -91,11 +92,12 @@ void main() {
       await tester.enterText(find.byType(TextField), 'mara ellis');
       await tester.pump(const Duration(milliseconds: 500));
       await settle(tester);
-      expect(find.byType(TopResultCard), findsOneWidget);
-      expect(find.text('Songs'), findsWidgets);
+      expect(find.byType(TopResultCard), findsNothing);
+      expect(find.text('Top result'), findsNothing);
+      expect(find.text('Albums and playlists'), findsNothing);
       expect(find.text('First Light'), findsOneWidget);
-      expect(find.text('Top result'), findsOneWidget);
-      expect(find.text('Albums and playlists'), findsOneWidget);
+      expect(find.text('Low Tide'), findsOneWidget); // the album, in the grid after the songs
+      expect(find.text('Artist'), findsOneWidget);
       expect(data.lastOffline, false);
     });
 
@@ -110,11 +112,11 @@ void main() {
       await settle(tester);
       // (lastOffline is not checked: the "more results" line also asks the online search.)
       expect(find.byType(OfflinePill), findsOneWidget);
-      // First Light is the top result, Drift Line a row, Green Hour (not on the phone) is hidden.
-      expect(find.byType(TopResultCard), findsOneWidget);
+      // First Light and Drift Line are rows, Green Hour (not on the phone) is hidden.
+      expect(find.byType(TopResultCard), findsNothing);
       final rows = tester.widgetList<TrackRow>(find.byType(TrackRow)).toList();
-      expect(rows.length, 1);
-      expect(rows.single.downloaded, true);
+      expect(rows.length, 2);
+      expect(rows.every((r) => r.downloaded), true);
       expect(find.text('Green Hour'), findsNothing);
     });
 

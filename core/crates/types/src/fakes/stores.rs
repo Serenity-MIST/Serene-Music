@@ -2531,7 +2531,9 @@ impl DeviceStore for FakeLibraryStore {
     }
 
     async fn prune_play_days(&self, before_day: &str) -> Result<()> {
-        self.st().play_days.retain(|(_, d), _| d.as_str() >= before_day);
+        self.st()
+            .play_days
+            .retain(|(_, d), _| d.as_str() >= before_day);
         Ok(())
     }
 

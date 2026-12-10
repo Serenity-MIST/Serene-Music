@@ -42,7 +42,8 @@ class YourDataPage extends ConsumerWidget {
           ),
           DataItem(
             leading: const DataIcon(SereneIcons.block),
-            title: 'Hidden songs and artists',
+            title: 'Hidden',
+            subtitle: 'Songs and artists you hid',
             trailing: Text('${hidden?.length ?? 0}', style: SereneType.meta),
             chevron: true,
             onTap: () => open(const HiddenPage()),

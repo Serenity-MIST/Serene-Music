@@ -2,11 +2,14 @@
 
 use crate::relay::RelayCore;
 use crate::tags::{self, Cover};
-use crate::util::{current_month, ext_for_content_type, ext_for_format, file_url};
+use crate::util::{
+    current_month, ext_for_content_type, ext_for_format, file_url, format_for_ext, same_container,
+    sniff_ext,
+};
 use async_trait::async_trait;
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
-use serene_types::traits::{DeviceStore, Downloads, LibraryStore, Matcher};
+use serene_types::traits::{DeviceStore, Downloads, LibraryStore, Matcher, PluginStore};
 use serene_types::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +36,8 @@ const MAX_THROTTLE_RETRIES: u32 = 4;
 /// Wait before retrying a throttled song when the source gave no hint.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(3);
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Wait before carrying on a download whose connection dropped part-way.
+const BODY_RETRY_WAIT: Duration = Duration::from_secs(1);
 /// Successes in a row that give a slowed-down source one more slot back.
 const RAISE_AFTER_OK: u32 = 10;
 
@@ -56,6 +61,64 @@ const RECOMMENDED_MAX_MB: u64 = 32000;
 /// Device setting that remembers the one-time "smart downloads on" step.
 const SMART_ON_KEY: &str = "downloads.smart_on_v040";
 
+/// `last_error` of a song whose source kept answering 403/410 (expired or
+/// refused link). Such a row is never retried by itself for a day.
+/// Measures one file at a time, in the background, while no download is
+/// running. A file that cannot be decoded is logged once and left alone.
+async fn loudness_worker(
+    me: std::sync::Weak<DownloadManager>,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<(SereneId, PathBuf)>,
+) {
+    let mut failed: HashSet<PathBuf> = HashSet::new();
+    while let Some((id, path)) = rx.recv().await {
+        // Wait for a quiet moment: never compete with a download batch.
+        loop {
+            let Some(m) = me.upgrade() else {
+                return;
+            };
+            if m.lock().active.is_empty() {
+                break;
+            }
+            drop(m);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let Some(m) = me.upgrade() else {
+            return;
+        };
+        if !path.is_file() || failed.contains(&path) {
+            continue;
+        }
+        let p = path.clone();
+        match tokio::task::spawn_blocking(move || crate::loudness::measure_lufs(&p)).await {
+            Ok(Ok(Some(lufs))) => m.store_loudness(&id, lufs).await,
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                if failed.insert(path.clone()) {
+                    tracing::warn!("loudness of {id} not measured ({}): {e}", path.display());
+                }
+            }
+            Err(e) => tracing::warn!("loudness task failed for {id}: {e}"),
+        }
+    }
+}
+
+/// A body error with its causes, in plain words.
+fn describe_body_error(e: &reqwest::Error) -> String {
+    let mut s = format!("the connection dropped while downloading ({e}");
+    let mut src = std::error::Error::source(e);
+    while let Some(x) = src {
+        s.push_str(": ");
+        s.push_str(&x.to_string());
+        src = x.source();
+    }
+    s.push(')');
+    s
+}
+
+pub(crate) const REFUSED_ERROR: &str = "couldn't download (the source refused)";
+/// How long a refused song is left alone before a smart pass may try again.
+const REFUSED_RETRY_MS: i64 = DAY_MS;
+
 struct State {
     conditions: DeviceConditions,
     paused: bool,
@@ -63,6 +126,8 @@ struct State {
     global: CancellationToken,
     /// The downloads running right now, each with its own stop switch.
     active: HashMap<SereneId, CancellationToken>,
+    /// The (plugin, source ref) that last answered 403/410 for a song, in this run.
+    refused: HashMap<SereneId, (String, String)>,
 }
 
 /// Per-source limit on downloads at the same time. A source that says "too
@@ -90,10 +155,7 @@ impl SourceLimits {
         self.sources.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn entry<'a>(
-        map: &'a mut HashMap<String, SourceSlots>,
-        plugin: &str,
-    ) -> &'a mut SourceSlots {
+    fn entry<'a>(map: &'a mut HashMap<String, SourceSlots>, plugin: &str) -> &'a mut SourceSlots {
         map.entry(plugin.to_string()).or_insert(SourceSlots {
             limit: MAX_PARALLEL,
             running: 0,
@@ -231,6 +293,14 @@ fn window_start(today: &str) -> String {
     }
 }
 
+/// A failed row may be queued again by itself (a play, a smart pass). A song
+/// the source refused waits a day (`completed_at` holds when it failed).
+fn retry_allowed(d: &DownloadItem, now: UnixMs) -> bool {
+    d.last_error.as_deref() != Some(REFUSED_ERROR)
+        || d.completed_at
+            .is_some_and(|at| now - at >= REFUSED_RETRY_MS)
+}
+
 fn is_cache(d: &DownloadItem) -> bool {
     d.origin == DownloadOrigin::Smart && d.smart_reason.as_deref() == Some(REASON_CACHE)
 }
@@ -255,11 +325,21 @@ pub struct DownloadManager {
     evicting: tokio::sync::Mutex<()>,
     /// Makes the one-time smart-downloads step run once.
     smart_on: tokio::sync::Mutex<bool>,
+    /// Set once the one-time file-extension repair has run in this process.
+    repaired: std::sync::atomic::AtomicBool,
+    /// Where plugins keep their cached stream links (see `set_plugin_store`).
+    plugin_store: std::sync::OnceLock<Arc<dyn PluginStore>>,
+    /// Songs waiting for a background loudness measurement (see `loudness_worker`).
+    loudness_tx: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<(SereneId, PathBuf)>>,
     sources: Arc<SourceLimits>,
     tx: broadcast::Sender<DownloadEvent>,
 }
 
-pub(crate) fn new_item(id: &SereneId, origin: DownloadOrigin, reason: Option<String>) -> DownloadItem {
+pub(crate) fn new_item(
+    id: &SereneId,
+    origin: DownloadOrigin,
+    reason: Option<String>,
+) -> DownloadItem {
     DownloadItem {
         track_id: id.clone(),
         origin,
@@ -370,10 +450,14 @@ impl DownloadManager {
                 paused: false,
                 global: CancellationToken::new(),
                 active: HashMap::new(),
+                refused: HashMap::new(),
             }),
             worker: tokio::sync::Mutex::new(()),
             evicting: tokio::sync::Mutex::new(()),
             smart_on: tokio::sync::Mutex::new(false),
+            repaired: std::sync::atomic::AtomicBool::new(false),
+            plugin_store: std::sync::OnceLock::new(),
+            loudness_tx: std::sync::OnceLock::new(),
             sources: Arc::new(SourceLimits::new()),
             tx,
         })
@@ -391,6 +475,91 @@ impl DownloadManager {
 
     pub(crate) fn emit(&self, e: DownloadEvent) {
         let _ = self.tx.send(e);
+    }
+
+    /// Give the manager the plugin store, so a refused (403/410) stream link can
+    /// be thrown away and a fresh one asked for. Set once at start-up; without
+    /// it a retry asks the matcher for a source other than the refused one.
+    pub fn set_plugin_store(&self, store: Arc<dyn PluginStore>) {
+        let _ = self.plugin_store.set(store);
+    }
+
+    /// Throw away the plugin's cached link for this stream (every quality),
+    /// like the player does after a stream error.
+    async fn drop_cached_stream(&self, stream: &ResolvedStream) {
+        let Some(store) = self.plugin_store.get() else {
+            return;
+        };
+        if stream.origin != StreamOrigin::Remote {
+            return;
+        }
+        for q in ["low", "normal", "high", "lossless"] {
+            let key = format!("stream:{}:{q}", stream.source_ref);
+            if let Err(e) = store.cache_delete(&stream.plugin_id, &key).await {
+                tracing::debug!(error = %e, "could not drop the cached stream link");
+            }
+        }
+    }
+
+    /// Once per run: a finished file whose extension doesn't match its real
+    /// bytes (a webm saved as .m4a, or ".bin") gets the right extension, the
+    /// row is updated and a `.lrc` sidecar moves along. Reads 16 bytes a file.
+    async fn repair_extensions(&self) {
+        if self
+            .repaired
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        let Ok(rows) = self.devices.downloads(Some(DownloadStatus::Done)).await else {
+            self.repaired
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            return;
+        };
+        for mut d in rows {
+            let Some(old) = d.file_path.clone() else {
+                continue;
+            };
+            let old_path = PathBuf::from(&old);
+            let Some(real) = sniff_ext(&old_path) else {
+                continue;
+            };
+            let current = old_path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if same_container(current, real) {
+                continue;
+            }
+            // A file a player is reading through the relay stays where it is.
+            if self.relay.has_readers(&d.track_id) {
+                continue;
+            }
+            let new_path = old_path.with_extension(real);
+            if new_path.exists() || tokio::fs::rename(&old_path, &new_path).await.is_err() {
+                continue;
+            }
+            let (old_lrc, new_lrc) = (
+                old_path.with_extension("lrc"),
+                new_path.with_extension("lrc"),
+            );
+            if old_lrc != new_lrc && old_lrc.is_file() && !new_lrc.exists() {
+                let _ = tokio::fs::rename(&old_lrc, &new_lrc).await;
+            }
+            d.file_path = Some(new_path.to_string_lossy().to_string());
+            if let Some(f) = format_for_ext(real) {
+                d.format = Some(f);
+            }
+            if let Err(e) = self.devices.upsert_download(&d).await {
+                tracing::warn!(
+                    "could not save the repaired file name of {}: {e}",
+                    d.track_id
+                );
+                let _ = tokio::fs::rename(&new_path, &old_path).await;
+            } else {
+                tracing::info!(
+                    "repaired file extension of {}: .{current} -> .{real}",
+                    d.track_id
+                );
+            }
+        }
     }
 
     /// A normal download of this song is running right now.
@@ -544,7 +713,12 @@ impl DownloadManager {
         {
             let last = d.last_played_at.or(d.completed_at).unwrap_or(0);
             let key = if is_cache(&d) {
-                let plays: u32 = self.devices.play_days(&d.track_id, &since).await?.iter().sum();
+                let plays: u32 = self
+                    .devices
+                    .play_days(&d.track_id, &since)
+                    .await?
+                    .iter()
+                    .sum();
                 (0, plays, last)
             } else if is_played(&d) || wanted.is_some_and(|w| w.contains(&d.track_id)) {
                 (2, 0, last)
@@ -606,9 +780,7 @@ impl DownloadManager {
             });
             removed += 1;
         }
-        self.devices
-            .prune_play_days(&window_start(today))
-            .await?;
+        self.devices.prune_play_days(&window_start(today)).await?;
         if removed > 0 {
             self.emit_storage().await;
         }
@@ -665,7 +837,7 @@ impl DownloadManager {
             }
             Some(mut d) => {
                 d.last_played_at = Some(now);
-                if is_cache(&d) && d.status == DownloadStatus::Failed {
+                if is_cache(&d) && d.status == DownloadStatus::Failed && retry_allowed(&d, now) {
                     d.status = DownloadStatus::Queued;
                     d.attempts = 0;
                     d.last_error = None;
@@ -722,6 +894,12 @@ impl DownloadManager {
         let Some(mut d) = self.devices.download(id).await? else {
             return Ok(());
         };
+        // `Network(..)` prints with a prefix; the refused message is stored as is.
+        let error = if error.contains(REFUSED_ERROR) {
+            REFUSED_ERROR.to_string()
+        } else {
+            error
+        };
         d.attempts += 1;
         d.last_error = Some(error.clone());
         let terminal = d.attempts >= MAX_ATTEMPTS;
@@ -730,6 +908,9 @@ impl DownloadManager {
         } else {
             DownloadStatus::Queued
         };
+        if terminal && error == REFUSED_ERROR {
+            d.completed_at = Some(now_ms());
+        }
         self.devices.upsert_download(&d).await?;
         if terminal {
             self.emit(DownloadEvent::Failed {
@@ -761,7 +942,9 @@ impl DownloadManager {
         // The relay may have saved it while this was waiting in the queue.
         if let Some(d) = self.devices.download(&id).await? {
             if d.status == DownloadStatus::Done
-                && d.file_path.as_deref().is_some_and(|p| Path::new(p).is_file())
+                && d.file_path
+                    .as_deref()
+                    .is_some_and(|p| Path::new(p).is_file())
             {
                 return Ok(RunEnd::Finished);
             }
@@ -813,7 +996,18 @@ impl DownloadManager {
             }
             Err(e) => {
                 tracing::warn!("download of {id} failed: {e}");
+                let refused = matches!(&e, SereneError::Network(m) if m == REFUSED_ERROR);
                 self.fail_item(&id, e.to_string()).await?;
+                // A refused link is asked for again at once, until the attempts run out.
+                if refused
+                    && self
+                        .devices
+                        .download(&id)
+                        .await?
+                        .is_some_and(|d| d.status == DownloadStatus::Queued)
+                {
+                    end = RunEnd::Retry(Duration::ZERO);
+                }
             }
         }
         Ok(end)
@@ -821,6 +1015,15 @@ impl DownloadManager {
 
     async fn request(&self, stream: &ResolvedStream, from: u64) -> Result<reqwest::Response> {
         let mut req = self.client.get(&stream.url);
+        // Audio is saved byte for byte: never let a server compress the body
+        // (a compressed body breaks `Range` resumes and fails to decode).
+        if !stream
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("accept-encoding"))
+        {
+            req = req.header("Accept-Encoding", "identity");
+        }
         for (k, v) in &stream.headers {
             req = req.header(k, v);
         }
@@ -841,7 +1044,21 @@ impl DownloadManager {
         global: &CancellationToken,
     ) -> Result<Outcome> {
         let id = track.id.clone();
-        let stream = self.matcher.resolve(track, rules.quality).await?;
+        let refused_before = self.lock().refused.get(&id).cloned();
+        let stream = match refused_before {
+            // No plugin store to clear the cached link: ask for another source.
+            Some(pair) if self.plugin_store.get().is_none() => {
+                match self
+                    .matcher
+                    .resolve_excluding(track, rules.quality, &[pair])
+                    .await
+                {
+                    Ok(s) => s,
+                    Err(_) => self.matcher.resolve(track, rules.quality).await?,
+                }
+            }
+            _ => self.matcher.resolve(track, rules.quality).await?,
+        };
         if stream.url.starts_with("file://") {
             return Err(SereneError::InvalidInput(
                 "this song is already on the device".into(),
@@ -890,9 +1107,18 @@ impl DownloadManager {
             resp = self.request(&stream, 0).await?;
         }
         let status = resp.status();
-        let too_many = status.as_u16() == 429
-            || (status.as_u16() == 403 && resp.headers().contains_key("retry-after"));
-        if too_many {
+        if matches!(status.as_u16(), 403 | 410) {
+            // The link expired or was refused: forget it so the next try gets a
+            // fresh one. Every one of these counts as an attempt.
+            self.drop_cached_stream(&stream).await;
+            self.lock().refused.insert(
+                id.clone(),
+                (stream.plugin_id.to_string(), stream.source_ref.clone()),
+            );
+            item.plugin_id = Some(stream.plugin_id.clone());
+            return Err(SereneError::Network(REFUSED_ERROR.into()));
+        }
+        if status.as_u16() == 429 {
             self.sources.throttled(&stream.plugin_id);
             let wait = resp
                 .headers()
@@ -909,6 +1135,22 @@ impl DownloadManager {
             return Err(SereneError::Network(format!("server answered {status}")));
         }
         let resumed = existing > 0 && status.as_u16() == 206;
+        if resumed {
+            // The bytes must carry on exactly where the partial file stops.
+            let start = resp
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().strip_prefix("bytes "))
+                .and_then(|v| v.split('-').next())
+                .and_then(|v| v.trim().parse::<u64>().ok());
+            if start.is_some_and(|s| s != existing) {
+                Self::remove_file_quiet(&part).await;
+                return Err(SereneError::Network(
+                    "the server resumed at the wrong place".into(),
+                ));
+            }
+        }
         if !resumed {
             existing = 0;
         }
@@ -959,6 +1201,8 @@ impl DownloadManager {
         let mut pending_mobile = 0u64;
         let mut last_flush = Instant::now();
         let mut early: Option<Outcome> = None;
+        let started_at = existing;
+        let mut body_broke = false;
         let copy: Result<()> = async {
             loop {
                 let chunk = tokio::select! {
@@ -969,7 +1213,13 @@ impl DownloadManager {
                     c = body.next() => c,
                 };
                 let Some(chunk) = chunk else { break };
-                let chunk = chunk.map_err(|e| SereneError::Network(e.to_string()))?;
+                let chunk = match chunk {
+                    Ok(c) => c,
+                    Err(e) => {
+                        body_broke = true;
+                        return Err(SereneError::Network(describe_body_error(&e)));
+                    }
+                };
                 file.write_all(&chunk)
                     .await
                     .map_err(|e| SereneError::Storage(e.to_string()))?;
@@ -1012,7 +1262,17 @@ impl DownloadManager {
                 .add_mobile_usage(&current_month(), pending_mobile)
                 .await?;
         }
-        copy?;
+        if let Err(e) = copy {
+            // The connection dropped part-way (reqwest words this "error
+            // decoding response body"). The partial file is kept and the
+            // next request carries on from it; this is not a failed attempt
+            // while bytes keep arriving.
+            if body_broke && written > started_at {
+                tracing::debug!("download of {id} was cut off at {written} bytes: {e}");
+                return Ok(Outcome::Throttled(BODY_RETRY_WAIT));
+            }
+            return Err(e);
+        }
         if let Some(o) = early {
             return Ok(o);
         }
@@ -1025,17 +1285,54 @@ impl DownloadManager {
         }
 
         // Finished: move into place, then tags and cover (never fatal).
+        // The extension comes from the real bytes; the header/format is the fallback.
+        let part_for_sniff = part.clone();
+        let sniffed = tokio::task::spawn_blocking(move || sniff_ext(&part_for_sniff))
+            .await
+            .ok()
+            .flatten();
+        if sniffed.is_none() {
+            // A 200 that is really an error page or JSON is never audio.
+            let p = part.clone();
+            let kind = tokio::task::spawn_blocking(move || crate::util::not_audio_kind(&p))
+                .await
+                .ok()
+                .flatten();
+            if let Some(kind) = kind {
+                Self::remove_file_quiet(&part).await;
+                item.bytes_done = 0;
+                return Err(SereneError::Network(format!(
+                    "the source sent {kind} instead of a song"
+                )));
+            }
+        }
+        let ext = sniffed.unwrap_or(ext);
+        if let Some(f) = format_for_ext(ext) {
+            if item
+                .format
+                .is_some_and(|old| ext_for_format(old) != Some(ext))
+            {
+                item.format = Some(f);
+            }
+        }
+        self.lock().refused.remove(&id);
         let final_path = self.download_dir.join(format!("{id}.{ext}"));
         tokio::fs::rename(&part, &final_path)
             .await
             .map_err(|e| SereneError::Storage(e.to_string()))?;
-        let cover = self.fetch_cover(track).await;
-        let (p, t) = (final_path.clone(), track.clone());
-        match tokio::task::spawn_blocking(move || tags::write_tags(&p, &t, cover)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => tracing::warn!("could not write tags for {id}: {e}"),
-            Err(e) => tracing::warn!("tag task failed for {id}: {e}"),
+        if ext == "webm" {
+            // lofty can't tag webm: leave it as it is.
+            tracing::debug!("no tags written for {id}: webm can't be tagged");
+        } else {
+            let cover = self.fetch_cover(track).await;
+            let (p, t) = (final_path.clone(), track.clone());
+            match tokio::task::spawn_blocking(move || tags::write_tags(&p, &t, cover)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("could not write tags for {id}: {e}"),
+                Err(e) => tracing::warn!("tag task failed for {id}: {e}"),
+            }
         }
+        self.note_loudness(&id, &final_path).await;
         let size = tokio::fs::metadata(&final_path)
             .await
             .map(|m| m.len())
@@ -1064,6 +1361,46 @@ impl DownloadManager {
         });
         self.emit_storage().await;
         Ok(Outcome::Done)
+    }
+
+    /// A finished file: keep the loudness its tag carries (ReplayGain / R128, a
+    /// measured tag beats a catalog guess), or, with no tag, queue a measurement
+    /// in the background. Never fatal and never on the play path.
+    pub(crate) async fn note_loudness(&self, id: &SereneId, path: &Path) {
+        let p = path.to_path_buf();
+        let found = tokio::task::spawn_blocking(move || tags::read_loudness_lufs(&p))
+            .await
+            .ok()
+            .flatten();
+        if let Some(lufs) = found {
+            self.store_loudness(id, lufs).await;
+            return;
+        }
+        // symphonia has no Opus decoder: those files stay unmeasured.
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if matches!(ext, "webm" | "opus") {
+            tracing::debug!("no loudness measured for {id}: {ext} can't be decoded here");
+            return;
+        }
+        let tx = self.loudness_tx.get_or_init(|| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(loudness_worker(self.me.clone(), rx));
+            tx
+        });
+        let _ = tx.send((id.clone(), path.to_path_buf()));
+    }
+
+    /// Keep a loudness on the library song (when it differs from what is there).
+    async fn store_loudness(&self, id: &SereneId, lufs: f32) {
+        match self.library.track(id).await {
+            Ok(Some(mut t)) if t.loudness_lufs.is_none_or(|old| (old - lufs).abs() > 0.05) => {
+                t.loudness_lufs = Some(lufs);
+                if let Err(e) = self.library.upsert_track(&t).await {
+                    tracing::debug!("could not keep the loudness of {id}: {e}");
+                }
+            }
+            _ => {}
+        }
     }
 
     async fn fetch_cover(&self, track: &Track) -> Option<Cover> {
@@ -1298,7 +1635,8 @@ impl Downloads for DownloadManager {
 
     async fn set_conditions(&self, conditions: DeviceConditions) -> Result<()> {
         self.lock().conditions = conditions;
-        self.relay.set_mobile(conditions.network == NetworkKind::Mobile);
+        self.relay
+            .set_mobile(conditions.network == NetworkKind::Mobile);
         if conditions.free_bytes.is_some() {
             self.ensure_smart_on().await?;
         }
@@ -1306,6 +1644,7 @@ impl Downloads for DownloadManager {
     }
 
     async fn run_smart_pass(&self) -> Result<SmartPassReport> {
+        self.repair_extensions().await;
         self.ensure_smart_on().await?;
         let rules = self.devices.download_rules().await?;
         if !rules.enabled {
@@ -1377,10 +1716,27 @@ impl Downloads for DownloadManager {
         for (id, reason) in &wanted {
             if let Some(d) = existing.get(id) {
                 // A cached song that is now wanted for another reason stays.
-                if is_cache(d) && reason != REASON_PLAYED && d.status != DownloadStatus::Downloading {
+                if is_cache(d) && reason != REASON_PLAYED && d.status != DownloadStatus::Downloading
+                {
                     let mut d = d.clone();
                     d.smart_reason = Some(reason.clone());
                     self.devices.upsert_download(&d).await?;
+                }
+                // A song the source refused is tried again after a day.
+                if d.status == DownloadStatus::Failed
+                    && d.origin == DownloadOrigin::Smart
+                    && d.last_error.as_deref() == Some(REFUSED_ERROR)
+                    && retry_allowed(d, now_ms())
+                {
+                    let mut d = d.clone();
+                    d.status = DownloadStatus::Queued;
+                    d.attempts = 0;
+                    d.last_error = None;
+                    self.devices.upsert_download(&d).await?;
+                    self.emit(DownloadEvent::Queued {
+                        track_id: id.clone(),
+                    });
+                    report.queued += 1;
                 }
                 continue;
             }
@@ -1414,6 +1770,7 @@ impl Downloads for DownloadManager {
             }
             st.global.clone()
         };
+        self.repair_extensions().await;
         let mut tried: HashSet<SereneId> = HashSet::new();
         let mut waiting: HashSet<&'static str> = HashSet::new();
         let mut running = FuturesUnordered::new();

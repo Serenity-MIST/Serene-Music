@@ -756,3 +756,58 @@ async fn snoozed_songs_leave_every_mix_until_they_end() {
         "expired snoozes still block"
     );
 }
+
+// -------------------------------------------------------------- skipped
+
+fn skip_event(track: &str, at: i64) -> PlayEvent {
+    let mut e = event(track, at, 0, false);
+    e.seconds_played = 5;
+    e.completed = false;
+    e.skipped = true;
+    e
+}
+
+#[tokio::test]
+async fn skipped_plays_do_not_feed_mixes_but_counted_plays_do() {
+    let now = ms(2026, 12, 20, 12);
+    let b = bare().await;
+    // TRACK_01: counted plays. TRACK_06: many plays, every one a skip.
+    for d in 1..4 {
+        b.store
+            .record_play(&event(data::TRACK_01, now - d * DAY, 0, false))
+            .await
+            .unwrap();
+    }
+    for d in 1..6 {
+        b.store
+            .record_play(&skip_event(data::TRACK_06, now - d * DAY))
+            .await
+            .unwrap();
+    }
+    let svc = service(&b, false, vec![], now);
+    let m = svc.on_repeat().await.unwrap();
+    assert_eq!(ids(&m.tracks), vec![data::TRACK_01.to_string()]);
+    let top = svc.top_songs(2026).await.unwrap();
+    assert_eq!(ids(&top.tracks), vec![data::TRACK_01.to_string()]);
+}
+
+#[tokio::test]
+async fn skip_only_track_never_drives_a_mix() {
+    let now = sample_now();
+    let b = FakeBundle::sample();
+    let secret = secret_track(&b).await;
+    for i in 0..6 {
+        b.store
+            .record_play(&skip_event(secret.as_str(), now - i * 3_600_000 - 60_000))
+            .await
+            .unwrap();
+    }
+    let svc = service(&b, false, vec![], now);
+    let mut all_tracks: Vec<Track> = Vec::new();
+    for m in svc.daily_mixes(true).await.unwrap() {
+        all_tracks.extend(m.tracks);
+    }
+    all_tracks.extend(svc.on_repeat().await.unwrap().tracks);
+    assert!(!all_tracks.is_empty());
+    assert!(all_tracks.iter().all(|t| t.id != secret));
+}

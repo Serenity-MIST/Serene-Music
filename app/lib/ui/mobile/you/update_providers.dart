@@ -1,5 +1,5 @@
-/// Update check state: the repo setting, the automatic check at start and the
-/// manual check. With no repo typed it asks the default one ([defaultUpdateRepo]).
+/// Update check state: the automatic check at start and the manual check.
+/// Updates always come from [defaultUpdateRepo]; any saved 'update_repo' value is ignored.
 library;
 
 import 'dart:convert';
@@ -13,7 +13,6 @@ import '../../../diagnostics/app_version.dart';
 import '../../../diagnostics/update_check.dart';
 import 'you_backend.dart';
 
-const updateRepoKey = 'update_repo';
 const updateLastCheckKey = 'update_last_check';
 const updateFoundKey = 'update_found';
 
@@ -50,10 +49,6 @@ String _decodeString(String? raw) {
   }
 }
 
-final updateRepoProvider = FutureProvider.autoDispose<String>((ref) async {
-  return _decodeString(await ref.watch(youBackendProvider).getDeviceSetting(updateRepoKey)).trim();
-});
-
 /// True when an answer failed only because GitHub could not be reached.
 bool _noConnection(UpdateResult r) => r is UpdateError && (r.message == 'No connection' || r.message.startsWith('GitHub did not answer'));
 
@@ -61,31 +56,19 @@ class UpdateNotifier extends Notifier<UpdateResult?> {
   @override
   UpdateResult? build() => null;
 
-  Future<String> _repo() async =>
-      _decodeString(await ref.read(youBackendProvider).getDeviceSetting(updateRepoKey)).trim();
-
   Future<String> _running() async {
     final v = ref.read(runningVersionProvider);
     return v.hasValue ? v.requireValue : await ref.read(runningVersionProvider.future);
   }
 
-  Future<void> saveRepo(String repo) async {
-    final b = ref.read(youBackendProvider);
-    await b.setDeviceSetting(updateRepoKey, jsonEncode(repo.trim()));
-    await b.setDeviceSetting(updateLastCheckKey, jsonEncode(0));
-    await b.setDeviceSetting(updateFoundKey, jsonEncode(''));
-    ref.invalidate(updateRepoProvider);
-    state = null;
-  }
-
   /// Asks GitHub right now (no cache). Does not change what the card shows.
   Future<UpdateResult> askFresh() async => checkForUpdates(
-    repo: await _repo(),
+    repo: defaultUpdateRepo,
     currentVersion: await _running(),
     fetch: ref.read(releaseFetcherProvider),
   );
 
-  /// Manual check: always asks GitHub (if a repo is set) and shows the answer.
+  /// Manual check: always asks GitHub and shows the answer.
   Future<void> check() async {
     state = const UpdateChecking();
     final r = await askFresh();

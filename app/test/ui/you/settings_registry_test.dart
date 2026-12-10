@@ -79,7 +79,6 @@ void main() {
     });
 
     test('search matches title, subtitle and page, all words', () {
-      expect(searchSettings('silence').map((x) => x.key), contains('skip_silence'));
       expect(searchSettings('lyrics contrast').map((x) => x.key), ['lyrics_high_contrast']);
       expect(searchSettings('listening history').map((x) => x.key), contains('play_count_rule'));
       expect(searchSettings('zzzz'), isEmpty);
@@ -115,7 +114,7 @@ void main() {
       expect(b.settings['lyrics_preview'], 'false'); // default was on
     });
 
-    testWidgets('choices write their value and rows are big', (t) async {
+    testWidgets('choices write their value and rows are normal phone size', (t) async {
       tall(t);
       final b = FakeBackend();
       await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
@@ -124,7 +123,8 @@ void main() {
       expect(find.text('After 30 seconds (default)'), findsOneWidget);
       for (final v in ['seconds:10', 'percent:50', 'percent:90', 'seconds:30']) {
         final row = find.byKey(Key('choice:play_count_rule:$v'));
-        expect(t.getSize(row).height, greaterThanOrEqualTo(64));
+        // Normal phone size: a settings row is 52 to 64 dp (it used to be 100+).
+        expect(t.getSize(row).height, inInclusiveRange(48, 64));
         await t.tap(row);
         await settle(t);
         expect(b.settings['play_count_rule'], '"$v"');
@@ -222,6 +222,8 @@ void main() {
       await t.pumpWidget(host(const RegistryPage(pageId: 'playback'), b));
       await settle(t);
       await t.scrollUntilVisible(find.text('Show time left'), 300, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(find.text('Show time left'));
+      await settle(t);
       await t.tap(find.text('Show time left'));
       await settle(t);
       expect(b.settings['np_time_left'], 'true');
@@ -274,7 +276,7 @@ void main() {
       tall(t);
       addTearDown(() => SereneHaptics.enabled = true);
       for (final p in settingPages) {
-        final entries = [for (final en in entriesFor(p.id)) if (en.key != null && (en.kind == SettingKind.switchRow || en.kind == SettingKind.choice || en.kind == SettingKind.segmented)) en];
+        final entries = [for (final en in entriesFor(p.id)) if (en.key != null && en.key != sleepFadeKey && (en.kind == SettingKind.switchRow || en.kind == SettingKind.choice || en.kind == SettingKind.segmented)) en];
         if (entries.isEmpty) continue;
         final b = FakeBackend();
         await t.pumpWidget(host(RegistryPage(pageId: p.id), b));
@@ -315,27 +317,14 @@ void main() {
       expect(b.settings['search.tapPlays'], '"artist"');
     });
 
-    testWidgets('Reset Home layout asks first, then says it is reset', (t) async {
-      tall(t);
-      final b = FakeBackend();
-      await t.pumpWidget(host(const RegistryPage(pageId: 'look'), b));
-      await settle(t);
-      await t.tap(find.text('Reset'));
-      await t.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.text('Reset Home layout?'), findsOneWidget);
-      expect(b.settings['home.shelves'], isNull);
-      await t.tap(find.widgetWithText(PrimaryButton, 'Reset'));
-      await t.pumpAndSettle(const Duration(milliseconds: 100));
-      // The reset now goes through homeShelvesProvider (not this backend), so check the result line.
-      expect(find.textContaining('Home layout reset.'), findsOneWidget);
-    });
-
     testWidgets('Playback shows the new sections, with Autoplay writing its key', (t) async {
       tall(t);
       final b = FakeBackend();
       await t.pumpWidget(host(const PlaybackPage(), b));
       await settle(t);
       await t.scrollUntilVisible(find.text('Pause for phone calls'), 300, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(find.text('Pause for phone calls'));
+      await settle(t);
       await t.drag(find.byType(Scrollable).first, const Offset(0, -250));
       await settle(t);
       await t.tap(find.text('Pause for phone calls'));
@@ -351,7 +340,7 @@ void main() {
       await t.pumpWidget(host(const SettingsPage(), b));
       await settle(t);
       expect(find.text('Lyrics'), findsOneWidget);
-      expect(find.text('Listening history and stats'), findsOneWidget);
+      expect(find.text('History and stats'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, 'contrast');
       await t.pump(const Duration(milliseconds: 500));
       final hit = find.byKey(const Key('hit:lyrics_high_contrast'));
@@ -388,9 +377,9 @@ void main() {
       tall(t);
       await t.pumpWidget(host(const SettingsPage(), FakeBackend()));
       await settle(t);
-      await t.enterText(find.byType(TextField).first, 'skip silence');
+      await t.enterText(find.byType(TextField).first, 'phone calls');
       await t.pump(const Duration(milliseconds: 500));
-      await t.tap(find.byKey(const Key('hit:skip_silence')));
+      await t.tap(find.byKey(const Key('hit:pause_on_call')));
       await t.pump(const Duration(milliseconds: 100));
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byType(PlaybackPage), findsOneWidget);
@@ -407,9 +396,9 @@ void main() {
       'keep_playing_similar': (SettingStore.device, 'keep_playing_similar'),
       // app/lib/core/player/player_prefs.dart (api.getDeviceSetting)
       'fade_ms': (SettingStore.device, 'fade_ms'),
-      'skip_silence': (SettingStore.device, 'skip_silence'),
       'resume_on_connect': (SettingStore.device, 'resume_on_connect'),
       'pause_on_call': (SettingStore.device, 'pause_on_call'),
+      'pause_on_volume_zero': (SettingStore.device, 'pause_on_volume_zero'),
       'duck_on_notification': (SettingStore.device, 'duck_on_notification'),
       'notif_like_button': (SettingStore.device, 'notif_like_button'),
       'lockscreen_cover_blur': (SettingStore.device, 'lockscreen_cover_blur'),

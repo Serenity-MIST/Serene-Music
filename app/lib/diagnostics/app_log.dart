@@ -72,6 +72,32 @@ class AppLog {
 
   // debugPrint lines about to reach `print` again; the zone skips them once.
   static final Map<String, int> _viaDebugPrint = {};
+  // Recently captured debugPrint lines, so "[app] <same text>" is dropped.
+  static const _dupWindow = Duration(seconds: 2);
+  static const _recentMax = 64;
+  static final List<(String, DateTime)> _recent = [];
+
+  /// Clock for the duplicate window (tests replace it).
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  static void _remember(String m) {
+    if (_recent.length >= _recentMax) _recent.removeAt(0);
+    _recent.add((m, clock()));
+  }
+
+  /// True for an "[app] " line whose remainder was captured within the last 2 seconds.
+  static bool _isRecentDuplicate(String m) {
+    const prefix = '[app] ';
+    if (!m.startsWith(prefix)) return false;
+    final rest = m.substring(prefix.length);
+    final now = clock();
+    for (final (text, at) in _recent) {
+      if (text == rest && now.difference(at) < _dupWindow) return true;
+    }
+    return false;
+  }
+
   static Object? _lastError;
   static DateTime _lastErrorAt = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -113,7 +139,8 @@ class AppLog {
             if (_viaDebugPrint.length > 500) _viaDebugPrint.clear();
             _viaDebugPrint[l] = (_viaDebugPrint[l] ?? 0) + 1;
           }
-          line('dart', m);
+          if (!_isRecentDuplicate(m)) line('dart', m);
+          _remember(m);
         } catch (_) {}
         orig(message, wrapWidth: wrapWidth);
       };
@@ -255,6 +282,8 @@ class AppLog {
     _size = 0;
     _buf.clear();
     _viaDebugPrint.clear();
+    _recent.clear();
+    clock = DateTime.now;
     _lastError = null;
     _writeFailures = 0;
     maxBytes = 5 * 1024 * 1024;

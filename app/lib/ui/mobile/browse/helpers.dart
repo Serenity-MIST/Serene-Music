@@ -1,6 +1,7 @@
 /// Small shared helpers for Browse screens.
 library;
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/bridge/bridge.dart';
@@ -127,3 +128,9 @@ ImageProvider? imageForSize(BuildContext context, String? url, double logical) {
   final px = (dp(logical) * MediaQuery.devicePixelRatioOf(context)).round();
   return ResizeImage.resizeIfNeeded(px, null, img);
 }
+
+/// How far past the screen a long list builds its rows ahead of the scroll (U3). The default is
+/// about 250 px, which a quick fling crosses in a few frames: rows were still being built when
+/// they scrolled in, so the area showed the bare background until the scroll slowed. Rows now
+/// get built one and a half screens ahead, in frames that have time to spare.
+ScrollCacheExtent browseCacheExtent(BuildContext context) => const ScrollCacheExtent.viewport(1.5);

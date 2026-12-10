@@ -21,6 +21,13 @@ Future<Track?> getTrack({required String trackId}) =>
 Future<AlbumPage?> albumPage({required String albumId}) =>
     RustLib.instance.api.crateCatalogApiAlbumPage(albumId: albumId);
 
+/// How many songs an album holds right now, read from the library only: no
+/// provider is asked, nothing is fetched. For download totals and lists; the
+/// album page (`album_page`) is the call that checks the catalogs.
+/// Used by: Downloads counts.
+Future<int?> albumSongCount({required String albumId}) =>
+    RustLib.instance.api.crateCatalogApiAlbumSongCount(albumId: albumId);
+
 /// An artist page: top songs, albums (newest first), similar artists and
 /// whether you follow them. None if unknown. Used by: Artist screen.
 Future<ArtistPage?> artistPage({required String artistId}) =>

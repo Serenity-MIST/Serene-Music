@@ -1180,6 +1180,7 @@ impl From<st::SyncStatus> for m::SyncStatus {
             last_error: s.last_error,
             signed_in_as: s.signed_in_as,
             failed_changes: 0,
+            round_running: false,
         }
     }
 }

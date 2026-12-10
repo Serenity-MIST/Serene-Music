@@ -86,7 +86,7 @@ async fn nothing_is_queued_when_even_one_song_would_not_fit() {
     env.rules(|r| r.storage_limit_mb = 5).await; // no done file: 8 MB guess
     env.rules(|r| r.include_liked = true).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
-    assert_eq!((rep.wanted, rep.queued), ( 5, 0));
+    assert_eq!((rep.wanted, rep.queued), (5, 0));
 }
 
 #[tokio::test]

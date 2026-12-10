@@ -245,7 +245,7 @@ void main() {
         await settle(t);
         expect(find.byKey(const Key('selectionTray')), findsOneWidget);
         expect(find.byKey(const Key('selectionAddTo')), findsOneWidget);
-        expect(t.getSize(find.byKey(const Key('selectionAddTo'))).height, closeTo(56, 0.5));
+        expect(t.getSize(find.byKey(const Key('selectionAddTo'))).height, closeTo(48, 0.5));
         for (final label in ['Download', 'Clear']) {
           expect(find.text(label), findsOneWidget);
         }

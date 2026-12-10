@@ -50,7 +50,11 @@ impl RateLimiter {
                 }
                 if stamps.len() < self.requests {
                     stamps.push_back(now);
-                    return if slept { began.elapsed() } else { Duration::ZERO };
+                    return if slept {
+                        began.elapsed()
+                    } else {
+                        Duration::ZERO
+                    };
                 }
                 let first = *stamps.front().expect("non-empty");
                 window.saturating_sub(now.duration_since(first))

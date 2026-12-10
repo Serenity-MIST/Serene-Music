@@ -4,6 +4,7 @@ mod common;
 use common::*;
 
 use serde_json::json;
+use serene_types::PluginKind;
 use serene_types::traits::PluginRuntime;
 use std::time::{Duration, Instant};
 use wiremock::matchers::{method, path};
@@ -331,4 +332,105 @@ async fn rate_limit_makes_requests_wait() {
         "{:?}",
         s2.elapsed()
     );
+}
+
+/// A source plugin whose mirror answered 500 is not asked again for a while:
+/// the next fetch fails in milliseconds without a request, and a host that
+/// answers well is never held back.
+#[tokio::test]
+async fn a_source_plugin_fails_fast_for_a_host_that_just_failed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/bad"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("boom"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/bot"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(r#"{"error":"Sign in to confirm you're not a bot"}"#),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/good"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("fine"))
+        .mount(&server)
+        .await;
+    let rt = rt(&[("mirror.example.test", &server.uri())]);
+    let mut bundle = inline("t.src", &["mirror.example.test"], &["getTrack"], FETCHER);
+    bundle.manifest.kinds = vec![PluginKind::Source];
+    rt.load(bundle).await.unwrap();
+    let get = |p: &'static str| {
+        let rt = rt.clone();
+        async move {
+            rt.call_raw(
+                "t.src",
+                "getTrack",
+                vec![json!(format!("https://mirror.example.test{p}"))],
+            )
+            .await
+            .unwrap()
+        }
+    };
+    // The first failure goes through to the plugin as normal.
+    assert_eq!(get("/bad").await["status"], 500);
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    // Now the host is skipped: no request, a quick network error.
+    let start = Instant::now();
+    let again = get("/good").await;
+    assert_eq!(again["code"], "network", "{again}");
+    assert!(again["title"].as_str().unwrap().contains("failed recently"));
+    assert!(start.elapsed() < Duration::from_millis(200));
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        1,
+        "no request was sent"
+    );
+}
+
+#[tokio::test]
+async fn the_host_failure_memory_expires_and_ignores_metadata_plugins() {
+    let server = MockServer::start().await;
+    Mock::given(path("/bad"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    Mock::given(path("/good"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("fine"))
+        .mount(&server)
+        .await;
+    let rt = rt_with(&[("mirror.example.test", &server.uri())], |c| {
+        c.host_failure_cooldown = Duration::from_millis(300)
+    });
+    let mut src = inline("t.src2", &["mirror.example.test"], &["getTrack"], FETCHER);
+    src.manifest.kinds = vec![PluginKind::Source];
+    rt.load(src).await.unwrap();
+    rt.load(inline(
+        "t.meta",
+        &["mirror.example.test"],
+        &["getTrack"],
+        FETCHER,
+    ))
+    .await
+    .unwrap();
+    let call = |id: &'static str, p: &'static str| {
+        let rt = rt.clone();
+        async move {
+            rt.call_raw(
+                id,
+                "getTrack",
+                vec![json!(format!("https://mirror.example.test{p}"))],
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(call("t.src2", "/bad").await["status"], 500);
+    assert_eq!(call("t.src2", "/good").await["code"], "network");
+    // A metadata plugin is never held back.
+    assert_eq!(call("t.meta", "/bad").await["status"], 500);
+    assert_eq!(call("t.meta", "/good").await["status"], 200);
+    // After the cool-down the source plugin may try again and a good answer
+    // clears the memory.
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    assert_eq!(call("t.src2", "/good").await["status"], 200);
 }

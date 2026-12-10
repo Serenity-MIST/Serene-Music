@@ -261,7 +261,7 @@ class _NowRow extends ConsumerWidget {
       rise: 6,
       child: Container(
         constraints: BoxConstraints(minHeight: r(SereneSizes.rowH)),
-        padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: r(SereneSizes.gapInside)),
+        padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.gutter), vertical: r(SereneSizes.gapInside)),
         child: Row(children: [
           SongCoverArt(track: track, size: r(SereneSizes.rowCover)),
           SizedBox(width: r(SereneSizes.rowGap)),

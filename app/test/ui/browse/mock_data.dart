@@ -239,6 +239,10 @@ class MockBrowseData implements BrowseData {
   @override
   Future<List<RecentItem>> recentlyPlayed(int limit) async => MockContent.recent;
   @override
+  Future<List<RecentItem>> playedAlbums(int limit) async => [for (final r in MockContent.recent) if (r.contextType == ContextType.album) r];
+  @override
+  Future<List<RecentItem>> playedArtists(int limit) async => [for (final r in MockContent.recent) if (r.contextType == ContextType.artist) r];
+  @override
   Future<List<Mix>> homeMixes() async => MockContent.mixes;
   @override
   Future<List<Playlist>> playlists() async =>

@@ -23,6 +23,15 @@ String weekdayDate(int ms) {
   return '${days[DateTime.fromMillisecondsSinceEpoch(ms).weekday - 1]} ${formatDate(ms)}';
 }
 
+/// "Tue 8 Dec, 14:05" (24 hour clock, local time), so two backups on one day differ.
+String weekdayDateTime(int ms) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${days[d.weekday - 1]} ${d.day} ${months[d.month - 1]}, ${two(d.hour)}:${two(d.minute)}';
+}
+
 void refreshSync(WidgetRef ref) {
   ref.invalidate(syncStatusProvider);
   ref.invalidate(authSessionProvider);
@@ -31,7 +40,7 @@ void refreshSync(WidgetRef ref) {
   ref.invalidate(devicesProvider);
 }
 
-/// Sync and restore: live state, what syncs, weekly backups, export and
+/// Sync and restore: live state, what syncs, backups, export and
 /// restore on a new device. Less-used actions sit under "More",
 /// below the first screen.
 class SyncPage extends ConsumerStatefulWidget {
@@ -98,7 +107,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           DataItem(leading: DataIcon(SereneIcons.sync), title: 'Everywhere', subtitle: 'Library, playlists, history, sources, provider priority, edits, settings, where you left off'),
           DataItem(leading: DataIcon(SereneIcons.phone), title: 'Only this phone', subtitle: 'Downloads, smart download rules, music folders, alarms'),
         ]),
-        const DataLabel('Weekly backups'),
+        const DataLabel('Backups'),
         snaps.when(
           data: (list) => list.isEmpty
               ? _emptyBackups(session != null)
@@ -158,7 +167,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   );
 
   Widget _backup(api.SnapshotInfo s, {required bool latest}) {
-    final date = weekdayDate(s.createdAt.toInt());
+    final date = weekdayDateTime(s.createdAt.toInt());
     return Container(
       constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
       padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), SereneFit.realDp(context, 8), SereneFit.realDp(context, 12), SereneFit.realDp(context, 8)),
@@ -210,7 +219,7 @@ class _FailedLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     key: const Key('failedChangesLine'),
-    padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapInside), left: dp(24)),
+    padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapInside), left: SereneFit.realDp(context, SereneSizes.gapGroup)),
     child: Row(children: [
       Flexible(child: Text(count == 1 ? "1 change couldn't sync ·" : "$count changes couldn't sync ·", style: SereneType.meta.copyWith(color: SereneColors.ink2))),
       SereneTextButton('Retry', tone: TextButtonTone.ink, onPressed: onRetry),

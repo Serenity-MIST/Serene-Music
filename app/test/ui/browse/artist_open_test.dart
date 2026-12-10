@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart';
-import 'package:serene_music/design/design.dart' show TopResultCard;
+import 'package:serene_music/ui/mobile/browse/pages/search/grid.dart' show SearchGridCell;
 import 'package:serene_music/ui/mobile/browse/feature_providers.dart' show albumPlaysProvider;
 import 'package:serene_music/ui/mobile/browse/data.dart';
 import 'package:serene_music/ui/mobile/browse/nav.dart';
@@ -13,6 +13,7 @@ import 'package:serene_music/ui/mobile/browse/pages/search_page.dart';
 import 'package:serene_music/ui/mobile/browse/widgets.dart';
 
 import 'fakes.dart';
+import 'library_chips.dart';
 
 const mara = Artist(id: 'ar1', name: 'Mara Ellis', genres: []);
 
@@ -117,7 +118,7 @@ void main() {
     await t.enterText(find.byType(TextField), 'mara ellis');
     await t.pump(const Duration(milliseconds: 500));
     await settle(t);
-    await t.tap(find.byType(TopResultCard));
+    await t.tap(find.descendant(of: find.byType(SearchGridCell), matching: find.text('Artist')));
     await open(t);
     expectSongsAndAlbums();
   });
@@ -129,10 +130,7 @@ void main() {
     );
     await pumpBrowse(t, const LibraryPage(), data: data, extra: [albumPlaysProvider.overrideWith((ref) async => {})]);
     await t.pump(const Duration(seconds: 1));
-    await t.ensureVisible(find.text('Artists').first);
-    await t.pump(const Duration(milliseconds: 500));
-    await t.tap(find.text('Artists').first);
-    await settle(t);
+    await tapLibraryChip(t, 'Artists');
     await t.pump(const Duration(seconds: 1));
     await t.tap(find.text('Mara Ellis').first);
     await open(t);

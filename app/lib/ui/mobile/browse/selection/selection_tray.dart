@@ -19,7 +19,7 @@ class SelectionTray extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ids = ref.watch(selectionProvider);
     if (ids.isEmpty) return const SizedBox.shrink();
-    final buttonH = kDialogButtonHeight / SereneFit.scaleOf(context); // 56 real dp
+    final buttonH = kDialogButtonHeight / SereneFit.scaleOf(context); // 48 real dp
     final clear = ref.read(selectionProvider.notifier).clear;
 
     Future<void> queue() async {

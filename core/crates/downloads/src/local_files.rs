@@ -1,6 +1,6 @@
 //! Local music files: [`LocalScanner`] implements [`LocalFiles`].
 
-use crate::tags::read_tags;
+use crate::tags::read_tags_and_loudness;
 use crate::util::{file_url, mtime_ms, normalise};
 use async_trait::async_trait;
 use serene_types::traits::{DeviceStore, LibraryStore, LocalFiles};
@@ -14,6 +14,8 @@ const LOCAL_PLUGIN: &str = "local";
 /// Device setting: shortest local file (seconds) the scan keeps.
 pub const MIN_SECONDS_KEY: &str = "min_local_file_seconds";
 const DEFAULT_MIN_SECONDS: f64 = 30.0;
+/// Device setting set once every scanned file has been checked for a loudness tag.
+const LOUDNESS_SCANNED_KEY: &str = "local_loudness_scanned_v1";
 
 /// What the blocking walk found in one folder.
 struct Walked {
@@ -147,6 +149,7 @@ impl LocalScanner {
         &self,
         path: &Path,
         tags: &LocalTags,
+        loudness_lufs: Option<f32>,
         existing: Option<&SereneId>,
     ) -> Result<SereneId> {
         let title = tags.title.clone().unwrap_or_else(|| {
@@ -207,6 +210,7 @@ impl LocalScanner {
             release_date: tags.year.clone(),
             genres: tags.genre.iter().cloned().collect(),
             is_local: true,
+            loudness_lufs,
             created_at,
             updated_at: now_ms(),
             ..Default::default()
@@ -236,7 +240,12 @@ impl LocalScanner {
         (secs.unwrap_or(DEFAULT_MIN_SECONDS).max(0.0) * 1000.0) as u64
     }
 
-    async fn scan_folder(&self, folder: &LocalFolder, report: &mut ScanReport) -> Result<()> {
+    async fn scan_folder(
+        &self,
+        folder: &LocalFolder,
+        report: &mut ScanReport,
+        recheck_all: bool,
+    ) -> Result<()> {
         report.folders += 1;
         let min_ms = self.min_file_ms().await;
         let root = PathBuf::from(&folder.path);
@@ -260,14 +269,15 @@ impl LocalScanner {
             report.files_seen += 1;
             seen.insert(path_str.clone());
             let old = existing.get(&path_str);
-            if old.is_some_and(|o| o.size == size && o.mtime == mtime) {
+            let unchanged = old.is_some_and(|o| o.size == size && o.mtime == mtime);
+            if unchanged && !recheck_all {
                 continue;
             }
             let p = path.clone();
-            let read = tokio::task::spawn_blocking(move || read_tags(&p))
+            let read = tokio::task::spawn_blocking(move || read_tags_and_loudness(&p))
                 .await
                 .map_err(|e| SereneError::Storage(e.to_string()))?;
-            let tags = match read {
+            let (tags, loudness) = match read {
                 Ok(t) => t,
                 Err(e) => {
                     report
@@ -285,7 +295,12 @@ impl LocalScanner {
                 continue;
             }
             let track_id = self
-                .save_track(&path, &tags, old.and_then(|o| o.track_id.as_ref()))
+                .save_track(
+                    &path,
+                    &tags,
+                    loudness,
+                    old.and_then(|o| o.track_id.as_ref()),
+                )
                 .await?;
             self.devices
                 .upsert_local_file(&LocalFile {
@@ -297,7 +312,9 @@ impl LocalScanner {
                     tags,
                 })
                 .await?;
-            if old.is_some() {
+            if unchanged {
+                // Only looked at again for its loudness tag.
+            } else if old.is_some() {
                 report.updated += 1;
             } else {
                 report.added += 1;
@@ -348,8 +365,19 @@ impl LocalFiles for LocalScanner {
             None => all,
         };
         let mut report = ScanReport::default();
+        // Files scanned before loudness tags were read are looked at once more.
+        let recheck_all = !matches!(
+            self.library.device_setting(LOUDNESS_SCANNED_KEY).await,
+            Ok(Some(_))
+        );
         for folder in &folders {
-            self.scan_folder(folder, &mut report).await?;
+            self.scan_folder(folder, &mut report, recheck_all).await?;
+        }
+        if recheck_all && path.is_none() {
+            let _ = self
+                .library
+                .set_device_setting(LOUDNESS_SCANNED_KEY, &serde_json::json!(true))
+                .await;
         }
         Ok(report)
     }

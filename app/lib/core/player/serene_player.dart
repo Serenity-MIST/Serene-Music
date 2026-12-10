@@ -17,10 +17,14 @@ import 'package:media_kit/media_kit.dart' as mk;
 import '../bridge/bridge.dart' as core;
 import '../bridge/bridge.dart' hide Playlist;
 import '../device/device_links.dart' show appLog, networkDropRequests, publishAppMessage;
+import 'audio_filter_guard.dart';
 import 'log_safe.dart';
+import 'mpv_options.dart';
 import 'network_wait.dart';
 import 'open_target.dart';
+import 'player_errors.dart';
 import 'player_math.dart';
+import 'play_timing.dart';
 import 'player_prefs.dart';
 import 'player_types.dart';
 import 'skip_preview.dart';
@@ -109,6 +113,16 @@ class SerenePlayer {
   double _userVolume = 1.0;
   AudioSettings? _audio;
   double? _currentLufs;
+
+  /// The `af` value mpv has (mono, balance, skip silence): set only on change.
+  final AfTracker _af = AfTracker();
+
+  /// Filters this phone's mpv refused (never set again) and the one-reopen guard.
+  final UnsupportedFilters _unsupported = UnsupportedFilters();
+  final FilterReopenGuard _filterReopen = FilterReopenGuard();
+  String? _channels;
+
+  static double? _lufsOf(Track t, ResolvedStream s) => s.loudnessLufs ?? t.loudnessLufs;
   double _sleepFade = 1.0;
   int? _sleepWindowMs;
   double _fadeIn = 1.0;
@@ -186,6 +200,15 @@ class SerenePlayer {
   /// (it waits and retries with a fresh link, never skips).
   static const _stallAfter = Duration(seconds: 8);
 
+  /// Where the time between the core's event and the first sound goes.
+  final PlayTimeline _timeline = PlayTimeline();
+
+  /// When each NowPlaying arrived, before it waited in the event chain.
+  final Expando<DateTime> _receivedAt = Expando<DateTime>('receivedAt');
+
+  /// Which probing options mpv has (local file or stream).
+  final OpenOptionSwitcher _openOptions = OpenOptionSwitcher();
+
   /// When the current load was opened (start-time measurements).
   DateTime? _openedAt;
   Duration _watchFrom = Duration.zero;
@@ -212,6 +235,15 @@ class SerenePlayer {
       // Gapless: let mpv open the next playlist entry before this one ends.
       await platform.setProperty('gapless-audio', 'yes');
       await platform.setProperty('prefetch-playlist', 'yes');
+      // Never load side files (a .lrc beside a saved song, covers, subtitles):
+      // a failed side file is not a failed song.
+      await platform.setProperty('sub-auto', 'no');
+      await platform.setProperty('audio-file-auto', 'no');
+      await platform.setProperty('cover-art-auto', 'no');
+      // Audio only: no video track for a cover picture inside a saved song
+      // (media_kit already sets both; this keeps them if its defaults change).
+      await platform.setProperty('vid', 'no');
+      await platform.setProperty('audio-display', 'no');
     }
     final s = _player.stream;
     _subs.add(
@@ -229,15 +261,21 @@ class SerenePlayer {
             _recovery.recovered();
           }
         }
-        if (_openedAt != null && p > _watchFrom + const Duration(milliseconds: 500)) {
+        // The true first sound: the first position that moved (not 500 ms later).
+        if (_openedAt != null && _timeline.onPosition(p, _watchFrom)) {
           final ms = DateTime.now().difference(_openedAt!).inMilliseconds;
-          _openedAt = null;
-          _stuckTimer?.cancel();
           // Read with: adb logcat -s flutter (the core's part: -s serene).
-          _timing('first sound $ms ms after the stream was opened');
+          _timing('first sound $ms ms after open');
           final id = _book.currentId;
           final tap = id == null ? null : tapClock?.sound(id);
           if (tap != null) appLog(TapClock.line(tap));
+          final line = _timeline.line(tapMs: tap?.ms, prepared: tap?.prepared);
+          if (line != null) _timing(line);
+        }
+        // Recovery counts sound from 500 ms on (a reset to 0 is not sound).
+        if (_openedAt != null && p > _watchFrom + const Duration(milliseconds: 500)) {
+          _openedAt = null;
+          _stuckTimer?.cancel();
         }
         _emit(_snap.copyWith(position: p));
       }),
@@ -285,11 +323,14 @@ class SerenePlayer {
     }
     _subs.add(
       core.playbackEvents().listen(
-        (u) => _eventChain = _eventChain
+        (u) {
+          if (u.kind == PlaybackUpdateKind.nowPlaying) _receivedAt[u] = DateTime.now();
+          _eventChain = _eventChain
             .then((_) => _handle(u))
             .catchError(
               (Object e) => _emit(_snap.copyWith(lastError: () => '$e')),
-            ),
+            );
+        },
       ),
     );
   }
@@ -450,6 +491,7 @@ class SerenePlayer {
   void _watchForStuck({Duration from = Duration.zero}) {
     _stuckTimer?.cancel();
     _openedAt = DateTime.now();
+    _timeline.arm();
     _watchFrom = from;
     final id = _book.currentId;
     _stuckTimer = Timer(_stuckAfter, () {
@@ -498,7 +540,8 @@ class SerenePlayer {
     _preloaded = null;
     _openedUrl = _preloadedOpenedUrl;
     _preloadedOpenedUrl = null;
-    _currentLufs = next?.stream.loudnessLufs;
+    _currentLufs = next == null ? null : _lufsOf(next.track, next.stream);
+    _logNormalise(_currentLufs);
     _lastPosition = Duration.zero;
     _lastDuration = null;
     _endedReported = false;
@@ -512,8 +555,67 @@ class SerenePlayer {
     _applyVolume();
   }
 
+  /// mpv could not start the audio filter chain. Drop all filters, remember
+  /// which ones failed, and reopen the SAME song at the same place (once per
+  /// song). Never reported to the core, never a skip.
+  Future<void> _onAudioFilterRefused() async {
+    final af = _af.applied ?? '';
+    _unsupported.mark(af);
+    appLog('[player] audio filter refused, playing without it: $af');
+    final platform = _player.platform;
+    if (platform is mk.NativePlayer) {
+      try {
+        await platform.setProperty('af', '');
+        _af.force('');
+      } catch (e) {
+        appLog('[player] could not clear the audio filter: ${logSafe('$e')}');
+      }
+    }
+    final id = _book.currentId;
+    if (id == null || _currentStream == null || _skip.pending) return;
+    if (!_filterReopen.shouldReopen(id)) {
+      appLog('[player] audio filter refused again, not reopening');
+      return;
+    }
+    await _reopenSameSong(id);
+  }
+
+  /// Opens the song now loaded again at the same position, with the same
+  /// play / pause state, without telling the core.
+  Future<void> _reopenSameSong(String id) async {
+    final stream = _currentStream;
+    if (stream == null) return;
+    final pos = _lastPosition;
+    final play = _snap.playing || _wantPlay;
+    final keep = _preloaded;
+    _expectFrom(pos);
+    _book.reset(id);
+    _preloaded = null;
+    _failureReported = false;
+    _endedReported = false;
+    _lastPosition = pos;
+    final media = await _mediaFor(stream, start: pos);
+    _openedUrl = media.uri;
+    _preloadedOpenedUrl = null;
+    final gen = _gate.bump();
+    await _prepareOpen(media.uri);
+    await _player.open(mk.Playlist([media]), play: play);
+    _gate.opened(gen);
+    if (play) _watchForStuck(from: pos);
+    if (keep != null) await _preload(keep.track, keep.stream, force: false);
+  }
+
   void _onPlayerError(String message) {
     if (message.isEmpty) return;
+    if (isAudioFilterError(message)) {
+      // Never the song's fault: drop the filter, play on. No failure, no skip.
+      unawaited(_onAudioFilterRefused());
+      return;
+    }
+    if (isIgnorablePlayerError(message)) {
+      appLog('[player] ignored external file error: ${logSafe(message)}');
+      return;
+    }
     if (_skip.pending || !_gate.accept()) {
       appLog('[player] dropped stale error/completed from an older song');
       return;
@@ -624,10 +726,37 @@ class SerenePlayer {
     );
   }
 
+  /// A song's file must never be a side file (.lrc, .txt, .part, ...): do not
+  /// open it, and report it like a broken stream so the core falls back to
+  /// another source. (Straight to the failure report: a wrong file is the
+  /// song's fault, never the connection's.)
+  void _refuseSidecar(String uri) {
+    appLog('[player] refused to open a side file as audio: ${logSafe(uri)}');
+    _skip.settle();
+    _reportFailure('refused to open a side file as audio');
+  }
+
+  /// Sets the probing options for the kind of file about to be opened (a
+  /// saved file or a stream), only when they differ from what mpv has.
+  Future<void> _prepareOpen(String url) async {
+    final change = _openOptions.change(url);
+    if (change == null) return;
+    final platform = _player.platform;
+    if (platform is! mk.NativePlayer) return;
+    try {
+      for (final e in change.entries) {
+        await platform.setProperty(e.key, e.value);
+      }
+    } catch (e) {
+      appLog('[player] open options not set: ${logSafe('$e')}');
+    }
+  }
+
   Future<void> _onNowPlaying(PlaybackUpdate u) async {
     final track = u.track;
     final stream = u.stream;
     if (track == null || stream == null) return;
+    _timeline.begin(received: _receivedAt[u]);
     _trackCache.put(track);
     // The core answered a skip: it is no longer undone by the safety timer.
     _skip.confirm();
@@ -640,7 +769,8 @@ class SerenePlayer {
     // Echo of a gapless advance: already playing, don't reload.
     if (_book.consumeAdvanceEcho(track.id)) {
       _skip.settle();
-      _currentLufs = stream.loudnessLufs;
+      _currentLufs = _lufsOf(track, stream);
+      _logNormalise(_currentLufs);
       _emit(
         _snap.copyWith(
           track: () => track,
@@ -670,6 +800,7 @@ class SerenePlayer {
 
     final media = await _mediaFor(stream, start: pos);
     _book.reset(track.id);
+    _filterReopen.reset();
     _currentStream = stream;
     _openedUrl = media.uri;
     _preloadedOpenedUrl = null;
@@ -681,7 +812,8 @@ class SerenePlayer {
     _recovering = null;
     _lastPosition = pos ?? Duration.zero;
     _lastDuration = _msToDuration(track.durationMs);
-    _currentLufs = stream.loudnessLufs ?? track.loudnessLufs;
+    _currentLufs = _lufsOf(track, stream);
+    _logNormalise(_currentLufs);
     _emit(
       _snap.copyWith(
         track: () => track,
@@ -693,8 +825,15 @@ class SerenePlayer {
     );
     _applyVolume();
     if (isRetry && autoplay) _openedForRetry = true;
+    if (isNotPlayableSidecar(media.uri)) {
+      _refuseSidecar(media.uri);
+      return;
+    }
     final gen = _gate.bump();
+    await _prepareOpen(media.uri);
+    _timeline.openStart();
     await _player.open(mk.Playlist([media]), play: autoplay);
+    _timeline.openDone();
     _gate.opened(gen);
     // The new song is loaded: the old one's mute and the skip's guards end.
     _skip.settle();
@@ -731,6 +870,10 @@ class SerenePlayer {
     required bool force,
   }) async {
     if (_book.currentId == null) return; // nothing loaded yet
+    if (isNotPlayableSidecar(stream.url)) {
+      appLog('[player] refused to preload a side file as audio: ${logSafe(stream.url)}');
+      return;
+    }
     final plan = _book.planPreload(track.id, force: force);
     for (final i in plan.removeIndices) {
       await _player.remove(i);
@@ -738,6 +881,7 @@ class SerenePlayer {
     _trackCache.put(track);
     if (plan.add) {
       final media = await _mediaFor(stream);
+      await _prepareOpen(media.uri);
       await _player.add(media);
       _preloadedOpenedUrl = media.uri;
       _preloaded = (track: track, stream: stream);
@@ -784,7 +928,12 @@ class SerenePlayer {
         lastError: () => null,
       ),
     );
+    if (isNotPlayableSidecar(media.uri)) {
+      _refuseSidecar(media.uri);
+      return;
+    }
     final gen = _gate.bump();
+    await _prepareOpen(media.uri);
     await _player.open(mk.Playlist([media]), play: play);
     _gate.opened(gen);
     if (play) _watchForStuck(from: pos);
@@ -892,13 +1041,9 @@ class SerenePlayer {
   /// Reads the device-setting switches again (call after Settings changes one).
   Future<void> reloadPrefs() async {
     final old = prefs;
-    final before = prefs.skipSilence;
     prefs = await PlayerPrefs.load();
     if (prefs != old && !_disposed && !_prefsChanges.isClosed) {
       _prefsChanges.add(prefs); // the notification and lock screen follow at once
-    }
-    if (prefs.skipSilence != before && _audio != null) {
-      await applyAudioSettings(_audio!);
     }
     _applyVolume();
   }
@@ -972,18 +1117,45 @@ class SerenePlayer {
   /// Applies normalisation, mono and balance from the app's audio settings.
   Future<void> applyAudioSettings(AudioSettings s) async {
     _audio = s;
-    final platform = _player.platform;
-    if (platform is mk.NativePlayer) {
-      await platform.setProperty(
-        'af',
-        buildAudioFilter(
-          mono: s.mono,
-          balance: s.balance,
-          skipSilence: prefs.skipSilence,
-        ),
-      );
-    }
+    await _syncChannels();
+    await _syncAf();
     _applyVolume();
+  }
+
+  /// Mono through mpv's `audio-channels` (no audio filter).
+  Future<void> _syncChannels() async {
+    final a = _audio;
+    final platform = _player.platform;
+    if (a == null || platform is! mk.NativePlayer) return;
+    final want = planAudioOutput(mono: a.mono).channels;
+    if (want == _channels) return;
+    _channels = want;
+    try {
+      await platform.setProperty('audio-channels', want);
+    } catch (e) {
+      appLog('[player] audio-channels not set: ${logSafe('$e')}');
+    }
+  }
+
+  /// Sets mpv's `af` for mono, balance and skip silence, only when the wanted
+  /// string differs from what mpv has.
+  Future<void> _syncAf() async {
+    final a = _audio;
+    final platform = _player.platform;
+    if (a == null || platform is! mk.NativePlayer) return;
+    final change = _af.change(
+      // Balance and skip silence are ignored whatever was saved.
+      _unsupported.strip(planAudioOutput(mono: a.mono).af),
+    );
+    if (change != null) await platform.setProperty('af', change);
+  }
+
+  /// A new song starts (open or gapless advance): log once which normalise
+  /// mode it gets. Loudness known: gain (in the volume). Unknown: nothing is
+  /// done, so the start is never delayed. No filter is ever set for this.
+  void _logNormalise(double? lufs) {
+    final mode = normaliseModeFor(enabled: _audio?.normalisation ?? false, lufs: lufs);
+    appLog(normaliseLogLine(mode, lufs));
   }
 
   /// The user's own volume, 0..1.
@@ -1077,6 +1249,7 @@ class SerenePlayer {
     _openedUrl = media.uri;
     _preloadedOpenedUrl = null;
     final gen = _gate.bump();
+    await _prepareOpen(media.uri);
     await _player.open(mk.Playlist([media]), play: play);
     _gate.opened(gen);
     if (play) _watchForStuck(from: pos);

@@ -1,35 +1,18 @@
-import 'dart:async';
-
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/player/player_providers.dart';
 import '../../../design/design.dart';
-import '../browse/pages/home/home_shelves.dart' show homeShelvesProvider;
+import '../browse/pages/home/home_shelves.dart' show defaultShelves, homeShelvesProvider;
 import 'data_parts.dart' show confirmSheet;
-import 'playback_page.dart' show MkGroup, MkPage, MkSubtitle;
+import 'playback_page.dart' show MkChoiceCard, MkGroup, MkItem, MkLabel, MkPage, MkSubtitle;
+import 'setting_anchor.dart';
 import 'settings_registry.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
 
-// Sizes live here, in one place, until the design chat's size tokens land.
-/// Smallest row height in real dp (the design's settings row).
-const settingRowMinDp = SereneSizes.settingsRowHCompact;
-
-/// Row title size in sp.
-const settingTitleSp = 17.0;
-
-/// Space above each section.
-const settingSectionGapDp = SereneSizes.gapSectionTop;
-
-/// Space below a section title, between groups, and inside a group (4 dp grid).
-const settingTitleGapDp = SereneSizes.gapSectionBottom;
-const settingGroupGapDp = SereneSizes.gapGroup;
-
-double _rowMin(BuildContext context) => settingRowMinDp / SereneFit.scaleOf(context);
-
-final _titleStyle = TextStyle(fontFamily: SereneType.family, fontSize: settingTitleSp, fontWeight: FontWeight.w600, color: SereneColors.ink);
 
 /// A setting's current value (default when missing), read from the device.
 final deviceSettingProvider = FutureProvider.autoDispose.family<Object?, String>((ref, key) async {
@@ -97,13 +80,21 @@ class RegistryPage extends StatelessWidget {
   final String pageId;
   final String? highlight;
   @override
-  Widget build(BuildContext context) => MkPage(title: pageById(pageId).title, children: registrySections(pageId, highlight: highlight));
+  Widget build(BuildContext context) {
+    final page = MkPage(title: pageById(pageId).title, children: registrySections(pageId, highlight: highlight));
+    return highlight == null ? page : SettingJump(id: highlight!, child: page);
+  }
 }
 
-/// The sections of [pageId] as widgets, ready to drop into a page's list.
+/// Entries a page draws itself (Playback draws Play order near the top, the Alarm page
+/// draws the Sleep timer fade), so the generic list skips them.
+const _drawnElsewhere = {playOrderEntryId, 'sleep_fade_seconds'};
+
+/// The sections of [pageId] as widgets, ready to drop into a page's list. The row that
+/// search points at glows through [SettingAnchor], so [highlight] is only a hint.
 List<Widget> registrySections(String pageId, {String? highlight}) {
   final out = <Widget>[];
-  final entries = [for (final e in entriesFor(pageId)) if (e.id != playOrderEntryId) e];
+  final entries = [for (final e in entriesFor(pageId)) if (!_drawnElsewhere.contains(e.id)) e];
   var i = 0;
   while (i < entries.length) {
     final section = entries[i].section;
@@ -111,33 +102,32 @@ List<Widget> registrySections(String pageId, {String? highlight}) {
     while (i < entries.length && entries[i].section == section) {
       run.add(entries[i++]);
     }
-    out.add(_Section(section: section, entries: run, highlight: highlight));
+    out.add(_Section(section: section, entries: run));
   }
   return out;
 }
 
 class _Section extends StatelessWidget {
-  const _Section({required this.section, required this.entries, this.highlight});
+  const _Section({required this.section, required this.entries});
   final String section;
   final List<SettingEntry> entries;
-  final String? highlight;
 
   @override
   Widget build(BuildContext context) {
-    // Choice entries stand on their own (a label and big radio rows); the rest share one group.
+    // Choices are a card of their own (title, then the options); the other rows share one card.
     final parts = <Widget>[];
     var group = <SettingEntry>[];
     void flush() {
       if (group.isEmpty) return;
       final g = group;
       group = [];
-      parts.add(MkGroup(children: [for (final e in g) EntryRow(entry: e, highlight: highlight)]));
+      parts.add(MkGroup(children: [for (final e in g) EntryRow(entry: e)]));
     }
 
     for (final e in entries) {
       if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented) {
         flush();
-        parts.add(ChoiceBlock(entry: e, highlight: highlight));
+        parts.add(ChoiceBlock(entry: e));
       } else if (e.kind == SettingKind.note) {
         flush();
         parts.add(MkSubtitle(e.title, top: 14));
@@ -146,133 +136,54 @@ class _Section extends StatelessWidget {
       }
     }
     flush();
+    final gap = SereneFit.realDp(context, SereneSizes.gapGroup);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: EdgeInsets.only(left: dp(44), top: settingSectionGapDp / SereneFit.scaleOf(context), bottom: settingTitleGapDp / SereneFit.scaleOf(context)),
-        child: Semantics(header: true, child: Text(section, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700))),
-      ),
-      for (final p in parts) ...[p, SizedBox(height: settingGroupGapDp / SereneFit.scaleOf(context))],
+      MkLabel(section, bold: true),
+      for (var k = 0; k < parts.length; k++) ...[if (k > 0) SizedBox(height: gap), parts[k]],
     ]);
   }
-}
-
-/// A row that glows briefly when it is the search target.
-mixin _Lit<T extends StatefulWidget> on State<T> {
-  bool lit = false;
-  Timer? _timer;
-  final rowKey = GlobalKey();
-
-  void initLit(bool on) {
-    if (!on) return;
-    lit = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final c = rowKey.currentContext;
-      if (c != null && c.mounted) Scrollable.ensureVisible(c, duration: SereneMotion.medium, curve: SereneMotion.enter, alignment: 0.3);
-    });
-    _timer = Timer(SereneMotion.colour * 2, () {
-      if (mounted) setState(() => lit = false);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  Color get litColor => lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000);
 }
 
 class _Soon extends StatelessWidget {
   const _Soon();
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: dp(6)),
+    padding: EdgeInsets.only(top: SereneFit.realDp(context, 4)),
     child: Text('Coming soon', key: const Key('comingSoon'), style: SereneType.meta.copyWith(color: SereneColors.amber, fontWeight: FontWeight.w700)),
   );
 }
 
-/// The shell every row shares: title, lines, trailing control, 64 dp minimum.
-class _RowShell extends StatelessWidget {
-  const _RowShell({super.key, required this.title, this.subtitle, this.soon = false, this.trailing, this.onTap, this.color, this.toggled, this.selected});
-  final String title;
-  final String? subtitle;
-  final bool soon;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-  final Color? color;
+/// True when running [actionId] would change nothing (no songs adjusted, Home already default).
+bool nothingToReset(WidgetRef ref, SettingEntry e, Object? value) => switch (e.actionId) {
+  'reset_offsets' => value is Map && value.isEmpty,
+  'reset_home' => listEquals(ref.watch(homeShelvesProvider), defaultShelves()),
+  _ => false,
+};
 
-  /// A switch row reads as "title, on"; a choice row as selected or not.
-  final bool? toggled, selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final row = AnimatedContainer(
-      duration: SereneMotion.medium,
-      curve: SereneMotion.enter,
-      constraints: BoxConstraints(minHeight: _rowMin(context)),
-      padding: EdgeInsets.symmetric(horizontal: dp(44), vertical: dp(16)),
-      decoration: BoxDecoration(color: color ?? const Color(0x00000000), borderRadius: BorderRadius.circular(dp(40))),
-      alignment: Alignment.centerLeft,
-      child: Row(children: [
-        Expanded(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
-            if (subtitle != null) Padding(padding: EdgeInsets.only(top: dp(4)), child: Text(subtitle!, style: SereneType.meta.tabular)),
-            if (soon) const _Soon(),
-          ]),
-        ),
-        if (trailing != null) ...[SizedBox(width: dp(24)), trailing!],
-      ]),
-    );
-    // One announced node: title, lines and state together.
-    return MergeSemantics(
-      child: onTap == null ? row : SerenePressable(onTap: onTap, shape: const RoundedRectangleBorder(), toggled: toggled, selected: selected, button: toggled == null && selected == null, child: row),
-    );
-  }
-}
-
-/// A switch, action or link row.
-class EntryRow extends ConsumerStatefulWidget {
-  const EntryRow({super.key, required this.entry, this.highlight});
+/// A switch, action or link row. It is drawn by [MkItem], the same row as Playback's.
+class EntryRow extends ConsumerWidget {
+  const EntryRow({super.key, required this.entry});
   final SettingEntry entry;
-  final String? highlight;
-  @override
-  ConsumerState<EntryRow> createState() => _EntryRowState();
-}
-
-class _EntryRowState extends ConsumerState<EntryRow> with _Lit<EntryRow> {
-  @override
-  void initState() {
-    super.initState();
-    initLit(widget.highlight == widget.entry.id);
-  }
-
-  SettingEntry get e => widget.entry;
-
-  Future<void> _act() async {
-    final out = await runSettingAction(context, ref, e);
-    if (out != null) ref.read(actionResultsProvider.notifier).set(e.id, out);
-  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final e = entry;
     final value = e.key == null ? e.def : ref.watch(deviceSettingProvider(e.key!)).value ?? e.def;
     final sub = e.status != null ? '${e.status!(value)}${e.subtitle == null ? '' : '. ${e.subtitle}'}' : e.subtitle;
     final result = ref.watch(actionResultsProvider)[e.id];
     final shown = result == null ? sub : (sub == null ? result : '$sub\n$result');
     final soon = !e.coreReads && e.kind != SettingKind.link;
+    final extra = soon ? const _Soon() : null;
     final Widget row = switch (e.kind) {
       SettingKind.switchRow => () {
         final on = value == true;
         final live = e.key != null;
         // The switch vibrates for its own tap; a tap on the row vibrates here.
         void flip() => guarded(context, () => writeSetting(ref, e, !on));
-        return _RowShell(
+        return MkItem(
           title: e.title,
           subtitle: shown,
-          soon: soon,
-          color: litColor,
+          extra: extra,
           toggled: on,
           onTap: live ? () {
             SereneHaptics.toggle();
@@ -281,99 +192,93 @@ class _EntryRowState extends ConsumerState<EntryRow> with _Lit<EntryRow> {
           trailing: ExcludeSemantics(child: Opacity(opacity: live ? 1 : 0.45, child: SereneSwitch(value: on, semanticLabel: e.title, onChanged: live ? (_) => flip() : null))),
         );
       }(),
-      SettingKind.action => _RowShell(
+      SettingKind.action => () {
+        final none = nothingToReset(ref, e, value);
+        Future<void> act() async {
+          final out = await runSettingAction(context, ref, e);
+          if (out != null) ref.read(actionResultsProvider.notifier).set(e.id, out);
+        }
+
+        return MkItem(
+          key: none ? Key('nothingToReset:${e.id}') : null,
+          title: e.title,
+          subtitle: shown,
+          extra: extra,
+          onTap: none ? null : act,
+          trailing: Opacity(
+            opacity: none ? 0.4 : 1,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
+              child: Container(
+                constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.pillButtonSmall)),
+                alignment: Alignment.center,
+                padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.pillSidePad)),
+                child: Text(e.actionLabel ?? 'Open', style: SereneType.button),
+              ),
+            ),
+          ),
+        );
+      }(),
+      _ => MkItem(
         title: e.title,
         subtitle: shown,
-        soon: soon,
-        color: litColor,
-        onTap: _act,
-        trailing: DecoratedBox(
-          decoration: BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
-          child: Padding(padding: EdgeInsets.symmetric(horizontal: dp(36), vertical: dp(20)), child: Text(e.actionLabel ?? 'Open', style: _titleStyle.copyWith(fontSize: 15))),
-        ),
-      ),
-      _ => _RowShell(
-        title: e.title,
-        subtitle: shown,
-        color: litColor,
         onTap: () => pushYou(context, e.link!()),
-        trailing: SereneIcon(SereneIcons.chevronRight, size: dp(40), color: SereneColors.ink3),
+        trailing: SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
       ),
     };
-    return KeyedSubtree(key: rowKey, child: row);
+    return SettingAnchor(id: e.id, child: row);
   }
 }
 
-/// A choice entry: its title, then one big radio row per choice.
-class ChoiceBlock extends ConsumerStatefulWidget {
-  const ChoiceBlock({super.key, required this.entry, this.highlight});
+/// A choice entry: one card, its title on top, then one radio row per choice (or a segmented control).
+class ChoiceBlock extends ConsumerWidget {
+  const ChoiceBlock({super.key, required this.entry});
   final SettingEntry entry;
-  final String? highlight;
-  @override
-  ConsumerState<ChoiceBlock> createState() => _ChoiceBlockState();
-}
-
-class _ChoiceBlockState extends ConsumerState<ChoiceBlock> with _Lit<ChoiceBlock> {
-  @override
-  void initState() {
-    super.initState();
-    initLit(widget.highlight == widget.entry.id);
-  }
 
   @override
-  Widget build(BuildContext context) {
-    final e = widget.entry;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final e = entry;
     final value = ref.watch(deviceSettingProvider(e.key!)).value ?? e.def;
-    return KeyedSubtree(
-      key: rowKey,
-      child: AnimatedContainer(
-        duration: SereneMotion.medium,
-        curve: SereneMotion.enter,
-        decoration: BoxDecoration(color: litColor, borderRadius: BorderRadius.circular(dp(60))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(dp(44), dp(4), dp(24), dp(14)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Semantics(header: true, child: Text(e.title, style: _titleStyle)),
-              if (e.subtitle != null) Padding(padding: EdgeInsets.only(top: dp(4)), child: Text(e.subtitle!, style: SereneType.meta)),
-              if (!e.coreReads) const _Soon(),
-            ]),
+    final extra = e.coreReads ? null : const _Soon();
+    if (e.kind == SettingKind.segmented) {
+      return SettingAnchor(
+        id: e.id,
+        child: MkChoiceCard(
+          title: e.title,
+          subtitle: e.subtitle,
+          control: SereneSegmented<Object?>(
+            segments: [for (final c in e.choices) SereneSegment<Object?>(c.value, c.label)],
+            selected: value,
+            onChanged: (v) => guarded(context, () => writeSetting(ref, e, v!)),
           ),
-          if (e.kind == SettingKind.segmented)
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: dp(24)),
-              child: SereneSegmented<Object?>(
-                segments: [for (final c in e.choices) SereneSegment<Object?>(c.value, c.label)],
-                selected: value,
-                onChanged: (v) => guarded(context, () => writeSetting(ref, e, v!)),
-              ),
-            )
-          else
-            MkGroup(children: [
-            for (final c in e.choices)
-              // Four or more choices stay big radio rows; two or three use SereneSegmented.
-              _RowShell(
-                key: Key('choice:${e.key}:${c.value}'),
-                title: c.label,
-                selected: value == c.value,
-                onTap: () {
-                  if (value != c.value) SereneHaptics.toggle();
-                  guarded(context, () => writeSetting(ref, e, c.value));
-                },
-                trailing: SizedBox(
-                  width: dp(56),
-                  height: dp(56),
-                  child: value == c.value
-                      ? DecoratedBox(
-                          decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
-                          child: Center(child: SereneIcon(SereneIcons.checkBold, size: dp(36), color: SereneColors.ground)),
-                        )
-                      : DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: SereneColors.ink3, width: 2))),
-                ),
-              ),
-          ]),
-        ]),
-      ),
+        ),
+      );
+    }
+    return SettingAnchor(
+      id: e.id,
+      child: MkGroup(children: [
+        MkItem(title: e.title, subtitle: e.subtitle, extra: extra),
+        for (final c in e.choices)
+          MkItem(
+            key: Key('choice:${e.key}:${c.value}'),
+            title: c.label,
+            selected: value == c.value,
+            onTap: () {
+              if (value != c.value) SereneHaptics.toggle();
+              guarded(context, () => writeSetting(ref, e, c.value));
+            },
+            trailing: SizedBox(
+              width: SereneFit.realDp(context, SereneSizes.iconButtonVisible - 8),
+              height: SereneFit.realDp(context, SereneSizes.iconButtonVisible - 8),
+              child: value == c.value
+                  ? DecoratedBox(
+                      decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
+                      child: Center(child: SereneIcon(SereneIcons.checkBold, size: SereneFit.realDp(context, SereneSizes.rowIcon - 4), color: SereneColors.ground)),
+                    )
+                  : DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: SereneColors.ink3, width: 2))),
+            ),
+          ),
+      ]),
     );
   }
 }

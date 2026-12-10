@@ -235,7 +235,13 @@ async fn a_listen_counts_at_30_seconds_or_half_the_song() {
     // 29 s of a 3 minute song: no.
     listen(&env, &ids[0], 29_000, Some(180_000), false, &t).await;
     assert!(row(&env, &ids[0]).await.is_none());
-    assert!(env.dev().play_days(&sid(&ids[0]), "0000").await.unwrap().is_empty());
+    assert!(
+        env.dev()
+            .play_days(&sid(&ids[0]), "0000")
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // 30 s: yes.
     listen(&env, &ids[1], 30_000, Some(180_000), false, &t).await;
     let d = row(&env, &ids[1]).await.expect("cached");
@@ -257,13 +263,27 @@ async fn a_listen_counts_at_30_seconds_or_half_the_song() {
 async fn a_short_listen_only_touches_an_existing_row() {
     let env = Env::new(None).await;
     let ids = add_tracks(&env, "s", 1).await;
-    done_row(&env, &ids[0], DownloadOrigin::Smart, Some("liked"), 10, 5 * HOUR).await;
+    done_row(
+        &env,
+        &ids[0],
+        DownloadOrigin::Smart,
+        Some("liked"),
+        10,
+        5 * HOUR,
+    )
+    .await;
     let before = row(&env, &ids[0]).await.unwrap().last_played_at.unwrap();
     listen(&env, &ids[0], 1_000, Some(180_000), false, &today()).await;
     let d = row(&env, &ids[0]).await.unwrap();
     assert!(d.last_played_at.unwrap() > before);
     assert_eq!(d.smart_reason.as_deref(), Some("liked"));
-    assert!(env.dev().play_days(&sid(&ids[0]), "0000").await.unwrap().is_empty());
+    assert!(
+        env.dev()
+            .play_days(&sid(&ids[0]), "0000")
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -275,7 +295,13 @@ async fn private_listens_cache_but_never_count_towards_promotion() {
     }
     let d = row(&env, &ids[0]).await.expect("cached");
     assert_eq!(d.smart_reason.as_deref(), Some("cache"));
-    assert!(env.dev().play_days(&sid(&ids[0]), "0000").await.unwrap().is_empty());
+    assert!(
+        env.dev()
+            .play_days(&sid(&ids[0]), "0000")
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -370,9 +396,33 @@ async fn cache_expires_after_14_days_and_played_never_does() {
     let env = Env::new(None).await;
     let ids = add_tracks(&env, "e", 5).await;
     let almost = 14 * DAY - HOUR; // 13 days 23 h
-    done_row(&env, &ids[0], DownloadOrigin::Smart, Some("cache"), 10, almost).await;
-    done_row(&env, &ids[1], DownloadOrigin::Smart, Some("cache"), 10, 14 * DAY + HOUR).await;
-    done_row(&env, &ids[2], DownloadOrigin::Smart, Some("played"), 10, 40 * DAY).await;
+    done_row(
+        &env,
+        &ids[0],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        10,
+        almost,
+    )
+    .await;
+    done_row(
+        &env,
+        &ids[1],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        10,
+        14 * DAY + HOUR,
+    )
+    .await;
+    done_row(
+        &env,
+        &ids[2],
+        DownloadOrigin::Smart,
+        Some("played"),
+        10,
+        40 * DAY,
+    )
+    .await;
     done_row(&env, &ids[3], DownloadOrigin::Manual, None, 10, 40 * DAY).await;
     // A queued cache row with no last play uses its request time.
     listen(&env, &ids[4], 60_000, Some(180_000), false, &today()).await;
@@ -395,9 +445,23 @@ async fn cache_expires_after_14_days_and_played_never_does() {
 async fn a_new_listen_runs_expiry_and_prunes_old_play_days() {
     let env = Env::new(None).await;
     let ids = add_tracks(&env, "x", 2).await;
-    done_row(&env, &ids[0], DownloadOrigin::Smart, Some("cache"), 10, 20 * DAY).await;
-    env.dev().add_play_day(&sid(&ids[0]), &days_ago(20)).await.unwrap();
-    env.dev().add_play_day(&sid(&ids[0]), &days_ago(13)).await.unwrap();
+    done_row(
+        &env,
+        &ids[0],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        10,
+        20 * DAY,
+    )
+    .await;
+    env.dev()
+        .add_play_day(&sid(&ids[0]), &days_ago(20))
+        .await
+        .unwrap();
+    env.dev()
+        .add_play_day(&sid(&ids[0]), &days_ago(13))
+        .await
+        .unwrap();
     listen(&env, &ids[1], 60_000, Some(180_000), false, &today()).await;
     assert!(row(&env, &ids[0]).await.is_none());
     assert_eq!(
@@ -433,8 +497,13 @@ async fn recent_playlists_and_albums_are_ignored() {
         r.storage_limit_mb = 500;
     })
     .await;
-    env.play(ContextType::Playlist, env.sunday.as_str(), data::TRACK_02, HOUR)
-        .await;
+    env.play(
+        ContextType::Playlist,
+        env.sunday.as_str(),
+        data::TRACK_02,
+        HOUR,
+    )
+    .await;
     env.play(ContextType::Album, data::ALBUM_NEON, data::TRACK_01, HOUR)
         .await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
@@ -471,17 +540,58 @@ async fn eviction_takes_cache_first_least_played_then_oldest_never_manual() {
     env.rules(|r| r.storage_limit_mb = 2).await; // 2,000,000 bytes
     let size = 400_000;
     // Cache rows: A 1 play, oldest; B 5 plays, older; C 1 play, newer.
-    done_row(&env, &ids[0], DownloadOrigin::Smart, Some("cache"), size, 5 * HOUR).await;
-    done_row(&env, &ids[1], DownloadOrigin::Smart, Some("cache"), size, 9 * HOUR).await;
-    done_row(&env, &ids[2], DownloadOrigin::Smart, Some("cache"), size, HOUR).await;
+    done_row(
+        &env,
+        &ids[0],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        size,
+        5 * HOUR,
+    )
+    .await;
+    done_row(
+        &env,
+        &ids[1],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        size,
+        9 * HOUR,
+    )
+    .await;
+    done_row(
+        &env,
+        &ids[2],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        size,
+        HOUR,
+    )
+    .await;
     // Another smart song (not wanted: liked switch is off) and a manual one.
-    done_row(&env, &ids[3], DownloadOrigin::Smart, Some("liked"), size, 30 * HOUR).await;
+    done_row(
+        &env,
+        &ids[3],
+        DownloadOrigin::Smart,
+        Some("liked"),
+        size,
+        30 * HOUR,
+    )
+    .await;
     done_row(&env, &ids[4], DownloadOrigin::Manual, None, size, 99 * HOUR).await;
-    env.dev().add_play_day(&sid(&ids[0]), &today()).await.unwrap();
+    env.dev()
+        .add_play_day(&sid(&ids[0]), &today())
+        .await
+        .unwrap();
     for _ in 0..5 {
-        env.dev().add_play_day(&sid(&ids[1]), &today()).await.unwrap();
+        env.dev()
+            .add_play_day(&sid(&ids[1]), &today())
+            .await
+            .unwrap();
     }
-    env.dev().add_play_day(&sid(&ids[2]), &today()).await.unwrap();
+    env.dev()
+        .add_play_day(&sid(&ids[2]), &today())
+        .await
+        .unwrap();
 
     // 2.0 MB used, 2 MB limit: nothing goes.
     let rep = env.mgr.run_smart_pass().await.unwrap();
@@ -501,10 +611,21 @@ async fn eviction_takes_cache_first_least_played_then_oldest_never_manual() {
 
     // The unwanted smart song goes before manual ever does.
     env.rules(|r| r.storage_limit_mb = 1).await;
-    done_row(&env, &ids[5], DownloadOrigin::Smart, Some("cache"), size, HOUR).await;
+    done_row(
+        &env,
+        &ids[5],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        size,
+        HOUR,
+    )
+    .await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
     assert_eq!(rep.evicted, 1, "{rep:?}");
-    assert!(row(&env, &ids[5]).await.is_none(), "cache before other smart");
+    assert!(
+        row(&env, &ids[5]).await.is_none(),
+        "cache before other smart"
+    );
     done_row(&env, &ids[6], DownloadOrigin::Manual, None, 900_000, HOUR).await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
     assert_eq!(rep.evicted, 1, "{rep:?}");
@@ -519,8 +640,24 @@ async fn played_songs_count_as_wanted_when_evicting() {
     let ids = add_tracks(&env, "w", 2).await;
     env.rules(|r| r.storage_limit_mb = 1).await;
     // The played song was heard longer ago than the unwanted liked one.
-    done_row(&env, &ids[0], DownloadOrigin::Smart, Some("played"), 600_000, 20 * HOUR).await;
-    done_row(&env, &ids[1], DownloadOrigin::Smart, Some("liked"), 600_000, HOUR).await;
+    done_row(
+        &env,
+        &ids[0],
+        DownloadOrigin::Smart,
+        Some("played"),
+        600_000,
+        20 * HOUR,
+    )
+    .await;
+    done_row(
+        &env,
+        &ids[1],
+        DownloadOrigin::Smart,
+        Some("liked"),
+        600_000,
+        HOUR,
+    )
+    .await;
     let rep = env.mgr.run_smart_pass().await.unwrap();
     assert_eq!(rep.evicted, 1, "{rep:?}");
     assert!(row(&env, &ids[0]).await.is_some());
@@ -531,9 +668,28 @@ async fn played_songs_count_as_wanted_when_evicting() {
 async fn storage_reports_cache_apart_from_smart() {
     let env = Env::new(None).await;
     let ids = add_tracks(&env, "u", 3).await;
-    done_row(&env, &ids[0], DownloadOrigin::Smart, Some("cache"), 100, HOUR).await;
-    done_row(&env, &ids[1], DownloadOrigin::Smart, Some("played"), 200, HOUR).await;
+    done_row(
+        &env,
+        &ids[0],
+        DownloadOrigin::Smart,
+        Some("cache"),
+        100,
+        HOUR,
+    )
+    .await;
+    done_row(
+        &env,
+        &ids[1],
+        DownloadOrigin::Smart,
+        Some("played"),
+        200,
+        HOUR,
+    )
+    .await;
     done_row(&env, &ids[2], DownloadOrigin::Manual, None, 400, HOUR).await;
     let u = env.mgr.storage().await.unwrap();
-    assert_eq!((u.cache_bytes, u.smart_bytes, u.manual_bytes), (100, 200, 400));
+    assert_eq!(
+        (u.cache_bytes, u.smart_bytes, u.manual_bytes),
+        (100, 200, 400)
+    );
 }

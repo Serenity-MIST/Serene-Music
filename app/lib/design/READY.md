@@ -70,8 +70,8 @@ How to use it: `app/tool/compare/README.md`. Short version: `node tool/compare/r
 ## Motion (unchanged tokens)
 `SereneMotion`: arrive 600 ms `expoOut`, colour 900 ms `power2InOut`, exit 350 ms `power3In`, stagger 60 ms. Use `Hero` with the `heroTag:` params for covers flying between screens.
 
-## Sizes (round 2, 8 Dec 2026): big controls
-The user's call: controls were too small and crammed; make them big like Spotify. **Sizes are now in real dp on the phone**, not mockup px. The app is laid out 400 wide and scaled (0.9 on the 360 dp test phone), so:
+## Sizes (1.0.0, U8): normal phone sizes
+Round 2 made controls big; the user found them "gigantic", so 1.0.0 brings the visible sizes back to normal (a little bigger than stock). Every touch target stays at least 48 dp: smaller shapes get an invisible hit area (`touchMinWidth`/`touchMinHeight` on SerenePressable/PressableSurface, `SereneTouchExtent`). Text: row and button 16 sp, meta 13.3, chip 14.3, caption 12.3, section 16.7. **Sizes are now in real dp on the phone**, not mockup px. The app is laid out 400 wide and scaled (0.9 on the 360 dp test phone), so:
 - In a widget with a context: `SereneFit.realDp(context, SereneSizes.pillButton)` (= real dp / scale). `SereneFit.atLeastReal(context, layout, realMin)` is a floor.
 - With no context (consts, defaults): `SereneSpace.x` holds the same sizes already divided by `SereneSizes.testScale` (0.9).
 - Text: `SereneType` sizes are calibrated for scale 0.9 (row 17 sp, meta 14, chip 15.5, button 17.5, nav label 12, section 17.4, caption 12.7). They follow the system text scale (rows grow, never clip; no fixed line boxes any more).
@@ -79,23 +79,24 @@ The user's call: controls were too small and crammed; make them big like Spotify
 
 | Token (`SereneSizes.`) | Real dp |
 |---|---|
-| `pillButton` (Primary / Secondary) | 56 (label 17.5 sp bold, side pad 28, icon 24) |
-| `pillButtonSmall` (`small: true`) | 48 |
-| `playDisc` (PlayDisc default) / `playDiscBig` | 56 / 72 |
-| `iconButton` (IconCircleButton) / `iconButtonGlyph` | 48 / 24 |
-| `iconButtonSmall` / glyph | 40 / 22 |
-| `themeIcon` (IconTheme default) | 26.5 |
-| `chip` (SereneChip, ChipRow) | 48 (text 15.5 sp, side pad 22, gap 10) |
-| `rowH` / `rowHCompact` (MediaRow, TrackRow) | 72 / 64 |
-| `rowCover` / `rowCoverCompact` | 56 / 52 (gap cover to text 14) |
-| `settingsRowH` / `settingsRowHCompact` (ToggleRow, NavRow grouped) | 72 / 64 |
-| `navPillH` (NavRow category pill, Settings home) | 80 (disc 56, icon 26) |
-| `miniPlayer` (cover 52, play 52) | 68 |
-| `nav` (SereneNavBar, icon 28) | 68 |
-| `searchField` | 56 |
-| `switchW x switchH` (knob 24) | 52 x 32 |
-| `segH` (segmented choice) | 44 |
-| `sliderKnob` / `sliderTrack` (grab box 44) | 26 / 6 |
+| `pillButton` (Primary / Secondary) | 48 (label 16 sp bold, side pad 20, icon 20) |
+| `pillButtonSmall` (`small: true`) | 40 visible, 48 touch |
+| `playDisc` / `playDiscBig` / `npPlayDisc` | 48 / 64 / 64 (touch at least 48) |
+| `iconButton` (touch) / `iconButtonVisible` / `iconButtonGlyph` | 48 / 40 / 22 |
+| `iconButtonSmall` / glyph | 36 visible (give it a 48 touch area) / 20 |
+| `themeIcon` (IconTheme default) | 24 |
+| `chip` / `chipTouch` (SereneChip, ChipRow) | 40 visible / 48 touch (text 14.3 sp, side pad 16, gap 8, icon 18) |
+| `rowH` / `rowHCompact` (MediaRow, TrackRow) | 64 / 56 |
+| `rowCover` / `rowCoverCompact` | 48 / 44 (gap cover to text 12) |
+| `settingsRowH` / `settingsRowHCompact` (ToggleRow, NavRow grouped) | 60 / 52 |
+| `navPillH` (NavRow category pill, Settings home) | 64 (disc 44, icon 24) |
+| `miniPlayer` (cover 48, play 48) | 64 |
+| `nav` (SereneNavBar, icon 24) | 60 |
+| `searchField` | 48 |
+| `switchW x switchH` (knob 20) | 48 x 28 |
+| `segH` (segmented choice) | 40 visible, 48 touch |
+| `sliderKnob` / `sliderTrack` | 22 / 6 |
+| `queueNowCover` / `upNextCover` (Playing pages) | 56 / 40 |
 | `tag` / `tagSmall` | 32 / 28 |
 | `gapInside` / `gapGroup` | 8 / 16 |
 | `gapSectionTop` / `gapSectionBottom` | 28 / 12 |

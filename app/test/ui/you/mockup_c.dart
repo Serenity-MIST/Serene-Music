@@ -63,7 +63,7 @@ class MockupBackendC extends FakeBackend {
   );
 
   @override
-  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, lastSyncedAt: lastChangeMs);
+  Future<api.SyncStatus> syncStatus() async => api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: lastChangeMs);
   @override
   Future<List<api.Device>> devices() async => [
     api.Device(id: 'd1', name: 'Test phone', platform: api.DevicePlatform.android, firstSeenAt: 1, lastSeenAt: lastChangeMs - 600000),

@@ -3,7 +3,7 @@
 
 use crate::models::{
     AvailablePlugin, InstalledPlugin, PluginLoadFailure, PluginLogLine, PluginSettingValue,
-    RepoInfo, SettingValue, SourceHealth,
+    RepoInfo, SettingValue, SourceHealth, SourceNeedsKey,
 };
 use crate::{convert, state};
 use serene_types as st;
@@ -185,9 +185,31 @@ pub async fn set_source_order(plugin_ids: Vec<String>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Health of every installed plugin over the last 7 days. Used by: Sources list (health dots).
+/// Health of every installed plugin over the last 2 days. Stream attempts
+/// weigh most: a source whose recent streams all fail is "Down" however good
+/// its searches are; "not implemented" answers never count. Used by: Sources list (health dots).
 pub async fn source_health() -> anyhow::Result<Vec<SourceHealth>> {
     Ok(convert::vec(state::services()?.sources.health().await?))
+}
+
+/// Enabled or not, plugins that need a required setting (like the Last.fm
+/// "apiKey") filled in. They are not called until it is; show "Needs a key"
+/// and name the field. Empty when none. Used by: Sources list, plugin page.
+pub async fn sources_needing_key() -> anyhow::Result<Vec<SourceNeedsKey>> {
+    let s = state::services()?;
+    let mut out = Vec::new();
+    if let Some(c) = crate::wiring::concrete_sources(&s.sources) {
+        for p in s.sources.installed().await? {
+            if let Ok(Some(m)) = c.missing_required_setting(&p.manifest.id).await {
+                out.push(SourceNeedsKey {
+                    plugin_id: p.manifest.id,
+                    key: m.key,
+                    label: m.label,
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The newest `limit` log lines of a plugin (0 = 200), oldest first.

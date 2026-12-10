@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../design/design.dart';
+import 'setting_anchor.dart';
 import 'you_common.dart';
 
 /// Exact CSS-style line height ([px] font size in mockup px, times [height]); stops the
@@ -80,6 +81,7 @@ class DataFrame extends StatelessWidget {
           ),
           Expanded(
             child: ListView(
+              scrollCacheExtent: jumpCacheExtent(context),
               padding: const EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, 120 / 2.7),
               children: [for (var i = 0; i < all.length; i++) StaggerIn(index: i, child: all[i])],
             ),
@@ -220,7 +222,7 @@ class DataTag extends StatelessWidget {
         constraints: BoxConstraints(minHeight: r(SereneSizes.tag)),
         alignment: Alignment.center,
         padding: EdgeInsets.symmetric(horizontal: r(14)),
-        decoration: ShapeDecoration(color: bg, shape: StadiumBorder(side: border == null ? BorderSide.none : BorderSide(color: border, width: dp(3)))),
+        decoration: ShapeDecoration(color: bg, shape: StadiumBorder(side: border == null ? BorderSide.none : BorderSide(color: border, width: SereneFit.realDp(context, 1.5)))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (icon != null) ...[SereneIcon(icon!, size: r(16), color: fg), SizedBox(width: r(6))],
           Flexible(child: SereneFitLabel(label, style: SereneType.tag.copyWith(color: fg, fontWeight: weight))),
@@ -233,6 +235,8 @@ class DataTag extends StatelessWidget {
       pressed: pressed,
       borderColor: border,
       minHeight: r(SereneSizes.chip),
+      touchMinWidth: r(SereneSizes.chipTouch),
+      touchMinHeight: r(SereneSizes.chipTouch),
       padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.chipSidePad)),
       child: content,
     );

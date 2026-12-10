@@ -65,6 +65,10 @@ pub(crate) struct Shared {
     pub deadline: Deadline,
     /// Network time of the call running now (see [`CallStats`]).
     pub stats: CallStats,
+    /// Hosts that just failed hard (5xx, bot wall): host, when, why. Lets a
+    /// source plugin that walks a list of mirror servers skip the dead ones
+    /// in milliseconds instead of waiting for each to fail again.
+    pub host_failures: Mutex<std::collections::HashMap<String, (Instant, String)>>,
 }
 
 /// What one plugin call spent on the network, for the `start timing:` lines.

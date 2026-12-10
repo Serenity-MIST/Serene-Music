@@ -87,8 +87,7 @@ class CollectionActionRow extends StatelessWidget {
               key: b.key,
               icon: b.icon,
               amber: b.amber,
-              size: r(56),
-              iconSize: r(24),
+              // Drawn 40 dp with the 48 dp touch area (design defaults).
               tooltip: b.tooltip,
               semanticLabel: b.semanticLabel,
               onPressed: b.onPressed,

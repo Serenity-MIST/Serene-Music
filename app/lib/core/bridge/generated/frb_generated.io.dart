@@ -604,6 +604,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SourceHealth> dco_decode_list_source_health(dynamic raw);
 
   @protected
+  List<SourceNeedsKey> dco_decode_list_source_needs_key(dynamic raw);
+
+  @protected
   List<StreamCandidate> dco_decode_list_stream_candidate(dynamic raw);
 
   @protected
@@ -943,6 +946,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SourceHealth dco_decode_source_health(dynamic raw);
+
+  @protected
+  SourceNeedsKey dco_decode_source_needs_key(dynamic raw);
 
   @protected
   StatsPeriod dco_decode_stats_period(dynamic raw);
@@ -1686,6 +1692,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SourceNeedsKey> sse_decode_list_source_needs_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<StreamCandidate> sse_decode_list_stream_candidate(
     SseDeserializer deserializer,
   );
@@ -2075,6 +2086,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SourceHealth sse_decode_source_health(SseDeserializer deserializer);
+
+  @protected
+  SourceNeedsKey sse_decode_source_needs_key(SseDeserializer deserializer);
 
   @protected
   StatsPeriod sse_decode_stats_period(SseDeserializer deserializer);
@@ -3006,6 +3020,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_source_needs_key(
+    List<SourceNeedsKey> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_stream_candidate(
     List<StreamCandidate> self,
     SseSerializer serializer,
@@ -3487,6 +3507,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_source_health(SourceHealth self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_source_needs_key(
+    SourceNeedsKey self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_stats_period(StatsPeriod self, SseSerializer serializer);

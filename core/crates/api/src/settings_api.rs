@@ -136,7 +136,10 @@ pub async fn set_device_setting(key: String, value_json: String) -> anyhow::Resu
         return set_audio_settings(audio).await;
     }
     let core = state::core()?;
-    core.services.library.set_device_setting(&key, &value).await?;
+    core.services
+        .library
+        .set_device_setting(&key, &value)
+        .await?;
     if key == PLAY_ORDER_KEY {
         core.prepared.lock().clear();
     }

@@ -2,10 +2,117 @@
 //! the best-scoring candidates from the enabled sources.
 
 use crate::StreamMatcher;
+use crate::cooldown::is_hard_error;
 use crate::score::{MIN_AUTO_SCORE, score};
+use futures::StreamExt;
+use futures::stream::FuturesUnordered;
 use serene_types::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::time::Duration;
 use tracing::{debug, info, warn};
+
+/// How long the other sources' searches may still run once a good match is
+/// in. A slow source must not hold up a good match.
+pub(crate) const SEARCH_GRACE: Duration = Duration::from_millis(600);
+
+/// A search result set per source: (plugin, its results or why it failed).
+type SearchResults = Vec<(String, Result<ProviderSearchResults>)>;
+
+/// What the searches gave, and how long they were waited for.
+pub(crate) struct Gathered {
+    pub results: SearchResults,
+    /// Sources whose search was still running when the matcher moved on.
+    pub gave_up_on: Vec<String>,
+}
+
+/// Wait for per-source searches as they finish. `tasks` is (rank, plugin id,
+/// the search). Once a *good* match is in (`is_good` on one source's results)
+/// the rest get `grace` more, and no wait at all when every source that the
+/// user ranks above the good one has already answered or is in `cooled`.
+pub(crate) async fn gather_searches<F>(
+    tasks: Vec<(usize, String, F)>,
+    cooled: &[String],
+    grace: Duration,
+    is_good: impl Fn(&str, &SearchResults) -> bool,
+) -> Gathered
+where
+    F: Future<Output = SearchResults>,
+{
+    let ranks: Vec<(usize, String)> = tasks.iter().map(|(r, id, _)| (*r, id.clone())).collect();
+    let mut pending: FuturesUnordered<_> = tasks
+        .into_iter()
+        .map(|(rank, id, f)| async move { (rank, id, f.await) })
+        .collect();
+    let mut results: SearchResults = Vec::new();
+    let mut done: HashSet<String> = HashSet::new();
+    let mut best_good: Option<usize> = None;
+    let mut deadline: Option<tokio::time::Instant> = None;
+    loop {
+        let next = match deadline {
+            Some(d) => match tokio::time::timeout_at(d, pending.next()).await {
+                Ok(n) => n,
+                Err(_) => break,
+            },
+            None => pending.next().await,
+        };
+        let Some((rank, id, mut got)) = next else {
+            break;
+        };
+        done.insert(id.clone());
+        if is_good(&id, &got) {
+            best_good = Some(best_good.map_or(rank, |b| b.min(rank)));
+        }
+        results.append(&mut got);
+        if let Some(b) = best_good {
+            // Everyone the user ranks above the good match has answered (or
+            // is cooling and not worth waiting for): go now.
+            let all_ahead_in = ranks
+                .iter()
+                .filter(|(r, id)| *r < b && !cooled.contains(id))
+                .all(|(_, id)| done.contains(id));
+            if all_ahead_in {
+                break;
+            }
+            deadline.get_or_insert_with(|| tokio::time::Instant::now() + grace);
+        }
+    }
+    let mut gave_up_on: Vec<String> = ranks
+        .into_iter()
+        .map(|(_, id)| id)
+        .filter(|id| !done.contains(id))
+        .collect();
+    gave_up_on.sort();
+    Gathered {
+        results,
+        gave_up_on,
+    }
+}
+
+/// Resolve `group` (different sources, best first) at once and return the
+/// first stream that comes back; the others are dropped. Also the plugins
+/// that failed and the race's winner index.
+pub(crate) async fn race_first<T, Fut>(group: Vec<Fut>) -> (Option<(usize, T)>, Vec<usize>)
+where
+    Fut: Future<Output = Option<Result<T, ()>>>,
+{
+    // Option<Result<T, ()>>: Some(Ok) a stream, Some(Err) a hard failure,
+    // None the source has nothing for this song.
+    let mut pending: FuturesUnordered<_> = group
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| async move { (i, f.await) })
+        .collect();
+    let mut failed = Vec::new();
+    while let Some((i, r)) = pending.next().await {
+        match r {
+            Some(Ok(v)) => return (Some((i, v)), failed),
+            Some(Err(())) => failed.push(i),
+            None => {}
+        }
+    }
+    (None, failed)
+}
 
 /// How long the last good source of a song is remembered in memory.
 pub(crate) const LAST_GOOD_TTL_MS: i64 = 30 * 60 * 1000;
@@ -211,6 +318,14 @@ fn direct_link_skips(
         .collect()
 }
 
+/// What a search for one song needs (see `search_ctx`).
+pub(crate) struct SearchCtx {
+    order: Vec<String>,
+    names: HashMap<String, String>,
+    pick: Option<(String, String, Option<String>)>,
+    q: ProviderSearchQuery,
+}
+
 /// What one `resolveStream` try gave.
 pub(crate) enum Try {
     Got(ResolvedStream),
@@ -237,16 +352,29 @@ impl StreamMatcher {
         let ms = began.elapsed().as_millis() as u64;
         match res {
             Ok(Some(s)) => {
-                info!("start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=got");
+                self.cooldowns.ok(plugin);
+                info!(
+                    "start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=got"
+                );
                 Try::Got(remote_stream(track, plugin, source_ref, s, quality))
             }
             Ok(None) => {
-                info!("start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=cannot-play");
+                info!(
+                    "start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=cannot-play"
+                );
                 debug!(plugin, source_ref, "source cannot play this song");
                 Try::Missing
             }
             Err(e) => {
-                info!("start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=failed");
+                let cooled_ms = if is_hard_error(&e) {
+                    self.cooldowns.fail(plugin, (self.clock)())
+                } else {
+                    0
+                };
+                info!(
+                    "start timing: matcher resolveStream plugin={plugin} ref={source_ref} ms={ms} result=failed cooldown_s={}",
+                    cooled_ms / 1000
+                );
                 warn!(plugin, source_ref, error = %e, "resolveStream failed");
                 Try::Failed
             }
@@ -283,7 +411,9 @@ impl StreamMatcher {
         }
     }
 
-    pub(crate) async fn do_candidates(&self, track: &Track) -> Result<Vec<StreamCandidate>> {
+    /// What every search for `track` needs: the user's source order, plugin
+    /// names, the saved pick and the query.
+    async fn search_ctx(&self, track: &Track) -> Result<SearchCtx> {
         let order = self.sources.source_order().await?;
         let names: HashMap<String, String> = self
             .sources
@@ -316,7 +446,72 @@ impl StreamMatcher {
             limit: Some(10),
             ..Default::default()
         };
-        let mut results = self.sources.search_all(&q, Some(order.clone())).await?;
+        Ok(SearchCtx {
+            order,
+            names,
+            pick,
+            q,
+        })
+    }
+
+    pub(crate) async fn do_candidates(&self, track: &Track) -> Result<Vec<StreamCandidate>> {
+        let cx = self.search_ctx(track).await?;
+        let results = self
+            .sources
+            .search_all(&cx.q, Some(cx.order.clone()))
+            .await?;
+        self.build_candidates(track, &cx, results).await
+    }
+
+    /// The candidates for playing a song now: every source is searched at
+    /// once, but once one gives a good match the slow ones get only
+    /// [`SEARCH_GRACE`] more (and nothing when every source the user ranks
+    /// above it has answered). Also the sources not waited for.
+    async fn search_for_resolve(
+        &self,
+        track: &Track,
+        cooled: &[String],
+    ) -> Result<(Vec<StreamCandidate>, Vec<String>)> {
+        let cx = self.search_ctx(track).await?;
+        let tasks: Vec<_> = cx
+            .order
+            .iter()
+            .enumerate()
+            .map(|(rank, id)| {
+                let q = &cx.q;
+                let sources = &self.sources;
+                let id = id.clone();
+                let own = id.clone();
+                (rank, id, async move {
+                    match sources.search_all(q, Some(vec![own.clone()])).await {
+                        Ok(v) => v,
+                        Err(e) => vec![(own, Err(e))],
+                    }
+                })
+            })
+            .collect();
+        let g = gather_searches(tasks, cooled, SEARCH_GRACE, |_, got| {
+            got.iter().any(|(_, r)| {
+                r.as_ref()
+                    .is_ok_and(|r| r.tracks.iter().any(|pt| score(track, pt) >= GOOD_MATCH))
+            })
+        })
+        .await;
+        let cands = self.build_candidates(track, &cx, g.results).await?;
+        Ok((cands, g.gave_up_on))
+    }
+
+    /// Score and order what the sources' searches gave (plus the song's
+    /// saved links) into candidates, best first.
+    async fn build_candidates(
+        &self,
+        track: &Track,
+        cx: &SearchCtx,
+        mut results: SearchResults,
+    ) -> Result<Vec<StreamCandidate>> {
+        let SearchCtx {
+            order, names, pick, ..
+        } = cx;
         let rank = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
         results.retain(|(id, _)| order.contains(id));
         results.sort_by_key(|(id, _)| rank(id));
@@ -445,7 +640,7 @@ impl StreamMatcher {
             }
         });
         let mut out: Vec<StreamCandidate> = out.into_iter().map(|(_, c)| c).collect();
-        if let Some((plugin, source_ref, label)) = pick {
+        if let Some((plugin, source_ref, label)) = pick.clone() {
             if !out
                 .iter()
                 .any(|c| c.plugin_id == plugin && c.source_ref == source_ref)
@@ -617,6 +812,23 @@ impl StreamMatcher {
             started.elapsed().as_millis(),
             pick.is_some()
         );
+        // Sources whose stream calls just failed hard: left to the end.
+        let cooled: Vec<String> = self
+            .cooldowns
+            .cooling((self.clock)())
+            .into_iter()
+            .filter(|id| order.contains(id))
+            .collect();
+        if !cooled.is_empty() {
+            info!(
+                "start timing: matcher cooled-down sources={cooled:?} (left: {})",
+                cooled
+                    .iter()
+                    .map(|id| format!("{id} {}s", self.cooldowns.left(id, (self.clock)()) / 1000))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         let mut tried: Vec<(String, String)> = exclude.to_vec();
         // Plugins whose stream the player could not open go last.
         let mut failed_plugins: Vec<String> = Vec::new();
@@ -625,7 +837,10 @@ impl StreamMatcher {
             if !excluded(plugin, source_ref) {
                 tried.push((plugin.clone(), source_ref.clone()));
                 if let Try::Got(s) = self.try_source(track, plugin, source_ref, quality).await {
-                    info!("start timing: matcher resolved (saved pick) ms={} plugin={plugin}", started.elapsed().as_millis());
+                    info!(
+                        "start timing: matcher resolved (saved pick) ms={} plugin={plugin}",
+                        started.elapsed().as_millis()
+                    );
                     return Ok(s);
                 }
                 warn!(plugin = %plugin, source_ref = %source_ref, "saved pick failed, falling back");
@@ -635,11 +850,16 @@ impl StreamMatcher {
             // (c2) the source that worked last time (saves a search)
             if excluded(&plugin, &source_ref) {
                 self.forget(&track.id);
+            } else if cooled.contains(&plugin) {
+                info!("start timing: matcher last good source {plugin} skipped (cooling down)");
             } else {
                 tried.push((plugin.clone(), source_ref.clone()));
                 match self.try_source(track, &plugin, &source_ref, quality).await {
                     Try::Got(s) => {
-                        info!("start timing: matcher resolved (last good) ms={} plugin={plugin}", started.elapsed().as_millis());
+                        info!(
+                            "start timing: matcher resolved (last good) ms={} plugin={plugin}",
+                            started.elapsed().as_millis()
+                        );
                         return Ok(s);
                     }
                     _ => self.forget(&track.id),
@@ -665,12 +885,16 @@ impl StreamMatcher {
                         .iter()
                         .any(|(p, r)| p == &l.plugin_id && r == &l.provider_ref)
                     && !last_plugins.contains(&l.plugin_id)
+                    && !cooled.contains(&l.plugin_id)
             })
             .collect();
         links.sort_by_key(|l| rank(&l.plugin_id));
         // Only when the best-ranked source has a sure link: otherwise a
         // higher-priority source may have the song too, so search.
-        let best_source = order.iter().find(|o| !last_plugins.contains(o)).cloned();
+        let best_source = order
+            .iter()
+            .find(|o| !last_plugins.contains(o) && !cooled.contains(o))
+            .cloned();
         let use_direct = links
             .first()
             .is_some_and(|l| best_source.as_ref() == Some(&l.plugin_id));
@@ -692,7 +916,11 @@ impl StreamMatcher {
                         if pick.is_none() {
                             self.remember(&track.id, &l.plugin_id, &l.provider_ref);
                         }
-                        info!("start timing: matcher resolved (direct link) ms={} plugin={}", started.elapsed().as_millis(), l.plugin_id);
+                        info!(
+                            "start timing: matcher resolved (direct link) ms={} plugin={}",
+                            started.elapsed().as_millis(),
+                            l.plugin_id
+                        );
                         return Ok(s);
                     }
                     Try::Missing => {}
@@ -700,41 +928,108 @@ impl StreamMatcher {
                 }
             }
         }
-        // (d) best candidates, best first (sources that failed to open last)
+        // (d) search the sources, but don't wait for the slowest one once a
+        // good match is in (see `gather_searches`), then race the best two
+        // candidates from different sources.
         let search_started = std::time::Instant::now();
-        let mut cands = self.do_candidates(track).await?;
+        let (cands, gave_up_on) = self.search_for_resolve(track, &cooled).await?;
         info!(
-            "start timing: matcher stream candidates searched ms={} n={} (no direct link or it failed)",
+            "start timing: matcher stream candidates searched ms={} n={} gave_up_on={gave_up_on:?} (no direct link or it failed)",
             search_started.elapsed().as_millis(),
             cands.len()
         );
         last_plugins.dedup();
+        let mut cands = cands;
         cands.sort_by_key(|c| last_plugins.contains(&c.plugin_id)); // stable
-        for c in cands {
-            if c.score < MIN_AUTO_SCORE {
-                continue;
+        // Cooling sources only get their turn when nothing else is left.
+        let (primary, fallback): (Vec<_>, Vec<_>) = cands
+            .into_iter()
+            .filter(|c| c.score >= MIN_AUTO_SCORE)
+            .partition(|c| !cooled.contains(&c.plugin_id));
+        if !primary.is_empty() {
+            let mut skipped: Vec<&str> = fallback.iter().map(|c| c.plugin_id.as_str()).collect();
+            skipped.dedup();
+            if !skipped.is_empty() {
+                info!(
+                    "start timing: matcher skipped cooled-down sources={skipped:?} (others exist)"
+                );
             }
-            if tried
-                .iter()
-                .any(|(p, r)| p == &c.plugin_id && r == &c.source_ref)
-                || failed_plugins.contains(&c.plugin_id)
-            {
-                continue;
-            }
-            match self
-                .try_source(track, &c.plugin_id, &c.source_ref, quality)
-                .await
-            {
-                Try::Got(s) => {
+        }
+        let this = self;
+        for queue in [primary, fallback] {
+            let mut i = 0;
+            while i < queue.len() {
+                let eligible =
+                    |c: &StreamCandidate, tried: &[(String, String)], failed: &[String]| {
+                        !tried
+                            .iter()
+                            .any(|(p, r)| p == &c.plugin_id && r == &c.source_ref)
+                            && !failed.contains(&c.plugin_id)
+                    };
+                if !eligible(&queue[i], &tried, &failed_plugins) {
+                    i += 1;
+                    continue;
+                }
+                // Race partner: the next eligible candidate from another
+                // source that is about as good.
+                let first = queue[i].clone();
+                let partner = queue[i + 1..]
+                    .iter()
+                    .find(|c| {
+                        eligible(c, &tried, &failed_plugins)
+                            && c.plugin_id != first.plugin_id
+                            && (c.score >= GOOD_MATCH || c.score >= first.score - 0.05)
+                    })
+                    .cloned();
+                let group: Vec<StreamCandidate> = std::iter::once(first).chain(partner).collect();
+                for c in &group {
+                    tried.push((c.plugin_id.clone(), c.source_ref.clone()));
+                }
+                let raced: Vec<String> = group.iter().map(|c| c.plugin_id.clone()).collect();
+                let race_started = std::time::Instant::now();
+                let (won, failed) = race_first(
+                    group
+                        .iter()
+                        .map(|c| async move {
+                            match this
+                                .try_source(track, &c.plugin_id, &c.source_ref, quality)
+                                .await
+                            {
+                                Try::Got(s) => Some(Ok(s)),
+                                Try::Missing => None,
+                                Try::Failed => Some(Err(())),
+                            }
+                        })
+                        .collect(),
+                )
+                .await;
+                if raced.len() > 1 {
+                    info!(
+                        "start timing: matcher race raced={raced:?} winner={} ms={}",
+                        won.as_ref()
+                            .map_or("none", |(i, _)| group[*i].plugin_id.as_str()),
+                        race_started.elapsed().as_millis()
+                    );
+                }
+                for i in failed {
+                    // A failing source is not asked again for this song.
+                    failed_plugins.push(group[i].plugin_id.clone());
+                }
+                if let Some((w, s)) = won {
+                    let c = &group[w];
                     if pick.is_none() {
                         self.remember(&track.id, &c.plugin_id, &c.source_ref);
                     }
-                    info!("start timing: matcher resolved (search) ms={} plugin={} score={:.2}", started.elapsed().as_millis(), c.plugin_id, c.score);
+                    info!(
+                        "start timing: matcher resolved (search) ms={} plugin={} score={:.2} raced={}",
+                        started.elapsed().as_millis(),
+                        c.plugin_id,
+                        c.score,
+                        raced.len() > 1
+                    );
                     return Ok(s);
                 }
-                Try::Missing => {}
-                // A failing source is not asked again for this song.
-                Try::Failed => failed_plugins.push(c.plugin_id.clone()),
+                i += 1;
             }
         }
         Err(SereneError::NoStream(format!(
@@ -831,5 +1126,136 @@ mod tests {
         );
         assert_eq!(file_url("\\\\nas\\music\\x.mp3"), "file://nas/music/x.mp3");
         assert_eq!(file_url("content://media/1"), "content://media/1");
+    }
+}
+
+#[cfg(test)]
+mod timing_tests {
+    use super::{SearchResults, gather_searches, race_first};
+    use std::time::{Duration, Instant};
+
+    /// A search that answers after `ms` with no tracks (the id is what counts).
+    fn task(
+        rank: usize,
+        id: &str,
+        ms: u64,
+    ) -> (
+        usize,
+        String,
+        impl std::future::Future<Output = SearchResults>,
+    ) {
+        let own = id.to_string();
+        (rank, id.to_string(), async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            vec![(own, Ok(Default::default()))]
+        })
+    }
+
+    fn ids(g: &super::Gathered) -> Vec<String> {
+        let mut v: Vec<String> = g.results.iter().map(|(id, _)| id.clone()).collect();
+        v.sort();
+        v
+    }
+
+    #[tokio::test]
+    async fn a_slow_source_does_not_delay_a_good_match_beyond_the_grace() {
+        let began = Instant::now();
+        // "top" is ranked first but takes 5 s; "fast" has the good match.
+        let g = gather_searches(
+            vec![task(0, "top", 5_000), task(1, "fast", 20)],
+            &[],
+            Duration::from_millis(150),
+            |id, _| id == "fast",
+        )
+        .await;
+        let took = began.elapsed();
+        assert!(
+            took >= Duration::from_millis(140),
+            "waited the grace: {took:?}"
+        );
+        assert!(took < Duration::from_millis(1_000), "not the 5 s: {took:?}");
+        assert_eq!(ids(&g), vec!["fast".to_string()]);
+        assert_eq!(g.gave_up_on, vec!["top".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_good_match_from_the_top_source_goes_at_once() {
+        let began = Instant::now();
+        let g = gather_searches(
+            vec![task(0, "top", 20), task(1, "slow", 5_000)],
+            &[],
+            Duration::from_secs(3),
+            |id, _| id == "top",
+        )
+        .await;
+        assert!(began.elapsed() < Duration::from_millis(1_000));
+        assert_eq!(g.gave_up_on, vec!["slow".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_cooling_source_ranked_higher_is_not_waited_for() {
+        let began = Instant::now();
+        let g = gather_searches(
+            vec![task(0, "cooling", 5_000), task(1, "fast", 20)],
+            &["cooling".to_string()],
+            Duration::from_secs(3),
+            |id, _| id == "fast",
+        )
+        .await;
+        assert!(began.elapsed() < Duration::from_millis(1_000));
+        assert_eq!(g.gave_up_on, vec!["cooling".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn with_no_good_match_every_source_is_waited_for() {
+        let g = gather_searches(
+            vec![task(0, "a", 120), task(1, "b", 40)],
+            &[],
+            Duration::from_millis(10),
+            |_, _| false,
+        )
+        .await;
+        assert_eq!(ids(&g), vec!["a".to_string(), "b".to_string()]);
+        assert!(g.gave_up_on.is_empty());
+    }
+
+    /// A resolver that answers after `ms`: Some(Ok(name)) a stream, Some(Err)
+    /// a hard failure, None "can't play it".
+    async fn resolver(
+        ms: u64,
+        out: Option<Result<&'static str, ()>>,
+    ) -> Option<Result<&'static str, ()>> {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        out
+    }
+
+    #[tokio::test]
+    async fn the_race_picks_the_first_resolver() {
+        let began = Instant::now();
+        let (won, failed) = race_first(vec![
+            resolver(3_000, Some(Ok("slow"))),
+            resolver(20, Some(Ok("quick"))),
+        ])
+        .await;
+        assert_eq!(won, Some((1, "quick")));
+        assert!(failed.is_empty());
+        assert!(
+            began.elapsed() < Duration::from_millis(1_000),
+            "the loser is dropped"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_racer_does_not_stop_the_other() {
+        let (won, failed) = race_first(vec![
+            resolver(10, Some(Err(()))),
+            resolver(60, Some(Ok("b"))),
+        ])
+        .await;
+        assert_eq!(won, Some((1, "b")));
+        assert_eq!(failed, vec![0]);
+        let (won, failed) = race_first(vec![resolver(10, None), resolver(20, Some(Err(())))]).await;
+        assert_eq!(won, None);
+        assert_eq!(failed, vec![1]);
     }
 }

@@ -3,12 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../diagnostics/app_log.dart';
 import '../../../design/design.dart';
 import 'data_parts.dart';
 import 'edit_profile.dart';
 import 'sync_page.dart' show refreshSync;
 import 'you_backend.dart';
 import 'you_common.dart';
+
+/// The one app-log line for a confirmed sign-in: no email, no ids.
+void logSignedIn() => accountLog('auth', 'signed in, sync starting');
+
+/// Where the account code writes log lines (the app log); tests swap it for a list.
+@visibleForTesting
+void Function(String tag, String message) accountLog = AppLog.line;
 
 /// What the Profile card and Sync and restore open: the sign-in panel when signed
 /// out, the small account sheet when signed in. Refreshes sync state when it closes.
@@ -43,8 +51,8 @@ class _PanelField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   @override
   Widget build(BuildContext context) => Container(
-    margin: EdgeInsets.only(bottom: dp(16)),
-    padding: EdgeInsets.symmetric(horizontal: dp(44)),
+    margin: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapGroup)),
+    padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.pillSidePad)),
     height: SereneFit.realDp(context, SereneSizes.searchField),
     decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
     alignment: Alignment.centerLeft,
@@ -137,6 +145,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
         if (!mounted) return;
         switch (r.kind) {
           case CreateKind.signedIn:
+            logSignedIn();
             showSereneMessage(context, "You're signed in.");
             nav.pop();
           case CreateKind.confirmEmailSent:
@@ -152,6 +161,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
         }
       } else {
         await _b.signIn(_mail, _pass.text);
+        logSignedIn();
         if (!mounted) return;
         showSereneMessage(context, "You're signed in.");
         nav.pop();
@@ -200,6 +210,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     if (code.length != 6) return showSereneMessage(context, 'Type the 6-digit code from the email.');
     await _run(() async {
       await _b.verifySignInCode(_mail, code);
+      logSignedIn();
     }, close: true);
   }
 
@@ -223,11 +234,11 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
             _PanelField(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress, onChanged: (_) => _clearError()),
             _PanelField(controller: _pass, hint: 'Password', obscure: true, onChanged: (_) => _clearError()),
             if (_creating) Padding(
-              padding: EdgeInsets.only(bottom: dp(16)),
+              padding: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapGroup)),
               child: Text('At least $_minPassword characters', key: const Key('passwordHint'), style: SereneType.meta.copyWith(color: SereneColors.ink3)),
             ),
             if (_error != null) Padding(
-              padding: EdgeInsets.only(bottom: dp(16)),
+              padding: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapGroup)),
               child: Text(_error!, key: const Key('formError'), textAlign: TextAlign.center, style: SereneType.meta.copyWith(color: SereneColors.bad)),
             ),
             PrimaryButton(label: _creating ? 'Create account' : 'Sign in', expand: true, onPressed: _submit),

@@ -101,6 +101,10 @@ class FakeData implements BrowseData {
   @override
   Future<List<RecentItem>> recentlyPlayed(int limit) => _r(recent);
   @override
+  Future<List<RecentItem>> playedAlbums(int limit) => _r(const <RecentItem>[]);
+  @override
+  Future<List<RecentItem>> playedArtists(int limit) => _r(const <RecentItem>[]);
+  @override
   Future<List<Mix>> homeMixes() => _r(mixes);
   @override
   Future<List<Playlist>> playlists() => _r(lists);

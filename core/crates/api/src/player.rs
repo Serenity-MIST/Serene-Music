@@ -241,16 +241,49 @@ fn http_status(m: &str) -> Option<u16> {
 #[cfg(test)]
 pub(crate) static PROBE_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// A cheap internet check: can a TCP connection to a well-known public
-/// address be opened within 2 s? On Wi-Fi with no internet this is false.
+/// Places the internet probe tries, all at once (the first to answer wins).
+/// Some networks block bare IPs like 1.1.1.1 and 8.8.8.8, or filter one
+/// provider, so one pair of addresses is not proof of "no internet".
+#[cfg(not(test))]
+const PROBE_TARGETS: &[&str] = &[
+    "1.1.1.1:443",
+    "8.8.8.8:443",
+    "9.9.9.9:443",
+    "www.google.com:443",
+    "connectivitycheck.gstatic.com:443",
+];
+
+/// `host:port` of an http(s) URL (None for file URLs and anything else).
+pub(crate) fn host_port(url: &str) -> Option<String> {
+    let (default_port, rest) = if let Some(r) = url.strip_prefix("https://") {
+        (443, r)
+    } else {
+        let r = url.strip_prefix("http://")?;
+        (80, r)
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or("");
+    if authority.is_empty() || authority.starts_with('[') {
+        return None;
+    }
+    if authority.contains(':') {
+        Some(authority.to_string())
+    } else {
+        Some(format!("{authority}:{default_port}"))
+    }
+}
+
+/// A cheap internet check: can a TCP connection to any well-known public
+/// address, or to `extra` (the failed stream's own host), be opened within
+/// 2 s? On Wi-Fi with no internet every one fails.
 #[cfg(test)]
-async fn internet_reachable() -> bool {
+async fn internet_reachable(_extra: &[String]) -> bool {
     PROBE_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) != 2
 }
 
 #[cfg(not(test))]
-async fn internet_reachable() -> bool {
-    async fn one(addr: &'static str) -> Result<(), ()> {
+async fn internet_reachable(extra: &[String]) -> bool {
+    async fn one(addr: String) -> Result<(), ()> {
         match tokio::time::timeout(
             std::time::Duration::from_secs(2),
             tokio::net::TcpStream::connect(addr),
@@ -261,9 +294,20 @@ async fn internet_reachable() -> bool {
             _ => Err(()),
         }
     }
-    futures::future::select_ok([Box::pin(one("1.1.1.1:443")), Box::pin(one("8.8.8.8:443"))])
-        .await
-        .is_ok()
+    let probes: Vec<_> = PROBE_TARGETS
+        .iter()
+        .map(|a| a.to_string())
+        .chain(extra.iter().cloned())
+        .map(|a| Box::pin(one(a)))
+        .collect();
+    futures::future::select_ok(probes).await.is_ok()
+}
+
+/// Is the internet really out? Only when no probe gets through. The app's
+/// connectivity flag is not used on its own: it can read "none" for a moment
+/// while the phone switches network, and the song would be held for nothing.
+pub(crate) async fn internet_is_out(extra: &[String]) -> bool {
+    !internet_reachable(extra).await
 }
 
 /// [`is_network_failure`], plus: a "no source could play it" while the phone
@@ -271,7 +315,7 @@ async fn internet_reachable() -> bool {
 /// can't be reached (the matcher folds every source's timeout into it).
 pub(crate) async fn failure_is_network(e: &st::SereneError, network: st::NetworkKind) -> bool {
     is_network_failure(e, network)
-        || (matches!(e, st::SereneError::NoStream(_)) && !internet_reachable().await)
+        || (matches!(e, st::SereneError::NoStream(_)) && internet_is_out(&[]).await)
 }
 
 /// The text shown when a song is skipped because it can't be played.
@@ -732,7 +776,9 @@ async fn resolve_for_start(
                 tracing::warn!(track = %track.id, error = %e, "prepared resolve failed, resolving for this start");
             }
             Ok(Err(e)) => return Err(e),
-            Err(_) => tracing::warn!(track = %track.id, "start timing: prepared stream too slow after {} ms, resolving again", waiting_since.elapsed().as_millis()),
+            Err(_) => {
+                tracing::warn!(track = %track.id, "start timing: prepared stream too slow after {} ms, resolving again", waiting_since.elapsed().as_millis())
+            }
         }
     }
     core.services
@@ -907,6 +953,7 @@ async fn begin_current(
         let mut p = core.player.lock();
         p.current_stream = Some(stream.clone());
         p.failed_streams.clear();
+        p.local_retried.clear();
         p.stream_failures = 0;
         p.playing = autoplay;
         p.listen = Some(Listen {
@@ -951,13 +998,8 @@ async fn begin_current(
     // waits for them: they are timed too.
     let after = std::time::Instant::now();
     preload(core).await;
-    // The relay keeps only the current and next song's bytes.
-    let window: Vec<st::SereneId> = [s.queue.current(), s.queue.peek_next()]
-        .into_iter()
-        .flatten()
-        .map(|i| i.track_id)
-        .collect();
-    s.downloads.relay_keep(&window);
+    // The relay keeps the queue window: current, next two, last three back.
+    s.downloads.relay_keep(&relay_window(s.queue.as_ref()));
     let preloaded = after.elapsed().as_millis();
     save_state(core).await;
     maybe_extend_radio(core);
@@ -991,7 +1033,17 @@ fn fill_artwork_in_background(
             let missing =
                 matches!(s.library.album(&aid).await, Ok(Some(a)) if a.artwork_url.is_none());
             if missing {
-                let _ = tokio::time::timeout(limit(8), s.catalog.album(&aid)).await;
+                // Only the cover is fetched here, from the providers already
+                // linked: the catalog editions are for an opened album page.
+                let engine = core.search_engine.read().clone();
+                match engine {
+                    Some(e) => {
+                        let _ = tokio::time::timeout(limit(8), e.album_for_artwork(&aid)).await;
+                    }
+                    None => {
+                        let _ = tokio::time::timeout(limit(8), s.catalog.album(&aid)).await;
+                    }
+                }
             }
         }
         for id in artist_ids.iter().take(2) {
@@ -1026,13 +1078,65 @@ fn end_of_queue(core: &Core) {
     core.emit(update(PlaybackUpdateKind::QueueEnded));
 }
 
-/// Resolve the next song and send `Preload` (errors only log: the next
-/// `NowPlaying` resolves again).
-async fn preload(core: &Core) {
+/// How many songs ahead are prepared, and how many back the relay keeps.
+const PREPARE_AHEAD: usize = 2;
+const KEEP_BEHIND: usize = 3;
+
+/// The queue window the relay keeps bytes for: the current song, the next
+/// two and the last three songs left (a Previous reuses their bytes).
+pub(crate) fn relay_window(queue: &dyn st::traits::QueueEngine) -> Vec<st::SereneId> {
+    let mut window: Vec<st::SereneId> = Vec::new();
+    let mut add = |id: st::SereneId| {
+        if !window.contains(&id) {
+            window.push(id);
+        }
+    };
+    if let Some(i) = queue.current() {
+        add(i.track_id);
+    }
+    if let Some(i) = queue.peek_next() {
+        add(i.track_id);
+    }
+    for i in queue.upcoming(PREPARE_AHEAD) {
+        add(i.track_id);
+    }
+    for id in queue.history(KEEP_BEHIND) {
+        add(id);
+    }
+    window
+}
+
+/// Prepare the next two songs into the prepared cache. The very next song is
+/// resolved here and sent as `Preload` (errors only log: the next
+/// `NowPlaying` resolves again); the one after it is resolved in the
+/// background, so it never delays the first.
+async fn preload(core: &Arc<Core>) {
     let s = &core.services;
     let Some(next) = s.queue.peek_next() else {
         return;
     };
+    let after = if s.queue.state().repeat == st::RepeatMode::One {
+        None
+    } else {
+        s.queue
+            .upcoming(PREPARE_AHEAD)
+            .into_iter()
+            .nth(1)
+            .filter(|i| i.track_id != next.track_id)
+    };
+    if let Some(after) = after {
+        let core = core.clone();
+        state::runtime().spawn(async move {
+            let s = &core.services;
+            let Ok(Some(track)) = s.catalog.track(&after.track_id).await else {
+                return;
+            };
+            let track = with_album_art(s, track).await;
+            if let Err(e) = prepared_stream(&core, &track).await {
+                tracing::debug!(error = %e, "preparing the second song failed");
+            }
+        });
+    }
     let Ok(Some(track)) = s.catalog.track(&next.track_id).await else {
         return;
     };
@@ -1398,6 +1502,76 @@ pub(crate) async fn drop_cached_stream(
     }
 }
 
+/// Smallest file that can be a whole song (anything under this is a stub).
+const MIN_PHONE_COPY_BYTES: u64 = 64 * 1024;
+
+/// Is a phone copy of this size sound? Over 64 KiB and, when the expected
+/// size is known, within 1 % of it.
+pub(crate) fn phone_copy_size_ok(len: u64, total: Option<u64>) -> bool {
+    if len <= MIN_PHONE_COPY_BYTES {
+        return false;
+    }
+    match total {
+        Some(t) if t > 0 => len.abs_diff(t).saturating_mul(100) <= t,
+        _ => true,
+    }
+}
+
+/// The device path in a `file://` URL (percent-decoded; a Windows drive
+/// path like `file:///C:/x` loses the leading slash).
+pub(crate) fn file_url_path(url: &str) -> Option<std::path::PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Some(v) = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let mut path = String::from_utf8(out).ok()?;
+    let b = path.as_bytes();
+    if b.len() > 2 && b[0] == b'/' && b[2] == b':' && b[1].is_ascii_alphabetic() {
+        path.remove(0);
+    }
+    Some(path.into())
+}
+
+/// Does the phone copy this stream points at exist with a sensible size?
+async fn phone_copy_is_sound(core: &Core, stream: &st::ResolvedStream) -> bool {
+    let Some(path) = file_url_path(&stream.url) else {
+        return false;
+    };
+    let Ok(meta) = tokio::fs::metadata(&path).await else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    let total = match core
+        .services
+        .downloads
+        .list(Some(st::DownloadStatus::Done))
+        .await
+    {
+        Ok(rows) => rows
+            .into_iter()
+            .find(|d| d.track_id == stream.track_id)
+            .and_then(|d| d.bytes_total),
+        Err(_) => None,
+    };
+    phone_copy_size_ok(meta.len(), total)
+}
+
 /// Other streams tried for one song after the player fails to open one.
 const MAX_STREAM_RETRIES: usize = 3;
 
@@ -1413,14 +1587,65 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     let Some(track) = s.catalog.track(&item.track_id).await? else {
         return Ok(());
     };
-    // The player says only "I couldn't play it", not why. When the phone has
-    // no network, or the internet can't be reached (Wi-Fi with no internet),
-    // it is the connection's fault: keep the song and position, change no
-    // counter and blame no stream. The app asks again (`resume_playback`)
-    // with its backoff when the connection is back.
+    // A phone copy that failed once is tried once more before going online
+    // (the error is often a side file or a brief hiccup, not the copy), when
+    // the file is really there and the right size. It counts as a failure
+    // but is not excluded yet. A missing, empty or short file goes online at
+    // once, as does a second failure.
+    {
+        let (cur, tried, failures, autoplay, position) = {
+            let p = core.player.lock();
+            (
+                p.current_stream.clone().filter(|c| c.track_id == track.id),
+                p.local_retried.clone(),
+                p.stream_failures + 1,
+                p.playing,
+                p.listen.as_ref().map(|l| l.last_position_ms).unwrap_or(0),
+            )
+        };
+        if let Some(cur) = cur.filter(|c| {
+            matches!(
+                c.origin,
+                st::StreamOrigin::Downloaded | st::StreamOrigin::LocalFile
+            ) && !tried.contains(&(c.plugin_id.clone(), c.source_ref.clone()))
+        }) {
+            if failures <= MAX_STREAM_RETRIES && phone_copy_is_sound(core, &cur).await {
+                tracing::warn!(track = %track.id, "phone copy failed to play: trying the same file once more");
+                {
+                    let mut p = core.player.lock();
+                    p.local_retried
+                        .push((cur.plugin_id.clone(), cur.source_ref.clone()));
+                    p.stream_failures = failures;
+                }
+                core.emit(PlaybackUpdate {
+                    stream: Some(cur.into()),
+                    position_ms: Some(convert::i(position)),
+                    autoplay,
+                    ..update(PlaybackUpdateKind::StreamRefreshed)
+                });
+                return Ok(());
+            }
+        }
+    }
+    // The player says only "I couldn't play it", not why. When the internet
+    // can't be reached (Wi-Fi with no internet; no probe gets through, one
+    // of them the stream's own host) it is the connection's fault: keep the
+    // song and position, change no counter and blame no stream. The app asks
+    // again (`resume_playback`) with its backoff when the connection is back.
+    // The app's own network flag is not trusted alone: it can be "none" for
+    // a moment after a network switch while the phone is in fact online.
     let network = *core.network.read();
-    if network == st::NetworkKind::None || !internet_reachable().await {
-        tracing::warn!(track = %track.id, "player error with no internet: waiting, not skipping");
+    let probe_hosts: Vec<String> = core
+        .player
+        .lock()
+        .current_stream
+        .as_ref()
+        .filter(|c| c.origin == st::StreamOrigin::Remote)
+        .and_then(|c| host_port(&c.url))
+        .into_iter()
+        .collect();
+    if internet_is_out(&probe_hosts).await {
+        tracing::warn!(track = %track.id, ?network, "player error with no internet: waiting, not skipping");
         emit_error(core, WAITING_FOR_NETWORK.into());
         return Ok(());
     }

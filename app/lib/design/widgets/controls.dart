@@ -164,18 +164,17 @@ class SereneSegmented<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final pad = SereneFit.realDp(context, 4);
     final gap = SereneFit.realDp(context, 2);
-    final trackH = math.max(SereneFit.realDp(context, SereneSizes.segH) + 2 * pad, SereneFit.minTapOf(context));
-    // Each option is a tap target: at least 48 real dp high on its own.
-    final minThumbH = math.max(trackH - 2 * pad, SereneFit.minTapOf(context));
+    // The drawn thumb is segH (40 real dp); each option's tap area is the whole track,
+    // at least 48 real dp high.
+    final minThumbH = SereneFit.realDp(context, SereneSizes.segH);
+    final minTrackH = math.max(minThumbH + 2 * pad, SereneFit.minTapOf(context));
     final index = math.max(0, segments.indexWhere((s) => s.value == selected));
     final n = segments.length;
     final reduced = SereneMotion.reduced(context);
     return Container(
-      constraints: BoxConstraints(minHeight: trackH),
-      padding: EdgeInsets.all(pad),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
       child: LayoutBuilder(builder: (context, c) {
-        final segW = (c.maxWidth - gap * (n - 1)) / n;
+        final segW = (c.maxWidth - 2 * pad - gap * (n - 1)) / n;
         // Labels are one line (they shrink to fit), so the height only follows the line.
         final scaler = MediaQuery.textScalerOf(context);
         var thumbH = minThumbH;
@@ -188,25 +187,29 @@ class SereneSegmented<T> extends StatelessWidget {
           thumbH = math.max(thumbH, p.height + 2 * pad);
           p.dispose();
         }
-        return Stack(children: [
+        final trackH = math.max(thumbH + 2 * pad, minTrackH);
+        final thumbTop = (trackH - thumbH) / 2;
+        return SizedBox(height: trackH, child: Stack(children: [
           TweenAnimationBuilder<double>(
             tween: Tween<double>(end: index.toDouble()),
             duration: reduced ? Duration.zero : slide,
             curve: SereneMotion.move,
             builder: (context, pos, _) => Positioned(
-              left: pos * (segW + gap),
-              top: 0,
+              left: pad + pos * (segW + gap),
+              top: thumbTop,
               width: segW,
               height: thumbH,
               child: const DecoratedBox(decoration: BoxDecoration(color: SereneColors.ink, borderRadius: SereneRadii.pill)),
             ),
           ),
-          Row(children: [
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            child: Row(children: [
             for (var i = 0; i < n; i++) ...[
               if (i > 0) SizedBox(width: gap),
               SizedBox(
                 width: segW,
-                height: thumbH,
+                height: trackH,
                 child: Semantics(
                   button: true,
                   selected: i == index,
@@ -231,7 +234,8 @@ class SereneSegmented<T> extends StatelessWidget {
               ),
             ],
           ]),
-        ]);
+          ),
+        ]));
       }),
     );
   }

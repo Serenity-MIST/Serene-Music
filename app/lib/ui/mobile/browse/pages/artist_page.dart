@@ -27,7 +27,12 @@ import 'artist/artist_lookup.dart';
 import 'artist/artist_parts.dart';
 
 class ArtistPageView extends ConsumerWidget {
-  const ArtistPageView(this.id, {super.key, this.name = '', this.initialMenuOpen = false});
+  const ArtistPageView(
+    this.id, {
+    super.key,
+    this.name = '',
+    this.initialMenuOpen = false,
+  });
   final String id;
 
   /// The artist's name, used when [id] is empty or unknown to Core.
@@ -120,6 +125,7 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
     );
 
     final list = ListView(
+      scrollCacheExtent: browseCacheExtent(context),
       controller: _scroll,
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
@@ -190,25 +196,27 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
               ArtistPill(
                 label: following ? 'Following' : 'Follow',
                 icon: following ? SereneIcons.check : SereneIcons.userAdd,
-                onTap: a.id.isEmpty ? null : () async {
-                  setState(() => _following = !following);
-                  if (!following) SereneHaptics.confirm();
-                  try {
-                    await ref
-                        .read(browseDataProvider)
-                        .setArtistFollowed(a.id, !following);
-                    ref.invalidate(libraryProvider);
-                  } catch (_) {
-                    setState(() => _following = following);
-                    if (context.mounted) {
-                      SereneHaptics.reject();
-                      showSereneMessage(
-                        context,
-                        "Couldn't update your follows.",
-                      );
-                    }
-                  }
-                },
+                onTap: a.id.isEmpty
+                    ? null
+                    : () async {
+                        setState(() => _following = !following);
+                        if (!following) SereneHaptics.confirm();
+                        try {
+                          await ref
+                              .read(browseDataProvider)
+                              .setArtistFollowed(a.id, !following);
+                          ref.invalidate(libraryProvider);
+                        } catch (_) {
+                          setState(() => _following = following);
+                          if (context.mounted) {
+                            SereneHaptics.reject();
+                            showSereneMessage(
+                              context,
+                              "Couldn't update your follows.",
+                            );
+                          }
+                        }
+                      },
               ),
             ],
           ),

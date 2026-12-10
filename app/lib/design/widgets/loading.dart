@@ -187,13 +187,13 @@ class SereneSkeletonTile extends StatelessWidget {
   Widget build(BuildContext context) {
     double r(double v) => SereneFit.realDp(context, v);
     return SizedBox(
-      height: r(64),
+      height: r(56),
       child: Stack(children: [
         const Positioned.fill(child: SereneSkeletonShape.bar(height: 0, strength: 0.55)),
         Padding(
           padding: EdgeInsets.fromLTRB(r(6), r(6), r(16), r(6)),
           child: Row(children: [
-            SereneSkeletonShape.circle(size: r(52)),
+            SereneSkeletonShape.circle(size: r(44)),
             SizedBox(width: r(12)),
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [

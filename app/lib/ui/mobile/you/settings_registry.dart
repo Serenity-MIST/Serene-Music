@@ -9,7 +9,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import 'about_section.dart' show AboutPage, shareLogsEntryId;
-import 'sources_page.dart';
+import 'music_folders.dart' show MusicFoldersPage;
 
 enum SettingKind { switchRow, choice, segmented, action, link, note }
 
@@ -92,9 +92,9 @@ class SettingEntry {
 const settingPages = <SettingPage>[
   SettingPage('playback', 'Playback', 'Quality, autoplay, fades, calls'),
   SettingPage('lyrics', 'Lyrics', 'Preview, contrast, timing'),
-  SettingPage('library', 'Library and files', 'Short files, artist names'),
-  SettingPage('history', 'Listening history and stats', 'What counts as a play'),
-  SettingPage('notifications', 'Notifications and widgets', 'Like button, lock screen'),
+  SettingPage('library', 'Library', 'Files, folders, artist names'),
+  SettingPage('history', 'History and stats', 'What counts as a play'),
+  SettingPage('notifications', 'Notifications', 'Like button, lock screen'),
   SettingPage('look', 'Look and feel', 'Glow, vibration, motion'),
   SettingPage('about', 'About Serene', 'Version, updates, logs'),
 ];
@@ -156,15 +156,19 @@ final settingEntries = <SettingEntry>[
     subtitle: 'Keep playing similar songs when your queue ends.', def: true, coreReads: true,
   ),
   const SettingEntry(
-    page: 'playback', section: 'Fades and silence', key: 'fade_ms', kind: SettingKind.choice, title: 'Fade on play and pause',
+    page: 'playback', section: 'Fades', key: 'fade_ms', kind: SettingKind.choice, title: 'Fade on play and pause',
     subtitle: 'A short fade instead of an abrupt start or stop.', choices: _fadeChoices, def: 0, coreReads: true,
   ),
-  const SettingEntry(page: 'playback', section: 'Fades and silence', key: 'skip_silence', title: 'Skip silence at the start of songs', subtitle: 'Trims the quiet before a song begins.', def: false, coreReads: true),
   const SettingEntry(
     page: 'playback', section: 'Headphones and calls', key: 'resume_on_connect', title: 'Resume when headphones or car Bluetooth connect',
-    subtitle: 'Picks up the song you paused. Never starts music on its own.', def: false, coreReads: true,
+    subtitle: 'Only if Serene paused when they disconnected, in the last 10 min', def: false, coreReads: true,
   ),
   const SettingEntry(page: 'playback', section: 'Headphones and calls', key: 'pause_on_call', title: 'Pause for phone calls', def: true, coreReads: true),
+  const SettingEntry(
+    page: 'playback', section: 'Headphones and calls', key: 'pause_on_volume_zero', title: 'Pause when volume is 0',
+    subtitle: 'Pauses when you turn the volume in Serene all the way down.', def: false, enc: SettingEnc.json, coreReads: true,
+    keywords: 'mute silent volume zero pause',
+  ),
   const SettingEntry(page: 'playback', section: 'Headphones and calls', key: 'duck_on_notification', title: 'Lower the volume for notifications', def: true, coreReads: true),
   const SettingEntry(
     page: 'playback', section: 'Sleep timer', key: 'sleep_fade_seconds', kind: SettingKind.choice, title: 'Sleep timer fade',
@@ -207,19 +211,20 @@ final settingEntries = <SettingEntry>[
   ),
   SettingEntry(
     page: 'library', section: 'Folders', kind: SettingKind.link, title: 'Music folders', subtitle: 'Choose the folders Serene reads.',
-    link: () => const SourcesPage(),
+    link: () => const MusicFoldersPage(),
   ),
-  // Listening history and stats
+  // History and stats
   const SettingEntry(
     page: 'history', section: 'Plays', key: 'play_count_rule', kind: SettingKind.choice, title: 'When a play counts',
     subtitle: 'Shorter listens count as skips and stay out of your stats and mixes.', choices: _playCountChoices, def: 'seconds:30', coreReads: true,
+    keywords: 'listening history stats play count skip',
   ),
   const SettingEntry(
     page: 'history', section: 'History', kind: SettingKind.action, title: 'Import listening history',
     subtitle: 'Bring in a Spotify or Google Takeout JSON file.', actionId: 'import_history', actionLabel: 'Choose file', coreReads: true,
   ),
   const SettingEntry(page: 'history', section: 'History', kind: SettingKind.note, title: 'Backups include your play counts.'),
-  // Notifications and widgets
+  // Notifications
   const SettingEntry(
     page: 'notifications', section: 'Notification', key: 'notif_like_button', title: 'Like button in the notification',
     def: true, enc: SettingEnc.json, coreReads: true,
@@ -228,7 +233,6 @@ final settingEntries = <SettingEntry>[
     page: 'notifications', section: 'Lock screen', key: 'lockscreen_cover_blur', title: 'Blur the cover on the lock screen',
     def: false, enc: SettingEnc.json, coreReads: true,
   ),
-  const SettingEntry(page: 'notifications', section: 'Downloads', kind: SettingKind.note, title: 'Downloads show one quiet progress line.'),
   // Look and feel (Design sends the keys later)
   const SettingEntry(
     page: 'look', section: 'Home', key: 'home.shelves', store: SettingStore.account, kind: SettingKind.action, title: 'Reset Home layout',

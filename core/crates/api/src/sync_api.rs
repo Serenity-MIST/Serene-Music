@@ -217,6 +217,8 @@ pub async fn sync_status() -> anyhow::Result<SyncStatus> {
     let s = state::services()?;
     let mut status: SyncStatus = s.sync.status().into();
     status.failed_changes = failed_count(&s).await;
+    status.round_running =
+        serene_sync::engine_for_library(&s.library).is_some_and(|e| e.is_round_running());
     Ok(status)
 }
 

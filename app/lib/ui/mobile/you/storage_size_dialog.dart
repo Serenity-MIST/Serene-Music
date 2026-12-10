@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../design/design.dart';
 import 'smart_downloads_data.dart';
 
-/// The size picker: a scroll wheel and a typed field, both for the same number of GB.
+/// The size picker: a scroll wheel and a typed field, both for the same size in GB (one decimal allowed).
 /// Returns the chosen size in MB, or null when cancelled.
 Future<int?> showStorageSizeDialog(BuildContext context, {required int currentMb, int? recommendedMb}) =>
     showSereneDialog<int>(
@@ -26,17 +26,22 @@ class StorageSizeDialog extends StatefulWidget {
 class _StorageSizeDialogState extends State<StorageSizeDialog> {
   late final TextEditingController _text;
   late final FixedExtentScrollController _wheel;
-  bool _syncing = false;
-  String? _hint;
+  late final List<int> _steps;
 
-  static int _gbOf(int mb) => (mb / 1000).round().clamp(minSizeGb, maxSizeGb);
+  /// The size now chosen, in MB; null while the typed text is not a usable size.
+  /// It starts as the exact current limit, so Save without a change keeps it as it was.
+  int? _mb;
+  bool _syncing = false;
+  bool _animating = false;
+  String? _hint;
 
   @override
   void initState() {
     super.initState();
-    final gb = _gbOf(widget.currentMb);
-    _text = TextEditingController(text: '$gb');
-    _wheel = FixedExtentScrollController(initialItem: nearestWheelIndex(gb));
+    _mb = widget.currentMb;
+    _steps = wheelStepsMb([widget.currentMb, widget.recommendedMb]);
+    _text = TextEditingController(text: gbText(widget.currentMb));
+    _wheel = FixedExtentScrollController(initialItem: nearestStepIndex(_steps, widget.currentMb));
   }
 
   @override
@@ -46,39 +51,53 @@ class _StorageSizeDialogState extends State<StorageSizeDialog> {
     super.dispose();
   }
 
-  void _setGb(int gb) {
+  Future<void> _moveWheelTo(int mb) async {
+    if (!_wheel.hasClients) return;
+    final i = nearestStepIndex(_steps, mb);
+    if (_wheel.selectedItem == i) return;
+    _animating = true;
+    try {
+      await _wheel.animateToItem(i, duration: SereneMotion.short, curve: SereneMotion.enter);
+    } finally {
+      _animating = false;
+    }
+  }
+
+  void _setMb(int mb) {
     _syncing = true;
-    _text.text = '$gb';
+    _text.text = gbText(mb);
     _text.selection = TextSelection.collapsed(offset: _text.text.length);
     _syncing = false;
-    setState(() => _hint = null);
+    setState(() {
+      _mb = mb;
+      _hint = null;
+    });
   }
 
   void _typed(String s) {
     if (_syncing) return;
-    final gb = parseSizeGb(s);
-    setState(() => _hint = gb == null && s.trim().isNotEmpty ? sizeHint(s) : null);
-    if (gb != null) {
-      final i = nearestWheelIndex(gb);
-      if (_wheel.hasClients && _wheel.selectedItem != i) _wheel.animateToItem(i, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
-    }
+    final mb = parseSizeMb(s);
+    setState(() {
+      _mb = mb;
+      _hint = mb == null && s.trim().isNotEmpty ? sizeHint(s) : null;
+    });
+    if (mb != null) _moveWheelTo(mb);
   }
 
   void _save() {
-    final gb = parseSizeGb(_text.text);
-    if (gb == null) {
+    final mb = _mb;
+    if (mb == null) {
       setState(() => _hint = sizeHint(_text.text));
       return;
     }
-    Navigator.of(context).pop(gb * 1000);
+    Navigator.of(context).pop(mb);
   }
 
   void _useRecommended() {
     final mb = widget.recommendedMb;
     if (mb == null) return;
-    final gb = _gbOf(mb);
-    _setGb(gb);
-    if (_wheel.hasClients) _wheel.animateToItem(nearestWheelIndex(gb), duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    _setMb(mb);
+    _moveWheelTo(mb);
   }
 
   @override
@@ -94,38 +113,39 @@ class _StorageSizeDialogState extends State<StorageSizeDialog> {
       ],
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(
-          height: dp(330),
+          // Five wheel items of 48 real dp each (a thumb-sized step, readable text).
+          height: SereneFit.realDp(context, SereneSizes.iconButton) * 5,
           child: Stack(alignment: Alignment.center, children: [
             Container(
-              height: dp(110),
-              decoration: BoxDecoration(color: SereneColors.fill, borderRadius: BorderRadius.circular(dp(36))),
+              height: SereneFit.realDp(context, SereneSizes.iconButton),
+              decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
             ),
             Semantics(
               label: 'Size in GB',
               child: ListWheelScrollView.useDelegate(
                 key: const Key('sizeWheel'),
                 controller: _wheel,
-                itemExtent: dp(110),
+                itemExtent: SereneFit.realDp(context, SereneSizes.iconButton),
                 diameterRatio: 2.2,
                 perspective: 0.003,
                 physics: const FixedExtentScrollPhysics(),
                 onSelectedItemChanged: (i) {
-                  if (_wheel.hasClients && _text.text != '${wheelStepsGb[i]}') {
-                    // A typed size between two steps stays as typed until the wheel is moved by hand.
-                    if (parseSizeGb(_text.text) != null && nearestWheelIndex(parseSizeGb(_text.text)!) == i) return;
-                    _setGb(wheelStepsGb[i]);
-                  }
+                  // Only a hand scroll sets the size. A typed size between two steps stays as typed.
+                  if (_animating || !_wheel.hasClients) return;
+                  final now = _mb;
+                  if (now != null && nearestStepIndex(_steps, now) == i) return;
+                  _setMb(_steps[i]);
                 },
                 childDelegate: ListWheelChildListDelegate(children: [
-                  for (final g in wheelStepsGb) Center(child: Text('$g GB', style: SereneType.title)),
+                  for (final m in _steps) Center(child: Text('${gbText(m)} GB', style: SereneType.title)),
                 ]),
               ),
             ),
           ]),
         ),
-        SizedBox(height: dp(24)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         Container(
-          padding: EdgeInsets.symmetric(horizontal: dp(44)),
+          padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.gutter)),
           height: SereneFit.realDp(context, SereneSizes.searchField),
           decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
           child: Row(children: [
@@ -133,8 +153,8 @@ class _StorageSizeDialogState extends State<StorageSizeDialog> {
               child: TextField(
                 key: const Key('sizeField'),
                 controller: _text,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                 onChanged: _typed,
                 onSubmitted: (_) => _save(),
                 style: SereneType.field,
@@ -145,9 +165,9 @@ class _StorageSizeDialogState extends State<StorageSizeDialog> {
             Text('GB', style: SereneType.field.copyWith(color: SereneColors.ink2)),
           ]),
         ),
-        SizedBox(height: dp(14)),
-        Text(_hint ?? 'Whole GB, from $minSizeGb to $maxSizeGb.', key: const Key('sizeHint'), textAlign: TextAlign.center, style: SereneType.meta),
-        SizedBox(height: dp(8)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
+        Text(_hint ?? 'From $minSizeGb to $maxSizeGb GB. One decimal is fine, such as 3.2.', key: const Key('sizeHint'), textAlign: TextAlign.center, style: SereneType.meta),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside / 2)),
         if (recMb != null) Center(child: SereneTextButton('Use recommended (${sizeText(recMb)})', onPressed: _useRecommended)),
       ]),
     );

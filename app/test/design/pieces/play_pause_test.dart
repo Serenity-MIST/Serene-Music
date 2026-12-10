@@ -83,11 +83,11 @@ void main() {
     expect(find.bySemanticsLabel('Pause'), findsOneWidget);
   });
 
-  testWidgets('button: default disc is 56 real dp and takes a size', (t) async {
+  testWidgets('button: default disc is 48 real dp and takes a size', (t) async {
     usePhone(t);
     await t.pumpWidget(_button());
     final disc = find.descendant(of: find.byType(SerenePlayPauseButton), matching: find.byType(SerenePlayPauseIcon));
-    expect(t.getSize(disc).width * fitScale, closeTo(56 * 0.46, 0.05));
+    expect(t.getSize(disc).width * fitScale, closeTo(48 * 0.46, 0.05));
     await t.pumpWidget(pieceApp(const SerenePlayPauseButton(playing: false, size: 100)));
     expect(t.getSize(find.descendant(of: find.byType(SerenePlayPauseButton), matching: find.byType(SerenePlayPauseIcon))).width, closeTo(46, 0.01));
   });

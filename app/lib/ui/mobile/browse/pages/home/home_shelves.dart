@@ -1,7 +1,7 @@
 /// Home shelves you can hide or reorder (long-press a shelf title). The order and
 /// the hidden set are one synced setting, `home.shelves`: JSON text of a list of
-/// `{"id": "jump", "hidden": false}`. "Made for you" is not a shelf here: it stays
-/// first and cannot be hidden.
+/// `{"id": "jump", "hidden": false}`. "Made for you" (id `made`) is the last shelf by
+/// default, a normal row of mix cards.
 library;
 
 import 'dart:convert';
@@ -17,10 +17,10 @@ const homeShelvesKey = 'home.shelves';
 
 /// Shelf ids in their default order. New shelves (pins, on this day) are added here;
 /// ids missing from a saved list are appended, so an older save keeps working.
-const homeShelfIds = ['pins', 'mood', 'jump', 'more', 'week', 'onthisday'];
+const homeShelfIds = ['jump', 'pins', 'mood', 'week', 'onthisday', 'made'];
 
 /// Plain-words names for the dialog.
-const homeShelfTitles = {'pins': 'Pinned', 'mood': 'Mood mixes', 'jump': 'Jump back in', 'more': 'More mixes', 'week': 'This week', 'onthisday': 'On this day'};
+const homeShelfTitles = {'pins': 'Pinned', 'mood': 'Mood mixes', 'jump': 'Jump back in', 'made': 'Made for you', 'week': 'This week', 'onthisday': 'On this day'};
 
 class HomeShelfPref {
   const HomeShelfPref(this.id, {this.hidden = false});
@@ -59,6 +59,13 @@ List<HomeShelfPref> parseShelves(String? json) {
       } else {
         out.add(HomeShelfPref(id));
       }
+    }
+    // A layout that is just the old default (no hides; "more" was the old mixes shelf)
+    // gets the new default, so Jump back in rises and Made for you goes last.
+    const oldDefault = ['pins', 'mood', 'jump', 'week', 'onthisday', 'made'];
+    final ids = [for (final p in out) p.id];
+    if (out.every((p) => !p.hidden) && ids.length == oldDefault.length && [for (var i = 0; i < ids.length; i++) ids[i] == oldDefault[i]].every((x) => x)) {
+      return defaultShelves();
     }
     return out;
   } catch (_) {

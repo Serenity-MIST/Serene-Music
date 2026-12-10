@@ -23,6 +23,8 @@ import '../widgets.dart';
 import 'search_page.dart';
 import 'library/library_parts.dart';
 import 'library/list_header.dart';
+import '../motion/collapsing_header.dart' show CollapsingPage;
+import 'artist/artist_parts.dart' show TopRoundButton;
 
 /// Header, then one compact song row each. Shared by Liked and Downloaded.
 class _SongsPage extends ConsumerStatefulWidget {
@@ -65,10 +67,17 @@ class _SongsPageState extends ConsumerState<_SongsPage> {
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
     final query = ref.watch(listSearchProvider(listKey));
     final shown = filterTracks(tracks, query);
-    return ListView(
-      padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
+    return CollapsingPage(
+      title: title,
+      leading: _backButton(context),
+      builder: (context, scroll, titleKey, barH) => ListView(
+      controller: scroll,
+      scrollCacheExtent: browseCacheExtent(context),
+      padding: EdgeInsets.only(top: barH + dp(8), bottom: dp(40)),
       children: [
         ListHeader(
+          titleKey: titleKey,
+          showBack: false,
           cover: w.cover,
           title: title,
           meta: w.meta,
@@ -133,9 +142,15 @@ class _SongsPageState extends ConsumerState<_SongsPage> {
               ),
             ),
       ],
+      ),
     );
   }
 }
+
+/// The round Back button of a top bar (an empty box of the same size on a root page).
+Widget _backButton(BuildContext context) => Navigator.canPop(context)
+    ? TopRoundButton(icon: SereneIcons.back, tooltip: 'Back', onTap: () => Navigator.maybePop(context))
+    : SizedBox(width: SereneSpace.roundBtn, height: SereneSpace.roundBtn);
 
 class LikedSongsPage extends ConsumerWidget {
   const LikedSongsPage({super.key});
@@ -217,9 +232,11 @@ class FolderPage extends ConsumerWidget {
     final ready =
         ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
     return PageFrame(
-      child: Stack(
-        children: [
-          SereneAsyncView<List<Playlist>>(
+      child: CollapsingPage(
+        title: folder.name,
+        leading: _backButton(context),
+        trailing: TopRoundButton(icon: SereneIcons.moreHorizontal, tooltip: 'More', onTap: () => _more(context, ref)),
+        builder: (context, scroll, titleKey, barH) => SereneAsyncView<List<Playlist>>(
             value: lists,
             failedLabel: 'Couldn’t load this folder · Try again',
             onRetry: () => ref.invalidate(playlistsProvider),
@@ -229,9 +246,13 @@ class FolderPage extends ConsumerWidget {
                   if (p.folderId == folder.id) p,
               ];
               return ListView(
-                padding: EdgeInsets.only(top: dp(30), bottom: dp(40)),
+                controller: scroll,
+                scrollCacheExtent: browseCacheExtent(context),
+                padding: EdgeInsets.only(top: barH + dp(8), bottom: dp(40)),
                 children: [
                   ListHeader(
+                    titleKey: titleKey,
+                    showBack: false,
                     cover: FolderCover(inside.take(2).toList(), size: dp(260)),
                     title: folder.name,
                     meta: sereneCount(inside.length, 'playlist'),
@@ -276,16 +297,6 @@ class FolderPage extends ConsumerWidget {
               );
             },
           ),
-          Positioned(
-            top: dp(30),
-            right: SereneSpace.gutter,
-            child: IconCircleButton(
-              icon: SereneIcons.moreHorizontal,
-              tooltip: 'More',
-              onPressed: () => _more(context, ref),
-            ),
-          ),
-        ],
       ),
     );
   }

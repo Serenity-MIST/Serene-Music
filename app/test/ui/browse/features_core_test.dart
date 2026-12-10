@@ -148,9 +148,14 @@ void main() {
     });
 
     test('an older saved layout gets pins at the top, on this day at the end', () {
-      final p = parseShelves('[{"id":"jump"},{"id":"more"},{"id":"week"}]');
-      expect([for (final s in p) s.id], ['pins', 'mood', 'jump', 'more', 'week', 'onthisday']);
-      expect(homeShelfIds.first, 'pins');
+      // Pins and Mood mixes join at the top of a custom order that lacks them.
+      final p = parseShelves('[{"id":"week"},{"id":"jump"}]');
+      expect([for (final s in p) s.id], ['pins', 'mood', 'week', 'jump', 'onthisday', 'made']);
+      // An older layout that is just the old default (the old "more" shelf, nothing hidden) gets the new default.
+      final old = parseShelves('[{"id":"jump"},{"id":"more"},{"id":"week"}]');
+      expect([for (final s in old) s.id], ['jump', 'pins', 'mood', 'week', 'onthisday', 'made']);
+      expect(homeShelfIds.first, 'jump');
+      expect(homeShelfIds.last, 'made');
     });
 
     testWidgets('the song menu has Pin to Home, Rate and Snooze', (t) async {

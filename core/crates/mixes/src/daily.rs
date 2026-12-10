@@ -416,6 +416,16 @@ mod tests {
         let shared = service(&b2, now, true);
         shared.top_songs(2026).await.unwrap();
         let got = shared.daily_mixes(true).await.unwrap();
-        assert_eq!(want, got);
+        // Compare ids: the sample data stamps one song with the clock, which
+        // differs between the two bundles.
+        let ids = |v: &[serene_types::Mix]| -> Vec<(String, Vec<String>)> {
+            v.iter()
+                .map(|m| {
+                    let t = m.tracks.iter().map(|t| t.id.to_string()).collect();
+                    (m.id.clone(), t)
+                })
+                .collect()
+        };
+        assert_eq!(ids(&want), ids(&got));
     }
 }

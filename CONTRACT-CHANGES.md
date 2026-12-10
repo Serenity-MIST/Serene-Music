@@ -430,3 +430,61 @@ Add one entry per change, newest at the bottom. Keep it short.
   - Panics are written with a backtrace before the app aborts.
 - Who needs it: Settings and You ("Share logs" bundles `logs/core-log.txt` and `logs/core-log.1.txt` with the Dart log in the same folder). Whoever owns app start-up should call `setLogDir`.
 - Status: Rust done and tested; codegen run 9 Dec 2026.
+
+## 1.0.0 core batch (10 Dec 2026)
+
+### `SyncStatus.round_running`, and sync rounds that keep running
+- Chat: Core and data
+- What: api model change, needs codegen. `SyncStatus` gains `round_running: bool`. `last_synced_at` already existed and is now kept up to date.
+  - A local change (play, like, history) runs a full round 8 s later.
+  - A full round also runs every 5 minutes.
+  - A round is cut off after 2 minutes.
+  - A silent live connection reconnects after 80 s.
+  - `start_sync` while running does a round straight away.
+  - `round_running` is always false in the copies carried by `SyncEvent`, so call `sync_status()` when an event arrives.
+- Who needs it: Settings (show "Last synced …" and "Syncing…" only while `roundRunning`).
+- Status: Rust done and tested on GitHub; codegen run 10 Dec 2026.
+
+### Core version reported as 1.0.0
+- What: behaviour only. `core_version()` and `device_info()` return `CORE_VERSION = "1.0.0"` (`api/src/core_api.rs`), the one place it lives. The frozen workspace version stays 0.1.0.
+
+### Search: one merged list, and late sources arrive as updates
+- What: behaviour only, no signature change.
+  - `search_stream` sends an update at the 4 s budget. Sources still pending are listed in `pending_plugins` and send further merged updates when they answer, up to 20 s; the last update has `done = true`.
+  - Results are merged across sources:
+    - Songs merge on title, version and primary artist with the length within 3 s.
+    - Albums merge on title and artist.
+    - Artists merge on exact normalised name.
+    - Library and local copies win.
+  - The UI reads `SearchUpdate.results` (`tracks`, `albums`, `artists`, `playlists`): one list per kind.
+- Who needs it: Browse (treat `pendingPlugins` as still coming; no sections needed).
+
+### Sources that need a key (`sources_needing_key`)
+- Chat: Core and data
+- What: new api function `sources_needing_key() -> Vec<SourceNeedsKey>`, with the new model `SourceNeedsKey { plugin_id, key, label }`.
+  - A plugin with a required setting that has no value (e.g. Last.fm `apiKey`) is no longer called.
+  - `source_health()` is unchanged in shape. It no longer counts "not supported" answers, and it is ruled by the last 5 stream attempts.
+- Who needs it: Settings (show "Needs a key" when a source is listed here).
+- Status: Rust done and tested on GitHub; codegen run 10 Dec 2026.
+
+### Loudness from the player (`set_track_loudness`)
+- Chat: Core and data
+- What: new api function `set_track_loudness(track_id: String, lufs: f64) -> bool` in `library_api.rs`.
+  - It stores the song's `loudness_lufs` only when none is stored. A ReplayGain tag or Core's own measurement always wins.
+  - It rejects NaN and anything outside -70..0 LUFS.
+  - The change syncs like any other song update.
+  - Core also fills `loudness_lufs` itself: from ReplayGain/R128 tags (local files and downloads), and by measuring finished downloads that have no tag (not Opus/webm).
+- Who needs it: Playing (measures Opus songs with mpv on the first play, then calls `setTrackLoudness`; keeps reading `stream.loudnessLufs ?? track.loudnessLufs`).
+- Status: in the bridge, not used for 1.0.0. The phone's libmpv has no ebur128 filter, and an Opus decoder in Core is held for later (Brain, 10 Dec).
+
+### Albums are no longer saved twice; the repair of existing doubles is held
+- Chat: Core and data
+- What: behaviour change, with no api change.
+  - Save time (catalog `linking.rs`, `ingest.rs`): an album matches an existing row when they share any main artist.
+    - Joined credits ("A & B", "A, B", "feat.") are split, and "Various Artists" never counts.
+    - A song uses all its artists to find its album.
+    - The title-only search is always added to the candidates.
+    - A title that differs only by an edition label (Deluxe, Expanded…) matches only when both song counts are known and equal.
+  - Repair: `library_store/album_doubles.rs` (`merge_album_doubles`, `repair_album_doubles_once`) merges albums already stored twice, reusing `merge_entities`. It is in the code with its tests but is NOT run at open for 1.0.0; the user chose to hold it. Home keeps hiding doubles. To turn it on later, call `repair_album_doubles_once()` at the end of `SqliteStore::open` in `library/src/db.rs`, after checking it on real data (known pairs: Amukelani, Akeboshi).
+- New crate dependency: `serene-library` now depends on `serene-catalog` (in `library/Cargo.toml`, not the frozen workspace list), so the repair uses the same title and artist rules as save time. `Cargo.lock` changed with it.
+- Who needs it: no one has to change code. Join should note the new dependency.

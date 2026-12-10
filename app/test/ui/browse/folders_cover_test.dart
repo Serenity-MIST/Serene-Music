@@ -7,6 +7,7 @@ import 'package:serene_music/ui/mobile/browse/pages/library_lists.dart';
 import 'package:serene_music/ui/mobile/browse/pages/library_page.dart';
 
 import 'mock_data.dart';
+import 'package:serene_music/ui/mobile/browse/pages/artist/artist_parts.dart' show TopRoundButton;
 
 const _id = 'pl-low-tide-mornings';
 
@@ -40,7 +41,8 @@ Future<void> _settle(WidgetTester t) async {
   }
 }
 
-Finder _byTip(String tip) => find.byWidgetPredicate((w) => w is IconCircleButton && w.tooltip == tip);
+// A round button by its tooltip: the page top bars use TopRoundButton, other screens IconCircleButton.
+Finder _byTip(String tip) => find.byWidgetPredicate((w) => (w is IconCircleButton && w.tooltip == tip) || (w is TopRoundButton && w.tooltip == tip));
 
 void main() {
   testWidgets('picking a painted cover saves it and closes the sheet', (t) async {

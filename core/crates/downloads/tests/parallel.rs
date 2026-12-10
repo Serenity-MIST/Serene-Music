@@ -82,8 +82,14 @@ async fn cancel_and_remove_stop_one_running_song_and_the_rest_go_on() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(count(&env, DownloadStatus::Downloading).await > 2);
 
-    env.mgr.cancel(&SereneId::from(ids[0].as_str())).await.unwrap();
-    env.mgr.remove(&SereneId::from(ids[1].as_str())).await.unwrap();
+    env.mgr
+        .cancel(&SereneId::from(ids[0].as_str()))
+        .await
+        .unwrap();
+    env.mgr
+        .remove(&SereneId::from(ids[1].as_str()))
+        .await
+        .unwrap();
     worker.await.unwrap().unwrap();
 
     for gone in &ids[..2] {

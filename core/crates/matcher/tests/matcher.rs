@@ -212,6 +212,28 @@ async fn download_beats_local_beats_remote() {
 }
 
 #[tokio::test]
+async fn lrc_next_to_the_download_never_replaces_the_audio_url() {
+    let (b, m) = setup();
+    let t = track(0);
+    let dir = std::env::temp_dir().join(format!("serene-matcher-lrc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let id = t.id.0.replace(['/', ':'], "_");
+    let m4a = dir.join(format!("{id}.m4a"));
+    std::fs::write(&m4a, b"audio").unwrap();
+    std::fs::write(dir.join(format!("{id}.lrc")), b"[00:01.00]words").unwrap();
+    b.store
+        .upsert_download(&done_download(&t, &m4a.to_string_lossy()))
+        .await
+        .unwrap();
+
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.origin, StreamOrigin::Downloaded);
+    assert!(s.url.starts_with("file://"), "{}", s.url);
+    assert!(s.url.ends_with(".m4a"), "{}", s.url);
+    assert!(!s.url.contains(".lrc"), "{}", s.url);
+}
+
+#[tokio::test]
 async fn missing_download_file_is_skipped() {
     let (b, m) = setup();
     let t = track(0);

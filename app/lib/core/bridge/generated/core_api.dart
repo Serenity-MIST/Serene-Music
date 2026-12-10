@@ -30,7 +30,7 @@ Future<void> initCore({required CoreConfig config}) =>
 /// true once `init_core` has run. Used by: start-up checks.
 bool isCoreStarted() => RustLib.instance.api.crateCoreApiIsCoreStarted();
 
-/// The core's version, e.g. "0.1.0". Used by: Settings > About.
+/// The core's version, e.g. "1.0.0". Used by: Settings > About.
 String coreVersion() => RustLib.instance.api.crateCoreApiCoreVersion();
 
 /// This install: device id, name, platform and core version.

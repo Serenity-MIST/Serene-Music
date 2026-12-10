@@ -4,6 +4,8 @@
 /// [downloadEventsProvider].
 library;
 
+import 'dart:async' show Timer;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as b;
@@ -18,6 +20,19 @@ final downloadEventsProvider = Provider<Stream<b.DownloadEvent> Function()>((ref
 
 final downloadActivityProvider = StreamProvider<Map<String, DownloadActivity>>((ref) async* {
   final now = <String, DownloadActivity>{};
+  // The saved-songs lists and counts catch up once after a burst of finished downloads, not
+  // once per song: each recount reads Core again (R3).
+  Timer? catchUp;
+  ref.onDispose(() => catchUp?.cancel());
+  void catchUpSoon() {
+    catchUp?.cancel();
+    catchUp = Timer(const Duration(seconds: 2), () {
+      ref.invalidate(downloadedIdsProvider);
+      ref.invalidate(downloadedTracksProvider);
+      ref.invalidate(downloadCountsProvider);
+    });
+  }
+
   try {
     await for (final e in ref.watch(downloadEventsProvider)()) {
       final id = e.trackId;
@@ -32,9 +47,7 @@ final downloadActivityProvider = StreamProvider<Map<String, DownloadActivity>>((
         case b.DownloadEventKind.done:
           // Shown as done at once; the saved-songs lists catch up from the core.
           now[id] = (status: SereneDownloadStatus.done, progress: 1);
-          ref.invalidate(downloadedIdsProvider);
-          ref.invalidate(downloadedTracksProvider);
-          ref.invalidate(downloadCountsProvider);
+          catchUpSoon();
         case b.DownloadEventKind.failed || b.DownloadEventKind.removed:
           now.remove(id);
         case b.DownloadEventKind.storage:

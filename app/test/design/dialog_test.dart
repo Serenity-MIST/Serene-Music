@@ -106,7 +106,7 @@ void main() {
     expect(after.bottom, lessThanOrEqualTo(t.getRect(find.byType(Scaffold)).bottom - 300 * 1 + 0.5));
   });
 
-  testWidgets('dialog action buttons are at least 56 real dp tall on a 360 dp phone', (t) async {
+  testWidgets('dialog action buttons are at least 48 real dp tall on a 360 dp phone', (t) async {
     await _pump(
       t,
       (c) => showSereneDialog<void>(
@@ -120,7 +120,7 @@ void main() {
     );
     for (final f in [find.byType(PrimaryButton), find.byType(SecondaryButton)]) {
       final h = t.getSize(find.descendant(of: f, matching: find.byType(PressableSurface))).height;
-      expect(h * scale, greaterThanOrEqualTo(55.9));
+      expect(h * scale, greaterThanOrEqualTo(47.9));
     }
     expect(find.text('Delete playlist?'), findsOneWidget);
   });

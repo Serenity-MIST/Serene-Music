@@ -1,0 +1,62 @@
+# Builds the Android Rust core (libserene_api.so, arm64-v8a) on GitHub.
+# Pushed by tools/android-core.sh to the branch build/android-core (fixed name so the cache is reused).
+name: Android core
+
+on:
+  push:
+    branches: ['build/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: libserene_api arm64-v8a
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: android-arm64
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Set up NDK 28.2.13676358
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28c
+          add-to-path: false
+
+      - name: Build
+        working-directory: core
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -eo pipefail
+          start=$(date +%s)
+          cargo ndk --platform 24 -t arm64-v8a -o "$GITHUB_WORKSPACE/out" build -p serene-api --release
+          echo "Build time: $(( $(date +%s) - start ))s"
+          so="$GITHUB_WORKSPACE/out/arm64-v8a/libserene_api.so"
+          ls -l "$so"
+          echo "libserene_api.so size: $(stat -c %s "$so") bytes"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libserene_api-arm64
+          path: out/arm64-v8a/libserene_api.so
+          retention-days: 3
+          if-no-files-found: error

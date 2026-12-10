@@ -13,9 +13,18 @@ import 'you_providers.dart';
 /// plugins are shown elsewhere (Better picks, provider priority).
 bool isSource(api.InstalledPlugin p) => p.kinds.isEmpty || p.kinds.contains(api.PluginKind.source);
 
-/// Health of a source for display, or null when it is switched off.
-SourceHealth? sourceHealthOf(api.InstalledPlugin p, api.SourceHealth? h) {
-  if (!p.enabled) return null;
+/// Plugins that ship as examples or demos: not offered in the Available lists.
+/// The bridge models have no manifest flag for this, so it goes by id, name or a
+/// description that starts with "Example" / "Demo".
+bool isDemoPlugin({required String id, required String name, String? description}) {
+  final word = RegExp(r'(^|[^a-z])(example|demo)([^a-z]|$)', caseSensitive: false);
+  final d = (description ?? '').trim().toLowerCase();
+  return word.hasMatch(id) || word.hasMatch(name) || d.startsWith('example') || d.startsWith('demo') || d.contains('example source plugin');
+}
+
+/// Health of a source for display, or null when it is switched off (or waiting for a key).
+SourceHealth? sourceHealthOf(api.InstalledPlugin p, api.SourceHealth? h, {bool needsKey = false}) {
+  if (!p.enabled || needsKey) return null;
   return switch (h?.status) {
     api.HealthStatus.slow => SourceHealth.slow,
     api.HealthStatus.down => SourceHealth.down,
@@ -123,26 +132,19 @@ const _picks = <(String, String, String, SereneIconData, List<String>)>[
   ('spotify', 'Spotify', 'Not available: Spotify closed these to new apps', SereneIcons.alertCircle, ['serene.spotify', 'spotify']),
 ];
 
-/// True when [p] has a secret setting that has no stored value.
-Future<bool> _missingSecret(YouBackend b, api.InstalledPlugin p) async {
-  final secrets = p.settings.where((s) => s.settingType == api.SettingType.secret).toList();
-  if (secrets.isEmpty) return false;
-  final values = await b.pluginSettings(p.id);
-  return !secrets.every((s) => values.any((v) => v.key == s.key));
-}
 
 /// Connected means the plugin is installed, on, and has every secret it asks for.
 final betterPicksProvider = FutureProvider.autoDispose<List<BetterPick>>((ref) async {
-  final b = ref.watch(youBackendProvider);
+  final needs = await ref.watch(needsKeyProvider.future);
   final plugins = await ref.watch(installedPluginsProvider.future);
   final available = ref.watch(availablePluginsProvider).value ?? const <api.AvailablePlugin>[];
   final out = <BetterPick>[];
   for (final (id, name, sub, icon, ids) in _picks) {
     final p = plugins.where((p) => ids.contains(p.id)).firstOrNull;
     var connected = p != null && p.enabled;
-    if (connected) connected = !await _missingSecret(b, p);
+    if (connected) connected = !needs.contains(p.id);
     final repo = p != null ? null : available.where((a) => ids.contains(a.id) && a.installedVersion == null).firstOrNull;
-    out.add(BetterPick(id: id, name: name, subtitle: sub, icon: icon, pluginId: p?.id, connected: connected, repoPlugin: repo, unavailable: id == 'spotify'));
+    out.add(BetterPick(id: id, name: name, subtitle: p != null && p.enabled && !connected && id != 'spotify' ? 'Needs a key' : sub, icon: icon, pluginId: p?.id, connected: connected, repoPlugin: repo, unavailable: id == 'spotify'));
   }
   return out;
 });
@@ -164,7 +166,7 @@ class ProviderInfo {
 }
 
 final providerInfoProvider = FutureProvider.autoDispose<ProviderInfo>((ref) async {
-  final b = ref.watch(youBackendProvider);
+  final needs = await ref.watch(needsKeyProvider.future);
   final plugins = await ref.watch(installedPluginsProvider.future);
   final picks = await ref.watch(betterPicksProvider.future);
   final noKey = <String>{
@@ -172,7 +174,7 @@ final providerInfoProvider = FutureProvider.autoDispose<ProviderInfo>((ref) asyn
   };
   for (final p in plugins) {
     if (picks.any((k) => k.pluginId == p.id)) continue;
-    if (p.enabled && await _missingSecret(b, p)) noKey.add(p.id);
+    if (p.enabled && needs.contains(p.id)) noKey.add(p.id);
   }
   return ProviderInfo(plugins: plugins, noKey: noKey, unavailable: {for (final p in picks) if (p.unavailable) p.id});
 });
@@ -198,11 +200,11 @@ List<api.InstalledPlugin> builtInPlugins(List<api.InstalledPlugin> all) => all.w
 
 /// Words under the source circles: "Fernmark slow · Oakline down, using Harbor".
 /// Each entry is (text, health or null for plain text).
-List<(String, SourceHealth?)> sourceNote(List<api.InstalledPlugin> sources, List<api.SourceHealth> health) {
+List<(String, SourceHealth?)> sourceNote(List<api.InstalledPlugin> sources, List<api.SourceHealth> health, {Set<String> needsKey = const {}}) {
   final parts = <(String, SourceHealth?)>[];
   api.SourceHealth? of(String id) => health.where((h) => h.pluginId == id).firstOrNull;
   var anyDown = false;
-  for (final p in sources.where((p) => p.enabled)) {
+  for (final p in sources.where((p) => p.enabled && !needsKey.contains(p.id))) {
     final s = of(p.id)?.status;
     if (s == api.HealthStatus.slow) {
       if (parts.isNotEmpty) parts.add((' · ', null));
@@ -224,9 +226,10 @@ List<(String, SourceHealth?)> sourceNote(List<api.InstalledPlugin> sources, List
 
 /// The state line of a source row: "Working · v2.3.1", "Slow · v1.4.0 · update ready".
 /// Returns (coloured word, health for its colour, rest of the line).
-(String, SourceHealth?, String) sourceStateLine(api.InstalledPlugin p, api.SourceHealth? h, {bool updateReady = false, String? fallbackTo}) {
+(String, SourceHealth?, String) sourceStateLine(api.InstalledPlugin p, api.SourceHealth? h, {bool updateReady = false, String? fallbackTo, bool needsKey = false}) {
   final ver = 'v${p.version}';
   if (!p.enabled) return ('Off', null, ' · $ver');
+  if (needsKey) return ('Needs a key', null, ' · $ver');
   final word = switch (h?.status) {
     api.HealthStatus.working => 'Working',
     api.HealthStatus.slow => 'Slow',
@@ -243,3 +246,26 @@ List<(String, SourceHealth?)> sourceNote(List<api.InstalledPlugin> sources, List
       : ' · ${p.id.startsWith('local') ? (p.description ?? "this phone's music") : ver}${updateReady ? ' · update ready' : ''}';
   return (word, tone, rest);
 }
+
+/// One calm line for the plugin log, built from its lines; null when nothing needs saying.
+/// The raw lines stay behind "Details".
+String? logSummary(List<api.PluginLogLine> logs) {
+  final bad = logs.where((l) => const {'warn', 'warning', 'error'}.contains(l.level.toLowerCase())).toList();
+  if (bad.isEmpty) return null;
+  final all = bad.map((l) => l.message.toLowerCase()).join('\n');
+  if (all.contains('login_required') || all.contains('sign in to confirm') || all.contains('blocked')) {
+    return 'The service is blocking these servers right now. Songs play from another source meanwhile.';
+  }
+  if (all.contains('companion is starting') || all.contains('starting')) return 'The helper is still starting up. This usually clears in a moment.';
+  if (all.contains('timed out') || all.contains('timeout') || all.contains('network')) return 'The connection was slow or dropped a few times.';
+  return 'Some requests failed recently.';
+}
+
+/// Sources that need a key and have none, as core reports them (by plugin id).
+final needsKeyInfoProvider = FutureProvider.autoDispose<Map<String, api.SourceNeedsKey>>((ref) async {
+  final list = await ref.watch(youBackendProvider).sourcesNeedingKey();
+  return {for (final n in list) n.pluginId: n};
+});
+
+/// Ids of the sources that need a key.
+final needsKeyProvider = FutureProvider.autoDispose<Set<String>>((ref) async => (await ref.watch(needsKeyInfoProvider.future)).keys.toSet());

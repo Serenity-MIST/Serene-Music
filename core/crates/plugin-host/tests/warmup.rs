@@ -122,7 +122,9 @@ async fn a_failed_warm_up_is_harmless() {
     let manifest = bundle.manifest.clone();
     // Nothing listens on port 1.
     let dead = config_for("cold.example.test", "http://127.0.0.1:1");
-    let report = warm_up_with(&manifest, &dead).await.expect("a host to warm");
+    let report = warm_up_with(&manifest, &dead)
+        .await
+        .expect("a host to warm");
     assert!(!report.ok);
     assert_eq!(report.status, None);
     assert!(report.error.is_some());
@@ -147,11 +149,7 @@ async fn a_failed_warm_up_is_harmless() {
 #[tokio::test]
 async fn a_wildcard_only_manifest_has_nothing_to_warm() {
     let wild = inline("t.wild", &["*.dzcdn.net"], &["getTrack"], FETCHER).manifest;
-    assert!(
-        warm_up_with(&wild, &HostConfig::default())
-            .await
-            .is_none()
-    );
+    assert!(warm_up_with(&wild, &HostConfig::default()).await.is_none());
     // The first plain host wins, wherever it sits in the list.
     let mixed = inline(
         "t.mixed",

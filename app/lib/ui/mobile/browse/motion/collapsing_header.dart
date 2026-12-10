@@ -187,7 +187,8 @@ class CollapsingBar extends StatelessWidget {
                     leading,
                     SizedBox(width: dp(16)),
                     Expanded(
-                      child: Opacity(
+                      // Not built until it starts to show, so a page's title is on screen once.
+                      child: titleT <= 0 ? const SizedBox.shrink() : Opacity(
                         opacity: titleT,
                         child: Text(
                           title,
@@ -224,6 +225,57 @@ class CollapsingBar extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// A page body with the collapsing top bar: it owns the scroll controller and the title key,
+/// and draws [CollapsingBar] over the list built by [builder]. The bar is clear at the top
+/// and turns solid, with [title] in it, once the title in the list has scrolled under the
+/// buttons, so rows never show through behind Back and More. Playlists, Liked, Downloaded
+/// and mix pages use it (the album page does the same with its own controller).
+///
+/// [builder] gets the controller to give the list, the key to put on the big title, and the
+/// bar height to leave free at the top of the list.
+class CollapsingPage extends StatefulWidget {
+  const CollapsingPage({super.key, required this.title, required this.leading, this.trailing, required this.builder});
+  final String title;
+  final Widget leading;
+  final Widget? trailing;
+  final Widget Function(BuildContext context, ScrollController scroll, GlobalKey titleKey, double barHeight) builder;
+
+  @override
+  State<CollapsingPage> createState() => _CollapsingPageState();
+}
+
+class _CollapsingPageState extends State<CollapsingPage> {
+  final _scroll = ScrollController();
+  final _titleKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final barH = SereneFit.realDp(context, 64);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        widget.builder(context, _scroll, _titleKey, barH),
+        CollapsingBar(
+          key: const ValueKey('collapsing-bar'),
+          scroll: _scroll,
+          titleKey: _titleKey,
+          title: widget.title,
+          height: barH,
+          topInset: MediaQuery.viewPaddingOf(context).top,
+          leading: widget.leading,
+          trailing: widget.trailing,
+        ),
+      ],
     );
   }
 }

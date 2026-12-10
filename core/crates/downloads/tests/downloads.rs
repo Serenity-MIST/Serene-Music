@@ -615,3 +615,123 @@ async fn mark_played_touches_and_not_enough_space_fails() {
     assert_eq!(d.status, DownloadStatus::Queued);
     assert!(d.last_error.unwrap().contains("free space"));
 }
+
+#[tokio::test]
+async fn a_finished_download_keeps_the_replaygain_loudness_on_the_song() {
+    use serene_types::traits::LibraryStore;
+    let env = Env::new(Some(StreamFormat::Mp3)).await;
+    // An mp3 that already carries a ReplayGain tag (-6.00 dB on the -18 LUFS
+    // reference is -12 LUFS).
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("rg.mp3");
+    std::fs::write(&p, mp3_bytes(40)).unwrap();
+    let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+    tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.00 dB".into());
+    tag.save_to_path(&p, lofty::config::WriteOptions::default())
+        .unwrap();
+    env.serve(T01, std::fs::read(&p).unwrap()).await;
+    env.serve(T02, mp3_bytes(40)).await;
+    let id = SereneId::from(T01);
+    let before_other = env
+        .store
+        .track(&SereneId::from(T02))
+        .await
+        .unwrap()
+        .unwrap()
+        .loudness_lufs;
+    env.mgr
+        .download_tracks(&ids(&[T01, T02]), false)
+        .await
+        .unwrap();
+    env.mgr.process_queue().await.unwrap();
+    let got = env.store.track(&id).await.unwrap().unwrap().loudness_lufs;
+    assert!(got.is_some_and(|l| (l + 12.0).abs() < 0.01), "{got:?}");
+    // An untagged download leaves the catalog value alone.
+    let other = env
+        .store
+        .track(&SereneId::from(T02))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(other.loudness_lufs, before_other);
+}
+
+async fn set_loudness(env: &Env, id: &str, l: Option<f32>) {
+    use serene_types::traits::LibraryStore;
+    let mut t = env.store.track(&SereneId::from(id)).await.unwrap().unwrap();
+    t.loudness_lufs = l;
+    env.store.upsert_track(&t).await.unwrap();
+}
+
+async fn loudness_of(env: &Env, id: &str) -> Option<f32> {
+    use serene_types::traits::LibraryStore;
+    env.store
+        .track(&SereneId::from(id))
+        .await
+        .unwrap()
+        .unwrap()
+        .loudness_lufs
+}
+
+/// Wait (up to 10 s) for the background measurement to store something.
+async fn wait_for_loudness(env: &Env, id: &str) -> Option<f32> {
+    for _ in 0..100 {
+        if let Some(l) = loudness_of(env, id).await {
+            return Some(l);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    None
+}
+
+#[tokio::test]
+async fn an_untagged_download_is_measured_in_the_background() {
+    let env = Env::new(Some(StreamFormat::Wav)).await;
+    set_loudness(&env, T01, None).await;
+    // A 1 kHz sine at -20 dBFS in both channels is -20 LUFS.
+    env.serve(T01, sine_wav(-20.0, 3)).await;
+    env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.status(T01).await, Some(DownloadStatus::Done));
+    let l = wait_for_loudness(&env, T01).await.expect("measured");
+    assert!((l + 20.0).abs() <= 1.0, "{l}");
+}
+
+#[tokio::test]
+async fn a_tagged_download_is_not_measured() {
+    let env = Env::new(Some(StreamFormat::Wav)).await;
+    set_loudness(&env, T01, None).await;
+    // The tag says -12 LUFS (-6 dB); the audio itself is -20 dBFS.
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("rg.wav");
+    std::fs::write(&p, sine_wav(-20.0, 3)).unwrap();
+    let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+    tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.00 dB".into());
+    tag.save_to_path(&p, lofty::config::WriteOptions::default())
+        .unwrap();
+    env.serve(T01, std::fs::read(&p).unwrap()).await;
+    env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.status(T01).await, Some(DownloadStatus::Done));
+    let l = wait_for_loudness(&env, T01).await.expect("from the tag");
+    assert!((l + 12.0).abs() < 0.01, "{l}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let l = loudness_of(&env, T01).await.unwrap();
+    assert!(
+        (l + 12.0).abs() < 0.01,
+        "still the tag value, not measured: {l}"
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_decoded_is_skipped_and_the_download_stays_done() {
+    let env = Env::new(Some(StreamFormat::Mp3)).await;
+    set_loudness(&env, T01, None).await;
+    // Looks like mp3 frames but holds no real audio.
+    env.serve(T01, mp3_bytes(40)).await;
+    env.mgr.download_tracks(&ids(&[T01]), false).await.unwrap();
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.status(T01).await, Some(DownloadStatus::Done));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(loudness_of(&env, T01).await, None);
+}

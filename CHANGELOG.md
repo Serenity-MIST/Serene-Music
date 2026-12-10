@@ -24,6 +24,14 @@ Smart downloads with a recently played cache, picked and parallel downloads, fir
 - **Next / previous** show the new song at once; a pause during loading wins.
 - **Tap to play** starts preparing the song on finger down.
 
+### Fix rounds (10 Dec 2026, checked on the phone)
+- **Album track lists:** an album opened from anywhere takes its songs, order and count from the official track list, used only when two of Deezer, iTunes and MusicBrainz agree (one source is used but logged as unconfirmed). The count at the top always matches the songs shown. Songs that also sit on a single now show on the album too, and a missing album cover is filled from the confirmed list.
+- **No more lookup flood:** album track lists are fetched only when an album is opened or played, at most 2 at a time, with cool-downs. Counting downloads no longer opens albums.
+- **Albums saved twice:** new songs join the existing album when the title matches and an artist is shared. The repair for albums already saved twice is held for a later release.
+- **Home:** Albums and Artists shelves work, every mix gets its own cover, and one artist is no longer split in two.
+- **Settings:** music sources on one page, settings search jumps to the matching row, the Last.fm key box is full width, the storage size is correct, and the update-source field is gone.
+- **Playback:** Mono works, songs start at 0:00, and a downloaded song starts about 0.9 s after the tap.
+
 ## [0.3.0] (9 Dec 2026)
 
 "Your year in music", in-app updates that work, the sign-in kept out of backups, and Now Playing and offline fixes. Checked by PC tests; the phone pass comes before release.

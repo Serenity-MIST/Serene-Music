@@ -336,13 +336,14 @@ class _MadeForYouHeroState extends State<MadeForYouHero> with SingleTickerProvid
     super.dispose();
   }
 
-  static final double _h = dp(600);
-  static final double _cover = dp(420);
+  // About 160 real dp high (was 200), the cover and spacing scaled by the same 0.8.
+  static final double _h = dp(480);
+  static final double _cover = dp(336);
 
   @override
   Widget build(BuildContext context) {
     final minTap = SereneFit.minTapOf(context);
-    final disc = SereneFit.realDp(context, SereneSizes.playDiscBig - 8);
+    final disc = SereneFit.realDp(context, SereneSizes.playDisc);
     // A fixed-size card: its text stops growing at 1.2x.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.2,
@@ -373,10 +374,10 @@ class _MadeForYouHeroState extends State<MadeForYouHero> with SingleTickerProvid
                 child: Stack(children: [
                   // The light behind the cover.
                   Positioned(
-                    left: dp(60) + _cover / 2 - dp(330),
-                    top: _h / 2 - dp(330),
-                    width: dp(660),
-                    height: dp(660),
+                    left: dp(48) + _cover / 2 - dp(264),
+                    top: _h / 2 - dp(264),
+                    width: dp(528),
+                    height: dp(528),
                     child: ExcludeSemantics(
                       child: IgnorePointer(
                       child: AnimatedBuilder(
@@ -395,7 +396,7 @@ class _MadeForYouHeroState extends State<MadeForYouHero> with SingleTickerProvid
                     ),
                   ),
                   Positioned(
-                    left: dp(60),
+                    left: dp(48),
                     top: (_h - _cover) / 2,
                     child: ExcludeSemantics(
                       child: DecoratedBox(
@@ -408,10 +409,10 @@ class _MadeForYouHeroState extends State<MadeForYouHero> with SingleTickerProvid
                     ),
                   ),
                   Positioned(
-                    left: dp(60) + _cover + dp(36),
-                    right: dp(56),
-                    top: dp(96), // clear of the rounded end cap
-                    bottom: dp(40),
+                    left: dp(48) + _cover + dp(30),
+                    right: dp(48),
+                    top: dp(76), // clear of the rounded end cap
+                    bottom: dp(32),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       if (widget.label != null) ...[
                         Text(widget.label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: MadeForYouHero._label),
@@ -423,7 +424,7 @@ class _MadeForYouHeroState extends State<MadeForYouHero> with SingleTickerProvid
                         Text(widget.subtitle!, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: MadeForYouHero._sub),
                       ],
                       const Spacer(),
-                      // The disc is 110 px; its tap area grows to 48 real dp.
+                      // The disc is 48 real dp; its tap area is at least 48.
                       SerenePressable(
                         shape: const CircleBorder(),
                         pressedColor: SereneColors.transparent,
@@ -512,7 +513,7 @@ class _MadeForYouCarouselState extends State<MadeForYouCarousel> {
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(mainAxisSize: MainAxisSize.min, children: [
       SizedBox(
-        height: dp(600),
+        height: dp(480),
         child: PageView.builder(
           controller: _pc,
           itemCount: items.length,
@@ -627,8 +628,8 @@ class _JumpTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     double r(double v) => SereneFit.realDp(context, v);
-    final h = r(64);
-    final cover = r(52);
+    final h = r(56);
+    final cover = r(44);
     final playing = item.playing;
     final titleColor = playing ? SereneColors.amber : SereneColors.ink;
     return PressableSurface(

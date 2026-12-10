@@ -401,6 +401,7 @@ impl PluginRuntime for QuickJsRuntime {
             settings_json: Mutex::new(Arc::new(settings_json)),
             deadline: Deadline::new(),
             stats: crate::shared::CallStats::default(),
+            host_failures: Mutex::new(Default::default()),
         });
         let sources = Sources::new(manifest.entry_file(), bundle.code, &bundle.modules);
         let (tx, rx) = mpsc::unbounded_channel();

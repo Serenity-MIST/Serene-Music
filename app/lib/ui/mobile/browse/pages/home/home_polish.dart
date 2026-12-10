@@ -23,7 +23,7 @@ String contextKindLabel(ContextType t) => switch (t) {
       ContextType.liked => 'Liked songs',
       ContextType.radio => 'Radio',
       ContextType.local => 'On this phone',
-      ContextType.search || ContextType.other => 'Songs',
+      ContextType.search || ContextType.other => 'Song',
     };
 
 
@@ -60,12 +60,18 @@ class HomeStarterCard extends StatelessWidget {
   }
 }
 
-/// Second line of a "Jump back in" tile: the kind, except Liked Songs shows the count
-/// ("210 songs", else "Your likes"). Null when it would only repeat the title.
+/// Second line of a "Jump back in" tile: the artist for songs and albums, the owner for
+/// a playlist, else the kind. Liked Songs shows the count ("210 songs", else "Your
+/// likes"). Null when it would only repeat the title.
 String? jumpSubtitle(RecentItem r, int? likedCount) {
-  final line = r.contextType == ContextType.liked
-      ? (likedCount != null && likedCount > 0 ? songsLabel(likedCount) : 'Your likes')
-      : contextKindLabel(r.contextType);
+  final who = r.subtitle?.trim();
+  final hasWho = who != null && who.isNotEmpty;
+  final line = switch (r.contextType) {
+    ContextType.liked => likedCount != null && likedCount > 0 ? songsLabel(likedCount) : 'Your likes',
+    ContextType.album || ContextType.playlist || ContextType.search || ContextType.other || ContextType.local when hasWho => who,
+    ContextType.search || ContextType.other => 'Song',
+    _ => contextKindLabel(r.contextType),
+  };
   return line.trim().toLowerCase() == r.title.trim().toLowerCase() ? null : line;
 }
 

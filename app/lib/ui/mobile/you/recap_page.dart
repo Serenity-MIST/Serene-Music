@@ -65,7 +65,7 @@ class _CloseButton extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    final s = SereneFit.atLeastReal(context, dp(96), SereneSizes.iconButton);
+    final s = SereneFit.realDp(context, SereneSizes.iconButtonVisible);
     return PressableSurface(
       key: const Key('recapClose'),
       onTap: onTap,
@@ -73,10 +73,12 @@ class _CloseButton extends StatelessWidget {
       color: SereneColors.fill,
       width: s,
       height: s,
+      touchMinWidth: SereneFit.realDp(context, SereneSizes.iconButton),
+      touchMinHeight: SereneFit.realDp(context, SereneSizes.iconButton),
       alignment: Alignment.center,
       semanticLabel: 'Close',
       button: true,
-      child: SereneIcon(SereneIcons.close, size: dp(44), color: SereneColors.ink),
+      child: SereneIcon(SereneIcons.close, size: SereneFit.realDp(context, SereneSizes.iconButtonGlyph), color: SereneColors.ink),
     );
   }
 }

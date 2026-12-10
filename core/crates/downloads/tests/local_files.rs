@@ -4,7 +4,7 @@ use common::mp3_bytes;
 use lofty::config::WriteOptions;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::*;
-use lofty::tag::{Tag, TagType};
+use lofty::tag::{ItemKey, Tag, TagType};
 use serene_downloads::LocalScanner;
 use serene_types::fakes::FakeLibraryStore;
 use serene_types::traits::{DeviceStore, LibraryStore, LocalFiles};
@@ -298,4 +298,43 @@ async fn scan_skips_files_shorter_than_the_minimum() {
     );
     let r = e.scanner.scan(None).await.unwrap();
     assert_eq!(r.removed, 1);
+}
+
+#[tokio::test]
+async fn scan_reads_replaygain_and_r128_tags_into_the_song_loudness() {
+    let e = env();
+    let root = e.dir.path();
+    write_mp3(
+        &root.join("plain.mp3"),
+        Some("Plain"),
+        Some("A"),
+        None,
+        1,
+        false,
+    );
+    write_mp3(
+        &root.join("tagged.mp3"),
+        Some("Tagged"),
+        Some("A"),
+        None,
+        2,
+        false,
+    );
+    // -4.00 dB on the -18 LUFS reference is -14 LUFS.
+    let mut tag = Tag::new(TagType::Id3v2);
+    tag.set_title("Tagged".into());
+    tag.set_artist("A".into());
+    tag.insert_text(ItemKey::ReplayGainTrackGain, "-4.00 dB".into());
+    tag.save_to_path(root.join("tagged.mp3"), WriteOptions::default())
+        .unwrap();
+    e.scanner.add_folder(&e.path()).await.unwrap();
+    e.scanner.scan(None).await.unwrap();
+    let files = e.store.local_files(None).await.unwrap();
+    let mut by = std::collections::HashMap::new();
+    for f in files {
+        let t = e.store.track(&f.track_id.unwrap()).await.unwrap().unwrap();
+        by.insert(t.title.clone(), t.loudness_lufs);
+    }
+    assert_eq!(by["Tagged"], Some(-14.0));
+    assert_eq!(by["Plain"], None);
 }

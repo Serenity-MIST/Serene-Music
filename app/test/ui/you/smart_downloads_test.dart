@@ -62,20 +62,39 @@ void main() {
       expect(wheelStepsGb[nearestWheelIndex(30)], 32);
     });
 
-    test('typed size', () {
-      expect(parseSizeGb('64'), 64);
-      expect(parseSizeGb(' 1 '), 1);
-      expect(parseSizeGb('2000'), 2000);
-      expect(parseSizeGb('2001'), isNull);
-      expect(parseSizeGb('0'), isNull);
-      expect(parseSizeGb(''), isNull);
-      expect(parseSizeGb('1.5'), isNull);
-      expect(parseSizeGb('abc'), isNull);
+    test('typed size, one decimal allowed', () {
+      expect(parseSizeMb('64'), 64000);
+      expect(parseSizeMb(' 1 '), 1000);
+      expect(parseSizeMb('2000'), 2000000);
+      expect(parseSizeMb('3.2'), 3200);
+      expect(parseSizeMb('3,2'), 3200);
+      expect(parseSizeMb('2001'), isNull);
+      expect(parseSizeMb('0'), isNull);
+      expect(parseSizeMb('0.5'), isNull);
+      expect(parseSizeMb(''), isNull);
+      expect(parseSizeMb('1.55'), isNull);
+      expect(parseSizeMb('abc'), isNull);
       expect(sizeHint('64'), isNull);
-      expect(sizeHint(''), contains('whole number'));
+      expect(sizeHint('3.2'), isNull);
+      expect(sizeHint(''), contains('number of GB'));
       expect(sizeHint('0'), contains('at least'));
       expect(sizeHint('5000'), contains('more than'));
-      expect(sizeHint('1.5'), contains('digits'));
+      expect(sizeHint('1.55'), contains('One decimal'));
+      expect(sizeHint('abc'), contains('digits'));
+    });
+
+    test('gbText keeps one decimal and drops a trailing .0', () {
+      expect(gbText(3200), '3.2');
+      expect(gbText(8000), '8');
+      expect(gbText(1000000), '1000');
+    });
+
+    test('the wheel can carry the exact current value', () {
+      final steps = wheelStepsMb([3200, null, 3000]);
+      expect(steps, contains(3200));
+      expect(steps.where((m) => m == 3000), hasLength(1));
+      expect([...steps]..sort(), steps);
+      expect(steps[nearestStepIndex(steps, 3210)], 3200);
     });
 
     test('GB text', () {
@@ -176,7 +195,7 @@ void main() {
       await t.tap(find.text('Save'));
       await settle(t);
       expect(b.rules.storageLimitMb, 8000);
-      expect(find.textContaining('whole number'), findsOneWidget);
+      expect(find.textContaining('number of GB'), findsOneWidget);
     });
 
     testWidgets('Use recommended fills in the recommended size', (t) async {
@@ -204,7 +223,7 @@ void main() {
       expect(find.textContaining('Use recommended'), findsNothing);
     });
 
-    testWidgets('recently played cache songs are not listed as downloaded songs, and the count matches', (t) async {
+    testWidgets('the Downloads row counts real downloads; the list shows cache songs in their own group', (t) async {
       tall(t);
       final b = FakeBackend();
       b.downloads = [
@@ -215,14 +234,11 @@ void main() {
       ];
       await t.pumpWidget(host(const DownloadsPage(), b));
       await settle(t);
-      expect(find.textContaining('Downloaded songs · 2'), findsOneWidget);
-      await t.tap(find.textContaining('Downloaded songs'));
+      expect(find.textContaining('Songs on this phone · 4'), findsOneWidget);
+      await t.tap(find.textContaining('Songs on this phone'));
       await t.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.textContaining('Downloaded songs · 2'), findsOneWidget);
-      expect(find.text('kept1'), findsOneWidget);
-      expect(find.text('played1'), findsOneWidget);
-      expect(find.text('cache1'), findsNothing);
-      expect(find.text('cache2'), findsNothing);
+      expect(find.text('You downloaded · 2'), findsOneWidget);
+      expect(find.text('Smart and recently played · 2'), findsOneWidget);
     });
 
     testWidgets('Settings row and Downloads page show the same total (manual + smart + cache)', (t) async {
@@ -235,6 +251,64 @@ void main() {
       await settle(t);
       expect(find.textContaining('56 MB of 8 GB used'), findsOneWidget);
       expect(find.textContaining('incl. 54 MB recently played'), findsOneWidget);
+    });
+
+    testWidgets('a 3.2 GB limit shows 3.2 on the wheel and in the field, and Save keeps 3.2 exactly', (t) async {
+      final b = await open(t, limitMb: 3200);
+      await t.tap(find.text('Storage'));
+      await settle(t);
+      expect(t.widget<TextField>(find.byKey(const Key('sizeField'))).controller!.text, '3.2');
+      expect(find.text('3.2 GB'), findsWidgets); // the wheel item (and the row value behind the dialog)
+      expect(find.textContaining('Whole GB'), findsNothing);
+      await t.tap(find.text('Save'));
+      await settle(t);
+      expect(b.rules.storageLimitMb, 3200);
+    });
+
+    testWidgets('a limit that is not a tenth (3250 MB) is saved untouched when the person changes nothing', (t) async {
+      final b = await open(t, limitMb: 3250);
+      await t.tap(find.text('Storage'));
+      await settle(t);
+      await t.tap(find.text('Save'));
+      await settle(t);
+      expect(b.rules.storageLimitMb, 3250);
+    });
+
+    testWidgets('typing 3.2 saves 3200 and Use recommended keeps a 3.2 GB recommendation exactly', (t) async {
+      tall(t);
+      final b = FakeBackend()..recommendedMb = 3200;
+      await t.pumpWidget(host(const DownloadsPage(), b));
+      await settle(t);
+      expect(find.text('Recommended: 3.2 GB'), findsOneWidget);
+      await t.tap(find.text('Storage'));
+      await settle(t);
+      await t.enterText(find.byKey(const Key('sizeField')), '12.5');
+      await settle(t);
+      await t.tap(find.text('Use recommended (3.2 GB)'));
+      await settle(t);
+      expect(t.widget<TextField>(find.byKey(const Key('sizeField'))).controller!.text, '3.2');
+      await t.tap(find.text('Save'));
+      await settle(t);
+      expect(b.rules.storageLimitMb, 3200);
+    });
+
+    testWidgets('free space known: the recommendation shows', (t) async {
+      tall(t);
+      final b = FakeBackend()..free = 64000000000;
+      await t.pumpWidget(host(const DownloadsPage(), b));
+      await settle(t);
+      expect(find.text('Recommended: 8 GB'), findsOneWidget);
+    });
+
+    testWidgets('free space unknown: no recommendation is shown, even when core gives one', (t) async {
+      tall(t);
+      final b = FakeBackend()..free = null;
+      await t.pumpWidget(host(const DownloadsPage(), b));
+      await settle(t);
+      expect(find.textContaining('Recommended'), findsNothing);
+      await t.tap(find.text('Storage'));
+      await settle(t);
+      expect(find.textContaining('Use recommended'), findsNothing);
     });
 
     testWidgets('Cancel keeps the old size', (t) async {

@@ -305,7 +305,12 @@ impl CatalogService {
 
     // --- albums -----------------------------------------------------------
 
-    async fn find_album(&self, plugin_id: &str, a: &ProviderAlbum) -> Result<Option<Found<Album>>> {
+    async fn find_album(
+        &self,
+        plugin_id: &str,
+        a: &ProviderAlbum,
+        credited: &[ProviderArtistRef],
+    ) -> Result<Option<Found<Album>>> {
         if let Some(id) = self.linked(EntityType::Album, plugin_id, &a.id).await? {
             if let Some(entity) = self.library.album(&id).await? {
                 return Ok(Some(Found {
@@ -336,17 +341,22 @@ impl CatalogService {
                 }));
             }
         }
-        let facts = AlbumFacts::of_provider(a);
+        let facts = AlbumFacts::of_provider_credited(a, credited);
         if facts.artist.is_empty() && facts.title.base.is_empty() {
             return Ok(None);
         }
+        // Candidates by title + artist, and by title alone: the stored row may
+        // carry a different credit for the same album ("A & B" against "A"),
+        // which the first search would miss.
         let mut cands = self
             .library
             .search(&format!("{} {}", facts.title.query, facts.artist), 50)
             .await?
             .albums;
-        if cands.is_empty() {
-            cands = self.library.search(&facts.title.query, 50).await?.albums;
+        for c in self.library.search(&facts.title.query, 50).await?.albums {
+            if !cands.iter().any(|x| x.id == c.id) {
+                cands.push(c);
+            }
         }
         let best = cands
             .into_iter()
@@ -368,12 +378,25 @@ impl CatalogService {
         a: &ProviderAlbum,
         thin: bool,
     ) -> Result<Album> {
+        self.ingest_album_credited(plugin_id, a, thin, &[]).await
+    }
+
+    /// [`ingest_album_inner`](Self::ingest_album_inner) with more artists to
+    /// match the album on (not stored): a song names its album but not the
+    /// album's own artist, so every artist of the song may be the one.
+    pub(crate) async fn ingest_album_credited(
+        &self,
+        plugin_id: &str,
+        a: &ProviderAlbum,
+        thin: bool,
+        credited: &[ProviderArtistRef],
+    ) -> Result<Album> {
         if non_empty(&a.title).is_none() {
             return Err(SereneError::InvalidInput("album has no title".into()));
         }
         let item = strip_album(a);
         let prio = self.current_priority().await?;
-        let album = match self.find_album(plugin_id, a).await? {
+        let album = match self.find_album(plugin_id, a, credited).await? {
             Some(f) => {
                 let id = f.entity.id.clone();
                 if !f.via_link {
@@ -442,12 +465,43 @@ impl CatalogService {
                 if t.artists.is_empty() {
                     t.artists = a.artists.clone();
                 }
-                if let Err(e) = Box::pin(self.ingest_track_inner(plugin_id, &t, None)).await {
-                    tracing::warn!(plugin = plugin_id, track = %t.id, "skipping album track: {e}");
+                match Box::pin(self.ingest_track_inner(plugin_id, &t, None)).await {
+                    Ok(tr) => self.claim_for_album(&album, tr).await,
+                    Err(e) => {
+                        tracing::warn!(plugin = plugin_id, track = %t.id, "skipping album track: {e}");
+                    }
                 }
             }
         }
         Ok(album)
+    }
+
+    /// A song an edition lists belongs on that edition's album. A song found
+    /// already stored keeps the album it was first put on, which can be a
+    /// second row for the same album (another edition's id, a source's copy):
+    /// then it moves here, so the album shows every song its edition lists.
+    /// A song on a different album (a single, a compilation) stays there.
+    async fn claim_for_album(&self, album: &Album, mut tr: Track) {
+        if tr.album_id.as_ref() == Some(&album.id) {
+            return;
+        }
+        if let Some(other) = tr.album_id.clone() {
+            let Ok(Some(row)) = self.library.album(&other).await else {
+                return;
+            };
+            let (a, b) = (AlbumFacts::of_album(album), AlbumFacts::of_album(&row));
+            let same_title = a.title.base == b.title.base
+                && (a.title.version == b.title.version
+                    || edition_only_difference(&a.title, &b.title));
+            if !(same_title && albums_share_artist(&a, &b)) {
+                return;
+            }
+        }
+        tr.album_id = Some(album.id.clone());
+        tr.album_title = Some(album.title.clone());
+        if let Err(e) = self.library.upsert_track(&tr).await {
+            tracing::warn!(track = %tr.id, "song not put on its edition's album: {e}");
+        }
     }
 
     // --- tracks -----------------------------------------------------------
@@ -567,7 +621,10 @@ impl CatalogService {
                     upc: ar.upc.clone(),
                     ..Default::default()
                 };
-                match self.ingest_album_inner(plugin_id, &pa, true).await {
+                match self
+                    .ingest_album_credited(plugin_id, &pa, true, &t.artists)
+                    .await
+                {
                     Ok(a) => Some(a),
                     Err(e) => {
                         tracing::warn!(plugin = plugin_id, "album of track not stored: {e}");
@@ -582,6 +639,14 @@ impl CatalogService {
             Some(f) => {
                 let mut base = f.entity;
                 let id = base.id.clone();
+                // A song already on another release's row (its single, a
+                // compilation) keeps the numbers it has there.
+                let own_numbers = match (&base.album_id, &album) {
+                    (Some(on), Some(a)) if *on != a.id => {
+                        Some((base.track_number, base.disc_number))
+                    }
+                    _ => None,
+                };
                 if base.album_id.is_none() {
                     base.album_id = album.map(|a| a.id);
                 }
@@ -604,7 +669,15 @@ impl CatalogService {
                 if t.id.trim().is_empty() {
                     data.push((plugin_id.to_string(), item));
                 }
-                self.finish_track(base, &data, false, &prio).await
+                let mut out = self.finish_track(base, &data, false, &prio).await?;
+                if let Some((n, d)) = own_numbers {
+                    if out.track_number != n || out.disc_number != d {
+                        out.track_number = n;
+                        out.disc_number = d;
+                        self.library.upsert_track(&out).await?;
+                    }
+                }
+                Ok(out)
             }
             None => {
                 let artists = self.artist_credits(plugin_id, &t.artists, &t.title).await?;

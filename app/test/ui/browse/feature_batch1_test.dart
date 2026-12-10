@@ -11,6 +11,7 @@ import 'package:serene_music/ui/mobile/browse/pages/library_lists.dart';
 import 'package:serene_music/ui/mobile/browse/pages/library_page.dart';
 
 import 'fakes.dart';
+import 'library_chips.dart';
 
 class _Data extends FakeData {
   _Data({super.tracks, super.library, super.ready, super.liked});
@@ -185,8 +186,7 @@ void main() {
         await settle(tester);
         expect(find.text(expected), findsOneWidget);
       }
-      await tester.tap(find.text('Albums'));
-      await settle(tester);
+      await tapLibraryChip(tester, 'Albums');
       for (final expected in ['A–Z', 'Creator', 'Newest', 'Most played', 'Recent']) {
         await tester.tap(find.byWidgetPredicate((w) => w is Text && const {'Recent', 'A–Z', 'Creator', 'Newest', 'Most played'}.contains(w.data)).first);
         await settle(tester);
@@ -226,18 +226,15 @@ void main() {
       expect(find.text('Online mix'), findsOneWidget);
       expect(find.byType(SereneChip), findsWidgets);
 
-      await tester.tap(find.widgetWithText(SereneChip, 'Downloaded'));
-      await settle(tester);
+      await pickLibraryFilter(tester, 'Downloaded');
       expect(find.text('Offline mix'), findsOneWidget);
       expect(find.text('Online mix'), findsNothing);
 
-      await tester.tap(find.widgetWithText(SereneChip, 'Local'));
-      await settle(tester);
+      await pickLibraryFilter(tester, 'Local');
       expect(find.text('Offline mix'), findsNothing);
       expect(find.text('Online mix'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(SereneChip, 'Local'));
-      await settle(tester);
+      await pickLibraryFilter(tester, 'Show everything');
       expect(find.text('Offline mix'), findsOneWidget);
       expect(find.text('Online mix'), findsOneWidget);
     });

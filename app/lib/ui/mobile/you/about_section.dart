@@ -27,7 +27,7 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) => DataFrame(title: 'About Serene', children: [AboutSection(highlight: highlight)]);
 }
 
-/// About content: app and core version, licence, update check and repo.
+/// About content: app and core version, licence, update check.
 class AboutSection extends ConsumerStatefulWidget {
   const AboutSection({super.key, this.highlight});
   final String? highlight;
@@ -36,9 +36,6 @@ class AboutSection extends ConsumerStatefulWidget {
 }
 
 class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBindingObserver {
-  final _repo = TextEditingController();
-  bool _filled = false;
-
   @override
   void initState() {
     super.initState();
@@ -48,7 +45,6 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _repo.dispose();
     super.dispose();
   }
 
@@ -92,15 +88,9 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
-    final saved = ref.watch(updateRepoProvider);
-    if (!_filled && saved.hasValue) {
-      _filled = true;
-      _repo.text = saved.value!;
-    }
     final result = ref.watch(updateProvider);
     final inst = ref.watch(updateInstallProvider);
     final core = ref.watch(coreVersionProvider);
-    final notifier = ref.read(updateProvider.notifier);
     Widget info(String title, String value) => NavRow(grouped: true, title: title, trailing: Text(value, style: SereneType.meta), chevron: false);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -118,20 +108,6 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
         info('Licence', 'MIT'),
         ShareLogsRow(highlight: widget.highlight == shareLogsEntryId),
       ]),
-      SizedBox(height: dp(24)),
-      Padding(
-        padding: EdgeInsets.fromLTRB(dp(44), 0, 0, dp(14)),
-        child: Text('Update source on GitHub (advanced)', style: SereneType.meta),
-      ),
-      Row(children: [
-        Expanded(child: FormField2(controller: _repo, hint: defaultUpdateRepo, keyboard: TextInputType.url)),
-        SizedBox(width: dp(16)),
-        Padding(
-          padding: EdgeInsets.only(bottom: dp(16)),
-          child: RowPill('Save', onTap: () => guarded(context, () => notifier.saveRepo(_repo.text), done: 'Saved')),
-        ),
-      ]),
-      const NoteLine('Serene looks for updates on GitHub about once a day. Leave this empty to use $defaultUpdateRepo, or type another owner/repo.'),
     ]);
   }
 }

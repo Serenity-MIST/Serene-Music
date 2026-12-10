@@ -1,0 +1,157 @@
+# Per-chat test runs. Pushed by tools/ci-test.sh to branches named ci/<chat>.
+# The pushed commit holds a .ci-tests file at the repo root, one entry per line:
+#   dart <path relative to app/>      a test file or folder
+#   rust <crate> [extra cargo args]   e.g. serene-downloads --test relay
+#   analyze                           flutter analyze
+#   clippy                            cargo clippy -D warnings + fmt check
+#   all                               everything: 4 flutter shards, one job per crate, analyze, clippy
+name: Chat tests
+
+on:
+  push:
+    branches: ['ci/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chat-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.9" # keep in step with ci.yml
+
+jobs:
+  plan:
+    name: Read .ci-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      dart: ${{ steps.m.outputs.dart }}
+      rust: ${{ steps.m.outputs.rust }}
+      analyze: ${{ steps.m.outputs.analyze }}
+      clippy: ${{ steps.m.outputs.clippy }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          set -eo pipefail
+          [ -f .ci-tests ] || { echo "no .ci-tests file in this commit"; exit 1; }
+          dart='[]'; rust='[]'; analyze=false; clippy=false
+          add() { # $1 json array, $2 name, $3 args
+            jq -c --arg n "$2" --arg a "$3" '. + [{name:$n,args:$a}]' <<<"$1"
+          }
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            [ -z "${line// }" ] && continue
+            case "$line" in \#*) continue;; esac
+            kind="${line%% *}"; rest=""
+            [ "$kind" != "$line" ] && rest="${line#* }"
+            case "$kind" in
+              dart)    dart=$(add "$dart" "dart $rest" "$rest");;
+              rust)    crate="${rest%% *}"; extra=""
+                       [ "$crate" != "$rest" ] && extra="${rest#* }"
+                       rust=$(add "$rust" "rust $rest" "-p $crate $extra");;
+              analyze) analyze=true;;
+              clippy)  clippy=true;;
+              all)     analyze=true; clippy=true
+                       for i in 1 2 3 4; do
+                         dart=$(add "$dart" "flutter shard $i/4" "--total-shards 4 --shard-index $((i-1))")
+                       done
+                       for c in $(cd core && cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+                         rust=$(add "$rust" "rust $c" "-p $c")
+                       done;;
+              *) echo "unknown entry: $line"; exit 1;;
+            esac
+          done < .ci-tests
+          echo "dart=$dart" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "analyze=$analyze" >> "$GITHUB_OUTPUT"
+          echo "clippy=$clippy" >> "$GITHUB_OUTPUT"
+          echo "dart: $dart"; echo "rust: $rust"; echo "analyze: $analyze clippy: $clippy"
+
+  dart:
+    name: ${{ matrix.t.name }}
+    needs: plan
+    if: needs.plan.outputs.dart != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        t: ${{ fromJson(needs.plan.outputs.dart) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - working-directory: app
+        run: flutter pub get
+      - name: flutter test ${{ matrix.t.args }}
+        working-directory: app
+        env:
+          ARGS: ${{ matrix.t.args }}
+        run: |
+          set -o pipefail
+          flutter test -r expanded $ARGS
+
+  rust:
+    name: ${{ matrix.t.name }}
+    needs: plan
+    if: needs.plan.outputs.rust != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        t: ${{ fromJson(needs.plan.outputs.rust) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: cargo test ${{ matrix.t.args }}
+        working-directory: core
+        env:
+          ARGS: ${{ matrix.t.args }}
+        run: cargo test $ARGS
+
+  analyze:
+    name: flutter analyze
+    needs: plan
+    if: needs.plan.outputs.analyze == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - working-directory: app
+        run: flutter pub get
+      - working-directory: app
+        run: flutter analyze
+
+  clippy:
+    name: cargo clippy + fmt
+    needs: plan
+    if: needs.plan.outputs.clippy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - working-directory: core
+        run: cargo fmt --all --check
+      - working-directory: core
+        run: cargo clippy --workspace --all-targets -- -D warnings

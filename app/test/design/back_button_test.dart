@@ -1,4 +1,4 @@
-// Round 2: the PageHeader back button is drawn 48 real dp (it was 32 plus a hit-area extension, fix #21).
+// Round 2: the PageHeader back button is a 48 real dp touch area with a 40 dp drawn circle (U8, fix #21).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/design/design.dart';
@@ -24,7 +24,7 @@ void main() {
     var backs = 0;
     await _pump(t, () => backs++);
     final r = t.getRect(find.byType(IconCircleButton));
-    expect(r.width, closeTo(48, 0.01)); // drawn at 48 dp on a 360 dp phone
+    expect(r.width, closeTo(48, 0.01)); // 48 dp touch area on a 360 dp phone
     final c = r.center;
     final taps = [
       Offset(r.left + 6, c.dy),
@@ -54,6 +54,10 @@ void main() {
     final btn = t.getRect(find.byType(IconCircleButton));
     expect(btn.width, closeTo(48, 0.01));
     expect(btn.height, closeTo(48, 0.01));
+    // The drawn circle is 40 real dp, centred in it.
+    final drawn = t.getRect(find.descendant(of: find.byType(IconCircleButton), matching: find.byWidgetPredicate((w) => w is Container && w.decoration is ShapeDecoration)).first);
+    expect(drawn.width, closeTo(40, 0.01));
+    expect(drawn.center.dx, closeTo(btn.center.dx, 0.01));
     // Circle sits at the gutter, the title 12 dp after it.
     expect(btn.left, closeTo(SereneSpace.gutter * 0.9, 0.01));
     final title = t.getTopLeft(find.text('Settings'));

@@ -21,7 +21,7 @@ void main() {
     await _open(t, f);
     await t.scrollUntilVisible(find.text('Afterglow'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Suggested'), findsOneWidget);
-    expect(t.getSize(find.byKey(const ValueKey('suggested-t-new'))).height, greaterThanOrEqualTo(72));
+    expect(t.getSize(find.byKey(const ValueKey('suggested-t-new'))).height, greaterThanOrEqualTo(48)); // a 48 dp touch target
     expect(t.widget<Opacity>(find.byKey(const ValueKey('suggested-t-new'))).opacity, 0.6);
     await t.tap(find.text('Afterglow'));
     await t.pump();

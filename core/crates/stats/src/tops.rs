@@ -132,7 +132,22 @@ impl<'a> Resolver<'a> {
         limit: u32,
     ) -> Result<Vec<TopEntry<Artist>>> {
         let mut acc: HashMap<String, Acc<Artist>> = HashMap::new();
+        // Cover pictures of the songs played for each artist: an artist's
+        // "photo" that is one of them is a cover, not a photo.
+        let mut covers: HashMap<String, BTreeSet<String>> = HashMap::new();
         for e in events {
+            let (mut pics, album_id) = match self.track_of(e) {
+                Some(t) => (
+                    t.artwork_url.iter().cloned().collect::<Vec<_>>(),
+                    t.album_id.clone(),
+                ),
+                None => continue,
+            };
+            if let Some(al) = album_id {
+                if let Some(a) = self.album(&al).await? {
+                    pics.extend(a.artwork_url);
+                }
+            }
             let ids: Vec<SereneId> = match self.track_of(e) {
                 Some(t) => t
                     .artists
@@ -151,14 +166,30 @@ impl<'a> Resolver<'a> {
                 if !seen.insert(artist.id.0.clone()) {
                     continue;
                 }
-                let a = acc
-                    .entry(artist.id.0.clone())
-                    .or_insert_with(|| Acc::new(artist));
+                let key = artist.id.0.clone();
+                covers
+                    .entry(key.clone())
+                    .or_default()
+                    .extend(pics.iter().cloned());
+                let a = acc.entry(key).or_insert_with(|| Acc::new(artist));
                 a.plays += 1;
                 a.ms += event_ms(e);
             }
         }
-        Ok(rank(acc, limit))
+        Ok(rank(acc, limit)
+            .into_iter()
+            .map(|mut t| {
+                let cover = t
+                    .item
+                    .artwork_url
+                    .as_ref()
+                    .is_some_and(|u| covers.get(&t.item.id.0).is_some_and(|c| c.contains(u)));
+                if cover {
+                    t.item.artwork_url = None;
+                }
+                t
+            })
+            .collect())
     }
 
     pub async fn top_albums(
@@ -167,11 +198,47 @@ impl<'a> Resolver<'a> {
         limit: u32,
     ) -> Result<Vec<TopEntry<Album>>> {
         let mut acc: HashMap<String, Acc<Album>> = HashMap::new();
+        let (mut no_track, mut no_album, mut album_gone, mut by_title) = (0u32, 0u32, 0u32, 0u32);
         for e in events {
-            let Some(album_id) = self.track_of(e).and_then(|t| t.album_id.clone()) else {
+            let Some(t) = self.track_of(e) else {
+                no_track += 1;
                 continue;
             };
-            let Some(album) = self.album(&album_id).await? else {
+            let (album_id, title, artist) = (
+                t.album_id.clone(),
+                t.album_title.clone(),
+                t.artists
+                    .iter()
+                    .find(|c| !c.featured)
+                    .map(|c| c.artist_id.clone()),
+            );
+            let album = match album_id {
+                Some(id) => self.album(&id).await?,
+                None => None,
+            };
+            // A song stored with an album name but no album link: find the
+            // album by that name among the main artist's albums.
+            let album = match (album, title, artist) {
+                (Some(a), _, _) => Some(a),
+                (None, Some(title), Some(artist)) if !title.trim().is_empty() => {
+                    let want = title.trim().to_lowercase();
+                    let found = self
+                        .library
+                        .artist_albums(&artist)
+                        .await?
+                        .into_iter()
+                        .find(|a| a.title.trim().to_lowercase() == want);
+                    by_title += u32::from(found.is_some());
+                    found
+                }
+                (None, _, _) => None,
+            };
+            let Some(album) = album else {
+                if self.track_of(e).is_some_and(|t| t.album_id.is_none()) {
+                    no_album += 1;
+                } else {
+                    album_gone += 1;
+                }
                 continue;
             };
             let a = acc
@@ -179,6 +246,20 @@ impl<'a> Resolver<'a> {
                 .or_insert_with(|| Acc::new(album));
             a.plays += 1;
             a.ms += event_ms(e);
+        }
+        if acc.is_empty() && !events.is_empty() {
+            tracing::info!(
+                plays = events.len(),
+                no_track,
+                no_album,
+                album_gone,
+                "stats: plays found but no album among them"
+            );
+        } else if by_title > 0 {
+            tracing::info!(
+                by_title,
+                "stats: albums found by name for songs with no album link"
+            );
         }
         Ok(rank(acc, limit))
     }

@@ -37,8 +37,8 @@ void main() {
     expect(circles, findsNWidgets(7));
     final rects = [for (var i = 0; i < 7; i++) t.getRect(circles.at(i))];
     for (final r in rects) {
-      expect(r.width, closeTo(56, 0.5), reason: 'real dp width');
-      expect(r.height, closeTo(56, 0.5));
+      expect(r.width, closeTo(SereneSizes.pillButton, 0.5), reason: 'real dp width');
+      expect(r.height, closeTo(SereneSizes.pillButton, 0.5));
     }
     final tops = {for (final r in rects) r.top.round()};
     expect(tops.length, 2, reason: 'two rows');

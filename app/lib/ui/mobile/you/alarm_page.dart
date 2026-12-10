@@ -6,14 +6,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'alarm_settings.dart';
-import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkPage, volumeSpoken;
+import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkPage, sleepFadeKey, volumeSpoken;
+import 'setting_anchor.dart';
+import 'settings_registry.dart' show entryForKey;
+import 'settings_registry_page.dart' show ChoiceBlock;
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'song_cover.dart';
 
-/// Settings > Playback > Sleep timer and alarm. Alarms stay on this phone.
+/// Settings > Playback > Alarm: the wake-up alarm, and the Sleep timer fade under it. Alarms stay on this phone.
 class AlarmPage extends ConsumerWidget {
-  const AlarmPage({super.key});
+  const AlarmPage({super.key, this.highlight});
+
+  /// The setting to glow when opened from search (search can also wrap the page in a [SettingJump]).
+  final String? highlight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,9 +38,9 @@ class AlarmPage extends ConsumerWidget {
       final cover = SongCoverArt(track: song, size: SereneFit.realDp(context, SereneSizes.rowCover));
       final title = song?.title ?? 'Last played queue';
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(height: dp(50)),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
         // The time is the hero; tap it to pick another.
-        SerenePressable(
+        SettingAnchor(id: 'alarm.time', child: SerenePressable(
           shape: const RoundedRectangleBorder(borderRadius: SereneRadii.group),
           onTap: () async {
             final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: s.minutes ~/ 60, minute: s.minutes % 60));
@@ -51,14 +57,14 @@ class AlarmPage extends ConsumerWidget {
               Text(s.on ? 'Rings in ${ringsInText(ring)} · ${daysText(s.days)}' : 'Off · ${daysText(s.days)}', style: SereneType.meta),
             ]),
           ),
-        ),
-        SizedBox(height: dp(56)),
-        _DayPicker(
+        )),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
+        SettingAnchor(id: 'alarm.days', child: _DayPicker(
           days: s.days,
           onToggle: (d) => save(s.copyWith(days: s.days.contains(d) ? ({...s.days}..remove(d)) : {...s.days, d})),
-        ),
-        const MkLabel('Wake up to', top: 56, bottom: 16),
-        Container(
+        )),
+        const MkLabel('Wake up to'),
+        SettingAnchor(id: 'alarm.wake', child: Container(
           constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
           padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 8), SereneFit.realDp(context, 8), SereneFit.realDp(context, 12), SereneFit.realDp(context, 8)),
           decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
@@ -70,7 +76,7 @@ class AlarmPage extends ConsumerWidget {
                 Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
                 Padding(
                   padding: EdgeInsets.only(top: dp(2)),
-                  child: Text(song == null ? 'Plays what you last had on' : [song.artistDisplay, ?song.albumTitle].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta),
+                  child: Text(song == null ? 'Plays what you last had on' : [song.artistDisplay, ?song.albumTitle].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis, style: SereneType.meta),
                 ),
               ]),
             ),
@@ -83,57 +89,73 @@ class AlarmPage extends ConsumerWidget {
               },
             ),
           ]),
-        ),
-        SizedBox(height: dp(32)),
+        )),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         MkGroup(children: [
-          MkItem(
+          SettingAnchor(id: 'alarm.fade', child: MkItem(
             icon: SereneIcons.fadeIn,
             title: 'Fade in',
             subtitle: 'Starts quiet, grows to full volume',
-            minHeight: 110,
-            vPad: 22,
             onTap: () => save(s.copyWith(fade: !s.fade)),
             toggled: s.fade,
             trailing: ExcludeSemantics(child: SereneSwitch(value: s.fade, onChanged: (v) => save(s.copyWith(fade: v)))),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(dp(44), dp(22), dp(44), dp(24)),
+          )),
+          SettingAnchor(id: 'alarm.volume', child: Padding(
+            padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, SereneSizes.gutter), SereneFit.realDp(context, SereneSizes.gapGroup), SereneFit.realDp(context, SereneSizes.gutter), SereneFit.realDp(context, SereneSizes.gapGroup)),
             child: Column(children: [
               Row(children: [
                 SereneIcon(SereneIcons.volume, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink),
-                SizedBox(width: dp(28)),
+                SizedBox(width: SereneFit.realDp(context, 14)),
                 Expanded(child: Text('Volume', style: SereneType.row)),
                 Text('${(s.volume * 100).round()}%', style: SereneType.meta),
               ]),
-              SizedBox(height: dp(12)),
+              SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: dp(10)),
+                padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 4)),
                 child: SereneSlider(value: s.volume, divisions: 20, showValue: false, semanticLabel: "Volume", semanticValue: volumeSpoken(s.volume), onChanged: (f) => n.save(s.copyWith(volume: f))),
               ),
             ]),
-          ),
+          )),
         ]),
-        const MkLabel('On the lock screen', top: 48, bottom: 16),
-        _LockPreview(time: clockText(s.minutes), line: s.fade ? '$title · fading in' : title, cover: SongCoverArt(track: song, size: dp(120))),
+        const MkLabel('Lock screen preview'),
+        // Only a picture of how the alarm looks: dimmed, no taps, no ripple, not read as a button.
+        Semantics(
+          label: 'Preview of how the alarm looks on the lock screen',
+          excludeSemantics: true,
+          child: IgnorePointer(
+            child: Opacity(
+              key: const Key('lockPreview'),
+              opacity: 0.5,
+              child: _LockPreview(time: clockText(s.minutes), line: s.fade ? '$title · fading in' : title, cover: SongCoverArt(track: song, size: dp(120))),
+            ),
+          ),
+        ),
         Padding(
-          padding: EdgeInsets.only(top: dp(28)),
+          padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapGroup)),
           child: Center(child: Text("Alarms stay on this phone and don't sync", style: SereneType.meta)),
         ),
       ]);
     }
 
-    return MkPage(
+    final sleep = entryForKey(sleepFadeKey)!;
+    final page = MkPage(
       title: 'Alarm',
       actions: [
         SereneSwitch(value: async.value?.on ?? false, onChanged: async.value == null ? null : (v) => save(async.value!.copyWith(on: v))),
       ],
-      children: [asyncBody<AlarmSettings>(async, body, onRetry: () => ref.invalidate(alarmProvider))],
+      children: [
+        asyncBody<AlarmSettings>(async, body, onRetry: () => ref.invalidate(alarmProvider)),
+        // The sleep timer sits with the alarm: how long the music takes to fade out when the timer ends.
+        MkLabel(sleep.section, bold: true),
+        ChoiceBlock(entry: sleep),
+      ],
     );
+    return highlight == null ? page : SettingJump(id: highlight!, child: page);
   }
 }
 
 /// The seven days as two calm rows of big circles (Mon to Thu, then Fri to Sun), centred.
-/// Each circle is a 56 real dp [DayCircle] with a three-letter name; seven would not fit
+/// Each circle is a [DayCircle] of SereneSizes.pillButton (48 real dp, so it is its own touch target) with a three-letter name; seven would not fit
 /// on one row at 360 dp without shrinking them.
 class _DayPicker extends StatelessWidget {
   const _DayPicker({required this.days, required this.onToggle});

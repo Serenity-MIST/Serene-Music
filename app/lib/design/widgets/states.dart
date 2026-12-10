@@ -6,7 +6,7 @@ import '../logo.dart';
 import '../tokens.dart';
 import 'buttons.dart';
 
-/// Calm offline signal (`.offline`): 48 dp pill, cloud-off icon and a line. Home, Search (offline).
+/// Calm offline signal (`.offline`): 40 dp pill, cloud-off icon and a line. Home, Search (offline).
 /// Not an error: there is no offline screen or switch.
 class OfflinePill extends StatelessWidget {
   const OfflinePill({super.key, this.label = "Offline · showing what's on this phone"});
@@ -15,7 +15,7 @@ class OfflinePill extends StatelessWidget {
   Widget build(BuildContext context) => Align(
         alignment: Alignment.centerLeft,
         child: Container(
-          constraints: BoxConstraints(minHeight: SereneFit.realDp(context, 48)),
+          constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.pillButtonSmall)),
           padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 14), 0, SereneFit.realDp(context, 18), 0),
           decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
