@@ -11,13 +11,14 @@ OpenKind openKindOf(String url) => isLocalUrl(url) ? OpenKind.local : OpenKind.n
 
 /// Format probing caps. A saved file is read from disk at once, so a smaller
 /// cap saves time; a stream may need the full probe to recognise its format
-/// (webm/opus), so it gets mpv's defaults back (0 = default).
+/// (webm/opus), so it gets mpv's default probe size (5000000); an
+/// analyzeduration of 0 means the default.
 const _local = {
   'demuxer-lavf-probesize': '262144',
   'demuxer-lavf-analyzeduration': '0.5',
 };
 const _network = {
-  'demuxer-lavf-probesize': '0',
+  'demuxer-lavf-probesize': '5000000',
   'demuxer-lavf-analyzeduration': '0',
 };
 

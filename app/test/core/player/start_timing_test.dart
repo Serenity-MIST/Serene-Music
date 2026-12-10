@@ -96,8 +96,14 @@ void main() {
     test('a stream and the relay address get mpv defaults back', () {
       for (final u in ['https://cdn.example.com/a.webm', 'http://127.0.0.1:41234/tok/t1']) {
         final o = openOptionsFor(openKindOf(u));
-        expect(o['demuxer-lavf-probesize'], '0', reason: u);
+        expect(o['demuxer-lavf-probesize'], '5000000', reason: u);
         expect(o['demuxer-lavf-analyzeduration'], '0', reason: u);
+      }
+    });
+
+    test('probesize is never below mpv\'s minimum of 32', () {
+      for (final k in [OpenKind.local, OpenKind.network]) {
+        expect(int.parse(openOptionsFor(k)['demuxer-lavf-probesize']!), greaterThanOrEqualTo(32), reason: '$k');
       }
     });
 
