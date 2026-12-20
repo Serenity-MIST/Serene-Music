@@ -195,8 +195,11 @@ class EntryRow extends ConsumerWidget {
       SettingKind.action => () {
         final none = nothingToReset(ref, e, value);
         Future<void> act() async {
+          // Read before the wait: the row can be rebuilt away while a file picker is open,
+          // and `ref` may not be used after that.
+          final results = ref.read(actionResultsProvider.notifier);
           final out = await runSettingAction(context, ref, e);
-          if (out != null) ref.read(actionResultsProvider.notifier).set(e.id, out);
+          if (out != null) results.set(e.id, out);
         }
 
         return MkItem(
@@ -305,11 +308,16 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
       });
       return homeDone ? 'Home layout reset.' : null;
     case 'import_history':
+      // Read before the picker: leaving the app for it can rebuild this row away, and the
+      // import must still run (it used to stop here and import nothing).
+      final backend = ref.read(youBackendProvider);
       final path = await historyFilePicker();
-      if (path == null || !context.mounted) return null;
+      if (path == null) return null;
       String? line;
+      // guarded only uses the context after a mounted check.
+      // ignore: use_build_context_synchronously
       await guarded(context, () async {
-        final r = await ref.read(youBackendProvider).importListeningHistory(path);
+        final r = await backend.importListeningHistory(path);
         line = (r.added == 1 ? 'Added 1 play.' : 'Added ${r.added} plays.') +
             (r.skipped > 0 ? ' ${r.skipped} left out.' : '') +
             (r.unmatched > 0 ? ' ${r.unmatched} not found.' : '');

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -172,6 +173,37 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
+      expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
+    });
+
+    testWidgets('Import history still runs and keeps its result when the row goes away during the picker', (t) async {
+      tall(t);
+      final picked = Completer<String?>();
+      final old = historyFilePicker;
+      historyFilePicker = () => picked.future;
+      addTearDown(() => historyFilePicker = old);
+      final b = FakeBackend();
+      final shown = ValueNotifier(true);
+      await t.pumpWidget(host(
+        ValueListenableBuilder<bool>(
+          valueListenable: shown,
+          builder: (_, on, _) => on ? const RegistryPage(pageId: 'history') : const SizedBox(),
+        ),
+        b,
+      ));
+      await settle(t);
+      await t.tap(find.text('Choose file'));
+      await t.pump();
+      shown.value = false; // the page is rebuilt away while the picker is open
+      await t.pump();
+      picked.complete('/tmp/history.json');
+      for (var i = 0; i < 5; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      expect(t.takeException(), isNull);
+      expect(b.calls, contains('importHistory:/tmp/history.json'));
+      shown.value = true;
+      await settle(t);
       expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
     });
 
