@@ -642,7 +642,7 @@ struct HistoryRow {
     ms_played: Option<u64>,
 }
 
-fn parse_time(s: &str) -> Option<i64> {
+pub(crate) fn parse_time(s: &str) -> Option<i64> {
     use chrono::{DateTime, NaiveDateTime};
     if let Ok(d) = DateTime::parse_from_rfc3339(s) {
         return Some(d.timestamp_millis());
@@ -717,7 +717,7 @@ fn parse_history(text: &str, skipped: &mut u32) -> st::Result<Vec<HistoryRow>> {
 
 /// A stable UUID-shaped id for an imported play, so importing the same
 /// file twice adds nothing the second time.
-fn import_event_id(at: i64, title: &str, artist: &str) -> String {
+pub(crate) fn import_event_id(at: i64, title: &str, artist: &str) -> String {
     fn fnv(seed: u64, s: &str) -> u64 {
         let mut h = 0xcbf29ce484222325u64 ^ seed;
         for b in s.bytes() {
@@ -738,7 +738,7 @@ fn import_event_id(at: i64, title: &str, artist: &str) -> String {
     )
 }
 
-fn history_files(path: &str) -> anyhow::Result<Vec<std::path::PathBuf>> {
+pub(crate) fn history_files(path: &str) -> anyhow::Result<Vec<std::path::PathBuf>> {
     let p = std::path::Path::new(path);
     if p.is_file() {
         return Ok(vec![p.to_path_buf()]);
@@ -778,11 +778,15 @@ fn history_files(path: &str) -> anyhow::Result<Vec<std::path::PathBuf>> {
     Ok(v)
 }
 
-fn song_key(title: &str, artist: &str) -> String {
+pub(crate) fn song_key(title: &str, artist: &str) -> String {
     format!("{}|{}", norm(title), norm(artist))
 }
 
-fn imported_track(position: u32, title: String, artist: Option<String>) -> st::ImportedTrack {
+pub(crate) fn imported_track(
+    position: u32,
+    title: String,
+    artist: Option<String>,
+) -> st::ImportedTrack {
     st::ImportedTrack {
         position,
         title,

@@ -29,6 +29,7 @@ pub mod downloads_api;
 pub mod features_api;
 pub mod friendly_api;
 pub mod history_edit_api;
+pub mod history_import_api;
 pub mod home_extras_api;
 pub mod library_api;
 pub mod library_tools_api;
