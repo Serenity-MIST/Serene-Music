@@ -339,9 +339,12 @@ class FakeBackend extends YouBackend {
     settings[key] = v;
     calls.add('device:$key=$v');
   }
+  /// Paths whose history import throws.
+  final failImportFor = <String>{};
   @override
   Future<api.ImportHistoryResult> importListeningHistory(String path) async {
     calls.add('importHistory:$path');
+    if (failImportFor.contains(path)) throw Exception('that is not a history file');
     return const api.ImportHistoryResult(added: 42, skipped: 3, unmatched: 1);
   }
   @override

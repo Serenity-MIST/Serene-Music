@@ -68,10 +68,10 @@ Future<void> writeSetting(WidgetRef ref, SettingEntry e, Object value) async {
   }
 }
 
-/// Picks the history file; tests swap it.
-Future<String?> Function() historyFilePicker = () async {
+/// Asks for one or more history files; empty when cancelled. Tests swap it.
+Future<List<String>> Function() historyFilePicker = () async {
   final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['json']);
-  return r.isEmpty ? null : r.first.path;
+  return [for (final f in r) ?f.path];
 };
 
 /// One page drawn from the registry: the entries of [pageId], grouped by section.
@@ -311,18 +311,31 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
       // Read before the picker: leaving the app for it can rebuild this row away, and the
       // import must still run (it used to stop here and import nothing).
       final backend = ref.read(youBackendProvider);
-      final path = await historyFilePicker();
-      if (path == null) return null;
-      String? line;
-      // guarded only uses the context after a mounted check.
-      // ignore: use_build_context_synchronously
-      await guarded(context, () async {
-        final r = await backend.importListeningHistory(path);
-        line = (r.added == 1 ? 'Added 1 play.' : 'Added ${r.added} plays.') +
-            (r.skipped > 0 ? ' ${r.skipped} left out.' : '') +
-            (r.unmatched > 0 ? ' ${r.unmatched} not found.' : '');
-      });
-      return line;
+      final results = ref.read(actionResultsProvider.notifier);
+      final paths = await historyFilePicker();
+      if (paths.isEmpty) return null;
+      var added = 0, skipped = 0, unmatched = 0, failed = 0;
+      for (var n = 0; n < paths.length; n++) {
+        try {
+          final r = await backend.importListeningHistory(paths[n]);
+          added += r.added;
+          skipped += r.skipped;
+          unmatched += r.unmatched;
+        } catch (err) {
+          // One bad file doesn't stop the rest.
+          failed++;
+          if (paths.length == 1) {
+            results.set(e.id, plainError(err));
+            // ignore: use_build_context_synchronously
+            if (context.mounted) showSereneMessage(context, plainError(err));
+            return null;
+          }
+        }
+      }
+      return (added == 1 ? 'Added 1 play.' : 'Added $added plays.') +
+          (skipped > 0 ? ' $skipped left out.' : '') +
+          (unmatched > 0 ? ' $unmatched not found.' : '') +
+          (failed > 0 ? ' ${failed == 1 ? '1 file' : '$failed files'} could not be read.' : '');
   }
   return null;
 }

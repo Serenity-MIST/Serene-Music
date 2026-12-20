@@ -160,7 +160,7 @@ void main() {
     testWidgets('Import history picks a file and shows a result line', (t) async {
       tall(t);
       final old = historyFilePicker;
-      historyFilePicker = () async => '/tmp/history.json';
+      historyFilePicker = () async => ['/tmp/history.json'];
       addTearDown(() => historyFilePicker = old);
       final b = FakeBackend();
       await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
@@ -178,7 +178,7 @@ void main() {
 
     testWidgets('Import history still runs and keeps its result when the row goes away during the picker', (t) async {
       tall(t);
-      final picked = Completer<String?>();
+      final picked = Completer<List<String>>();
       final old = historyFilePicker;
       historyFilePicker = () => picked.future;
       addTearDown(() => historyFilePicker = old);
@@ -196,7 +196,7 @@ void main() {
       await t.pump();
       shown.value = false; // the page is rebuilt away while the picker is open
       await t.pump();
-      picked.complete('/tmp/history.json');
+      picked.complete(['/tmp/history.json']);
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
@@ -205,6 +205,22 @@ void main() {
       shown.value = true;
       await settle(t);
       expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
+    });
+
+    testWidgets('Import history takes several files, adds them up and keeps going past a bad one', (t) async {
+      tall(t);
+      final old = historyFilePicker;
+      historyFilePicker = () async => ['/tmp/a.json', '/tmp/bad.json', '/tmp/b.json'];
+      addTearDown(() => historyFilePicker = old);
+      final b = FakeBackend()..failImportFor.add('/tmp/bad.json');
+      await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
+      await settle(t);
+      await t.tap(find.text('Choose file'));
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      expect(b.calls, containsAll(['importHistory:/tmp/a.json', 'importHistory:/tmp/bad.json', 'importHistory:/tmp/b.json']));
+      expect(find.textContaining('Added 84 plays. 6 left out. 2 not found. 1 file could not be read.'), findsOneWidget);
     });
 
     testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {
