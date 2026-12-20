@@ -372,7 +372,9 @@ fn spawn_on_plugins_ready(core: &Arc<Core>) {
 }
 
 /// The start-up work that needs the plugins. Never fails anything.
-pub(crate) async fn on_plugins_ready(core: &Core) {
+pub(crate) async fn on_plugins_ready(core: &Arc<Core>) {
+    // A history import left waiting (the app was closed) carries on.
+    crate::history_import_api::spawn_linker(core);
     tokio::join!(warm_sources(core), crate::player::prepare_restored(core));
 }
 

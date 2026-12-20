@@ -192,3 +192,40 @@ pub struct ImportProgress {
     pub total: u32,
     pub current_title: Option<String>,
 }
+
+/// A play from an imported listening history (Spotify, Google Takeout), saved
+/// by song name straight away and linked to a real track later, in the
+/// background. Lives in `history_import_pending`; this device only, never synced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingPlay {
+    /// The play's id once it is in `play_events` (stable, so importing the same
+    /// file twice adds nothing).
+    pub id: String,
+    pub started_at: UnixMs,
+    pub title: String,
+    pub artist: String,
+    /// How long it was played; None = unknown.
+    pub ms_played: Option<u64>,
+}
+
+/// A different song among the waiting imported plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingSong {
+    pub title: String,
+    pub artist: String,
+    /// Its waiting plays.
+    pub plays: u32,
+}
+
+/// How much of an imported history is still waiting to be linked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingCounts {
+    /// Songs not tried yet.
+    pub songs: u32,
+    /// Their plays.
+    pub plays: u32,
+    /// Songs tried and not found.
+    pub unmatched_songs: u32,
+    /// Their plays.
+    pub unmatched_plays: u32,
+}

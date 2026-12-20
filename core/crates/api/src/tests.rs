@@ -1854,6 +1854,83 @@ async fn import_listening_history_matches_and_does_not_double_count() {
 }
 
 #[tokio::test]
+async fn history_import_saves_by_name_then_links_in_the_background() {
+    use crate::history_import_api as hi;
+    let _l = LOCK.lock().await;
+    fresh();
+    let before = play_events_now().await.len();
+    // A Spotify download: the files sit in a subfolder; two accounts logged
+    // the same play 20 seconds apart.
+    let dir = temp_dir("hist2");
+    let inner = dir.join("Spotify Extended Streaming History");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(
+        inner.join("Streaming_History_Audio_2026.json"),
+        r#"[
+ {"ts":"2026-05-01T12:30:00Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":200000},
+ {"ts":"2026-05-02T12:30:00Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":5000},
+ {"ts":"2026-05-03T12:30:00Z","master_metadata_track_name":"Not A Song At All","master_metadata_album_artist_name":"Nobody Real","ms_played":200000},
+ {"ts":"2026-05-03T13:00:00Z","master_metadata_track_name":null,"episode_name":"A podcast","ms_played":900000}
+]"#,
+    )
+    .unwrap();
+    let other = dir.join("Streaming_History_Audio_2026_other_account.json");
+    std::fs::write(
+        &other,
+        r#"[{"ts":"2026-05-01T12:30:20Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":210000}]"#,
+    )
+    .unwrap();
+    let bad = dir.join("broken.json");
+    std::fs::write(&bad, "not json").unwrap();
+
+    let r = hi::start_history_import(vec![
+        inner.to_string_lossy().into(),
+        other.to_string_lossy().into(),
+        bad.to_string_lossy().into(),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(
+        r,
+        hi::HistoryImportStart {
+            files_read: 2,
+            files_failed: 1,
+            plays_saved: 2,
+            already_there: 0,
+            too_short: 1,
+            duplicates: 1,
+            not_music: 1,
+            songs_to_link: 2,
+        }
+    );
+    // The background job links what it can and keeps the rest.
+    let mut p = hi::history_import_progress().await.unwrap();
+    for _ in 0..100 {
+        if !p.running && p.songs_waiting == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        p = hi::history_import_progress().await.unwrap();
+    }
+    assert_eq!((p.songs_waiting, p.songs_linked, p.plays_added), (0, 1, 1));
+    assert_eq!((p.songs_not_found, p.plays_not_found), (1, 1));
+    assert_eq!(play_events_now().await.len(), before + 1);
+
+    // Again: nothing new.
+    let r = hi::start_history_import(vec![dir.to_string_lossy().into()])
+        .await
+        .unwrap();
+    assert_eq!((r.plays_saved, r.already_there), (0, 2));
+    // Nothing readable at all is an error.
+    assert!(
+        hi::start_history_import(vec![bad.to_string_lossy().into()])
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn import_m3u_and_watch_folder() {
     let _l = LOCK.lock().await;
     fresh();

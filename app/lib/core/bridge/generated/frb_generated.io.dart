@@ -17,6 +17,7 @@ import 'features_api.dart';
 import 'frb_generated.dart';
 import 'friendly_api.dart';
 import 'history_edit_api.dart';
+import 'history_import_api.dart';
 import 'home_extras_api.dart';
 import 'library_api.dart';
 import 'library_tools_api.dart';
@@ -343,6 +344,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HiddenItem dco_decode_hidden_item(dynamic raw);
+
+  @protected
+  HistoryImportProgress dco_decode_history_import_progress(dynamic raw);
+
+  @protected
+  HistoryImportStart dco_decode_history_import_start(dynamic raw);
 
   @protected
   HomePin dco_decode_home_pin(dynamic raw);
@@ -1371,6 +1378,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HiddenItem sse_decode_hidden_item(SseDeserializer deserializer);
+
+  @protected
+  HistoryImportProgress sse_decode_history_import_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HistoryImportStart sse_decode_history_import_start(
+    SseDeserializer deserializer,
+  );
 
   @protected
   HomePin sse_decode_home_pin(SseDeserializer deserializer);
@@ -2595,6 +2612,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_hidden_item(HiddenItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_import_progress(
+    HistoryImportProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_history_import_start(
+    HistoryImportStart self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_home_pin(HomePin self, SseSerializer serializer);

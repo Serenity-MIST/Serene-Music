@@ -2,6 +2,20 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.1] (20 Dec 2026)
+
+Listening-history import rebuilt for big histories. Checked by tests in the cloud; the phone pass comes with the APK.
+
+### Added
+- **Fast history import:** the core reads Spotify and Google Takeout files a piece at a time (50 MB in about 0.2 s on a PC) and saves every play by song name at once (100,000 plays in about 0.15 s). A background job then links each different song to a track, reports progress and carries on after a restart.
+- **Several files at once** in Settings > History and Extras > Import from a file.
+- **Same play from two accounts** (same song within a minute) counts once; plays under 30 s are left out.
+- **Api:** `start_history_import`, `history_import_progress`, `resume_history_import`. Library: migration 0006 `history_import_pending` (device only, not synced) and six `LibraryStore` methods (see CONTRACT-CHANGES.md).
+
+### Fixed
+- **History import after the file picker:** the settings row could be rebuilt while the picker was open, so the import stopped or the app crashed ("Using ref when a widget is unmounted").
+- **History folder:** Android doesn't let the app read .json files by folder path, so the button now opens the picker to select the files; the core also searches subfolders.
+
 ## [1.0.0] (9 Dec 2026)
 
 Smart downloads with a recently played cache, picked and parallel downloads, first-time tips, and fixes for other music apps and slow starts. Checked by PC tests; the phone pass comes before release.

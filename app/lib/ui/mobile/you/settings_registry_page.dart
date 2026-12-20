@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/player/player_providers.dart';
 import '../../../design/design.dart';
+import '../../../core/bridge/bridge.dart' show HistoryImportProgress;
 import '../browse/pages/home/home_shelves.dart' show defaultShelves, homeShelvesProvider;
+import '../extras/import/history_import_text.dart';
 import 'data_parts.dart' show confirmSheet;
 import 'playback_page.dart' show MkChoiceCard, MkGroup, MkItem, MkLabel, MkPage, MkSubtitle;
 import 'setting_anchor.dart';
@@ -43,6 +45,12 @@ class ActionResults extends Notifier<Map<String, String>> {
 
 final actionResultsProvider = NotifierProvider<ActionResults, Map<String, String>>(ActionResults.new);
 
+/// How the background part of a history import is going, asked every second while
+/// the import row is on screen.
+final youHistoryProgressProvider = StreamProvider.autoDispose<HistoryImportProgress>(
+  (ref) => pollHistoryImport(ref.read(youBackendProvider).historyImportProgress),
+);
+
 /// Tells the player to re-read its device settings. Tests swap it to count calls.
 Future<void> Function(WidgetRef ref) reloadPlayerPrefs = (ref) => ref.read(serenePlayerProvider).reloadPrefs();
 
@@ -68,10 +76,10 @@ Future<void> writeSetting(WidgetRef ref, SettingEntry e, Object value) async {
   }
 }
 
-/// Picks the history file; tests swap it.
-Future<String?> Function() historyFilePicker = () async {
+/// Asks for one or more history files; empty when cancelled. Tests swap it.
+Future<List<String>> Function() historyFilePicker = () async {
   final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['json']);
-  return r.isEmpty ? null : r.first.path;
+  return [for (final f in r) ?f.path];
 };
 
 /// One page drawn from the registry: the entries of [pageId], grouped by section.
@@ -170,7 +178,11 @@ class EntryRow extends ConsumerWidget {
     final e = entry;
     final value = e.key == null ? e.def : ref.watch(deviceSettingProvider(e.key!)).value ?? e.def;
     final sub = e.status != null ? '${e.status!(value)}${e.subtitle == null ? '' : '. ${e.subtitle}'}' : e.subtitle;
-    final result = ref.watch(actionResultsProvider)[e.id];
+    final done = ref.watch(actionResultsProvider)[e.id];
+    final progress = e.actionId == 'import_history'
+        ? ref.watch(youHistoryProgressProvider).whenOrNull(data: historyProgressText)
+        : null;
+    final result = [?done, ?progress].isEmpty ? null : [?done, ?progress].join('\n');
     final shown = result == null ? sub : (sub == null ? result : '$sub\n$result');
     final soon = !e.coreReads && e.kind != SettingKind.link;
     final extra = soon ? const _Soon() : null;
@@ -195,8 +207,11 @@ class EntryRow extends ConsumerWidget {
       SettingKind.action => () {
         final none = nothingToReset(ref, e, value);
         Future<void> act() async {
+          // Read before the wait: the row can be rebuilt away while a file picker is open,
+          // and `ref` may not be used after that.
+          final results = ref.read(actionResultsProvider.notifier);
           final out = await runSettingAction(context, ref, e);
-          if (out != null) ref.read(actionResultsProvider.notifier).set(e.id, out);
+          if (out != null) results.set(e.id, out);
         }
 
         return MkItem(
@@ -305,16 +320,21 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
       });
       return homeDone ? 'Home layout reset.' : null;
     case 'import_history':
-      final path = await historyFilePicker();
-      if (path == null || !context.mounted) return null;
-      String? line;
-      await guarded(context, () async {
-        final r = await ref.read(youBackendProvider).importListeningHistory(path);
-        line = (r.added == 1 ? 'Added 1 play.' : 'Added ${r.added} plays.') +
-            (r.skipped > 0 ? ' ${r.skipped} left out.' : '') +
-            (r.unmatched > 0 ? ' ${r.unmatched} not found.' : '');
-      });
-      return line;
+      // Read before the picker: leaving the app for it can rebuild this row away, and the
+      // import must still run (it used to stop here and import nothing).
+      final backend = ref.read(youBackendProvider);
+      final results = ref.read(actionResultsProvider.notifier);
+      final paths = await historyFilePicker();
+      if (paths.isEmpty) return null;
+      results.set(e.id, paths.length == 1 ? 'Reading your file…' : 'Reading ${paths.length} files…');
+      try {
+        return historyStartText(await backend.startHistoryImport(paths));
+      } catch (err) {
+        results.set(e.id, plainError(err));
+        // ignore: use_build_context_synchronously
+        if (context.mounted) showSereneMessage(context, plainError(err));
+        return null;
+      }
   }
   return null;
 }

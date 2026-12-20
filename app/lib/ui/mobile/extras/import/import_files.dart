@@ -13,37 +13,42 @@ import '../../../../design/design.dart';
 import '../../browse/actions.dart' show errorText;
 import '../../browse/nav.dart';
 import '../../browse/widgets.dart';
+import 'history_import_text.dart';
 
 enum ImportFileKind { playlistFile, historyFile, historyFolder }
 
-/// Asks the phone for a path; null when cancelled. Tests swap it.
+/// Asks the phone for a playlist file's path; null when cancelled. Tests swap it.
 final importFilePickerProvider = Provider<Future<String?> Function(ImportFileKind kind)>((ref) => (kind) async {
-  if (kind == ImportFileKind.historyFolder) {
-    // The core reads a plain path, so the older call is the one that fits.
-    // ignore: deprecated_member_use
-    return FilePicker.getDirectoryPath(dialogTitle: 'Choose the folder with your history files');
-  }
-  final r = await FilePicker.pickFiles(
-    dialogTitle: kind == ImportFileKind.playlistFile ? 'Choose a playlist file' : 'Choose a history file',
-  );
+  final r = await FilePicker.pickFiles(dialogTitle: 'Choose a playlist file');
   return r.isEmpty ? null : r.first.path;
 });
 
+/// Asks the phone for one or more history files; empty when cancelled. Tests swap it.
+/// "History folder" opens the same picker: Android does not let the app read a
+/// folder of .json files by its path, so you select all the files in it instead.
+final importHistoryPickerProvider = Provider<Future<List<String>> Function(ImportFileKind kind)>((ref) => (kind) async {
+  final r = await FilePicker.pickFiles(
+    dialogTitle: kind == ImportFileKind.historyFolder
+        ? 'Open the folder and select all its history files'
+        : 'Choose one or more history files',
+    type: FileType.custom,
+    allowedExtensions: const ['json'],
+  );
+  return [for (final f in r) ?f.path];
+});
+
 final importM3uFnProvider = Provider<Future<b.Playlist> Function(String path)>((ref) => (p) => b.importM3U(path: p));
-final importHistoryFnProvider = Provider<Future<b.ImportHistoryResult> Function(String path)>(
-  (ref) => (p) => b.importListeningHistory(path: p),
+final importHistoryFnProvider = Provider<Future<b.HistoryImportStart> Function(List<String> paths)>(
+  (ref) => (p) => b.startHistoryImport(paths: p),
+);
+final importHistoryProgressFnProvider = Provider<Future<b.HistoryImportProgress> Function()>(
+  (ref) => b.historyImportProgress,
 );
 
-/// A short, plain result line for a history import.
-String historyResultText(b.ImportHistoryResult r) {
-  if (r.added == 0 && r.unmatched == 0) return 'Nothing new to add. These plays were already in your history.';
-  final parts = [
-    'Added ${sereneCount(r.added, 'play')} to your history.',
-    if (r.unmatched > 0) '${sereneCount(r.unmatched, 'play')} could not be matched to a song.',
-    if (r.skipped > 0) '${sereneCount(r.skipped, 'play')} left out as too short or already there.',
-  ];
-  return parts.join(' ');
-}
+/// How the background part of a history import is going, asked every second while shown.
+final importHistoryProgressProvider = StreamProvider.autoDispose<b.HistoryImportProgress>(
+  (ref) => pollHistoryImport(ref.read(importHistoryProgressFnProvider)),
+);
 
 sealed class _State {
   const _State();
@@ -59,9 +64,12 @@ class _Running extends _State {
 }
 
 class _Done extends _State {
-  const _Done(this.text, {this.playlist});
+  const _Done(this.text, {this.playlist, this.history = false});
   final String text;
   final b.Playlist? playlist;
+
+  /// A history import: the background progress shows under the result.
+  final bool history;
 }
 
 class ImportFilesPage extends ConsumerStatefulWidget {
@@ -74,33 +82,49 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
   _State _state = const _Idle();
 
   Future<void> _run(ImportFileKind kind) async {
+    if (kind == ImportFileKind.playlistFile) return _runPlaylist();
+    final List<String> paths;
+    try {
+      paths = await ref.read(importHistoryPickerProvider)(kind);
+    } catch (_) {
+      if (mounted) showSereneMessage(context, "Couldn't open the file picker.");
+      return;
+    }
+    if (paths.isEmpty || !mounted) return;
+    setState(() => _state = _Running(paths.length == 1 ? 'Reading your listening history…' : 'Reading ${paths.length} files…'));
+    try {
+      final r = await ref.read(importHistoryFnProvider)(paths);
+      if (!mounted) return;
+      SereneHaptics.confirm();
+      setState(() => _state = _Done(historyStartText(r), history: true));
+    } catch (e) {
+      if (!mounted) return;
+      SereneHaptics.reject();
+      setState(() => _state = const _Idle());
+      showSereneMessage(context, errorText(e, "Couldn't read that history file."));
+    }
+  }
+
+  Future<void> _runPlaylist() async {
     final String? path;
     try {
-      path = await ref.read(importFilePickerProvider)(kind);
+      path = await ref.read(importFilePickerProvider)(ImportFileKind.playlistFile);
     } catch (_) {
       if (mounted) showSereneMessage(context, "Couldn't open the file picker.");
       return;
     }
     if (path == null || !mounted) return;
-    final isList = kind == ImportFileKind.playlistFile;
-    setState(() => _state = _Running(isList ? 'Making your playlist…' : 'Reading your listening history…'));
+    setState(() => _state = const _Running('Making your playlist…'));
     try {
-      if (isList) {
-        final p = await ref.read(importM3uFnProvider)(path);
-        if (!mounted) return;
-        SereneHaptics.confirm();
-        setState(() => _state = _Done('Made ${p.name} with ${sereneCount(p.trackCount, 'song')}.', playlist: p));
-      } else {
-        final r = await ref.read(importHistoryFnProvider)(path);
-        if (!mounted) return;
-        SereneHaptics.confirm();
-        setState(() => _state = _Done(historyResultText(r)));
-      }
+      final p = await ref.read(importM3uFnProvider)(path);
+      if (!mounted) return;
+      SereneHaptics.confirm();
+      setState(() => _state = _Done('Made ${p.name} with ${sereneCount(p.trackCount, 'song')}.', playlist: p));
     } catch (e) {
       if (!mounted) return;
       SereneHaptics.reject();
       setState(() => _state = const _Idle());
-      showSereneMessage(context, errorText(e, isList ? "Couldn't read that playlist file." : "Couldn't read that history file."));
+      showSereneMessage(context, errorText(e, "Couldn't read that playlist file."));
     }
   }
 
@@ -134,14 +158,14 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                           grouped: true,
                           icon: SereneIcons.clock,
                           title: 'Listening history',
-                          subtitle: 'A Spotify or YouTube Music export file',
+                          subtitle: 'One or more Spotify or YouTube Music export files',
                           onTap: () => _run(ImportFileKind.historyFile),
                         ),
                         NavRow(
                           grouped: true,
                           icon: SereneIcons.folder,
                           title: 'History folder',
-                          subtitle: 'A folder with several export files',
+                          subtitle: 'Select all the export files in a folder',
                           onTap: () => _run(ImportFileKind.historyFolder),
                         ),
                       ],
@@ -160,8 +184,8 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                   ],
                 ),
               ),
-              _Done(:final text, :final playlist) => SereneEmptyState(
-                message: text,
+              _Done(:final text, :final playlist, :final history) => SereneEmptyState(
+                message: history ? [text, ?ref.watch(importHistoryProgressProvider).whenOrNull(data: historyProgressText)].join('\n\n') : text,
                 actionLabel: playlist == null ? 'Done' : 'View playlist',
                 onAction: () {
                   if (playlist == null) {

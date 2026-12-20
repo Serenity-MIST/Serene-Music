@@ -77,6 +77,14 @@ class YouBackend {
   Future<api.ImportHistoryResult> importListeningHistory(String path) =>
       api.importListeningHistory(path: path);
 
+  /// Saves the plays of one or more history files at once; the songs are then
+  /// found in the background (see [historyImportProgress]).
+  Future<api.HistoryImportStart> startHistoryImport(List<String> paths) =>
+      api.startHistoryImport(paths: paths);
+
+  /// How the background part of a history import is going.
+  Future<api.HistoryImportProgress> historyImportProgress() => api.historyImportProgress();
+
   /// Whether the Resend button can work.
   bool get canResendConfirmation => true;
 

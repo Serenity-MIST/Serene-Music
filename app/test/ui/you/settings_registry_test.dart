@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:serene_music/core/bridge/bridge.dart' show HistoryImportProgress;
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
@@ -159,7 +161,7 @@ void main() {
     testWidgets('Import history picks a file and shows a result line', (t) async {
       tall(t);
       final old = historyFilePicker;
-      historyFilePicker = () async => '/tmp/history.json';
+      historyFilePicker = () async => ['/tmp/history.json'];
       addTearDown(() => historyFilePicker = old);
       final b = FakeBackend();
       await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
@@ -168,11 +170,86 @@ void main() {
       await settle(t);
       await t.pump(const Duration(milliseconds: 100));
       await t.pump(const Duration(milliseconds: 100));
-      expect(b.calls, contains('importHistory:/tmp/history.json'));
+      expect(b.calls, contains('startHistory:/tmp/history.json'));
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
-      expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
+      expect(find.textContaining('Saved 42 plays. Finding 5 songs in the background.'), findsOneWidget);
+    });
+
+    testWidgets('Import history still runs and keeps its result when the row goes away during the picker', (t) async {
+      tall(t);
+      final picked = Completer<List<String>>();
+      final old = historyFilePicker;
+      historyFilePicker = () => picked.future;
+      addTearDown(() => historyFilePicker = old);
+      final b = FakeBackend();
+      final shown = ValueNotifier(true);
+      await t.pumpWidget(host(
+        ValueListenableBuilder<bool>(
+          valueListenable: shown,
+          builder: (_, on, _) => on ? const RegistryPage(pageId: 'history') : const SizedBox(),
+        ),
+        b,
+      ));
+      await settle(t);
+      await t.tap(find.text('Choose file'));
+      await t.pump();
+      shown.value = false; // the page is rebuilt away while the picker is open
+      await t.pump();
+      picked.complete(['/tmp/history.json']);
+      for (var i = 0; i < 5; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      expect(t.takeException(), isNull);
+      expect(b.calls, contains('startHistory:/tmp/history.json'));
+      shown.value = true;
+      await settle(t);
+      expect(find.textContaining('Saved 42 plays. Finding 5 songs in the background.'), findsOneWidget);
+    });
+
+    testWidgets('Import history takes several files, adds them up and keeps going past a bad one', (t) async {
+      tall(t);
+      final old = historyFilePicker;
+      historyFilePicker = () async => ['/tmp/a.json', '/tmp/bad.json', '/tmp/b.json'];
+      addTearDown(() => historyFilePicker = old);
+      final b = FakeBackend()..failImportFor.add('/tmp/bad.json');
+      await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
+      await settle(t);
+      await t.tap(find.text('Choose file'));
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      expect(b.calls, contains('startHistory:/tmp/a.json,/tmp/bad.json,/tmp/b.json'));
+      expect(find.textContaining('Saved 84 plays. Finding 5 songs in the background. 1 play logged twice counted once. 3 plays under 30 seconds left out. 1 file could not be read.'), findsOneWidget);
+    });
+
+    testWidgets('Import history says it is reading, then shows how the background part is going', (t) async {
+      tall(t);
+      final old = historyFilePicker;
+      historyFilePicker = () async => ['/tmp/a.json', '/tmp/b.json'];
+      addTearDown(() => historyFilePicker = old);
+      final gate = Completer<void>();
+      final b = FakeBackend()..importGate = gate;
+      await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
+      await settle(t);
+      await t.tap(find.text('Choose file'));
+      await t.pump();
+      await t.pump();
+      expect(find.textContaining('Reading 2 files…'), findsOneWidget);
+      b.progress = const HistoryImportProgress(
+        running: true, songsWaiting: 120, playsWaiting: 900, songsLinked: 30, playsAdded: 300, songsNotFound: 2, playsNotFound: 4);
+      gate.complete();
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.textContaining('Saved 84 plays.'), findsOneWidget);
+      expect(find.textContaining('Finding your songs: 120 songs left. 300 plays added so far.'), findsOneWidget);
+      b.progress = const HistoryImportProgress(
+        running: false, songsWaiting: 0, playsWaiting: 0, songsLinked: 150, playsAdded: 1200, songsNotFound: 3, playsNotFound: 5);
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(find.textContaining('All done: 1200 plays added to your history. 3 songs could not be found.'), findsOneWidget);
     });
 
     testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {

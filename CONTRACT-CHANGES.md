@@ -488,3 +488,11 @@ Add one entry per change, newest at the bottom. Keep it short.
   - Repair: `library_store/album_doubles.rs` (`merge_album_doubles`, `repair_album_doubles_once`) merges albums already stored twice, reusing `merge_entities`. It is in the code with its tests but is NOT run at open for 1.0.0; the user chose to hold it. Home keeps hiding doubles. To turn it on later, call `repair_album_doubles_once()` at the end of `SqliteStore::open` in `library/src/db.rs`, after checking it on real data (known pairs: Amukelani, Akeboshi).
 - New crate dependency: `serene-library` now depends on `serene-catalog` (in `library/Cargo.toml`, not the frozen workspace list), so the repair uses the same title and artist rules as save time. `Cargo.lock` changed with it.
 - Who needs it: no one has to change code. Join should note the new dependency.
+
+### Imported plays wait by name, then link in the background
+- Chat: cloud session, 20 Dec 2026 (approved by the user in that chat)
+- What: `types/src/library.rs` gains `PendingPlay`, `PendingSong`, `PendingCounts`. `LibraryStore` gains `add_pending_plays`, `pending_songs`, `pending_plays_for`, `link_pending_song`, `mark_pending_unmatched`, `pending_counts` (SQLite store and the fake). Migration 0006 adds the device-only table `history_import_pending` (never synced, Supabase unchanged). The `api` outline gains `start_history_import`, `history_import_progress`, `resume_history_import`.
+- Why: a Spotify history can be 20 to 50 MB. Saving every play by name first takes seconds; linking each different song to a track then runs in the background, carries on after a restart and reports progress.
+- Who needs it: library, types, api, the app's import screens.
+- Workaround meanwhile: none; applied directly.
+- Status: done (20 Dec 2026)

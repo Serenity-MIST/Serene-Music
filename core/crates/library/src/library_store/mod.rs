@@ -681,6 +681,29 @@ impl LibraryStore for SqliteStore {
     async fn record_play(&self, event: &PlayEvent) -> Result<()> {
         self.record_play_sync(event)
     }
+    async fn add_pending_plays(&self, plays: &[PendingPlay]) -> Result<u32> {
+        self.add_pending_plays_sync(plays)
+    }
+    async fn pending_songs(&self, limit: u32) -> Result<Vec<PendingSong>> {
+        self.pending_songs_sync(limit)
+    }
+    async fn pending_plays_for(&self, title: &str, artist: &str) -> Result<Vec<PendingPlay>> {
+        self.pending_plays_for_sync(title, artist)
+    }
+    async fn link_pending_song(
+        &self,
+        title: &str,
+        artist: &str,
+        events: &[PlayEvent],
+    ) -> Result<()> {
+        self.link_pending_song_sync(title, artist, events)
+    }
+    async fn mark_pending_unmatched(&self, title: &str, artist: &str) -> Result<()> {
+        self.mark_pending_unmatched_sync(title, artist)
+    }
+    async fn pending_counts(&self) -> Result<PendingCounts> {
+        self.pending_counts_sync()
+    }
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>> {
         self.play_events_sync(range, include_private)
     }

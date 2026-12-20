@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -89,21 +91,61 @@ void main() {
     expect(find.text('View playlist'), findsOneWidget);
   });
 
-  testWidgets('import listening history: a short report', (t) async {
-    String? picked;
+  const start = HistoryImportStart(
+    filesRead: 1, filesFailed: 0, playsSaved: 40, alreadyThere: 0, tooShort: 3, duplicates: 0, notMusic: 0, songsToLink: 12);
+  const working = HistoryImportProgress(
+    running: true, songsWaiting: 7, playsWaiting: 20, songsLinked: 5, playsAdded: 18, songsNotFound: 0, playsNotFound: 0);
+
+  testWidgets('import listening history: saved at once, then the background progress', (t) async {
+    List<String>? picked;
     await _pump(t, const ImportFilesPage(), [
-      importFilePickerProvider.overrideWithValue((k) async => '/phone/history.json'),
+      importHistoryPickerProvider.overrideWithValue((k) async => ['/phone/history.json']),
       importHistoryFnProvider.overrideWithValue((p) async {
         picked = p;
-        return const ImportHistoryResult(added: 40, skipped: 3, unmatched: 1);
+        return start;
       }),
+      importHistoryProgressFnProvider.overrideWithValue(() async => working),
     ]);
     await t.tap(find.text('Listening history'));
-    await t.pumpAndSettle();
-    expect(picked, '/phone/history.json');
-    expect(find.textContaining('Added 40 plays'), findsOneWidget);
-    expect(find.textContaining('1 play could not be matched'), findsOneWidget);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(picked, ['/phone/history.json']);
+    expect(find.textContaining('Saved 40 plays. Finding 12 songs in the background.'), findsOneWidget);
+    expect(find.textContaining('3 plays under 30 seconds left out'), findsOneWidget);
+    expect(find.textContaining('Finding your songs: 7 songs left. 18 plays added so far.'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
+  });
+
+  testWidgets('import several history files: all of them go to the core in one go', (t) async {
+    List<String>? picked;
+    final gate = Completer<void>();
+    await _pump(t, const ImportFilesPage(), [
+      importHistoryPickerProvider.overrideWithValue((k) async => ['/phone/2020.json', '/phone/2026.json']),
+      importHistoryFnProvider.overrideWithValue((p) async {
+        picked = p;
+        await gate.future;
+        return start;
+      }),
+      importHistoryProgressFnProvider.overrideWithValue(() async => working),
+    ]);
+    await t.tap(find.text('History folder'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Reading 2 files…'), findsOneWidget);
+    gate.complete();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(picked, ['/phone/2020.json', '/phone/2026.json']);
+  });
+
+  testWidgets('import listening history: nothing readable says so', (t) async {
+    await _pump(t, const ImportFilesPage(), [
+      importHistoryPickerProvider.overrideWithValue((k) async => ['/phone/bad.json']),
+      importHistoryFnProvider.overrideWithValue((p) async => throw Exception('that is not a history file')),
+    ]);
+    await t.tap(find.text('Listening history'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Listening history'), findsOneWidget);
   });
 
   testWidgets('a cancelled picker changes nothing', (t) async {

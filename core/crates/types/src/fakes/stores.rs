@@ -157,6 +157,8 @@ struct State {
     outbox: Vec<OutboxEntry>,
     next_seq: i64,
     sync_state: BTreeMap<String, Value>,
+    /// history_import_pending: id -> (play, unmatched).
+    pending: BTreeMap<String, (PendingPlay, bool)>,
 }
 
 impl State {
@@ -485,6 +487,7 @@ impl FakeLibraryStore {
                 outbox: Vec::new(),
                 next_seq: 1,
                 sync_state: BTreeMap::new(),
+                pending: BTreeMap::new(),
             }),
         }
     }
@@ -2020,6 +2023,103 @@ impl LibraryStore for FakeLibraryStore {
             st.write("play_events", row, OutboxOp::Insert);
         }
         Ok(())
+    }
+
+    async fn add_pending_plays(&self, plays: &[PendingPlay]) -> Result<u32> {
+        let mut st = self.st();
+        let mut added = 0;
+        for p in plays {
+            if st.pending.contains_key(&p.id) || st.live("play_events", &p.id).is_some() {
+                continue;
+            }
+            st.pending.insert(p.id.clone(), (p.clone(), false));
+            added += 1;
+        }
+        Ok(added)
+    }
+
+    async fn pending_songs(&self, limit: u32) -> Result<Vec<PendingSong>> {
+        let st = self.st();
+        let mut counts: BTreeMap<(String, String), u32> = BTreeMap::new();
+        for (p, unmatched) in st.pending.values() {
+            if !unmatched {
+                *counts
+                    .entry((p.title.clone(), p.artist.clone()))
+                    .or_default() += 1;
+            }
+        }
+        let mut v: Vec<PendingSong> = counts
+            .into_iter()
+            .map(|((title, artist), plays)| PendingSong {
+                title,
+                artist,
+                plays,
+            })
+            .collect();
+        v.sort_by(|a, b| {
+            b.plays
+                .cmp(&a.plays)
+                .then(a.title.cmp(&b.title))
+                .then(a.artist.cmp(&b.artist))
+        });
+        v.truncate(limit as usize);
+        Ok(v)
+    }
+
+    async fn pending_plays_for(&self, title: &str, artist: &str) -> Result<Vec<PendingPlay>> {
+        let mut v: Vec<PendingPlay> = self
+            .st()
+            .pending
+            .values()
+            .filter(|(p, _)| p.title == title && p.artist == artist)
+            .map(|(p, _)| p.clone())
+            .collect();
+        v.sort_by_key(|p| p.started_at);
+        Ok(v)
+    }
+
+    async fn link_pending_song(
+        &self,
+        title: &str,
+        artist: &str,
+        events: &[PlayEvent],
+    ) -> Result<()> {
+        for e in events {
+            self.record_play(e).await?;
+        }
+        self.st()
+            .pending
+            .retain(|_, (p, _)| !(p.title == title && p.artist == artist));
+        Ok(())
+    }
+
+    async fn mark_pending_unmatched(&self, title: &str, artist: &str) -> Result<()> {
+        for (p, unmatched) in self.st().pending.values_mut() {
+            if p.title == title && p.artist == artist {
+                *unmatched = true;
+            }
+        }
+        Ok(())
+    }
+
+    async fn pending_counts(&self) -> Result<PendingCounts> {
+        let st = self.st();
+        let mut out = PendingCounts::default();
+        let mut songs = std::collections::HashSet::new();
+        let mut bad = std::collections::HashSet::new();
+        for (p, unmatched) in st.pending.values() {
+            let key = (p.title.as_str(), p.artist.as_str());
+            if *unmatched {
+                out.unmatched_plays += 1;
+                bad.insert(key);
+            } else {
+                out.plays += 1;
+                songs.insert(key);
+            }
+        }
+        out.songs = songs.len() as u32;
+        out.unmatched_songs = bad.len() as u32;
+        Ok(out)
     }
 
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>> {
