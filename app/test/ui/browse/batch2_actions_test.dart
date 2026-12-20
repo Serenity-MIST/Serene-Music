@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -92,7 +94,7 @@ void main() {
   testWidgets('import listening history: a short report', (t) async {
     String? picked;
     await _pump(t, const ImportFilesPage(), [
-      importFilePickerProvider.overrideWithValue((k) async => '/phone/history.json'),
+      importHistoryPickerProvider.overrideWithValue((k) async => ['/phone/history.json']),
       importHistoryFnProvider.overrideWithValue((p) async {
         picked = p;
         return const ImportHistoryResult(added: 40, skipped: 3, unmatched: 1);
@@ -104,6 +106,41 @@ void main() {
     expect(find.textContaining('Added 40 plays'), findsOneWidget);
     expect(find.textContaining('1 play could not be matched'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
+  });
+
+  testWidgets('import several history files: one bad file does not stop the rest, and the totals add up', (t) async {
+    final picked = <String>[];
+    await _pump(t, const ImportFilesPage(), [
+      importHistoryPickerProvider.overrideWithValue((k) async => ['/phone/2020.json', '/phone/bad.json', '/phone/2026.json']),
+      importHistoryFnProvider.overrideWithValue((p) async {
+        picked.add(p);
+        if (p.contains('bad')) throw Exception('that is not a history file');
+        return const ImportHistoryResult(added: 40, skipped: 3, unmatched: 1);
+      }),
+    ]);
+    await t.tap(find.text('History folder'));
+    await t.pumpAndSettle();
+    expect(picked, ['/phone/2020.json', '/phone/bad.json', '/phone/2026.json']);
+    expect(find.textContaining('Added 80 plays'), findsOneWidget);
+    expect(find.textContaining('1 file could not be read'), findsOneWidget);
+  });
+
+  testWidgets('import several history files: says which file it is on', (t) async {
+    final gate = Completer<void>();
+    await _pump(t, const ImportFilesPage(), [
+      importHistoryPickerProvider.overrideWithValue((k) async => ['/phone/a.json', '/phone/b.json']),
+      importHistoryFnProvider.overrideWithValue((p) async {
+        await gate.future;
+        return const ImportHistoryResult(added: 1, skipped: 0, unmatched: 0);
+      }),
+    ]);
+    await t.tap(find.text('Listening history'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Reading file 1 of 2…'), findsOneWidget);
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('Added 2 plays'), findsOneWidget);
   });
 
   testWidgets('a cancelled picker changes nothing', (t) async {
