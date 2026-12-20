@@ -250,45 +250,174 @@ impl SqliteStore {
         })
     }
 
-    pub(super) fn record_play_sync(&self, e: &PlayEvent) -> Result<()> {
-        self.write(|ctx| {
-            if !row_exists(ctx.tx, "play_events", e.id.as_str())? {
-                if !row_exists(ctx.tx, "tracks", e.track_id.as_str())? {
-                    return Err(not_found(format!("track {}", e.track_id)));
-                }
-                ctx.tx
-                    .execute(
-                        "INSERT INTO play_events (id, track_id, device_id, started_at, seconds_played, \
-                           track_duration_ms, completed, skipped, private, context_type, context_id, \
-                           plugin_id, tz_offset_min) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                        params![
-                            e.id.as_str(),
-                            e.track_id.as_str(),
-                            e.device_id.as_str(),
-                            e.started_at,
-                            i64::from(e.seconds_played),
-                            e.track_duration_ms.map(|v| v as i64),
-                            i64::from(e.completed),
-                            i64::from(e.skipped),
-                            i64::from(e.private),
-                            e.context_type.map(|c| to_s(&c)),
-                            e.context_id,
-                            e.plugin_id,
-                            i64::from(e.tz_offset_min),
-                        ],
-                    )
-                    .db()?;
-                if !e.private {
-                    ctx.record_change(
-                        "play_events",
-                        json!({"id": e.id.as_str()}),
-                        OutboxOp::Insert,
-                    )?;
+    pub(super) fn import_songs_sync(&self, song_keys: &[String]) -> Result<Vec<ImportSong>> {
+        self.read(|c| {
+            let mut q = c
+                .prepare_cached(
+                    "SELECT song_key, title, artist, track_id, plays, status FROM import_songs \
+                     WHERE song_key = ?1",
+                )
+                .db()?;
+            let mut out = Vec::new();
+            for k in song_keys {
+                if let Some(s) = q.query_row([k], import_song_from_row).optional().db()? {
+                    out.push(s);
                 }
             }
+            Ok(out)
+        })
+    }
+
+    pub(super) fn save_import_file_sync(
+        &self,
+        name: &str,
+        songs: &[ImportSong],
+        plays: &[PlayEvent],
+    ) -> Result<u32> {
+        self.write(|ctx| {
+            let mut added = 0;
+            for e in plays {
+                if Self::record_play_in(ctx, e)? {
+                    added += 1;
+                }
+            }
+            ctx.tx
+                .execute(
+                    "INSERT INTO import_files (name, plays, added_at) VALUES (?1, ?2, ?3)",
+                    params![name, i64::from(added), ctx.now],
+                )
+                .db()?;
+            let file_id = ctx.tx.last_insert_rowid();
+            let mut up = ctx
+                .tx
+                .prepare_cached(
+                    "INSERT INTO import_songs (song_key, title, artist, track_id, plays, status) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+                     ON CONFLICT(song_key) DO UPDATE SET plays = plays + excluded.plays",
+                )
+                .db()?;
+            let mut link = ctx
+                .tx
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO import_file_songs (file_id, song_key) VALUES (?1, ?2)",
+                )
+                .db()?;
+            for s in songs {
+                up.execute(params![
+                    s.song_key,
+                    s.title,
+                    s.artist,
+                    s.track_id.as_str(),
+                    i64::from(s.plays),
+                    status_code(s.status)
+                ])
+                .db()?;
+                link.execute(params![file_id, s.song_key]).db()?;
+            }
+            Ok(added)
+        })
+    }
+
+    pub(super) fn waiting_import_songs_sync(&self, limit: u32) -> Result<Vec<ImportSong>> {
+        self.read(|c| {
+            let mut q = c
+                .prepare_cached(
+                    "SELECT song_key, title, artist, track_id, plays, status FROM import_songs \
+                     WHERE status = 0 ORDER BY plays DESC, song_key LIMIT ?1",
+                )
+                .db()?;
+            let rows = q.query_map([i64::from(limit)], import_song_from_row).db()?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().db()
+        })
+    }
+
+    pub(super) fn set_import_song_status_sync(
+        &self,
+        song_key: &str,
+        status: ImportSongStatus,
+    ) -> Result<()> {
+        self.write(|ctx| {
+            ctx.tx
+                .execute(
+                    "UPDATE import_songs SET status = ?1 WHERE song_key = ?2",
+                    params![status_code(status), song_key],
+                )
+                .db()?;
             Ok(())
         })
+    }
+
+    pub(super) fn import_files_sync(&self) -> Result<Vec<ImportFileProgress>> {
+        self.read(|c| {
+            let mut q = c
+                .prepare_cached(
+                    "SELECT f.name, f.plays, f.added_at, COUNT(s.song_key), \
+                       COALESCE(SUM(s.status = 1), 0), COALESCE(SUM(s.status = 2), 0) \
+                     FROM import_files f \
+                     LEFT JOIN import_file_songs fs ON fs.file_id = f.id \
+                     LEFT JOIN import_songs s ON s.song_key = fs.song_key \
+                     GROUP BY f.id ORDER BY f.id DESC",
+                )
+                .db()?;
+            let rows = q
+                .query_map([], |r| {
+                    Ok(ImportFileProgress {
+                        name: r.get(0)?,
+                        plays: r.get::<_, i64>(1)? as u32,
+                        added_at: r.get(2)?,
+                        songs: r.get::<_, i64>(3)? as u32,
+                        songs_found: r.get::<_, i64>(4)? as u32,
+                        songs_not_found: r.get::<_, i64>(5)? as u32,
+                    })
+                })
+                .db()?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().db()
+        })
+    }
+
+    pub(super) fn record_play_sync(&self, e: &PlayEvent) -> Result<()> {
+        self.write(|ctx| Self::record_play_in(ctx, e).map(|_| ()))
+    }
+
+    /// One play inside a transaction the caller owns. True if it was new.
+    pub(super) fn record_play_in(ctx: &Ctx, e: &PlayEvent) -> Result<bool> {
+        if !row_exists(ctx.tx, "play_events", e.id.as_str())? {
+            if !row_exists(ctx.tx, "tracks", e.track_id.as_str())? {
+                return Err(not_found(format!("track {}", e.track_id)));
+            }
+            ctx.tx
+                .execute(
+                    "INSERT INTO play_events (id, track_id, device_id, started_at, seconds_played, \
+                       track_duration_ms, completed, skipped, private, context_type, context_id, \
+                       plugin_id, tz_offset_min) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    params![
+                        e.id.as_str(),
+                        e.track_id.as_str(),
+                        e.device_id.as_str(),
+                        e.started_at,
+                        i64::from(e.seconds_played),
+                        e.track_duration_ms.map(|v| v as i64),
+                        i64::from(e.completed),
+                        i64::from(e.skipped),
+                        i64::from(e.private),
+                        e.context_type.map(|c| to_s(&c)),
+                        e.context_id,
+                        e.plugin_id,
+                        i64::from(e.tz_offset_min),
+                    ],
+                )
+                .db()?;
+            if !e.private {
+                ctx.record_change(
+                    "play_events",
+                    json!({"id": e.id.as_str()}),
+                    OutboxOp::Insert,
+                )?;
+            }
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     pub(super) fn play_events_sync(
@@ -762,4 +891,27 @@ impl SqliteStore {
             Ok(out)
         })
     }
+}
+
+fn status_code(s: ImportSongStatus) -> i64 {
+    match s {
+        ImportSongStatus::Waiting => 0,
+        ImportSongStatus::Found => 1,
+        ImportSongStatus::NotFound => 2,
+    }
+}
+
+fn import_song_from_row(r: &Row) -> rusqlite::Result<ImportSong> {
+    Ok(ImportSong {
+        song_key: r.get(0)?,
+        title: r.get(1)?,
+        artist: r.get(2)?,
+        track_id: SereneId(r.get(3)?),
+        plays: r.get::<_, i64>(4)? as u32,
+        status: match r.get::<_, i64>(5)? {
+            1 => ImportSongStatus::Found,
+            2 => ImportSongStatus::NotFound,
+            _ => ImportSongStatus::Waiting,
+        },
+    })
 }
