@@ -17,6 +17,7 @@ export 'generated/downloads_api.dart';
 export 'generated/features_api.dart';
 export 'generated/friendly_api.dart';
 export 'generated/history_edit_api.dart';
+export 'generated/history_import_api.dart';
 export 'generated/home_extras_api.dart';
 export 'generated/library_api.dart';
 export 'generated/library_tools_api.dart';

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:serene_music/core/bridge/bridge.dart' show HistoryImportProgress;
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
@@ -169,11 +170,11 @@ void main() {
       await settle(t);
       await t.pump(const Duration(milliseconds: 100));
       await t.pump(const Duration(milliseconds: 100));
-      expect(b.calls, contains('importHistory:/tmp/history.json'));
+      expect(b.calls, contains('startHistory:/tmp/history.json'));
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
-      expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
+      expect(find.textContaining('Saved 42 plays. Finding 5 songs in the background.'), findsOneWidget);
     });
 
     testWidgets('Import history still runs and keeps its result when the row goes away during the picker', (t) async {
@@ -201,10 +202,10 @@ void main() {
         await t.pump(const Duration(milliseconds: 200));
       }
       expect(t.takeException(), isNull);
-      expect(b.calls, contains('importHistory:/tmp/history.json'));
+      expect(b.calls, contains('startHistory:/tmp/history.json'));
       shown.value = true;
       await settle(t);
-      expect(find.textContaining('Added 42 plays. 3 left out. 1 not found.'), findsOneWidget);
+      expect(find.textContaining('Saved 42 plays. Finding 5 songs in the background.'), findsOneWidget);
     });
 
     testWidgets('Import history takes several files, adds them up and keeps going past a bad one', (t) async {
@@ -219,11 +220,11 @@ void main() {
       for (var i = 0; i < 8; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
-      expect(b.calls, containsAll(['importHistory:/tmp/a.json', 'importHistory:/tmp/bad.json', 'importHistory:/tmp/b.json']));
-      expect(find.textContaining('Added 84 plays. 6 left out. 2 not found. 1 file could not be read.'), findsOneWidget);
+      expect(b.calls, contains('startHistory:/tmp/a.json,/tmp/bad.json,/tmp/b.json'));
+      expect(find.textContaining('Saved 84 plays. Finding 5 songs in the background. 1 play logged twice counted once. 3 plays under 30 seconds left out. 1 file could not be read.'), findsOneWidget);
     });
 
-    testWidgets('Import history shows which file it is on', (t) async {
+    testWidgets('Import history says it is reading, then shows how the background part is going', (t) async {
       tall(t);
       final old = historyFilePicker;
       historyFilePicker = () async => ['/tmp/a.json', '/tmp/b.json'];
@@ -235,12 +236,20 @@ void main() {
       await t.tap(find.text('Choose file'));
       await t.pump();
       await t.pump();
-      expect(find.textContaining('Importing file 1 of 2…'), findsOneWidget);
+      expect(find.textContaining('Reading 2 files…'), findsOneWidget);
+      b.progress = const HistoryImportProgress(
+        running: true, songsWaiting: 120, playsWaiting: 900, songsLinked: 30, playsAdded: 300, songsNotFound: 2, playsNotFound: 4);
       gate.complete();
-      for (var i = 0; i < 5; i++) {
-        await t.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 300));
       }
-      expect(find.textContaining('Added 84 plays.'), findsOneWidget);
+      expect(find.textContaining('Saved 84 plays.'), findsOneWidget);
+      expect(find.textContaining('Finding your songs: 120 songs left. 300 plays added so far.'), findsOneWidget);
+      b.progress = const HistoryImportProgress(
+        running: false, songsWaiting: 0, playsWaiting: 0, songsLinked: 150, playsAdded: 1200, songsNotFound: 3, playsNotFound: 5);
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(find.textContaining('All done: 1200 plays added to your history. 3 songs could not be found.'), findsOneWidget);
     });
 
     testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {

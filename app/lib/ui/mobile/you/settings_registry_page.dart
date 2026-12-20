@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/player/player_providers.dart';
 import '../../../design/design.dart';
+import '../../../core/bridge/bridge.dart' show HistoryImportProgress;
 import '../browse/pages/home/home_shelves.dart' show defaultShelves, homeShelvesProvider;
+import '../extras/import/history_import_text.dart';
 import 'data_parts.dart' show confirmSheet;
 import 'playback_page.dart' show MkChoiceCard, MkGroup, MkItem, MkLabel, MkPage, MkSubtitle;
 import 'setting_anchor.dart';
@@ -42,6 +44,12 @@ class ActionResults extends Notifier<Map<String, String>> {
 }
 
 final actionResultsProvider = NotifierProvider<ActionResults, Map<String, String>>(ActionResults.new);
+
+/// How the background part of a history import is going, asked every second while
+/// the import row is on screen.
+final youHistoryProgressProvider = StreamProvider.autoDispose<HistoryImportProgress>(
+  (ref) => pollHistoryImport(ref.read(youBackendProvider).historyImportProgress),
+);
 
 /// Tells the player to re-read its device settings. Tests swap it to count calls.
 Future<void> Function(WidgetRef ref) reloadPlayerPrefs = (ref) => ref.read(serenePlayerProvider).reloadPrefs();
@@ -170,7 +178,11 @@ class EntryRow extends ConsumerWidget {
     final e = entry;
     final value = e.key == null ? e.def : ref.watch(deviceSettingProvider(e.key!)).value ?? e.def;
     final sub = e.status != null ? '${e.status!(value)}${e.subtitle == null ? '' : '. ${e.subtitle}'}' : e.subtitle;
-    final result = ref.watch(actionResultsProvider)[e.id];
+    final done = ref.watch(actionResultsProvider)[e.id];
+    final progress = e.actionId == 'import_history'
+        ? ref.watch(youHistoryProgressProvider).whenOrNull(data: historyProgressText)
+        : null;
+    final result = [?done, ?progress].isEmpty ? null : [?done, ?progress].join('\n');
     final shown = result == null ? sub : (sub == null ? result : '$sub\n$result');
     final soon = !e.coreReads && e.kind != SettingKind.link;
     final extra = soon ? const _Soon() : null;
@@ -314,29 +326,15 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
       final results = ref.read(actionResultsProvider.notifier);
       final paths = await historyFilePicker();
       if (paths.isEmpty) return null;
-      var added = 0, skipped = 0, unmatched = 0, failed = 0;
-      for (var n = 0; n < paths.length; n++) {
-        results.set(e.id, paths.length == 1 ? 'Importing…' : 'Importing file ${n + 1} of ${paths.length}…');
-        try {
-          final r = await backend.importListeningHistory(paths[n]);
-          added += r.added;
-          skipped += r.skipped;
-          unmatched += r.unmatched;
-        } catch (err) {
-          // One bad file doesn't stop the rest.
-          failed++;
-          if (paths.length == 1) {
-            results.set(e.id, plainError(err));
-            // ignore: use_build_context_synchronously
-            if (context.mounted) showSereneMessage(context, plainError(err));
-            return null;
-          }
-        }
+      results.set(e.id, paths.length == 1 ? 'Reading your file…' : 'Reading ${paths.length} files…');
+      try {
+        return historyStartText(await backend.startHistoryImport(paths));
+      } catch (err) {
+        results.set(e.id, plainError(err));
+        // ignore: use_build_context_synchronously
+        if (context.mounted) showSereneMessage(context, plainError(err));
+        return null;
       }
-      return (added == 1 ? 'Added 1 play.' : 'Added $added plays.') +
-          (skipped > 0 ? ' $skipped left out.' : '') +
-          (unmatched > 0 ? ' $unmatched not found.' : '') +
-          (failed > 0 ? ' ${failed == 1 ? '1 file' : '$failed files'} could not be read.' : '');
   }
   return null;
 }

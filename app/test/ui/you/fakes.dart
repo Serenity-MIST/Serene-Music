@@ -344,6 +344,22 @@ class FakeBackend extends YouBackend {
   Completer<void>? importGate;
   /// Paths whose history import throws.
   final failImportFor = <String>{};
+  /// What [historyImportProgress] reports.
+  api.HistoryImportProgress progress = const api.HistoryImportProgress(
+    running: false, songsWaiting: 0, playsWaiting: 0, songsLinked: 0, playsAdded: 0, songsNotFound: 0, playsNotFound: 0);
+  @override
+  Future<api.HistoryImportStart> startHistoryImport(List<String> paths) async {
+    calls.add('startHistory:${paths.join(',')}');
+    await importGate?.future;
+    final failed = paths.where(failImportFor.contains).length;
+    if (failed == paths.length) throw Exception('that is not a history file');
+    final read = paths.length - failed;
+    return api.HistoryImportStart(
+      filesRead: read, filesFailed: failed, playsSaved: 42 * read, alreadyThere: 0,
+      tooShort: 3, duplicates: 1, notMusic: 0, songsToLink: 5);
+  }
+  @override
+  Future<api.HistoryImportProgress> historyImportProgress() async => progress;
   @override
   Future<api.ImportHistoryResult> importListeningHistory(String path) async {
     calls.add('importHistory:$path');

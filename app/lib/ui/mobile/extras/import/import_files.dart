@@ -13,6 +13,7 @@ import '../../../../design/design.dart';
 import '../../browse/actions.dart' show errorText;
 import '../../browse/nav.dart';
 import '../../browse/widgets.dart';
+import 'history_import_text.dart';
 
 enum ImportFileKind { playlistFile, historyFile, historyFolder }
 
@@ -37,24 +38,17 @@ final importHistoryPickerProvider = Provider<Future<List<String>> Function(Impor
 });
 
 final importM3uFnProvider = Provider<Future<b.Playlist> Function(String path)>((ref) => (p) => b.importM3U(path: p));
-final importHistoryFnProvider = Provider<Future<b.ImportHistoryResult> Function(String path)>(
-  (ref) => (p) => b.importListeningHistory(path: p),
+final importHistoryFnProvider = Provider<Future<b.HistoryImportStart> Function(List<String> paths)>(
+  (ref) => (p) => b.startHistoryImport(paths: p),
+);
+final importHistoryProgressFnProvider = Provider<Future<b.HistoryImportProgress> Function()>(
+  (ref) => b.historyImportProgress,
 );
 
-/// A short, plain result line for a history import.
-String historyResultText(b.ImportHistoryResult r, {int failedFiles = 0}) {
-  final unreadable = failedFiles == 0 ? null : '${sereneCount(failedFiles, 'file')} could not be read.';
-  if (r.added == 0 && r.unmatched == 0) {
-    return ['Nothing new to add. These plays were already in your history.', ?unreadable].join(' ');
-  }
-  final parts = [
-    'Added ${sereneCount(r.added, 'play')} to your history.',
-    if (r.unmatched > 0) '${sereneCount(r.unmatched, 'play')} could not be matched to a song.',
-    if (r.skipped > 0) '${sereneCount(r.skipped, 'play')} left out as too short or already there.',
-    ?unreadable,
-  ];
-  return parts.join(' ');
-}
+/// How the background part of a history import is going, asked every second while shown.
+final importHistoryProgressProvider = StreamProvider.autoDispose<b.HistoryImportProgress>(
+  (ref) => pollHistoryImport(ref.read(importHistoryProgressFnProvider)),
+);
 
 sealed class _State {
   const _State();
@@ -70,9 +64,12 @@ class _Running extends _State {
 }
 
 class _Done extends _State {
-  const _Done(this.text, {this.playlist});
+  const _Done(this.text, {this.playlist, this.history = false});
   final String text;
   final b.Playlist? playlist;
+
+  /// A history import: the background progress shows under the result.
+  final bool history;
 }
 
 class ImportFilesPage extends ConsumerStatefulWidget {
@@ -94,35 +91,18 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
       return;
     }
     if (paths.isEmpty || !mounted) return;
-    final import = ref.read(importHistoryFnProvider);
-    var added = 0, skipped = 0, unmatched = 0, failed = 0;
-    Object? lastError;
-    for (var n = 0; n < paths.length; n++) {
+    setState(() => _state = _Running(paths.length == 1 ? 'Reading your listening history…' : 'Reading ${paths.length} files…'));
+    try {
+      final r = await ref.read(importHistoryFnProvider)(paths);
       if (!mounted) return;
-      setState(() => _state = _Running(paths.length == 1
-          ? 'Reading your listening history…'
-          : 'Reading file ${n + 1} of ${paths.length}…'));
-      try {
-        final r = await import(paths[n]);
-        added += r.added;
-        skipped += r.skipped;
-        unmatched += r.unmatched;
-      } catch (e) {
-        // One bad file doesn't stop the rest.
-        failed++;
-        lastError = e;
-      }
-    }
-    if (!mounted) return;
-    if (failed == paths.length) {
+      SereneHaptics.confirm();
+      setState(() => _state = _Done(historyStartText(r), history: true));
+    } catch (e) {
+      if (!mounted) return;
       SereneHaptics.reject();
       setState(() => _state = const _Idle());
-      showSereneMessage(context, errorText(lastError!, "Couldn't read that history file."));
-      return;
+      showSereneMessage(context, errorText(e, "Couldn't read that history file."));
     }
-    SereneHaptics.confirm();
-    final total = b.ImportHistoryResult(added: added, skipped: skipped, unmatched: unmatched);
-    setState(() => _state = _Done(historyResultText(total, failedFiles: failed)));
   }
 
   Future<void> _runPlaylist() async {
@@ -204,8 +184,8 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                   ],
                 ),
               ),
-              _Done(:final text, :final playlist) => SereneEmptyState(
-                message: text,
+              _Done(:final text, :final playlist, :final history) => SereneEmptyState(
+                message: history ? [text, ?ref.watch(importHistoryProgressProvider).whenOrNull(data: historyProgressText)].join('\n\n') : text,
                 actionLabel: playlist == null ? 'Done' : 'View playlist',
                 onAction: () {
                   if (playlist == null) {
