@@ -223,6 +223,26 @@ void main() {
       expect(find.textContaining('Added 84 plays. 6 left out. 2 not found. 1 file could not be read.'), findsOneWidget);
     });
 
+    testWidgets('Import history shows which file it is on', (t) async {
+      tall(t);
+      final old = historyFilePicker;
+      historyFilePicker = () async => ['/tmp/a.json', '/tmp/b.json'];
+      addTearDown(() => historyFilePicker = old);
+      final gate = Completer<void>();
+      final b = FakeBackend()..importGate = gate;
+      await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
+      await settle(t);
+      await t.tap(find.text('Choose file'));
+      await t.pump();
+      await t.pump();
+      expect(find.textContaining('Importing file 1 of 2…'), findsOneWidget);
+      gate.complete();
+      for (var i = 0; i < 5; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.textContaining('Added 84 plays.'), findsOneWidget);
+    });
+
     testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {
       tall(t);
       final b = FakeBackend();

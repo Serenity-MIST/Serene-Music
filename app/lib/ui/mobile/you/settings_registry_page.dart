@@ -316,6 +316,7 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
       if (paths.isEmpty) return null;
       var added = 0, skipped = 0, unmatched = 0, failed = 0;
       for (var n = 0; n < paths.length; n++) {
+        results.set(e.id, paths.length == 1 ? 'Importing…' : 'Importing file ${n + 1} of ${paths.length}…');
         try {
           final r = await backend.importListeningHistory(paths[n]);
           added += r.added;

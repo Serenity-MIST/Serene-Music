@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -339,11 +340,14 @@ class FakeBackend extends YouBackend {
     settings[key] = v;
     calls.add('device:$key=$v');
   }
+  /// When set, history imports wait for it.
+  Completer<void>? importGate;
   /// Paths whose history import throws.
   final failImportFor = <String>{};
   @override
   Future<api.ImportHistoryResult> importListeningHistory(String path) async {
     calls.add('importHistory:$path');
+    await importGate?.future;
     if (failImportFor.contains(path)) throw Exception('that is not a history file');
     return const api.ImportHistoryResult(added: 42, skipped: 3, unmatched: 1);
   }
