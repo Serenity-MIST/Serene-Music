@@ -31,6 +31,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         5,
         include_str!("../migrations/0005_clear_artist_cover_art.sql"),
     ),
+    (
+        6,
+        include_str!("../migrations/0006_history_import_pending.sql"),
+    ),
 ];
 
 /// `device_settings` key holding this install's id.

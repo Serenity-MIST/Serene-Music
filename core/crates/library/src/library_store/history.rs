@@ -110,6 +110,146 @@ fn queue_origin_default(s: &str) -> QueueOrigin {
 }
 
 impl SqliteStore {
+    pub(super) fn add_pending_plays_sync(&self, plays: &[PendingPlay]) -> Result<u32> {
+        self.write(|ctx| {
+            let mut added = 0;
+            let mut ins = ctx
+                .tx
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO history_import_pending \
+                       (id, started_at, title, artist, ms_played) \
+                     SELECT ?1, ?2, ?3, ?4, ?5 \
+                     WHERE NOT EXISTS (SELECT 1 FROM play_events WHERE id = ?1)",
+                )
+                .db()?;
+            for p in plays {
+                added += ins
+                    .execute(params![
+                        p.id,
+                        p.started_at,
+                        p.title,
+                        p.artist,
+                        p.ms_played.map(|v| v as i64)
+                    ])
+                    .db()? as u32;
+            }
+            Ok(added)
+        })
+    }
+
+    pub(super) fn pending_songs_sync(&self, limit: u32) -> Result<Vec<PendingSong>> {
+        self.read(|c| {
+            let mut q = c
+                .prepare_cached(
+                    "SELECT title, artist, COUNT(*) AS n FROM history_import_pending \
+                     WHERE unmatched = 0 GROUP BY title, artist \
+                     ORDER BY n DESC, title, artist LIMIT ?1",
+                )
+                .db()?;
+            let rows = q
+                .query_map([i64::from(limit)], |r| {
+                    Ok(PendingSong {
+                        title: r.get(0)?,
+                        artist: r.get(1)?,
+                        plays: r.get::<_, i64>(2)? as u32,
+                    })
+                })
+                .db()?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().db()
+        })
+    }
+
+    pub(super) fn pending_plays_for_sync(
+        &self,
+        title: &str,
+        artist: &str,
+    ) -> Result<Vec<PendingPlay>> {
+        self.read(|c| {
+            let mut q = c
+                .prepare_cached(
+                    "SELECT id, started_at, title, artist, ms_played FROM history_import_pending \
+                     WHERE title = ?1 AND artist = ?2 ORDER BY started_at",
+                )
+                .db()?;
+            let rows = q
+                .query_map([title, artist], |r| {
+                    Ok(PendingPlay {
+                        id: r.get(0)?,
+                        started_at: r.get(1)?,
+                        title: r.get(2)?,
+                        artist: r.get(3)?,
+                        ms_played: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                    })
+                })
+                .db()?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().db()
+        })
+    }
+
+    pub(super) fn link_pending_song_sync(
+        &self,
+        title: &str,
+        artist: &str,
+        events: &[PlayEvent],
+    ) -> Result<()> {
+        for e in events {
+            self.record_play_sync(e)?;
+        }
+        self.write(|ctx| {
+            ctx.tx
+                .execute(
+                    "DELETE FROM history_import_pending WHERE title = ?1 AND artist = ?2",
+                    [title, artist],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
+    pub(super) fn mark_pending_unmatched_sync(&self, title: &str, artist: &str) -> Result<()> {
+        self.write(|ctx| {
+            ctx.tx
+                .execute(
+                    "UPDATE history_import_pending SET unmatched = 1 WHERE title = ?1 AND artist = ?2",
+                    [title, artist],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
+    pub(super) fn pending_counts_sync(&self) -> Result<PendingCounts> {
+        self.read(|c| {
+            let mut out = PendingCounts::default();
+            let mut q = c
+                .prepare_cached(
+                    "SELECT unmatched, COUNT(DISTINCT title || char(31) || artist), COUNT(*) \
+                     FROM history_import_pending GROUP BY unmatched",
+                )
+                .db()?;
+            let rows = q
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })
+                .db()?;
+            for row in rows {
+                let (unmatched, songs, plays) = row.db()?;
+                if unmatched == 0 {
+                    out.songs = songs as u32;
+                    out.plays = plays as u32;
+                } else {
+                    out.unmatched_songs = songs as u32;
+                    out.unmatched_plays = plays as u32;
+                }
+            }
+            Ok(out)
+        })
+    }
+
     pub(super) fn record_play_sync(&self, e: &PlayEvent) -> Result<()> {
         self.write(|ctx| {
             if !row_exists(ctx.tx, "play_events", e.id.as_str())? {

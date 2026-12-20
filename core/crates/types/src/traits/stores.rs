@@ -196,6 +196,26 @@ pub trait LibraryStore: Send + Sync {
     /// Append a play event (insert-only outbox entry unless `private`; private
     /// events are stored locally but never uploaded or counted).
     async fn record_play(&self, event: &PlayEvent) -> Result<()>;
+    /// Save imported plays by song name, to be linked later. Plays already
+    /// waiting, or already in `play_events` (same id), are left out. Returns how
+    /// many were new.
+    async fn add_pending_plays(&self, plays: &[PendingPlay]) -> Result<u32>;
+    /// Up to `limit` waiting songs not tried yet, most played first.
+    async fn pending_songs(&self, limit: u32) -> Result<Vec<PendingSong>>;
+    /// The waiting plays of one song (exact title and artist).
+    async fn pending_plays_for(&self, title: &str, artist: &str) -> Result<Vec<PendingPlay>>;
+    /// One song was found: add `events` to the history and drop its waiting
+    /// plays, in one go.
+    async fn link_pending_song(
+        &self,
+        title: &str,
+        artist: &str,
+        events: &[PlayEvent],
+    ) -> Result<()>;
+    /// One song was not found: keep its plays but don't try it again.
+    async fn mark_pending_unmatched(&self, title: &str, artist: &str) -> Result<()>;
+    /// What is still waiting.
+    async fn pending_counts(&self) -> Result<PendingCounts>;
     /// Play events in `range`, oldest first. `include_private = false` for stats/mixes.
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>>;
     /// Recently played, collapsed by context, newest first.

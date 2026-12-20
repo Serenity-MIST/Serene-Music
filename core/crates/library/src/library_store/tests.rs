@@ -1874,3 +1874,94 @@ async fn upsert_track_keeps_a_stored_loudness_when_the_new_one_is_unknown() {
         Some(-9.0)
     );
 }
+
+// --- imported plays waiting to be linked ---------------------------------------
+
+fn pending(id: &str, at: i64, title: &str, artist: &str) -> PendingPlay {
+    PendingPlay {
+        id: id.into(),
+        started_at: at,
+        title: title.into(),
+        artist: artist.into(),
+        ms_played: Some(200_000),
+    }
+}
+
+#[tokio::test]
+async fn pending_plays_wait_then_link_or_stay_unmatched() {
+    let s = store();
+    let a = put_artist(&s, "a1", "A").await;
+    put_track(&s, "t1", "T", &a).await;
+    // A play already in the history is not added again.
+    s.record_play(&event("p0", "t1", 5, false, None))
+        .await
+        .unwrap();
+    clear_outbox(&s);
+    let added = s
+        .add_pending_plays(&[
+            pending("p0", 5, "T", "A"),
+            pending("p1", 10, "T", "A"),
+            pending("p2", 20, "T", "A"),
+            pending("p3", 30, "Gone", "Nobody"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(added, 3);
+    // Twice adds nothing.
+    assert_eq!(
+        s.add_pending_plays(&[pending("p1", 10, "T", "A")])
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        s.pending_counts().await.unwrap(),
+        PendingCounts {
+            songs: 2,
+            plays: 3,
+            unmatched_songs: 0,
+            unmatched_plays: 0
+        }
+    );
+    let songs = s.pending_songs(10).await.unwrap();
+    assert_eq!(
+        songs[0],
+        PendingSong {
+            title: "T".into(),
+            artist: "A".into(),
+            plays: 2
+        }
+    );
+    // Waiting plays are this device's only: no outbox entry.
+    assert!(outbox(&s).is_empty());
+
+    let plays = s.pending_plays_for("T", "A").await.unwrap();
+    assert_eq!(
+        plays.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+        ["p1", "p2"]
+    );
+    let events: Vec<PlayEvent> = plays
+        .iter()
+        .map(|p| event(&p.id, "t1", p.started_at, false, None))
+        .collect();
+    s.link_pending_song("T", "A", &events).await.unwrap();
+    s.mark_pending_unmatched("Gone", "Nobody").await.unwrap();
+    assert_eq!(
+        s.pending_counts().await.unwrap(),
+        PendingCounts {
+            songs: 0,
+            plays: 0,
+            unmatched_songs: 1,
+            unmatched_plays: 1
+        }
+    );
+    assert!(s.pending_songs(10).await.unwrap().is_empty());
+    let ids: Vec<String> = s
+        .play_events(TimeRange::all(), false)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id.0)
+        .collect();
+    assert_eq!(ids, ["p0", "p1", "p2"]);
+}
