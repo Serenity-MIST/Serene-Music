@@ -746,19 +746,34 @@ fn history_files(path: &str) -> anyhow::Result<Vec<std::path::PathBuf>> {
     if !p.is_dir() {
         anyhow::bail!("not found: {path}");
     }
-    let mut v: Vec<_> = std::fs::read_dir(p)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|f| {
+    // Look in subfolders too: a Spotify download unzips to
+    // `my_spotify_data/Spotify Extended Streaming History/...`.
+    fn walk(dir: &std::path::Path, depth: u32, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for f in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            if f.is_dir() {
+                if depth < 4 {
+                    walk(&f, depth + 1, out);
+                }
+                continue;
+            }
             let n = f
                 .file_name()
                 .map(|n| n.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            n.ends_with(".json")
+            if n.ends_with(".json")
                 && (n.starts_with("streaminghistory")
                     || n.starts_with("streaming_history_audio")
                     || n == "watch-history.json")
-        })
-        .collect();
+            {
+                out.push(f);
+            }
+        }
+    }
+    let mut v = Vec::new();
+    walk(p, 0, &mut v);
     v.sort();
     Ok(v)
 }
@@ -1096,6 +1111,34 @@ mod unit {
             import_event_id(1, "a  B", "c")
         );
         assert_ne!(import_event_id(1, "A", "C"), import_event_id(2, "A", "C"));
+    }
+
+    #[test]
+    fn history_files_look_in_subfolders() {
+        let root = std::env::temp_dir().join(format!("serene-hist-{}", std::process::id()));
+        let inner = root.join("Spotify Extended Streaming History");
+        std::fs::create_dir_all(&inner).unwrap();
+        for n in [
+            "Streaming_History_Audio_2020.json",
+            "Streaming_History_Audio_2026.json",
+            "Streaming_History_Video_2026.json",
+            "ReadMeFirst_ExtendedStreamingHistory.pdf",
+        ] {
+            std::fs::write(inner.join(n), "[]").unwrap();
+        }
+        let found: Vec<String> = history_files(root.to_str().unwrap())
+            .unwrap()
+            .iter()
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            found,
+            [
+                "Streaming_History_Audio_2020.json",
+                "Streaming_History_Audio_2026.json"
+            ]
+        );
     }
 
     #[test]

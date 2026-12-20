@@ -22,17 +22,14 @@ final importFilePickerProvider = Provider<Future<String?> Function(ImportFileKin
   return r.isEmpty ? null : r.first.path;
 });
 
-/// Asks the phone for one or more history files, or a folder; empty when cancelled.
-/// Tests swap it.
+/// Asks the phone for one or more history files; empty when cancelled. Tests swap it.
+/// "History folder" opens the same picker: Android does not let the app read a
+/// folder of .json files by its path, so you select all the files in it instead.
 final importHistoryPickerProvider = Provider<Future<List<String>> Function(ImportFileKind kind)>((ref) => (kind) async {
-  if (kind == ImportFileKind.historyFolder) {
-    // The core reads a plain path, so the older call is the one that fits.
-    // ignore: deprecated_member_use
-    final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Choose the folder with your history files');
-    return [?dir];
-  }
   final r = await FilePicker.pickFiles(
-    dialogTitle: 'Choose one or more history files',
+    dialogTitle: kind == ImportFileKind.historyFolder
+        ? 'Open the folder and select all its history files'
+        : 'Choose one or more history files',
     type: FileType.custom,
     allowedExtensions: const ['json'],
   );
@@ -188,7 +185,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                           grouped: true,
                           icon: SereneIcons.folder,
                           title: 'History folder',
-                          subtitle: 'A folder with several export files',
+                          subtitle: 'Select all the export files in a folder',
                           onTap: () => _run(ImportFileKind.historyFolder),
                         ),
                       ],
