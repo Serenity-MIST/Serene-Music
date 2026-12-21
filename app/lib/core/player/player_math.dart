@@ -174,6 +174,14 @@ class GaplessBook {
     return PreloadPlan(removeIndices: remove, add: true);
   }
 
+  /// Drop the preloaded entry (its stream failed). Returns the playlist
+  /// indices to remove, highest first; empty when nothing was preloaded.
+  List<int> dropPreloaded() {
+    final remove = <int>[for (var i = _entries.length - 1; i > _index; i--) i];
+    if (remove.isNotEmpty) _entries.removeRange(_index + 1, _entries.length);
+    return remove;
+  }
+
   /// media_kit says the playlist index is now [newIndex]. Returns the advance
   /// if it moved to the preloaded entry, else null.
   AutoAdvance? onIndexChanged(int newIndex) {

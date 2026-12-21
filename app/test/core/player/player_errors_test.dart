@@ -48,4 +48,33 @@ void main() {
       }
     });
   });
+
+  group('errorIsForPreloaded', () {
+    const relayErr = 'tcp: Connection to tcp://127.0.0.1:34779 failed: Connection timed out';
+    test('the next song through the relay while a phone copy plays (the car log)', () {
+      expect(
+        errorIsForPreloaded(relayErr,
+            current: 'file:///storage/emulated/0/Music/a.m4a',
+            preloaded: 'http://127.0.0.1:34779/tok/01a2'),
+        isTrue,
+      );
+    });
+    test('the playing song through the same relay is not blamed on the next', () {
+      expect(
+        errorIsForPreloaded(relayErr,
+            current: 'http://127.0.0.1:34779/tok/a', preloaded: 'http://127.0.0.1:34779/tok/b'),
+        isFalse,
+      );
+    });
+    test('an error naming the playing host stays the playing song\'s', () {
+      expect(
+        errorIsForPreloaded('Failed to open https://rr2.googlevideo.com/x',
+            current: 'https://rr2.googlevideo.com/x', preloaded: 'http://127.0.0.1:1/t/b'),
+        isFalse,
+      );
+    });
+    test('nothing preloaded: never the next song', () {
+      expect(errorIsForPreloaded(relayErr, current: 'file:///a.m4a', preloaded: null), isFalse);
+    });
+  });
 }

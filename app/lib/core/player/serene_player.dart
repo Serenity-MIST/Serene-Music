@@ -616,6 +616,14 @@ class SerenePlayer {
       appLog('[player] ignored external file error: ${logSafe(message)}');
       return;
     }
+    if (_preloaded != null &&
+        errorIsForPreloaded(message, current: _openedUrl, preloaded: _preloadedOpenedUrl)) {
+      // The next song failed to load, not this one: drop it and play on.
+      // When this song ends the core picks the next one afresh.
+      appLog('[player] next song failed to load (${logSafe(message)}), the song playing carries on');
+      unawaited(_dropPreloaded());
+      return;
+    }
     if (_skip.pending || !_gate.accept()) {
       appLog('[player] dropped stale error/completed from an older song');
       return;
@@ -855,6 +863,15 @@ class SerenePlayer {
   void _expectFrom(Duration from) {
     _watchFrom = from;
     _awaitingFirstSound = from > Duration.zero;
+  }
+
+  Future<void> _dropPreloaded() async {
+    for (final i in _book.dropPreloaded()) {
+      await _player.remove(i);
+    }
+    _preloaded = null;
+    _preloadedOpenedUrl = null;
+    _emit(_snap.copyWith(preloadedTrackId: () => null));
   }
 
   Future<void> _onPreload(PlaybackUpdate u) async {
