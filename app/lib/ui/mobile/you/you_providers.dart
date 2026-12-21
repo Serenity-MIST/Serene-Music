@@ -3,7 +3,7 @@
 library;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart' show BuildContext, DateTimeRange, showDateRangePicker;
+import 'package:flutter/material.dart' show BuildContext, DatePickerEntryMode, DateTimeRange, showDateRangePicker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
@@ -79,6 +79,13 @@ final statsProvider = FutureProvider.autoDispose
         return _b(ref).statsSummary(api.StatsPeriod(kind: kind));
       },
     );
+
+/// When your listening history starts; imports move it back.
+final firstPlayProvider = FutureProvider.autoDispose<int?>((ref) {
+  ref.watch(playsChangedProvider);
+  ref.watch(syncedChangedProvider);
+  return _b(ref).firstPlayAt();
+});
 
 final recapProvider = FutureProvider.autoDispose.family<api.YearRecap, int>(
   (ref, year) {
@@ -314,5 +321,7 @@ final dateRangePickerProvider = Provider<Future<DateTimeRange?> Function(BuildCo
     firstDate: DateTime(2000),
     lastDate: DateTime(now.year, now.month, now.day),
     initialDateRange: current,
+    // Typing dates needs the phone's date format; the calendar always works.
+    initialEntryMode: DatePickerEntryMode.calendarOnly,
   );
 });

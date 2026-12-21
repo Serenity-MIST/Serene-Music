@@ -48,6 +48,14 @@ void main() {
     expect(find.byKey(const Key('hit:sleep_fade_seconds')), findsOneWidget);
   });
 
+  testWidgets('profile "Since" uses the earliest play, imported ones included', (t) async {
+    tall(t);
+    final b = FakeBackend()..firstPlay = DateTime(2019, 3, 4).millisecondsSinceEpoch;
+    await t.pumpWidget(host(const ProfilePage(), b));
+    await settle(t);
+    expect(find.textContaining('Since Mar 2019'), findsOneWidget);
+  });
+
   testWidgets('profile has the header, no sync capsule and only Stats and Recap', (t) async {
     tall(t);
     await t.pumpWidget(host(const ProfilePage(), FakeBackend()));
