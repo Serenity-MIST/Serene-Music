@@ -159,6 +159,25 @@ void main() {
       expect(find.textContaining('No songs adjusted'), findsOneWidget);
     });
 
+    testWidgets('See each file opens the progress page when the import is finished', (t) async {
+      tall(t);
+      final b = FakeBackend()
+        ..progress = const HistoryImportProgress(running: false, songsWaiting: 0, files: [
+          HistoryImportFile(name: 'a.json', plays: 5, songs: 4, songsFound: 4, songsNotFound: 0),
+        ]);
+      await t.pumpWidget(host(const RegistryPage(pageId: 'history'), b));
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.textContaining('All songs checked in 1 file.'), findsOneWidget);
+      await t.tap(find.text('See each file'));
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.byType(HistoryImportProgressPage), findsOneWidget);
+      expect(b.calls.where((c) => c.startsWith('startHistory')), isEmpty, reason: 'the row did not start an import');
+    });
+
     testWidgets('Import history picks a file and shows a result line', (t) async {
       tall(t);
       final old = historyFilePicker;

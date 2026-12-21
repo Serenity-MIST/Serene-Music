@@ -186,12 +186,13 @@ class EntryRow extends ConsumerWidget {
     final result = [?done, ?progress].isEmpty ? null : [?done, ?progress].join('\n');
     final shown = result == null ? sub : (sub == null ? result : '$sub\n$result');
     final soon = !e.coreReads && e.kind != SettingKind.link;
-    final extra = soon
-        ? const _Soon()
-        : progress == null
-            ? null
+    final extra = soon ? const _Soon() : null;
+    // Its own line under the row, not inside it: inside, a tap on it could reach the
+    // row instead and open the file picker.
+    final below = soon || progress == null
+        ? null
             : Padding(
-                padding: EdgeInsets.only(top: dp(14)),
+                padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, SereneSizes.gutter), 0, 0, SereneFit.realDp(context, SereneSizes.gapInside)),
                 child: SereneTag(
                   'See each file',
                   key: const Key('seeImportFiles'),
@@ -254,7 +255,10 @@ class EntryRow extends ConsumerWidget {
         trailing: SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
       ),
     };
-    return SettingAnchor(id: e.id, child: row);
+    return SettingAnchor(
+      id: e.id,
+      child: below == null ? row : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row, below]),
+    );
   }
 }
 

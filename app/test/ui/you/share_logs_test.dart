@@ -57,6 +57,7 @@ void main() {
         outDir: out,
         now: DateTime(2026, 12, 9, 14, 5),
         flush: () async {},
+        markdown: false,
       );
       expect(f.path, endsWith('serene-logs-20261209-1405.txt'));
       return f.readAsStringSync();
@@ -113,11 +114,60 @@ void main() {
 
     test('only the newest end of a big log goes in', () async {
       File('${logs.path}/app-log.txt').writeAsStringSync('${'old line\n' * 100}newest line\n');
-      final f = await buildLogBundle(appVersion: '1', coreVersion: '1', sources: const [], logsDir: logs, supportDir: support, outDir: out, flush: () async {}, maxBytesPerFile: 60);
+      final f = await buildLogBundle(appVersion: '1', coreVersion: '1', sources: const [], logsDir: logs, supportDir: support, outDir: out, flush: () async {}, maxBytesPerFile: 60, markdown: false);
       final t = f.readAsStringSync();
       expect(t, contains('newest line'));
       expect(t, contains('earlier lines left out'));
       expect('old line'.allMatches(t).length, lessThan(10));
+    });
+  });
+
+  group('markdown', () {
+    late Directory logs, out;
+    setUp(() {
+      logs = _tmp('logs');
+      out = _tmp('out');
+    });
+    tearDown(() {
+      for (final d in [logs, out]) {
+        if (d.existsSync()) d.deleteSync(recursive: true);
+      }
+    });
+
+    test('summary, closes and crashes, grouped problems and categories', () async {
+      File('${logs.path}/core-log.txt').writeAsStringSync([
+        '08:00:00.000  INFO serene_api::core_api: core started ms=900',
+        '08:00:01.000  WARN serene_sync::rest: a remote row could not be saved table="plugins" error=x',
+        '08:00:02.000  WARN serene_sync::rest: a remote row could not be saved table="plugins" error=x',
+        '08:00:03.000  WARN serene_api::player: no connection: waiting, not skipping track=abc',
+      ].join('\n'));
+      File('${logs.path}/app-log.txt').writeAsStringSync([
+        '07:59:00.000 [day] 2026-12-21',
+        '07:59:00.001 [bluetooth] connected: Car stereo (bluetoothA2dp)',
+        '07:59:05.000 [media-button] next',
+        '07:59:06.000 [audio] another app asked us to pause for a moment (a call or voice message)',
+        '07:59:59.000 [app] log started',
+        '08:00:00.000 [app-exit] app was closed at 2026-12-21 07:59:30: phone low on memory, while playing in the background',
+        '08:00:10.000 [flutter-error] Bad state: boom',
+        '    #0      main (file:///x.dart:1)',
+      ].join('\n'));
+      final f = await buildLogBundle(appVersion: '1.0.4', coreVersion: '1', device: 'Samsung A33 · Android 15', sources: const ['Deezer 0.1.1'], logsDir: logs, outDir: out, now: DateTime(2026, 12, 21, 8, 1), flush: () async {});
+      expect(f.path, endsWith('serene-logs-20261221-0801.md'));
+      final t = f.readAsStringSync();
+      expect(t, startsWith('# Serene logs'));
+      expect(t, contains('| Phone | Samsung A33 · Android 15 |'));
+      expect(t, contains('## At a glance'));
+      expect(t, contains('## App closes and crashes'));
+      expect(t, contains('**2026-12-21 07:59:59.000: App started**'));
+      // What happened just before the restart is shown under it.
+      expect(t, contains('2026-12-21 07:59:05.000 [media-button] next'));
+      expect(t, contains('Android closed the app** — [app-exit] app was closed at 2026-12-21 07:59:30: phone low on memory'));
+      expect(t, contains('Crash** — [flutter-error] Bad state: boom'));
+      // The same warning twice is one row with a count of 2.
+      expect(t, contains('| 2 | WARN | Sync and account |'));
+      expect(t, contains('## Bluetooth and car'));
+      expect(t, contains('[bluetooth] connected: Car stereo (bluetoothA2dp)'));
+      expect(t, contains('## Playback'));
     });
   });
 
@@ -159,9 +209,10 @@ void main() {
       expect(shared, hasLength(1));
       final text = shared.single.readAsStringSync();
       expect(text, contains('hello app'));
-      expect(text, contains('App version: 1.2.3'));
+      expect(shared.single.path, endsWith('.md'));
+      expect(text, contains('| App version | 1.2.3 |'));
       expect(text, contains('Harbor 2.3.1'));
-      expect(text, contains('Core version: 0.9.9-core'));
+      expect(text, contains('| Core version | 0.9.9-core |'));
     });
 
     testWidgets('shows a calm busy line while it works', (t) async {

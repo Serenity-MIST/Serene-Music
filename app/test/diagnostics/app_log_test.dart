@@ -76,7 +76,9 @@ void main() {
     await AppLog.start(dir: dir);
     AppLog.line('boot', 'step=main ms=5 email a@b.com');
     final lines = (await text()).trimRight().split('\n');
-    expect(lines.first, matches(RegExp(r'^\d\d:\d\d:\d\d\.\d{3} \[app\] log started$')));
+    // The day comes first, so lines from different days can be told apart.
+    expect(lines.first, matches(RegExp(r'^\d\d:\d\d:\d\d\.\d{3} \[day\] \d{4}-\d\d-\d\d$')));
+    expect(lines[1], matches(RegExp(r'^\d\d:\d\d:\d\d\.\d{3} \[app\] log started$')));
     expect(lines.last, matches(RegExp(r'^\d\d:\d\d:\d\d\.\d{3} \[boot\] step=main ms=5 email \[email\]$')));
   });
 

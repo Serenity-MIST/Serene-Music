@@ -210,8 +210,18 @@ class AppLog {
     } catch (_) {}
   }
 
+  static String? _day;
+
   static void _add(String body) {
-    final stamp = _stamp(DateTime.now());
+    final now = DateTime.now();
+    final stamp = _stamp(now);
+    // A date line first thing each day (and at start), so lines from different days are told apart.
+    final day = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    if (day != _day) {
+      _day = day;
+      if (_buf.length >= _maxPending) _buf.removeAt(0);
+      _buf.add('$stamp [day] $day\n');
+    }
     // Continuation lines (stacks, multi-line messages) are indented.
     final text = body.trimRight().replaceAll('\n', '\n    ');
     if (_buf.length >= _maxPending) _buf.removeAt(0);
@@ -261,6 +271,7 @@ class AppLog {
   @visibleForTesting
   static Future<void> resetForTests() async {
     await flush();
+    _day = null;
     if (_origDebugPrint != null) debugPrint = _origDebugPrint!;
     if (_started) {
       FlutterError.onError = _prevFlutter;

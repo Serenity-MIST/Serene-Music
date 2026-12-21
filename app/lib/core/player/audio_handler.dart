@@ -2,6 +2,7 @@
 /// screen, headset buttons, Bluetooth controls) through audio_service.
 library;
 
+import '../../diagnostics/app_log.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -271,20 +272,38 @@ class SereneAudioHandler extends BaseAudioHandler
 
   // --- controls ------------------------------------------------------------
 
-  @override
-  Future<void> play() => _playIfFree('media button');
+  // Every command from the car, a headset, the notification or the lock screen is logged.
+  static void _button(String what) => AppLog.line('media-button', what);
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> play() {
+    _button('play');
+    return _playIfFree('media button');
+  }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> pause() {
+    _button('pause');
+    return _player.pause();
+  }
 
   @override
-  Future<void> skipToNext() => _player.next();
+  Future<void> seek(Duration position) {
+    _button('seek to ${position.inSeconds} s');
+    return _player.seek(position);
+  }
 
   @override
-  Future<void> skipToPrevious() => _player.previous();
+  Future<void> skipToNext() {
+    _button('next');
+    return _player.next();
+  }
+
+  @override
+  Future<void> skipToPrevious() {
+    _button('previous');
+    return _player.previous();
+  }
 
   @override
   Future<void> skipToQueueItem(int index) => _player.skipTo(index);
@@ -309,6 +328,7 @@ class SereneAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> stop() async {
+    _button('stop');
     await _player.stop();
     await super.stop();
   }
@@ -322,6 +342,7 @@ class SereneAudioHandler extends BaseAudioHandler
   Future<void> click([MediaButton button = MediaButton.media]) async {
     switch (button) {
       case MediaButton.media:
+        _button('headset/car button click');
         _clicks++;
         _clickTimer?.cancel();
         _clickTimer = Timer(const Duration(milliseconds: 450), () {

@@ -1,3 +1,4 @@
+import 'diagnostics/device_events.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -54,6 +55,8 @@ Future<void> main() async {
 Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLog.start();
+  unawaited(logPhoneAndExitReasons());
+  watchNetwork();
   attachBootFileLog();
   await _installCrashHandlers();
   // The launch bloom shows at once; the core starts underneath it.

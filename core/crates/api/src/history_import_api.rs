@@ -36,6 +36,8 @@ const SAME_PLAY_WINDOW_MS: i64 = 60_000;
 /// (nothing plays), so many go at once; MusicBrainz keeps its own budget and a
 /// host that fails is skipped for a while.
 const LINK_CONCURRENCY: usize = 32;
+/// Lookups one source runs at the same time during an import.
+const PER_SOURCE: usize = 4;
 /// Songs taken from the waiting list per round.
 const LINK_BATCH: u32 = 256;
 /// Plays 1.0.1 left waiting, moved over per round.
@@ -688,10 +690,27 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
         }
         let total = jobs.len();
         // Each song is saved as soon as its lookup ends, so progress moves song by song.
-        let mut found = std::pin::pin!(
-            futures::stream::iter(jobs)
-                .map(|(song, source)| {
+        // Each source has its own lane of a few lookups at a time: sending one
+        // source dozens at once only queues them behind its speed limit until
+        // they time out (iTunes did this 191 times in one import).
+        let mut lanes: Vec<(Option<st::PluginId>, Vec<_>)> = Vec::new();
+        for (song, source) in jobs {
+            match lanes.iter_mut().find(|(s, _)| *s == source) {
+                Some((_, list)) => list.push(song),
+                None => lanes.push((source, vec![song])),
+            }
+        }
+        let streams = lanes.into_iter().map(|(source, list)| {
+            let width = if source.is_some() {
+                PER_SOURCE
+            } else {
+                LINK_CONCURRENCY
+            };
+            let matcher = matcher.clone();
+            futures::stream::iter(list)
+                .map(move |song| {
                     let matcher = matcher.clone();
+                    let source = source.clone();
                     async move {
                         let item = imported_track(0, song.title.clone(), Some(song.artist.clone()));
                         let hit = match &source {
@@ -701,8 +720,10 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
                         (song, source, hit.map(|h| h.map(|h| h.0)))
                     }
                 })
-                .buffer_unordered(LINK_CONCURRENCY)
-        );
+                .buffer_unordered(width)
+                .boxed()
+        });
+        let mut found = futures::stream::select_all(streams);
         let mut errors = 0usize;
         let mut last_error = None;
         let mut saved = 0u32;
