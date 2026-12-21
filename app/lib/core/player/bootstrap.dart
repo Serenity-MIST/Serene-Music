@@ -3,6 +3,7 @@
 /// headphones unplugged), the player itself and the media notification.
 library;
 
+import '../../diagnostics/device_events.dart';
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -44,6 +45,7 @@ Future<SerenePlayer> _start(Future<void>? coreReady) async {
     final audioSession = await session;
     await player.reloadPrefs();
     _listenToSession(audioSession, player);
+    watchAudioSession(audioSession);
     final handler = SereneAudioHandler(player);
     final init = AudioService.init(
       builder: () => handler,

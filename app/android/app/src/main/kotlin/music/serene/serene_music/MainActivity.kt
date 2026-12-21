@@ -2,6 +2,8 @@ package music.serene.serene_music
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -246,6 +248,10 @@ class MainActivity : AudioServiceActivity() {
                 result.success(null)
             }
             "deviceAbi" -> result.success(Build.SUPPORTED_ABIS.firstOrNull())
+            "deviceModel" -> result.success(
+                "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+            )
+            "exitReasons" -> result.success(exitReasons())
             "installApk" -> installApk(call.argument<String>("path"), result)
             "initialLink" -> {
                 val link = initialLink
@@ -254,6 +260,43 @@ class MainActivity : AudioServiceActivity() {
             }
             else -> result.notImplemented()
         }
+    }
+
+    // Why Android closed the app the last few times (Android 11+), newest first, for the log.
+    private fun exitReasons(): List<Map<String, Any?>> {
+        if (Build.VERSION.SDK_INT < 30) return emptyList()
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.getHistoricalProcessExitReasons(packageName, 0, 10).map {
+                mapOf(
+                    "time" to it.timestamp,
+                    "reason" to exitReasonName(it.reason),
+                    "description" to (it.description ?: ""),
+                    "importance" to it.importance,
+                    "memoryKb" to it.pss,
+                    "process" to it.processName,
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun exitReasonName(r: Int): String = when (r) {
+        ApplicationExitInfo.REASON_ANR -> "not responding (ANR)"
+        ApplicationExitInfo.REASON_CRASH -> "crash (Java/Kotlin)"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash (native code)"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "a needed process died"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "used too much battery or CPU"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "failed to start"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "phone low on memory"
+        ApplicationExitInfo.REASON_OTHER -> "other (Android)"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "a permission changed"
+        ApplicationExitInfo.REASON_SIGNALED -> "stopped by Android (signal)"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "you closed or force stopped it"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "you stopped it"
+        else -> "unknown ($r)"
     }
 
     // Opens the system installer for an APK that Dart downloaded into cache/updates/
