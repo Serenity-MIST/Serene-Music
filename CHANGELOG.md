@@ -2,6 +2,19 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.4] (21 Dec 2026)
+
+Offline playlists, clearer logs, and a steadier import.
+
+### Added
+- **Logs as Markdown:** "Share logs" makes a `.md` file with a summary, app closes and crashes, grouped problems, and sections by category (playback, Bluetooth and car, network, sync, sources, downloads, import).
+- **More detail in the logs:** Bluetooth connects and disconnects, car and headset buttons, sound interruptions, network changes, why Android closed the app, the phone model, and the date when the day changes.
+
+### Fixed
+- **Offline playlists:** a playlist opens offline when any of its songs is downloaded, not only when all are.
+- **"See each file"** sits under the import row, so tapping it no longer opens the file picker.
+- **Import lookups timing out:** each source now looks up at most 4 songs at a time, instead of dozens queuing behind its speed limit until they timed out (iTunes timed out 191 times in one import).
+
 ## [1.0.3] (21 Dec 2026)
 
 Finding imported songs is much faster.
