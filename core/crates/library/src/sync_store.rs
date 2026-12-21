@@ -296,12 +296,13 @@ fn artist_exists(tx: &Transaction, id: &str) -> Result<bool> {
 /// local NOT NULL `manifest_json` / `kinds_json`: a placeholder built from the
 /// row's id and version, so the row inserts and shows up as "files missing"
 /// until the restore pass downloads the plugin and saves the real manifest.
-/// `None` when the row already exists with the same version (the stored
-/// manifest is still right and is kept).
+/// The flag is true when the row already exists with the same version: the
+/// stored manifest is still right and is kept (the placeholder only fills the
+/// INSERT half, which SQLite checks for NOT NULL even when the row exists).
 fn plugin_placeholder(
     tx: &Transaction,
     obj: &serde_json::Map<String, Value>,
-) -> Result<Option<(String, String)>> {
+) -> Result<(String, String, bool)> {
     let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
     let version = obj
         .get("version")
@@ -313,13 +314,11 @@ fn plugin_placeholder(
         })
         .optional()
         .db()?;
-    if stored.as_deref() == Some(version) {
-        return Ok(None);
-    }
-    Ok(Some((
+    Ok((
         placeholder_manifest_json(id, version),
         "[]".to_string(),
-    )))
+        stored.as_deref() == Some(version),
+    ))
 }
 
 /// The manifest JSON of a plugin known only by id and version (no kinds, no
@@ -382,17 +381,19 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
             .filter(|c| obj.contains_key(c.as_str()) && !wire::is_never_sent(table, c))
             .map(|c| (c.as_str(), wire_to_sql(table, c, &obj[c.as_str()])))
             .collect();
+        let mut keep_manifest = false;
         if table == "plugins" {
-            if let Some((m, k)) = plugin_placeholder(tx, obj)? {
-                pairs.push(("manifest_json", Sql::Text(m)));
-                pairs.push(("kinds_json", Sql::Text(k)));
-            }
+            let (m, k, keep) = plugin_placeholder(tx, obj)?;
+            pairs.push(("manifest_json", Sql::Text(m)));
+            pairs.push(("kinds_json", Sql::Text(k)));
+            keep_manifest = keep;
         }
         let values: Vec<Sql> = pairs.iter().map(|(_, v)| v.clone()).collect();
         let placeholders: Vec<String> = (1..=pairs.len()).map(|i| format!("?{i}")).collect();
         let updates: Vec<String> = pairs
             .iter()
             .filter(|(c, _)| !key_cols.contains(c))
+            .filter(|(c, _)| !(keep_manifest && (*c == "manifest_json" || *c == "kinds_json")))
             .map(|(c, _)| {
                 if table == "tracks" && *c == "loudness_lufs" {
                     // Another device that never measured it must not wipe ours.
@@ -1087,6 +1088,27 @@ mod tests {
             assert_eq!(ra, rb, "table {t}");
         }
         assert!(!b.plugin("demo").await.unwrap().unwrap().enabled);
+    }
+
+    #[tokio::test]
+    async fn a_pulled_plugin_row_at_the_same_version_saves_and_keeps_the_manifest() {
+        let a = store();
+        a.save_plugin(&plugin_for_test("demo"), &[]).await.unwrap();
+        let mut row = a
+            .read(|c| wire::table_to_wire(c, "plugins"))
+            .unwrap()
+            .remove(0);
+        // The server copy: same version, newer stamp, no manifest columns.
+        let o = row.as_object_mut().unwrap();
+        o.remove("manifest_json");
+        o.remove("kinds_json");
+        let at = o["updated_at"].as_i64().unwrap() + 1;
+        o.insert("updated_at".into(), json!(at));
+        o.insert("enabled".into(), json!(false));
+        a.apply_remote("plugins", &[row]).await.unwrap();
+        let p = a.plugin("demo").await.unwrap().unwrap();
+        assert!(!p.enabled, "the pulled change was saved");
+        assert_eq!(p.manifest.provides.len(), 1, "the real manifest was kept");
     }
 
     fn plugin_for_test(id: &str) -> InstalledPlugin {
