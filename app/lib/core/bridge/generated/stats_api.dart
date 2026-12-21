@@ -19,6 +19,11 @@ Future<StatsSummary> statsSummary({required StatsPeriod period}) =>
 Future<ListeningTotals> listeningTotals({required StatsPeriod period}) =>
     RustLib.instance.api.crateStatsApiListeningTotals(period: period);
 
+/// When the earliest counted play started (ms), imported plays included;
+/// None with no plays. Used by: profile "Listening since".
+Future<PlatformInt64?> firstPlayAt() =>
+    RustLib.instance.api.crateStatsApiFirstPlayAt();
+
 /// Most played songs (`limit` 0 = 10). Used by: Stats "Top songs" (see all).
 Future<List<TopTrack>> topTracks({
   required StatsPeriod period,

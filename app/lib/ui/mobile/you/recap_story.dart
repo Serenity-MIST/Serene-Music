@@ -51,7 +51,7 @@ List<StoryCard> buildStoryCards(YearInMusic d, {required List<api.Device> device
   final age = listeningAgeFromTracks(d.tracks);
   final explored = genresCount(d.genres);
   return [
-    StoryCard('opening', topSong, OpeningCard(total: d.summary.totals.total, parts: openingParts(d, devices)), brand: false),
+    StoryCard('opening', topSong, OpeningCard(total: d.summary.totals.total, parts: openingParts(d, devices), title: d.title, span: d.span), brand: false),
     if (choices.isNotEmpty && artist != null) StoryCard('guess', null, GuessArtistCard(choices: choices, top: artist)),
     if (artist != null) StoryCard('artist', clipForArtist(d.tracks, artist.artist.id), TopArtistCard(artist: artist)),
     if (song != null) StoryCard('song', song.track, TopSongCard(song: song)),
@@ -78,16 +78,18 @@ Widget _name(String text, TextStyle style, {TextAlign align = TextAlign.center})
 
 /// Card 1: the title, the 12-month span and the total time.
 class OpeningCard extends StatelessWidget {
-  const OpeningCard({super.key, required this.total, required this.parts});
+  const OpeningCard({super.key, required this.total, required this.parts, this.title = 'Your year in music', this.span = 'The last 12 months'});
+  final String title;
+  final String span;
   final api.DurationText total;
   final List<String> parts;
   @override
   Widget build(BuildContext context) => RecapCardFrame(children: [
     SereneLogo(size: dp(180)),
     SizedBox(height: dp(36)),
-    Text('Your year in music', textAlign: TextAlign.center, style: SereneType.hero),
+    Text(title, textAlign: TextAlign.center, style: SereneType.hero),
     SizedBox(height: dp(12)),
-    Text('The last 12 months', style: SereneType.meta),
+    Text(span, style: SereneType.meta),
     SizedBox(height: dp(90)),
     Text('You listened for', style: _label),
     SizedBox(height: dp(12)),
@@ -246,9 +248,9 @@ class SummaryCard extends StatelessWidget {
     return RecapCardFrame(
       sidePad: 50,
       children: [
-        Text('Your year in music', textAlign: TextAlign.center, style: SereneType.title),
+        Text(data.title, textAlign: TextAlign.center, style: SereneType.title),
         SizedBox(height: dp(8)),
-        Text('The last 12 months', style: SereneType.meta),
+        Text(data.span, style: SereneType.meta),
         SizedBox(height: dp(56)),
         row(lead: lead(SereneIcons.star), label: 'You listened for', value: data.summary.totals.total.text, trailing: _playsText(data.plays), amber: true),
         if (artist != null)

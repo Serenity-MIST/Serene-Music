@@ -216,8 +216,28 @@ pub trait LibraryStore: Send + Sync {
     async fn mark_pending_unmatched(&self, title: &str, artist: &str) -> Result<()>;
     /// What is still waiting.
     async fn pending_counts(&self) -> Result<PendingCounts>;
+    /// The imported songs among `song_keys` that are already known.
+    async fn import_songs(&self, song_keys: &[String]) -> Result<Vec<ImportSong>>;
+    /// Save one imported file in one go: `songs` are added to `import_songs`
+    /// (a known one gets `plays` added), the file and its songs are recorded,
+    /// and `plays` go into the history (ids already there are skipped). The
+    /// tracks the plays point at must exist. Returns the plays added.
+    async fn save_import_file(
+        &self,
+        name: &str,
+        songs: &[ImportSong],
+        plays: &[PlayEvent],
+    ) -> Result<u32>;
+    /// Up to `limit` imported songs still waiting, most played first.
+    async fn waiting_import_songs(&self, limit: u32) -> Result<Vec<ImportSong>>;
+    /// Set where one imported song stands.
+    async fn set_import_song_status(&self, song_key: &str, status: ImportSongStatus) -> Result<()>;
+    /// Every imported file, newest first.
+    async fn import_files(&self) -> Result<Vec<ImportFileProgress>>;
     /// Play events in `range`, oldest first. `include_private = false` for stats/mixes.
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>>;
+    /// When the earliest non-private play started, if there is one.
+    async fn first_play_at(&self) -> Result<Option<UnixMs>>;
     /// Recently played, collapsed by context, newest first.
     async fn recently_played(&self, limit: u32) -> Result<Vec<RecentItem>>;
 

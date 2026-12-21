@@ -1,13 +1,20 @@
-//! Importing a big listening history (Spotify, Google Takeout) in two steps.
+//! Importing a big listening history (Spotify, Google Takeout).
 //!
-//! 1. [`start_history_import`] reads the files a piece at a time (a 50 MB file
-//!    is never held whole), leaves out plays under 30 seconds and the same play
-//!    logged twice (two accounts open at once), and saves every play by song
-//!    name. This takes seconds.
-//! 2. A background job then links each different song to a real track, moves
-//!    its plays into the history and reports progress
-//!    ([`history_import_progress`]). It carries on after a restart
-//!    ([`resume_history_import`], also run once the plugins are loaded).
+//! [`start_history_import`] reads the files a piece at a time (a 50 MB file
+//! is never held whole) and leaves out plays under 30 seconds and the same
+//! play logged twice (two accounts playing at once). Then, file by file, every
+//! play goes into the history at once: each different song gets a name-only
+//! track the first time it is seen (or a song already in the library with that
+//! title and artist), and repeats and later files reuse it. So stats include
+//! the whole history within seconds.
+//!
+//! A background job then looks each waiting song up once and merges its
+//! name-only track into the real one, so every play of it follows. It carries
+//! on after a restart ([`resume_history_import`], also run once the plugins
+//! are loaded). [`history_import_progress`] shows each file's progress.
+//!
+//! A play's id comes from its time, title and artist, so importing a file
+//! again, or two files holding the same plays, never counts a play twice.
 
 use crate::library_tools_api::{import_event_id, imported_track, parse_time, song_key};
 use crate::state::{self, Core};
@@ -15,8 +22,10 @@ use futures::StreamExt;
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, SeqAccess, Visitor};
 use serene_types as st;
+use serene_types::traits::LibraryStore;
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 /// Plays shorter than this are left out (Spotify counts a stream from 30 s).
 const MIN_PLAY_MS: u64 = 30_000;
@@ -24,22 +33,22 @@ const MIN_PLAY_MS: u64 = 30_000;
 /// playing at once, or a file imported from both accounts).
 const SAME_PLAY_WINDOW_MS: i64 = 60_000;
 /// Songs looked up at the same time in the background.
-const LINK_CONCURRENCY: usize = 4;
+const LINK_CONCURRENCY: usize = 6;
 /// Songs taken from the waiting list per round.
-const LINK_BATCH: u32 = 32;
-/// Plays saved per write.
-const SAVE_CHUNK: usize = 5_000;
+const LINK_BATCH: u32 = 48;
+/// Plays 1.0.1 left waiting, moved over per round.
+const LEGACY_BATCH: u32 = 500;
 
-/// What the fast step of a history import did.
+/// What a history import did. Every play is in your history when this returns.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HistoryImportStart {
     /// Files read.
     pub files_read: u32,
     /// Files that could not be read (not a history file, or broken).
     pub files_failed: u32,
-    /// Plays saved, to be linked to songs in the background.
+    /// Plays added to your history (they count in stats now).
     pub plays_saved: u32,
-    /// Plays already in your history or already waiting.
+    /// Plays already in your history, not added again.
     pub already_there: u32,
     /// Plays under 30 seconds, left out.
     pub too_short: u32,
@@ -47,27 +56,33 @@ pub struct HistoryImportStart {
     pub duplicates: u32,
     /// Podcasts, videos and broken rows, left out.
     pub not_music: u32,
-    /// Different songs now waiting to be linked.
+    /// Different songs new to Serene, now being looked up in the background.
     pub songs_to_link: u32,
 }
 
-/// How the background linking is going.
+/// One imported file and how far its songs are.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HistoryImportFile {
+    pub name: String,
+    /// Plays added from it.
+    pub plays: u32,
+    /// Different songs in it.
+    pub songs: u32,
+    /// Songs found (linked to a real song).
+    pub songs_found: u32,
+    /// Songs looked up and not found (their plays still count).
+    pub songs_not_found: u32,
+}
+
+/// How the background lookups are going.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HistoryImportProgress {
     /// The background job is working now.
     pub running: bool,
-    /// Songs still waiting to be looked up.
+    /// Songs still waiting to be looked up, over every file.
     pub songs_waiting: u32,
-    /// Their plays.
-    pub plays_waiting: u32,
-    /// Songs linked since the app started.
-    pub songs_linked: u32,
-    /// Plays added to your history since the app started.
-    pub plays_added: u32,
-    /// Songs that could not be found (their plays are kept).
-    pub songs_not_found: u32,
-    /// Plays of those songs.
-    pub plays_not_found: u32,
+    /// Every imported file, newest first.
+    pub files: Vec<HistoryImportFile>,
 }
 
 // ---------------------------------------------------------------------------
@@ -111,6 +126,8 @@ struct RawSubtitle {
 /// A play read from a file, before it is saved.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReadPlay {
+    /// Which file it came from (index into the files read).
+    pub file: usize,
     pub at: i64,
     pub title: String,
     pub artist: String,
@@ -164,6 +181,7 @@ fn to_entry(e: RawEntry) -> Entry {
     };
     match (title, artist, at) {
         (Some(title), Some(artist), Some(at)) if !title.is_empty() => Entry::Play(ReadPlay {
+            file: 0,
             at,
             title,
             artist,
@@ -209,6 +227,7 @@ pub(crate) struct ReadCounts {
 /// Reads one history file into `out`, a piece at a time.
 pub(crate) fn read_history_file(
     reader: impl std::io::Read,
+    file: usize,
     out: &mut Vec<ReadPlay>,
     counts: &mut ReadCounts,
 ) -> st::Result<()> {
@@ -217,7 +236,7 @@ pub(crate) fn read_history_file(
     let mut found = Vec::new();
     let mut not_music = 0;
     EachEntry(|e| match to_entry(e) {
-        Entry::Play(p) => found.push(p),
+        Entry::Play(p) => found.push(ReadPlay { file, ..p }),
         Entry::NotMusic => not_music += 1,
     })
     .deserialize(&mut de)
@@ -263,21 +282,23 @@ pub(crate) fn tidy(mut plays: Vec<ReadPlay>, counts: &mut ReadCounts) -> Vec<Rea
 }
 
 // ---------------------------------------------------------------------------
-// Step 1: save by name
+// Saving: every play at once, file by file
 // ---------------------------------------------------------------------------
 
 /// Read listening-history files (Spotify `Streaming_History_Audio_*.json` or
 /// `StreamingHistory*.json`, Google Takeout `watch-history.json`; a path may
-/// also be a folder, searched with its subfolders) and save every play at
-/// once. Pick the files of both your accounts together: the same play logged
-/// by both counts once. The songs are then linked in the background; follow
-/// it with [`history_import_progress`]. Fails only if no file could be read.
+/// also be a folder, searched with its subfolders) and add every play to your
+/// history at once, file by file. Pick the files of both your accounts
+/// together: the same play logged by both counts once. Songs new to Serene
+/// are then looked up in the background; follow it with
+/// [`history_import_progress`]. Fails only if no file could be read.
 /// Used by: Settings > History > Import, Extras > Import from a file.
 pub async fn start_history_import(paths: Vec<String>) -> anyhow::Result<HistoryImportStart> {
     let core = state::core()?;
     let mut result = HistoryImportStart::default();
     let mut counts = ReadCounts::default();
     let mut plays = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut last_error = None;
     for path in &paths {
         let files = match crate::library_tools_api::history_files(path) {
@@ -294,11 +315,19 @@ pub async fn start_history_import(paths: Vec<String>) -> anyhow::Result<HistoryI
             }
         };
         for f in files {
+            let index = names.len();
             let read = std::fs::File::open(&f)
                 .map_err(anyhow::Error::from)
-                .and_then(|file| Ok(read_history_file(file, &mut plays, &mut counts)?));
+                .and_then(|file| Ok(read_history_file(file, index, &mut plays, &mut counts)?));
             match read {
-                Ok(()) => result.files_read += 1,
+                Ok(()) => {
+                    result.files_read += 1;
+                    names.push(
+                        f.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "History file".into()),
+                    );
+                }
                 Err(e) => {
                     result.files_failed += 1;
                     last_error = Some(e);
@@ -314,69 +343,216 @@ pub async fn start_history_import(paths: Vec<String>) -> anyhow::Result<HistoryI
     result.duplicates = counts.duplicates;
     result.not_music = counts.not_music;
 
-    let lib = core.services.library.clone();
-    let pending: Vec<st::PendingPlay> = plays
-        .into_iter()
-        .map(|p| st::PendingPlay {
-            id: import_event_id(p.at, &p.title, &p.artist),
-            started_at: p.at,
-            title: p.title,
-            artist: p.artist,
-            ms_played: p.ms_played,
-        })
-        .collect();
-    for chunk in pending.chunks(SAVE_CHUNK) {
-        let added = lib.add_pending_plays(chunk).await?;
-        result.plays_saved += added;
-        result.already_there += chunk.len() as u32 - added;
+    let mut by_file: Vec<Vec<ReadPlay>> = vec![Vec::new(); names.len()];
+    for p in plays {
+        by_file[p.file].push(p);
     }
-    result.songs_to_link = lib.pending_counts().await?.songs;
-    {
-        let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
-        run.songs_linked = 0;
-        run.plays_added = 0;
+    for (name, plays) in names.iter().zip(by_file) {
+        let saved = save_plays(&core, name, plays).await?;
+        result.plays_saved += saved.added;
+        result.already_there += saved.already_there;
+        result.songs_to_link += saved.new_songs;
+        core.changed();
+        crate::changes_api::plays_imported(&core);
+        crate::changes_api::schedule_mix_rebuild(&core, false);
     }
     spawn_linker(&core);
     Ok(result)
 }
 
+#[flutter_rust_bridge::frb(ignore)]
+#[derive(Default)]
+struct Saved {
+    added: u32,
+    already_there: u32,
+    new_songs: u32,
+}
+
+/// Id of the name-only track of a song, the same on every phone.
+fn name_track_id(title: &str, artist: &str) -> st::SereneId {
+    st::SereneId(import_event_id(-1, title, artist))
+}
+
+/// Id of the name-only artist made when no artist has the name yet.
+fn name_artist_id(artist: &str) -> st::SereneId {
+    st::SereneId(import_event_id(-2, "", artist))
+}
+
+fn norm(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// A song already in the library with this title and artist, if any.
+async fn library_song(lib: &dyn LibraryStore, title: &str, artist: &str) -> Option<st::Track> {
+    let own = name_track_id(title, artist);
+    let found = lib.search(&format!("{title} {artist}"), 8).await.ok()?;
+    let (t, a) = (norm(title), norm(artist));
+    found.tracks.into_iter().find(|tr| {
+        tr.id != own
+            && norm(&tr.title) == t
+            && (norm(&tr.artist_display) == a || tr.artists.iter().any(|c| norm(&c.name) == a))
+    })
+}
+
+/// The track a new song's plays point at: a song already in the library, or
+/// a new name-only track (with its artist).
+async fn song_track(
+    lib: &dyn LibraryStore,
+    title: &str,
+    artist: &str,
+) -> st::Result<(st::SereneId, bool)> {
+    if let Some(t) = library_song(lib, title, artist).await {
+        return Ok((t.id, true));
+    }
+    let a = norm(artist);
+    let artist_id = match lib
+        .find_artist_by_name(artist)
+        .await
+        .ok()
+        .and_then(|list| list.into_iter().find(|x| norm(&x.name) == a))
+    {
+        Some(x) => x.id,
+        None => {
+            let id = name_artist_id(artist);
+            if lib.artist(&id).await?.is_none() {
+                lib.upsert_artist(&st::Artist {
+                    id: id.clone(),
+                    name: artist.to_string(),
+                    ..Default::default()
+                })
+                .await?;
+            }
+            id
+        }
+    };
+    let id = name_track_id(title, artist);
+    if lib.track(&id).await?.is_none() {
+        lib.upsert_track(&st::Track {
+            id: id.clone(),
+            title: title.to_string(),
+            artists: vec![st::ArtistCredit {
+                artist_id,
+                name: artist.to_string(),
+                featured: false,
+            }],
+            artist_display: artist.to_string(),
+            ..Default::default()
+        })
+        .await?;
+    }
+    Ok((id, false))
+}
+
+/// One file's plays into the history in one go.
+async fn save_plays(core: &Core, name: &str, plays: Vec<ReadPlay>) -> anyhow::Result<Saved> {
+    let lib = core.services.library.clone();
+    let device = lib.device_id();
+    // Each different song once, with its plays in this file.
+    let mut songs: HashMap<String, st::ImportSong> = HashMap::new();
+    let mut order = Vec::new();
+    for p in &plays {
+        let key = song_key(&p.title, &p.artist);
+        songs
+            .entry(key.clone())
+            .and_modify(|s| s.plays += 1)
+            .or_insert_with(|| {
+                order.push(key.clone());
+                st::ImportSong {
+                    song_key: key,
+                    title: p.title.clone(),
+                    artist: p.artist.clone(),
+                    track_id: st::SereneId(String::new()),
+                    plays: 1,
+                    status: st::ImportSongStatus::Waiting,
+                }
+            });
+    }
+    // Songs seen before (an earlier file or import) are reused as they are.
+    let known: HashMap<String, st::ImportSong> = lib
+        .import_songs(&order)
+        .await?
+        .into_iter()
+        .map(|s| (s.song_key.clone(), s))
+        .collect();
+    let mut saved = Saved::default();
+    for key in &order {
+        let s = songs.get_mut(key).expect("listed above");
+        if let Some(k) = known.get(key) {
+            s.track_id = k.track_id.clone();
+            s.status = k.status;
+            continue;
+        }
+        let (id, in_library) = song_track(lib.as_ref(), &s.title, &s.artist).await?;
+        s.track_id = id;
+        if in_library {
+            s.status = st::ImportSongStatus::Found;
+        } else {
+            saved.new_songs += 1;
+        }
+    }
+    let events: Vec<st::PlayEvent> = plays
+        .iter()
+        .map(|p| {
+            let track = &songs[&song_key(&p.title, &p.artist)].track_id;
+            st::PlayEvent {
+                id: st::SereneId(import_event_id(p.at, &p.title, &p.artist)),
+                track_id: track.clone(),
+                device_id: device.clone(),
+                started_at: p.at,
+                seconds_played: p.ms_played.map(|ms| (ms / 1000) as u32).unwrap_or(180),
+                track_duration_ms: None,
+                completed: true,
+                skipped: false,
+                private: false,
+                context_type: None,
+                context_id: None,
+                plugin_id: None,
+                tz_offset_min: 0,
+            }
+        })
+        .collect();
+    let list: Vec<st::ImportSong> = order.iter().map(|k| songs[k].clone()).collect();
+    saved.added = lib.save_import_file(name, &list, &events).await?;
+    saved.already_there = events.len() as u32 - saved.added;
+    Ok(saved)
+}
+
 // ---------------------------------------------------------------------------
-// Step 2: link in the background
+// Looking songs up in the background
 // ---------------------------------------------------------------------------
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-#[flutter_rust_bridge::frb(ignore)]
-#[derive(Default)]
-struct RunCounts {
-    songs_linked: u32,
-    plays_added: u32,
-}
-
-static RUN: Mutex<RunCounts> = Mutex::new(RunCounts {
-    songs_linked: 0,
-    plays_added: 0,
-});
-
-/// How the background linking is going. Cheap: call it every second while
-/// a progress line is on screen.
+/// How the background lookups are going, file by file. Cheap: call it every
+/// second while a progress line is on screen.
 pub async fn history_import_progress() -> anyhow::Result<HistoryImportProgress> {
     let core = state::core()?;
-    let c = core.services.library.pending_counts().await?;
-    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let lib = &core.services.library;
+    let songs_waiting = lib.waiting_import_songs(u32::MAX).await?.len() as u32;
+    let files = lib
+        .import_files()
+        .await?
+        .into_iter()
+        .map(|f| HistoryImportFile {
+            name: f.name,
+            plays: f.plays,
+            songs: f.songs,
+            songs_found: f.songs_found,
+            songs_not_found: f.songs_not_found,
+        })
+        .collect();
     Ok(HistoryImportProgress {
         running: RUNNING.load(Ordering::SeqCst),
-        songs_waiting: c.songs,
-        plays_waiting: c.plays,
-        songs_linked: run.songs_linked,
-        plays_added: run.plays_added,
-        songs_not_found: c.unmatched_songs,
-        plays_not_found: c.unmatched_plays,
+        songs_waiting,
+        files,
     })
 }
 
-/// Carry on linking songs left waiting (after a restart, or when the network
-/// came back). Does nothing when nothing waits or it is already running.
+/// Carry on looking up songs left waiting (after a restart, or when the
+/// network came back). Does nothing when nothing waits or it is running.
 pub async fn resume_history_import() -> anyhow::Result<()> {
     let core = state::core()?;
     spawn_linker(&core);
@@ -391,15 +567,18 @@ pub(crate) fn spawn_linker(core: &Arc<Core>) {
     let core = core.clone();
     state::runtime().spawn(async move {
         loop {
+            if let Err(e) = move_legacy_plays(&core).await {
+                tracing::warn!(error = %e, "history import: could not move waiting plays");
+            }
             if let Err(e) = link_waiting(&core).await {
-                tracing::warn!(error = %e, "history import: linking stopped, will retry later");
+                tracing::warn!(error = %e, "history import: lookups stopped, will retry later");
             }
             RUNNING.store(false, Ordering::SeqCst);
-            // Plays saved while the job was finishing are picked up here.
+            // Songs saved while the job was finishing are picked up here.
             let more = core
                 .services
                 .library
-                .pending_songs(1)
+                .waiting_import_songs(1)
                 .await
                 .is_ok_and(|s| !s.is_empty());
             if !more || RUNNING.swap(true, Ordering::SeqCst) {
@@ -409,19 +588,46 @@ pub(crate) fn spawn_linker(core: &Arc<Core>) {
     });
 }
 
-/// Links waiting songs until none is left. Stops (keeping what waits) when
-/// a lookup fails, such as with no network; a song simply not found is marked
-/// and skipped.
-pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
+/// Plays that 1.0.1 left waiting by name go into the history like a file.
+async fn move_legacy_plays(core: &Core) -> anyhow::Result<()> {
     let lib = core.services.library.clone();
-    let matcher = core.services.matcher.clone();
-    let device = lib.device_id();
     loop {
-        let songs = lib.pending_songs(LINK_BATCH).await?;
+        let songs = lib.pending_songs(LEGACY_BATCH).await?;
         if songs.is_empty() {
             return Ok(());
         }
-        let found: Vec<(st::PendingSong, st::Result<Option<st::Track>>)> =
+        let mut plays = Vec::new();
+        for s in &songs {
+            for p in lib.pending_plays_for(&s.title, &s.artist).await? {
+                plays.push(ReadPlay {
+                    file: 0,
+                    at: p.started_at,
+                    title: p.title,
+                    artist: p.artist,
+                    ms_played: p.ms_played,
+                });
+            }
+        }
+        save_plays(core, "Earlier import", plays).await?;
+        for s in &songs {
+            lib.link_pending_song(&s.title, &s.artist, &[]).await?;
+        }
+        core.changed();
+        crate::changes_api::plays_imported(core);
+    }
+}
+
+/// Looks waiting songs up until none is left. Stops (keeping what waits) when
+/// a lookup fails, such as with no network; a song simply not found is marked.
+pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
+    let lib = core.services.library.clone();
+    let matcher = core.services.matcher.clone();
+    loop {
+        let songs = lib.waiting_import_songs(LINK_BATCH).await?;
+        if songs.is_empty() {
+            return Ok(());
+        }
+        let found: Vec<(st::ImportSong, st::Result<Option<st::Track>>)> =
             futures::stream::iter(songs)
                 .map(|song| {
                     let matcher = matcher.clone();
@@ -438,53 +644,35 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
         for (song, hit) in found {
             match hit {
                 Ok(Some(track)) => {
-                    let plays = lib.pending_plays_for(&song.title, &song.artist).await?;
-                    let events: Vec<st::PlayEvent> = plays
-                        .iter()
-                        .map(|p| play_event(p, &track, &device))
-                        .collect();
-                    lib.link_pending_song(&song.title, &song.artist, &events)
-                        .await?;
-                    let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
-                    run.songs_linked += 1;
-                    run.plays_added += events.len() as u32;
+                    // Its own name-only track coming back is not a find.
+                    let status = if track.id == song.track_id {
+                        st::ImportSongStatus::NotFound
+                    } else {
+                        match lib
+                            .merge_entities(st::EntityType::Track, &song.track_id, &track.id)
+                            .await
+                        {
+                            Ok(()) => st::ImportSongStatus::Found,
+                            Err(e) => {
+                                tracing::warn!(song = %song.song_key, error = %e, "history import: merge failed");
+                                st::ImportSongStatus::NotFound
+                            }
+                        }
+                    };
+                    lib.set_import_song_status(&song.song_key, status).await?;
                 }
                 Ok(None) => {
-                    lib.mark_pending_unmatched(&song.title, &song.artist)
+                    lib.set_import_song_status(&song.song_key, st::ImportSongStatus::NotFound)
                         .await?
                 }
                 Err(e) => failed = Some(e),
             }
         }
         core.changed();
+        crate::changes_api::plays_imported(core);
         if let Some(e) = failed {
             return Err(e.into());
         }
-    }
-}
-
-fn play_event(p: &st::PendingPlay, track: &st::Track, device: &st::DeviceId) -> st::PlayEvent {
-    let secs = p
-        .ms_played
-        .or(track.duration_ms)
-        .map(|ms| (ms / 1000) as u32)
-        .unwrap_or(180);
-    st::PlayEvent {
-        id: st::SereneId(p.id.clone()),
-        track_id: track.id.clone(),
-        device_id: device.clone(),
-        started_at: p.started_at,
-        seconds_played: secs,
-        track_duration_ms: track.duration_ms,
-        completed: track
-            .duration_ms
-            .is_none_or(|d| p.ms_played.is_none_or(|ms| ms * 10 >= d * 9)),
-        skipped: false,
-        private: false,
-        context_type: None,
-        context_id: None,
-        plugin_id: None,
-        tz_offset_min: 0,
     }
 }
 
@@ -495,7 +683,7 @@ mod unit {
     fn read(json: &str) -> (Vec<ReadPlay>, ReadCounts) {
         let mut out = Vec::new();
         let mut c = ReadCounts::default();
-        read_history_file(json.as_bytes(), &mut out, &mut c).unwrap();
+        read_history_file(json.as_bytes(), 0, &mut out, &mut c).unwrap();
         (out, c)
     }
 
@@ -527,13 +715,14 @@ mod unit {
     fn a_file_that_is_not_a_list_fails() {
         let mut out = Vec::new();
         let mut c = ReadCounts::default();
-        assert!(read_history_file(&b"{\"a\":1}"[..], &mut out, &mut c).is_err());
-        assert!(read_history_file(&b"[{\"ts\":\"x\"}"[..], &mut out, &mut c).is_err());
+        assert!(read_history_file(&b"{\"a\":1}"[..], 0, &mut out, &mut c).is_err());
+        assert!(read_history_file(&b"[{\"ts\":\"x\"}"[..], 0, &mut out, &mut c).is_err());
     }
 
     #[test]
     fn tidy_drops_short_plays_and_merges_the_same_play_from_two_accounts() {
         let p = |at: i64, title: &str, ms: u64| ReadPlay {
+            file: 0,
             at,
             title: title.into(),
             artist: "A".into(),

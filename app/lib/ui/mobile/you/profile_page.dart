@@ -57,8 +57,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     void openAccount() => showAccountSheet(context, ref, session: session);
     void openEdit() => showEditProfile(context);
     final priv = ref.watch(privateSessionProvider).value ?? false;
-    // All your phones together: the earliest any of them was seen.
-    final first = devices.isEmpty ? null : devices.map((d) => d.firstSeenAt.toInt()).reduce((a, b) => a < b ? a : b);
+    // The earliest of your first play (imports included) and any phone's first run.
+    final firstPlay = ref.watch(firstPlayProvider).value;
+    final starts = [...devices.map((d) => d.firstSeenAt.toInt()), ?firstPlay];
+    final first = starts.isEmpty ? null : starts.reduce((a, b) => a < b ? a : b);
     final since = first == null ? null : DateTime.fromMillisecondsSinceEpoch(first);
     final line = since != null ? 'Since ${_months[since.month - 1]} ${since.year}' : 'On this phone';
 

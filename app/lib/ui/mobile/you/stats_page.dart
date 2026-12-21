@@ -4,22 +4,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'history_page.dart';
+import 'recap_page.dart';
 import 'stats_motion.dart';
 import 'stats_widgets.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
 
-const statsPeriodLabels = ['Today', 'Week', 'Month', 'Year', 'Custom'];
+const statsPeriodLabels = ['Today', 'Week', 'Month', 'Year', 'All'];
 
-/// The index of the Custom chip.
-const statsCustomIndex = 4;
+/// The index of a picked range (the "Pick dates" button under the tabs).
+const statsCustomIndex = 5;
 const statsPeriodKinds = [
   api.StatsPeriodKind.today,
   api.StatsPeriodKind.thisWeek,
   api.StatsPeriodKind.thisMonth,
   api.StatsPeriodKind.thisYear,
+  api.StatsPeriodKind.allTime,
 ];
-const _heading = ['Today', 'This week', 'This month', 'This year'];
+const _heading = ['Today', 'This week', 'This month', 'This year', 'All time'];
 
 class StatsPage extends ConsumerStatefulWidget {
   const StatsPage({super.key, this.initial = 1});
@@ -47,7 +49,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       0 => (today, DateTime(n.year, n.month, n.day + 1)),
       1 => (DateTime(n.year, n.month, n.day - (n.weekday - 1)), DateTime(n.year, n.month, n.day - (n.weekday - 1) + 7)),
       2 => (DateTime(n.year, n.month), DateTime(n.year, n.month + 1)),
-      _ => (DateTime(n.year), DateTime(n.year + 1)),
+      3 => (DateTime(n.year), DateTime(n.year + 1)),
+      _ => (DateTime(1970), DateTime(n.year, n.month, n.day + 1)),
     };
     return (from: a.millisecondsSinceEpoch, to: b.millisecondsSinceEpoch);
   }
@@ -97,11 +100,15 @@ class _StatsPageState extends ConsumerState<StatsPage> {
               padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(28), SereneSpace.gutter, dp(24)),
               children: [
                 StaggerIn(index: 0, child: SegmentedChoice(options: statsPeriodLabels, selected: _period, onChanged: _choose)),
-                if (_period == statsCustomIndex && _range != null)
-                  Padding(
-                    padding: EdgeInsets.only(top: dp(20)),
-                    child: Align(alignment: Alignment.centerLeft, child: SereneTag(rangeLabel(_range!), key: const Key('rangeChip'), icon: SereneIcons.edit, onTap: _pick)),
+                Padding(
+                  padding: EdgeInsets.only(top: dp(20)),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _period == statsCustomIndex && _range != null
+                        ? SereneTag(rangeLabel(_range!), key: const Key('rangeChip'), icon: SereneIcons.edit, onTap: _pick)
+                        : SereneTag('Pick dates', key: const Key('pickDates'), icon: SereneIcons.edit, onTap: () => _choose(statsCustomIndex)),
                   ),
+                ),
                 StaggerIn(
                   index: 1,
                   // While the next period loads the last one stays, so numbers and bars glide to the new values.
@@ -153,7 +160,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         SizedBox(height: dp(30)),
         Text('By weekday', style: SereneType.section),
         SizedBox(height: dp(8)),
-        WeekdayBars(minutes: _lastBars),
+        WeekdayBars(minutes: _lastBars, today: DateTime.now().weekday - 1),
         SizedBox(height: dp(26)),
         Text('Top ${_title.toLowerCase()}', style: SereneType.section),
         SizedBox(height: dp(18)),
@@ -174,6 +181,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             title: 'Listening history',
             subtitle: 'Recent plays. Remove one, or pause history',
             onTap: () => pushYou<void>(context, const HistoryPage(), inTab: true),
+          ),
+          NavRow(
+            key: const Key('allTimeWrappedRow'),
+            grouped: true,
+            icon: SereneIcons.star,
+            title: 'Your all-time Wrapped',
+            subtitle: 'Your whole history as a story',
+            onTap: () => pushYou<void>(context, const RecapPage(allTime: true), inTab: true),
           ),
         ]),
       ],

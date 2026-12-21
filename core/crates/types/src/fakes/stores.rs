@@ -159,6 +159,10 @@ struct State {
     sync_state: BTreeMap<String, Value>,
     /// history_import_pending: id -> (play, unmatched).
     pending: BTreeMap<String, (PendingPlay, bool)>,
+    /// import_songs by song key.
+    import_songs: BTreeMap<String, ImportSong>,
+    /// import_files, oldest first, with their song keys.
+    import_files: Vec<(String, u32, UnixMs, Vec<String>)>,
 }
 
 impl State {
@@ -488,6 +492,8 @@ impl FakeLibraryStore {
                 next_seq: 1,
                 sync_state: BTreeMap::new(),
                 pending: BTreeMap::new(),
+                import_songs: BTreeMap::new(),
+                import_files: Vec::new(),
             }),
         }
     }
@@ -2122,6 +2128,89 @@ impl LibraryStore for FakeLibraryStore {
         Ok(out)
     }
 
+    async fn import_songs(&self, song_keys: &[String]) -> Result<Vec<ImportSong>> {
+        let st = self.st();
+        Ok(song_keys
+            .iter()
+            .filter_map(|k| st.import_songs.get(k).cloned())
+            .collect())
+    }
+
+    async fn save_import_file(
+        &self,
+        name: &str,
+        songs: &[ImportSong],
+        plays: &[PlayEvent],
+    ) -> Result<u32> {
+        let mut added = 0;
+        for e in plays {
+            if self.st().live("tracks", e.track_id.as_str()).is_none() {
+                return Err(SereneError::NotFound(format!("track {}", e.track_id)));
+            }
+            let new = self.st().live("play_events", e.id.as_str()).is_none();
+            if new {
+                self.record_play(e).await?;
+                added += 1;
+            }
+        }
+        let mut st = self.st();
+        let mut keys = Vec::new();
+        for s in songs {
+            st.import_songs
+                .entry(s.song_key.clone())
+                .and_modify(|k| k.plays += s.plays)
+                .or_insert_with(|| s.clone());
+            keys.push(s.song_key.clone());
+        }
+        st.import_files
+            .push((name.to_string(), added, now_ms(), keys));
+        Ok(added)
+    }
+
+    async fn waiting_import_songs(&self, limit: u32) -> Result<Vec<ImportSong>> {
+        let mut v: Vec<ImportSong> = self
+            .st()
+            .import_songs
+            .values()
+            .filter(|s| s.status == ImportSongStatus::Waiting)
+            .cloned()
+            .collect();
+        v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.song_key.cmp(&b.song_key)));
+        v.truncate(limit as usize);
+        Ok(v)
+    }
+
+    async fn set_import_song_status(&self, song_key: &str, status: ImportSongStatus) -> Result<()> {
+        if let Some(s) = self.st().import_songs.get_mut(song_key) {
+            s.status = status;
+        }
+        Ok(())
+    }
+
+    async fn import_files(&self) -> Result<Vec<ImportFileProgress>> {
+        let st = self.st();
+        Ok(st
+            .import_files
+            .iter()
+            .rev()
+            .map(|(name, plays, at, keys)| {
+                let of = |want: ImportSongStatus| {
+                    keys.iter()
+                        .filter(|k| st.import_songs.get(*k).is_some_and(|s| s.status == want))
+                        .count() as u32
+                };
+                ImportFileProgress {
+                    name: name.clone(),
+                    plays: *plays,
+                    songs: keys.len() as u32,
+                    songs_found: of(ImportSongStatus::Found),
+                    songs_not_found: of(ImportSongStatus::NotFound),
+                    added_at: *at,
+                }
+            })
+            .collect())
+    }
+
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>> {
         Ok(self
             .st()
@@ -2129,6 +2218,16 @@ impl LibraryStore for FakeLibraryStore {
             .into_iter()
             .filter(|e| range.contains(e.started_at) && (include_private || !e.private))
             .collect())
+    }
+
+    async fn first_play_at(&self) -> Result<Option<UnixMs>> {
+        Ok(self
+            .st()
+            .play_events()
+            .into_iter()
+            .filter(|e| !e.private)
+            .map(|e| e.started_at)
+            .min())
     }
 
     async fn recently_played(&self, limit: u32) -> Result<Vec<RecentItem>> {

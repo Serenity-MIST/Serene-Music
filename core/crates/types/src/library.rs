@@ -229,3 +229,44 @@ pub struct PendingCounts {
     /// Their plays.
     pub unmatched_plays: u32,
 }
+
+/// Where an imported song stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ImportSongStatus {
+    /// Counted by name; not looked up yet.
+    #[default]
+    Waiting,
+    /// Linked to a real track (its name-only track was merged into it).
+    Found,
+    /// Looked up and not found; its plays still count by name.
+    NotFound,
+}
+
+/// A different song from imported listening histories (`import_songs`,
+/// device only). Its plays point at `track_id`, a name-only track made at
+/// import, so they count in stats at once; when the song is found that track
+/// is merged into the real one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportSong {
+    /// Normalised "title|artist".
+    pub song_key: String,
+    pub title: String,
+    pub artist: String,
+    pub track_id: SereneId,
+    /// Imported plays of it, over every file.
+    pub plays: u32,
+    pub status: ImportSongStatus,
+}
+
+/// One imported history file and how far its songs are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportFileProgress {
+    pub name: String,
+    /// Plays added from it.
+    pub plays: u32,
+    /// Different songs in it.
+    pub songs: u32,
+    pub songs_found: u32,
+    pub songs_not_found: u32,
+    pub added_at: UnixMs,
+}

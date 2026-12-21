@@ -1965,3 +1965,101 @@ async fn pending_plays_wait_then_link_or_stay_unmatched() {
         .collect();
     assert_eq!(ids, ["p0", "p1", "p2"]);
 }
+
+// --- imported songs and files ----------------------------------------------------
+
+fn import_song(key: &str, track: &str, plays: u32) -> ImportSong {
+    ImportSong {
+        song_key: key.into(),
+        title: key.into(),
+        artist: "A".into(),
+        track_id: sid(track),
+        plays,
+        status: ImportSongStatus::Waiting,
+    }
+}
+
+#[tokio::test]
+async fn imported_files_count_at_once_and_track_their_songs() {
+    let s = store();
+    let a = put_artist(&s, "a1", "A").await;
+    put_track(&s, "t1", "T", &a).await;
+    put_track(&s, "t2", "U", &a).await;
+    clear_outbox(&s);
+    let added = s
+        .save_import_file(
+            "2020.json",
+            &[import_song("t|a", "t1", 2), import_song("u|a", "t2", 1)],
+            &[
+                event("i1", "t1", 10, false, None),
+                event("i2", "t1", 20, false, None),
+                event("i3", "t2", 30, false, None),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(added, 3);
+    // Plays sync like any other play.
+    assert_eq!(outbox(&s).len(), 3);
+    // A second file reuses a known song and adds its plays.
+    let known = s
+        .import_songs(&["t|a".into(), "new|a".into()])
+        .await
+        .unwrap();
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[0].track_id, sid("t1"));
+    s.save_import_file(
+        "2021.json",
+        &[import_song("t|a", "t1", 1)],
+        &[
+            event("i1", "t1", 10, false, None),
+            event("i4", "t1", 40, false, None),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(s.import_songs(&["t|a".into()]).await.unwrap()[0].plays, 3);
+    let waiting = s.waiting_import_songs(10).await.unwrap();
+    assert_eq!(
+        waiting
+            .iter()
+            .map(|w| w.song_key.as_str())
+            .collect::<Vec<_>>(),
+        ["t|a", "u|a"]
+    );
+
+    s.set_import_song_status("t|a", ImportSongStatus::Found)
+        .await
+        .unwrap();
+    s.set_import_song_status("u|a", ImportSongStatus::NotFound)
+        .await
+        .unwrap();
+    assert!(s.waiting_import_songs(10).await.unwrap().is_empty());
+    let files = s.import_files().await.unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(
+        (
+            files[0].name.as_str(),
+            files[0].plays,
+            files[0].songs,
+            files[0].songs_found
+        ),
+        ("2021.json", 1, 1, 1)
+    );
+    assert_eq!(
+        (
+            files[1].plays,
+            files[1].songs,
+            files[1].songs_found,
+            files[1].songs_not_found
+        ),
+        (3, 2, 1, 1)
+    );
+    // A play for a track that doesn't exist fails the whole file.
+    assert!(
+        s.save_import_file("bad.json", &[], &[event("i9", "nope", 1, false, None)])
+            .await
+            .is_err()
+    );
+    assert_eq!(s.import_files().await.unwrap().len(), 2);
+}

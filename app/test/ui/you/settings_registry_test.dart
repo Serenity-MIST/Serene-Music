@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:serene_music/core/bridge/bridge.dart' show HistoryImportProgress;
+import 'package:serene_music/core/bridge/bridge.dart' show HistoryImportFile, HistoryImportProgress;
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
@@ -174,7 +174,7 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
-      expect(find.textContaining('Saved 42 plays. Finding 5 songs in the background.'), findsOneWidget);
+      expect(find.textContaining('Added 42 plays to your history and stats. Finding 5 new songs in the background.'), findsOneWidget);
     });
 
     testWidgets('Import history still runs and keeps its result when the row goes away during the picker', (t) async {
@@ -205,7 +205,7 @@ void main() {
       expect(b.calls, contains('startHistory:/tmp/history.json'));
       shown.value = true;
       await settle(t);
-      expect(find.textContaining('Saved 42 plays. Finding 5 songs in the background.'), findsOneWidget);
+      expect(find.textContaining('Added 42 plays to your history and stats. Finding 5 new songs in the background.'), findsOneWidget);
     });
 
     testWidgets('Import history takes several files, adds them up and keeps going past a bad one', (t) async {
@@ -221,7 +221,7 @@ void main() {
         await t.pump(const Duration(milliseconds: 200));
       }
       expect(b.calls, contains('startHistory:/tmp/a.json,/tmp/bad.json,/tmp/b.json'));
-      expect(find.textContaining('Saved 84 plays. Finding 5 songs in the background. 1 play logged twice counted once. 3 plays under 30 seconds left out. 1 file could not be read.'), findsOneWidget);
+      expect(find.textContaining('Added 84 plays to your history and stats. Finding 5 new songs in the background. 1 play logged twice counted once. 3 plays under 30 seconds left out. 1 file could not be read.'), findsOneWidget);
     });
 
     testWidgets('Import history says it is reading, then shows how the background part is going', (t) async {
@@ -238,18 +238,25 @@ void main() {
       await t.pump();
       expect(find.textContaining('Reading 2 files…'), findsOneWidget);
       b.progress = const HistoryImportProgress(
-        running: true, songsWaiting: 120, playsWaiting: 900, songsLinked: 30, playsAdded: 300, songsNotFound: 2, playsNotFound: 4);
+        running: true, songsWaiting: 120, files: [
+          HistoryImportFile(name: 'b.json', plays: 50, songs: 100, songsFound: 20, songsNotFound: 0),
+          HistoryImportFile(name: 'a.json', plays: 34, songs: 60, songsFound: 10, songsNotFound: 2),
+        ]);
       gate.complete();
       for (var i = 0; i < 8; i++) {
         await t.pump(const Duration(milliseconds: 300));
       }
-      expect(find.textContaining('Saved 84 plays.'), findsOneWidget);
-      expect(find.textContaining('Finding your songs: 120 songs left. 300 plays added so far.'), findsOneWidget);
+      expect(find.textContaining('Added 84 plays to your history and stats.'), findsOneWidget);
+      expect(find.textContaining('Finding your songs: 120 songs left.'), findsOneWidget);
+      expect(find.textContaining('b.json: 50 plays · 20 of 100 songs found'), findsOneWidget);
+      expect(find.textContaining('a.json: 34 plays · 10 of 60 songs found, 2 not found'), findsOneWidget);
       b.progress = const HistoryImportProgress(
-        running: false, songsWaiting: 0, playsWaiting: 0, songsLinked: 150, playsAdded: 1200, songsNotFound: 3, playsNotFound: 5);
+        running: false, songsWaiting: 0, files: [
+          HistoryImportFile(name: 'b.json', plays: 50, songs: 100, songsFound: 97, songsNotFound: 3),
+        ]);
       await t.pump(const Duration(seconds: 1));
       await t.pump();
-      expect(find.textContaining('All done: 1200 plays added to your history. 3 songs could not be found.'), findsOneWidget);
+      expect(find.textContaining('All songs checked.\nb.json: 50 plays · all 100 songs checked, 3 not found'), findsOneWidget);
     });
 
     testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {

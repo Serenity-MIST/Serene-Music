@@ -704,8 +704,31 @@ impl LibraryStore for SqliteStore {
     async fn pending_counts(&self) -> Result<PendingCounts> {
         self.pending_counts_sync()
     }
+    async fn import_songs(&self, song_keys: &[String]) -> Result<Vec<ImportSong>> {
+        self.import_songs_sync(song_keys)
+    }
+    async fn save_import_file(
+        &self,
+        name: &str,
+        songs: &[ImportSong],
+        plays: &[PlayEvent],
+    ) -> Result<u32> {
+        self.save_import_file_sync(name, songs, plays)
+    }
+    async fn waiting_import_songs(&self, limit: u32) -> Result<Vec<ImportSong>> {
+        self.waiting_import_songs_sync(limit)
+    }
+    async fn set_import_song_status(&self, song_key: &str, status: ImportSongStatus) -> Result<()> {
+        self.set_import_song_status_sync(song_key, status)
+    }
+    async fn import_files(&self) -> Result<Vec<ImportFileProgress>> {
+        self.import_files_sync()
+    }
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>> {
         self.play_events_sync(range, include_private)
+    }
+    async fn first_play_at(&self) -> Result<Option<UnixMs>> {
+        self.first_play_at_sync()
     }
     async fn recently_played(&self, limit: u32) -> Result<Vec<RecentItem>> {
         self.recently_played_sync(limit)

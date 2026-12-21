@@ -7,76 +7,101 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clean`, `link_waiting`, `play_event`, `read_history_file`, `spawn_linker`, `tidy`, `to_entry`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `EachEntry`, `Entry`, `RawEntry`, `RawSubtitle`, `ReadCounts`, `ReadPlay`, `RunCounts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `deserialize`, `eq`, `eq`, `eq`, `eq`, `expecting`, `fmt`, `fmt`, `fmt`, `fmt`, `visit_seq`
+// These functions are ignored because they are not marked as `pub`: `clean`, `library_song`, `link_waiting`, `move_legacy_plays`, `name_artist_id`, `name_track_id`, `norm`, `read_history_file`, `save_plays`, `song_track`, `spawn_linker`, `tidy`, `to_entry`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `EachEntry`, `Entry`, `RawEntry`, `RawSubtitle`, `ReadCounts`, `ReadPlay`, `Saved`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `deserialize`, `eq`, `eq`, `eq`, `eq`, `eq`, `expecting`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `visit_seq`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`, `default`, `default`
 
 /// Read listening-history files (Spotify `Streaming_History_Audio_*.json` or
 /// `StreamingHistory*.json`, Google Takeout `watch-history.json`; a path may
-/// also be a folder, searched with its subfolders) and save every play at
-/// once. Pick the files of both your accounts together: the same play logged
-/// by both counts once. The songs are then linked in the background; follow
-/// it with [`history_import_progress`]. Fails only if no file could be read.
+/// also be a folder, searched with its subfolders) and add every play to your
+/// history at once, file by file. Pick the files of both your accounts
+/// together: the same play logged by both counts once. Songs new to Serene
+/// are then looked up in the background; follow it with
+/// [`history_import_progress`]. Fails only if no file could be read.
 /// Used by: Settings > History > Import, Extras > Import from a file.
 Future<HistoryImportStart> startHistoryImport({required List<String> paths}) =>
     RustLib.instance.api.crateHistoryImportApiStartHistoryImport(paths: paths);
 
-/// How the background linking is going. Cheap: call it every second while
-/// a progress line is on screen.
+/// How the background lookups are going, file by file. Cheap: call it every
+/// second while a progress line is on screen.
 Future<HistoryImportProgress> historyImportProgress() =>
     RustLib.instance.api.crateHistoryImportApiHistoryImportProgress();
 
-/// Carry on linking songs left waiting (after a restart, or when the network
-/// came back). Does nothing when nothing waits or it is already running.
+/// Carry on looking up songs left waiting (after a restart, or when the
+/// network came back). Does nothing when nothing waits or it is running.
 Future<void> resumeHistoryImport() =>
     RustLib.instance.api.crateHistoryImportApiResumeHistoryImport();
 
-/// How the background linking is going.
+/// One imported file and how far its songs are.
+class HistoryImportFile {
+  final String name;
+
+  /// Plays added from it.
+  final int plays;
+
+  /// Different songs in it.
+  final int songs;
+
+  /// Songs found (linked to a real song).
+  final int songsFound;
+
+  /// Songs looked up and not found (their plays still count).
+  final int songsNotFound;
+
+  const HistoryImportFile({
+    required this.name,
+    required this.plays,
+    required this.songs,
+    required this.songsFound,
+    required this.songsNotFound,
+  });
+
+  static Future<HistoryImportFile> default_() =>
+      RustLib.instance.api.crateHistoryImportApiHistoryImportFileDefault();
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      plays.hashCode ^
+      songs.hashCode ^
+      songsFound.hashCode ^
+      songsNotFound.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryImportFile &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          plays == other.plays &&
+          songs == other.songs &&
+          songsFound == other.songsFound &&
+          songsNotFound == other.songsNotFound;
+}
+
+/// How the background lookups are going.
 class HistoryImportProgress {
   /// The background job is working now.
   final bool running;
 
-  /// Songs still waiting to be looked up.
+  /// Songs still waiting to be looked up, over every file.
   final int songsWaiting;
 
-  /// Their plays.
-  final int playsWaiting;
-
-  /// Songs linked since the app started.
-  final int songsLinked;
-
-  /// Plays added to your history since the app started.
-  final int playsAdded;
-
-  /// Songs that could not be found (their plays are kept).
-  final int songsNotFound;
-
-  /// Plays of those songs.
-  final int playsNotFound;
+  /// Every imported file, newest first.
+  final List<HistoryImportFile> files;
 
   const HistoryImportProgress({
     required this.running,
     required this.songsWaiting,
-    required this.playsWaiting,
-    required this.songsLinked,
-    required this.playsAdded,
-    required this.songsNotFound,
-    required this.playsNotFound,
+    required this.files,
   });
 
   static Future<HistoryImportProgress> default_() =>
       RustLib.instance.api.crateHistoryImportApiHistoryImportProgressDefault();
 
   @override
-  int get hashCode =>
-      running.hashCode ^
-      songsWaiting.hashCode ^
-      playsWaiting.hashCode ^
-      songsLinked.hashCode ^
-      playsAdded.hashCode ^
-      songsNotFound.hashCode ^
-      playsNotFound.hashCode;
+  int get hashCode => running.hashCode ^ songsWaiting.hashCode ^ files.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -85,14 +110,10 @@ class HistoryImportProgress {
           runtimeType == other.runtimeType &&
           running == other.running &&
           songsWaiting == other.songsWaiting &&
-          playsWaiting == other.playsWaiting &&
-          songsLinked == other.songsLinked &&
-          playsAdded == other.playsAdded &&
-          songsNotFound == other.songsNotFound &&
-          playsNotFound == other.playsNotFound;
+          files == other.files;
 }
 
-/// What the fast step of a history import did.
+/// What a history import did. Every play is in your history when this returns.
 class HistoryImportStart {
   /// Files read.
   final int filesRead;
@@ -100,10 +121,10 @@ class HistoryImportStart {
   /// Files that could not be read (not a history file, or broken).
   final int filesFailed;
 
-  /// Plays saved, to be linked to songs in the background.
+  /// Plays added to your history (they count in stats now).
   final int playsSaved;
 
-  /// Plays already in your history or already waiting.
+  /// Plays already in your history, not added again.
   final int alreadyThere;
 
   /// Plays under 30 seconds, left out.
@@ -115,7 +136,7 @@ class HistoryImportStart {
   /// Podcasts, videos and broken rows, left out.
   final int notMusic;
 
-  /// Different songs now waiting to be linked.
+  /// Different songs new to Serene, now being looked up in the background.
   final int songsToLink;
 
   const HistoryImportStart({

@@ -171,6 +171,10 @@ class FakeBackend extends YouBackend {
     hidden = hidden.where((h) => h.entityId != id).toList();
   }
 
+  int? firstPlay;
+  @override
+  Future<int?> firstPlayAt() async => firstPlay;
+
   @override
   Future<api.StatsSummary> statsSummary(api.StatsPeriod p) async {
     lastStatsKind = p.kind;
@@ -346,7 +350,7 @@ class FakeBackend extends YouBackend {
   final failImportFor = <String>{};
   /// What [historyImportProgress] reports.
   api.HistoryImportProgress progress = const api.HistoryImportProgress(
-    running: false, songsWaiting: 0, playsWaiting: 0, songsLinked: 0, playsAdded: 0, songsNotFound: 0, playsNotFound: 0);
+    running: false, songsWaiting: 0, files: []);
   @override
   Future<api.HistoryImportStart> startHistoryImport(List<String> paths) async {
     calls.add('startHistory:${paths.join(',')}');
