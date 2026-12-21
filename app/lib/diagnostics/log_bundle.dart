@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'app_log.dart';
+import 'device_events.dart' show deviceModelLine;
+import 'log_markdown.dart';
 
 /// The most of each log file that goes into the bundle (its newest end), so sharing stays small.
 const logBundleMaxBytesPerFile = 8 * 1024 * 1024;
@@ -49,8 +51,9 @@ Future<List<int>?> readLogTail(String path, int maxBytes) async {
   }
 }
 
-/// Makes one plain text file of the app's logs to share: a header (versions, phone, sources),
-/// then each log under its own heading. Every header value goes through [AppLog.redact].
+/// Makes one file of the app's logs to share. By default it is Markdown (see log_markdown.dart):
+/// a summary, closes and crashes, grouped problems, then lines by category ([markdown] false gives the
+/// old plain text). Every header value goes through [AppLog.redact].
 /// Nothing leaves the phone here; the caller decides what to do with the file.
 ///
 /// Injectable for tests: [logsDir] (else the app's logs folder), [readFile], [outDir] (else the
@@ -68,6 +71,7 @@ Future<File> buildLogBundle({
   Future<void> Function()? flush,
   String Function(String)? redact,
   int maxBytesPerFile = logBundleMaxBytesPerFile,
+  bool markdown = true,
 }) async {
   final red = redact ?? AppLog.redact;
   try {
@@ -92,12 +96,15 @@ Future<File> buildLogBundle({
   }
   final logsLabel = dir?.path ?? 'logs folder';
 
+  var phone = device;
+  if (phone == null && readFile == null) phone = await deviceModelLine();
+  final texts = <String, String>{};
   final out = StringBuffer()
     ..writeln('Serene logs')
     ..writeln('Made: ${when.toIso8601String()}')
     ..writeln('App version: ${red(appVersion)}')
     ..writeln('Core version: ${red(coreVersion)}')
-    ..writeln('Phone: ${red(device ?? defaultDeviceLine())}')
+    ..writeln('Phone: ${red(phone ?? defaultDeviceLine())}')
     ..writeln('Sources (${sources.length}):');
   if (sources.isEmpty) out.writeln('  (none installed)');
   for (final s in sources) {
@@ -134,12 +141,30 @@ Future<File> buildLogBundle({
     }
     out.write(text);
     if (!text.endsWith('\n')) out.writeln();
+    final key = name.startsWith(coreLogFileName) ? 'core' : 'app';
+    texts[key] = '${texts[key] ?? ''}$text\n';
   }
 
   final target = outDir ?? await getTemporaryDirectory();
   await target.create(recursive: true);
-  final file = File('${target.path}/serene-logs-$stamp.txt');
-  await file.writeAsString(out.toString(), flush: true);
+  if (!markdown) {
+    final file = File('${target.path}/serene-logs-$stamp.txt');
+    await file.writeAsString(out.toString(), flush: true);
+    return file;
+  }
+  final md = formatLogMarkdown(
+    header: {
+      'Made': when.toIso8601String(),
+      'App version': red(appVersion),
+      'Core version': red(coreVersion),
+      'Phone': red(phone ?? defaultDeviceLine()),
+    },
+    sources: [for (final s in sources) red(s)],
+    core: parseLog(texts['core'] ?? '', 'core'),
+    app: parseLog(texts['app'] ?? '', 'app'),
+  );
+  final file = File('${target.path}/serene-logs-$stamp.md');
+  await file.writeAsString(md, flush: true);
   return file;
 }
 
