@@ -119,6 +119,21 @@ pub trait Matcher: Send + Sync {
 
     /// Match one imported song to the catalog: `Some((track, confidence))` or None.
     async fn match_imported(&self, item: &ImportedTrack) -> Result<Option<(Track, f32)>>;
+    /// The search sources a big import can spread its songs over, slowest
+    /// (MusicBrainz) last. Empty: use `match_imported` for every song.
+    async fn import_sources(&self) -> Result<Vec<PluginId>> {
+        Ok(Vec::new())
+    }
+    /// Match one imported song using only `plugin`. `Ok(None)`: that source
+    /// has no match. `Err`: the source could not answer (try it again later).
+    async fn match_imported_on(
+        &self,
+        item: &ImportedTrack,
+        plugin: &PluginId,
+    ) -> Result<Option<(Track, f32)>> {
+        let _ = plugin;
+        self.match_imported(item).await
+    }
     /// Import a playlist from another app: pick the importer whose
     /// `importUrlPatterns` match `url`, read it, match every song, create a
     /// library playlist (with `import_source_url` and the report) and return

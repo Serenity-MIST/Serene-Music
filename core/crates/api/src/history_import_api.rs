@@ -32,10 +32,12 @@ const MIN_PLAY_MS: u64 = 30_000;
 /// The same song logged twice this close together is one play (two accounts
 /// playing at once, or a file imported from both accounts).
 const SAME_PLAY_WINDOW_MS: i64 = 60_000;
-/// Songs looked up at the same time in the background.
-const LINK_CONCURRENCY: usize = 6;
+/// Songs looked up at the same time in the background. Only names are searched
+/// (nothing plays), so many go at once; MusicBrainz keeps its own budget and a
+/// host that fails is skipped for a while.
+const LINK_CONCURRENCY: usize = 32;
 /// Songs taken from the waiting list per round.
-const LINK_BATCH: u32 = 48;
+const LINK_BATCH: u32 = 256;
 /// Plays 1.0.1 left waiting, moved over per round.
 const LEGACY_BATCH: u32 = 500;
 
@@ -619,29 +621,92 @@ async fn move_legacy_plays(core: &Core) -> anyhow::Result<()> {
 
 /// Looks waiting songs up until none is left. Stops (keeping what waits) when
 /// a lookup fails, such as with no network; a song simply not found is marked.
+/// The slow source: only asked once every other source has had a song.
+const SLOW_SOURCE: &str = "serene.musicbrainz";
+/// A source that could not answer rests this long before it gets songs again.
+const SOURCE_REST: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Find the waiting songs. The sources share the work: each song goes to one
+/// source, spread round them, so Deezer, YouTube Music and the rest search at
+/// the same time. A song a source does not find goes to the next source on a
+/// later round; MusicBrainz (slow) only gets songs nobody else found. A song
+/// every source missed is "not found" (its plays still count).
 pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
     let lib = core.services.library.clone();
     let matcher = core.services.matcher.clone();
+    let sources = matcher.import_sources().await.unwrap_or_default();
+    // Which sources already missed each song, and which sources are resting.
+    let mut tried: HashMap<String, Vec<st::PluginId>> = HashMap::new();
+    let mut resting: HashMap<st::PluginId, std::time::Instant> = HashMap::new();
+    let mut turn = 0usize;
     loop {
         let songs = lib.waiting_import_songs(LINK_BATCH).await?;
         if songs.is_empty() {
             return Ok(());
         }
-        let found: Vec<(st::ImportSong, st::Result<Option<st::Track>>)> =
-            futures::stream::iter(songs)
-                .map(|song| {
+        let now = std::time::Instant::now();
+        resting.retain(|_, until| *until > now);
+        let mut jobs = Vec::new();
+        let mut waiting_on_rest = false;
+        for song in songs {
+            let missed = tried.get(&song.song_key);
+            let left: Vec<&st::PluginId> = sources
+                .iter()
+                .filter(|s| missed.is_none_or(|m| !m.contains(s)))
+                .collect();
+            if sources.is_empty() {
+                jobs.push((song, None));
+                continue;
+            }
+            if left.is_empty() {
+                lib.set_import_song_status(&song.song_key, st::ImportSongStatus::NotFound)
+                    .await?;
+                tried.remove(&song.song_key);
+                continue;
+            }
+            let fast: Vec<&st::PluginId> =
+                left.iter().copied().filter(|s| *s != SLOW_SOURCE).collect();
+            let pool = if fast.is_empty() { left } else { fast };
+            let ready: Vec<&st::PluginId> = pool
+                .into_iter()
+                .filter(|s| !resting.contains_key(*s))
+                .collect();
+            if ready.is_empty() {
+                waiting_on_rest = true;
+                continue;
+            }
+            let pick = ready[turn % ready.len()].clone();
+            turn += 1;
+            jobs.push((song, Some(pick)));
+        }
+        if jobs.is_empty() {
+            if waiting_on_rest {
+                let wake = resting.values().min().copied().unwrap_or(now + SOURCE_REST);
+                tokio::time::sleep(wake.saturating_duration_since(now)).await;
+            }
+            continue;
+        }
+        let total = jobs.len();
+        // Each song is saved as soon as its lookup ends, so progress moves song by song.
+        let mut found = std::pin::pin!(
+            futures::stream::iter(jobs)
+                .map(|(song, source)| {
                     let matcher = matcher.clone();
                     async move {
                         let item = imported_track(0, song.title.clone(), Some(song.artist.clone()));
-                        let hit = matcher.match_imported(&item).await.map(|h| h.map(|h| h.0));
-                        (song, hit)
+                        let hit = match &source {
+                            Some(p) => matcher.match_imported_on(&item, p).await,
+                            None => matcher.match_imported(&item).await,
+                        };
+                        (song, source, hit.map(|h| h.map(|h| h.0)))
                     }
                 })
-                .buffered(LINK_CONCURRENCY)
-                .collect()
-                .await;
-        let mut failed = None;
-        for (song, hit) in found {
+                .buffer_unordered(LINK_CONCURRENCY)
+        );
+        let mut errors = 0usize;
+        let mut last_error = None;
+        let mut saved = 0u32;
+        while let Some((song, source, hit)) = found.next().await {
             match hit {
                 Ok(Some(track)) => {
                     // Its own name-only track coming back is not a find.
@@ -660,18 +725,39 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
                         }
                     };
                     lib.set_import_song_status(&song.song_key, status).await?;
+                    tried.remove(&song.song_key);
                 }
-                Ok(None) => {
-                    lib.set_import_song_status(&song.song_key, st::ImportSongStatus::NotFound)
-                        .await?
+                Ok(None) => match source {
+                    // Not on this source: the next round tries another one.
+                    Some(p) => tried.entry(song.song_key.clone()).or_default().push(p),
+                    None => {
+                        lib.set_import_song_status(&song.song_key, st::ImportSongStatus::NotFound)
+                            .await?
+                    }
+                },
+                Err(st::SereneError::Cancelled) => return Err(st::SereneError::Cancelled.into()),
+                Err(e) => {
+                    errors += 1;
+                    if let Some(p) = source {
+                        tracing::warn!(source = %p, error = %e, "history import: source resting");
+                        resting.insert(p, std::time::Instant::now() + SOURCE_REST);
+                    }
+                    last_error = Some(e);
                 }
-                Err(e) => failed = Some(e),
+            }
+            saved += 1;
+            // Stats follow along every 32 songs, not only at the end of a round.
+            if saved % 32 == 0 {
+                crate::changes_api::plays_imported(core);
             }
         }
         core.changed();
         crate::changes_api::plays_imported(core);
-        if let Some(e) = failed {
-            return Err(e.into());
+        // Every lookup failed (no internet): stop; it carries on next time.
+        if errors == total {
+            if let Some(e) = last_error {
+                return Err(e.into());
+            }
         }
     }
 }

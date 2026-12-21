@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' show HistoryImportFile, HistoryImportProgress;
+import 'package:serene_music/ui/mobile/extras/import/history_import_progress_page.dart';
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
@@ -247,16 +248,27 @@ void main() {
         await t.pump(const Duration(milliseconds: 300));
       }
       expect(find.textContaining('Added 84 plays to your history and stats.'), findsOneWidget);
-      expect(find.textContaining('Finding your songs: 120 songs left.'), findsOneWidget);
-      expect(find.textContaining('b.json: 50 plays · 20 of 100 songs found'), findsOneWidget);
-      expect(find.textContaining('a.json: 34 plays · 10 of 60 songs found, 2 not found'), findsOneWidget);
+      expect(find.textContaining('Finding your songs: 120 songs left in 2 files.'), findsOneWidget);
+      await t.tap(find.byKey(const Key('seeImportFiles')));
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.text('Import progress'), findsWidgets);
+      expect(find.text('b'), findsWidgets);
+      expect(t.widget<Text>(find.byKey(const Key('importFileCount:b.json'))).data, '20 / 100');
+      expect(t.widget<Text>(find.byKey(const Key('importFileCount:a.json'))).data, '10 / 60');
+      expect(t.widget<Text>(find.byKey(const Key('importFilePlays:a.json'))).data, '34 plays · 2 not found');
+      Navigator.of(t.element(find.byType(HistoryImportProgressPage))).pop();
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
       b.progress = const HistoryImportProgress(
         running: false, songsWaiting: 0, files: [
           HistoryImportFile(name: 'b.json', plays: 50, songs: 100, songsFound: 97, songsNotFound: 3),
         ]);
       await t.pump(const Duration(seconds: 1));
       await t.pump();
-      expect(find.textContaining('All songs checked.\nb.json: 50 plays · all 100 songs checked, 3 not found'), findsOneWidget);
+      expect(find.textContaining('All songs checked in 1 file.'), findsOneWidget);
     });
 
     testWidgets('no row says Coming soon; Mini player glow is a real switch', (t) async {

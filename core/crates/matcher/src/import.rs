@@ -162,6 +162,38 @@ impl StreamMatcher {
         Ok(None)
     }
 
+    /// Fast search sources first, MusicBrainz last.
+    pub(crate) async fn do_import_sources(&self) -> Result<Vec<PluginId>> {
+        let mut out = self.fast_search_plugins().await;
+        if self.has_musicbrainz().await {
+            out.push(MUSICBRAINZ_ID.to_string());
+        }
+        Ok(out)
+    }
+
+    /// One song, one source: "artist title", then the cleaned title. A source
+    /// that fails to answer is an `Err`, so the caller can try it later.
+    pub(crate) async fn do_match_imported_on(
+        &self,
+        item: &ImportedTrack,
+        plugin: &PluginId,
+    ) -> Result<Option<(Track, f32)>> {
+        let wanted = as_track(item);
+        let artist = item.artists.first().cloned().unwrap_or_default();
+        let first = format!("{artist} {}", item.title).trim().to_string();
+        let second = clean_title(&item.title);
+        let only = [plugin.clone()];
+        for (i, q) in [&first, &second].into_iter().enumerate() {
+            if q.is_empty() || (i == 1 && *q == first) {
+                continue;
+            }
+            if let Some(hit) = self.match_on(q, &wanted, &only, true).await? {
+                return Ok(Some(hit));
+            }
+        }
+        Ok(None)
+    }
+
     async fn has_musicbrainz(&self) -> bool {
         self.sources
             .plugins_providing(PluginFunction::Search)
@@ -189,6 +221,17 @@ impl StreamMatcher {
         wanted: &Track,
         plugins: &[PluginId],
     ) -> Result<Option<(Track, f32)>> {
+        self.match_on(q, wanted, plugins, false).await
+    }
+
+    /// `strict`: a source that fails to answer is an error, not "no match".
+    async fn match_on(
+        &self,
+        q: &str,
+        wanted: &Track,
+        plugins: &[PluginId],
+        strict: bool,
+    ) -> Result<Option<(Track, f32)>> {
         let query = ProviderSearchQuery {
             text: Some(q.to_string()),
             types: vec![ProviderSearchType::Track],
@@ -202,6 +245,7 @@ impl StreamMatcher {
         {
             Ok(r) => r,
             Err(SereneError::Cancelled) => return Err(SereneError::Cancelled),
+            Err(e) if strict => return Err(e),
             Err(e) => {
                 debug!(query = %q, error = %e, "fast search failed");
                 return Ok(None);
@@ -209,7 +253,11 @@ impl StreamMatcher {
         };
         let mut best: Option<(PluginId, ProviderTrack, f32)> = None;
         for (plugin, res) in results {
-            let Ok(r) = res else { continue };
+            let r = match res {
+                Ok(r) => r,
+                Err(e) if strict => return Err(e),
+                Err(_) => continue,
+            };
             for pt in r.tracks {
                 let s = score(wanted, &pt);
                 if s >= MIN_AUTO_SCORE && best.as_ref().is_none_or(|b| s > b.2) {

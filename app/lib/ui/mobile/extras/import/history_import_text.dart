@@ -24,24 +24,14 @@ String historyStartText(b.HistoryImportStart r) {
   ].join(' ');
 }
 
-/// One line per imported file: its plays and how many of its songs are found.
-String historyFileText(b.HistoryImportFile f) {
-  final looked = f.songsFound + f.songsNotFound;
-  final songs = looked >= f.songs
-      ? 'all ${sereneCount(f.songs, 'song')} checked'
-      : '${f.songsFound} of ${sereneCount(f.songs, 'song')} found';
-  final missing = f.songsNotFound > 0 ? ', ${f.songsNotFound} not found' : '';
-  return '${f.name}: ${sereneCount(f.plays, 'play')} · $songs$missing';
-}
-
-/// How the background finding is going, file by file; null when there is nothing to say.
+/// How the background finding is going, in one line (each file is on the progress page);
+/// null when there is nothing to say.
 String? historyProgressText(b.HistoryImportProgress p) {
   if (p.files.isEmpty && p.songsWaiting == 0) return null;
-  final head = p.songsWaiting > 0
-      ? 'Finding your songs: ${sereneCount(p.songsWaiting, 'song')} left.'
-          '${p.running ? '' : ' Paused; it carries on next time the app opens.'}'
-      : 'All songs checked.';
-  return [head, ...p.files.map(historyFileText)].join('\n');
+  final files = sereneCount(p.files.length, 'file');
+  if (p.songsWaiting == 0) return 'All songs checked in $files.';
+  final paused = p.running ? '' : ' Paused; it carries on next time the app opens.';
+  return 'Finding your songs: ${sereneCount(p.songsWaiting, 'song')} left in $files.$paused';
 }
 
 /// Asks the core every second while something listens; the timer stops when nothing does.

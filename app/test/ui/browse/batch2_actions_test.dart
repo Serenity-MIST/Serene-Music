@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:serene_music/ui/mobile/extras/import/history_import_progress_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -112,8 +113,18 @@ void main() {
     expect(picked, ['/phone/history.json']);
     expect(find.textContaining('Added 40 plays to your history and stats. Finding 12 new songs in the background.'), findsOneWidget);
     expect(find.textContaining('3 plays under 30 seconds left out'), findsOneWidget);
-    expect(find.textContaining('history.json: 40 plays · 5 of 12 songs found'), findsOneWidget);
-    expect(find.text('Done'), findsOneWidget);
+    expect(find.textContaining('Finding your songs: 7 songs left in 1 file.'), findsOneWidget);
+    expect(find.text('See each file'), findsOneWidget);
+    await t.tap(find.text('See each file'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(t.widget<Text>(find.byKey(const Key('importFileCount:history.json'))).data, '5 / 12');
+  });
+
+  test('file names are shortened for the progress table', () {
+    expect(shortFileName('Streaming_History_Audio_2024.json'), 'Audio 2024');
+    expect(shortFileName('watch-history.json'), 'watch-history');
+    expect(shortFileName('.json'), '.json');
   });
 
   testWidgets('import several history files: all of them go to the core in one go', (t) async {

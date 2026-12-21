@@ -504,3 +504,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Who needs it: library, types, api, the app's import screens and profile.
 - Workaround meanwhile: none; applied directly.
 - Status: done (21 Dec 2026)
+
+### Big imports spread their songs over the search sources
+- Chat: cloud session, 21 Dec 2026 (asked for by the user in that chat)
+- What: `Matcher` gains `import_sources()` and `match_imported_on(item, plugin)`, both with default bodies (empty list; plain `match_imported`), so other matchers need no change. The real matcher lists the fast search sources with MusicBrainz last, and searches one source per call.
+- Why: the history linker gives each waiting song to one source, round the sources, so they all search at once; a missed song tries the other sources on later rounds, MusicBrainz last. A source that cannot answer rests for a minute.
+- Who needs it: matcher, api.
+- Status: done (21 Dec 2026)

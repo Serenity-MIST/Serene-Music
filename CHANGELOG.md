@@ -2,6 +2,18 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.3] (21 Dec 2026)
+
+Finding imported songs is much faster.
+
+### Changed
+- **Sources share the work:** each waiting song goes to one search source, round them, so Deezer, YouTube Music and the rest search at the same time (32 songs at once). A song one source misses tries the others later; MusicBrainz only gets songs nobody else found. A source that stops answering rests for a minute. `Matcher` gains `import_sources` and `match_imported_on` (see CONTRACT-CHANGES.md).
+- **Import progress page:** "See each file" opens a table with each file on the left and its songs found on the right. The settings row shows one short line.
+- **Each song is saved as soon as it is found**, and stats follow along every 32 songs.
+
+### Fixed
+- **Plugin sync:** a plugin pulled from another device at the version already on the phone could not be saved ("NOT NULL constraint failed: plugins.kinds_json"), so sync retried it every round.
+
 ## [1.0.2] (21 Dec 2026)
 
 Imported plays count straight away. Checked by tests in the cloud; the phone pass comes with the APK.
