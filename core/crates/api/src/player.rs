@@ -1132,8 +1132,19 @@ async fn preload(core: &Arc<Core>) {
                 return;
             };
             let track = with_album_art(s, track).await;
-            if let Err(e) = prepared_stream(&core, &track).await {
-                tracing::debug!(error = %e, "preparing the second song failed");
+            match prepared_stream(&core, &track).await {
+                // Start saving its bytes now, while there is signal, so a
+                // tunnel or dead spot two songs later does not stop the music.
+                // The relay follows the user's Wi-Fi-only rule and skips songs
+                // already on the phone.
+                Ok(stream) => {
+                    if let Err(e) = s.downloads.relay_url(&stream).await {
+                        tracing::debug!(error = %e, "saving the second song ahead failed");
+                    } else {
+                        tracing::info!(track = %track.id, "saving the second song ahead");
+                    }
+                }
+                Err(e) => tracing::debug!(error = %e, "preparing the second song failed"),
             }
         });
     }
@@ -1644,7 +1655,16 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
         .and_then(|c| host_port(&c.url))
         .into_iter()
         .collect();
-    if internet_is_out(&probe_hosts).await {
+    // A phone copy needs no internet: its failure is never the connection's,
+    // so it goes on to another source or the next song instead of waiting.
+    let playing_local = core.player.lock().current_stream.as_ref().is_some_and(|c| {
+        c.track_id == track.id
+            && matches!(
+                c.origin,
+                st::StreamOrigin::Downloaded | st::StreamOrigin::LocalFile
+            )
+    });
+    if !playing_local && internet_is_out(&probe_hosts).await {
         tracing::warn!(track = %track.id, ?network, "player error with no internet: waiting, not skipping");
         emit_error(core, WAITING_FOR_NETWORK.into());
         return Ok(());
