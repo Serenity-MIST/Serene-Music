@@ -243,7 +243,7 @@ void main() {
       final range = DateTimeRange(start: DateTime(2026, 11, 12), end: DateTime(2026, 12, 8));
       await t.pumpWidget(_app(const StatsPage(), b, picks: range));
       await settle(t);
-      await t.tap(find.text('Custom'));
+      await t.tap(find.text('Pick dates'));
       await settle(t);
       expect(b.lastPeriod!.kind, api.StatsPeriodKind.custom);
       expect(b.lastPeriod!.from!.toInt(), DateTime(2026, 11, 12).millisecondsSinceEpoch);
@@ -257,7 +257,7 @@ void main() {
       final b = FakeBackend();
       await t.pumpWidget(_app(const StatsPage(), b));
       await settle(t);
-      await t.tap(find.text('Custom'));
+      await t.tap(find.text('Pick dates'));
       await settle(t);
       expect(b.lastStatsKind, api.StatsPeriodKind.thisWeek);
       expect(find.byKey(const Key('rangeChip')), findsNothing);
@@ -291,7 +291,7 @@ void main() {
       final range = DateTimeRange(start: DateTime(2026, 11, 12), end: DateTime(2026, 12, 8));
       await t.pumpWidget(_app(const StatsPage(), b, picks: range));
       await settle(t);
-      await t.tap(find.text('Custom'));
+      await t.tap(find.text('Pick dates'));
       await settle(t);
       expect(b.lastDayRange, (DateTime(2026, 11, 12).millisecondsSinceEpoch, DateTime(2026, 12, 9).millisecondsSinceEpoch));
     });
@@ -314,7 +314,24 @@ void main() {
       expect(t.widget<Text>(find.byKey(const Key('barReadout'))).data, startsWith('Sunday · '));
       await g.up();
       await t.pump(const Duration(milliseconds: 200));
-      expect(t.widget<Text>(find.byKey(const Key('barReadout'))).data!.trim(), isEmpty);
+      expect(t.widget<Text>(find.byKey(const Key('barReadout'))).data, startsWith('Busiest day: '));
+      expect(find.byKey(const Key('todayBarLabel')), findsOneWidget);
+    });
+
+    testWidgets('All shows all-time stats, and the all-time Wrapped opens', (t) async {
+      tall(t);
+      final b = FakeBackend();
+      await t.pumpWidget(_app(const StatsPage(), b));
+      await settle(t);
+      await t.tap(find.text('All'));
+      await settle(t);
+      expect(b.lastStatsKind, api.StatsPeriodKind.allTime);
+      expect(find.text('All time'), findsOneWidget);
+      await t.ensureVisible(find.byKey(const Key('allTimeWrappedRow')));
+      await settle(t);
+      await t.tap(find.byKey(const Key('allTimeWrappedRow')));
+      await settle(t);
+      expect(find.byType(RecapPage), findsOneWidget);
     });
 
     testWidgets('the total counts up once on first show, then reads the core text', (t) async {

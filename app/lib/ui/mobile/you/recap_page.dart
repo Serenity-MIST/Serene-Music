@@ -23,14 +23,17 @@ const storyCardTime = Duration(seconds: 9);
 /// for the next card, the left side for the one before, press and hold to pause.
 class RecapPage extends ConsumerWidget {
   /// [year] is kept so old callers still compile; the story always covers the last 12 months.
-  const RecapPage({super.key, int? year, this.guessFirst = true});
+  const RecapPage({super.key, int? year, this.guessFirst = true, this.allTime = false});
+
+  /// Cover the whole history instead of the last 12 months.
+  final bool allTime;
 
   /// Start on the "Guess first" card (when there are enough artists to guess from).
   final bool guessFirst;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final data = ref.watch(yearInMusicProvider);
+    final data = ref.watch(yearInMusicProvider(allTime));
     void close() => Navigator.of(context).maybePop();
     Widget withClose(Widget body) => Stack(children: [
       Positioned.fill(child: body),
@@ -43,10 +46,10 @@ class RecapPage extends ConsumerWidget {
         child: asyncBody<YearInMusic>(
           data,
           (d) => d.plays == 0
-              ? withClose(Padding(padding: EdgeInsets.all(dp(60)), child: const EmptyState(title: 'No recap yet', message: 'Nothing was played in the last 12 months.')))
+              ? withClose(Padding(padding: EdgeInsets.all(dp(60)), child: EmptyState(title: 'No recap yet', message: allTime ? 'Nothing played yet.' : 'Nothing was played in the last 12 months.')))
               : _Story(data: d, guessFirst: guessFirst),
           loading: withClose(const SizedBox.shrink()),
-          onRetry: () => ref.invalidate(yearInMusicProvider),
+          onRetry: () => ref.invalidate(yearInMusicProvider(allTime)),
         ),
       ),
     );

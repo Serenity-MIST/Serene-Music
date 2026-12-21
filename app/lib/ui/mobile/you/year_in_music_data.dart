@@ -17,7 +17,12 @@ api.StatsPeriod yearInMusicPeriod(DateTime now) => api.StatsPeriod(
 
 /// Everything the story needs. All phones are already one total (see `typeBreakdownText`).
 class YearInMusic {
-  const YearInMusic({required this.summary, required this.tracks, required this.genres});
+  const YearInMusic({required this.summary, required this.tracks, required this.genres, this.allTime = false});
+
+  /// The whole history ("Wrapped" for all time) instead of the last 12 months.
+  final bool allTime;
+  String get title => allTime ? 'Your music, all time' : 'Your year in music';
+  String get span => allTime ? 'Everything you have played' : 'The last 12 months';
   final api.StatsSummary summary;
 
   /// Most played songs, longest list first (up to 200).
@@ -33,11 +38,15 @@ class YearInMusic {
 
 const _listLimit = 200;
 
-final yearInMusicProvider = FutureProvider.autoDispose<YearInMusic>((ref) async {
+/// The story's data; `true` covers all time.
+final yearInMusicProvider = FutureProvider.autoDispose.family<YearInMusic, bool>((ref, allTime) async {
   ref.watch(playsChangedProvider);
   ref.watch(syncedChangedProvider);
   final b = ref.watch(youBackendProvider);
-  final period = yearInMusicPeriod(DateTime.now());
+  final now = DateTime.now();
+  final period = allTime
+      ? api.StatsPeriod(kind: api.StatsPeriodKind.custom, from: 0, to: now.millisecondsSinceEpoch)
+      : yearInMusicPeriod(now);
   final summary = await b.statsSummary(period);
   final tracks = await b.topTracks(period, limit: _listLimit);
   final genres = await b.topGenres(period, limit: _listLimit);
@@ -45,6 +54,7 @@ final yearInMusicProvider = FutureProvider.autoDispose<YearInMusic>((ref) async 
     summary: summary,
     tracks: tracks.isEmpty ? summary.topTracks : tracks,
     genres: genres.isEmpty ? summary.topGenres : genres,
+    allTime: allTime,
   );
 });
 

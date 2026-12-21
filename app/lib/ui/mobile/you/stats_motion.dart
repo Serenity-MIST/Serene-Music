@@ -32,7 +32,10 @@ class CountUpText extends StatelessWidget {
 /// first time they show and move to their new heights when [minutes] changes. Touch or drag a
 /// finger across the chart to read one bar's time.
 class WeekdayBars extends StatefulWidget {
-  const WeekdayBars({super.key, required this.minutes});
+  const WeekdayBars({super.key, required this.minutes, this.today});
+
+  /// Today's weekday (0 = Monday): its name is shown in amber.
+  final int? today;
 
   /// Minutes per weekday, Monday first (7 values).
   final List<int> minutes;
@@ -73,7 +76,11 @@ class _WeekdayBarsState extends State<WeekdayBars> {
     final peak = widget.minutes.fold<int>(0, (a, b) => b > a ? b : a);
     final box = dp(220);
     final t = _touched;
-    final readout = t == null ? ' ' : '${WeekdayBars._full[t]} · ${sereneLength(Duration(minutes: widget.minutes[t]))}';
+    final busiest = peak > 0 ? widget.minutes.indexOf(peak) : -1;
+    // Untouched, it names the white bar: it marks the busiest day, not today.
+    final readout = t != null
+        ? '${WeekdayBars._full[t]} · ${sereneLength(Duration(minutes: widget.minutes[t]))}'
+        : (busiest >= 0 ? 'Busiest day: ${WeekdayBars._full[busiest]}' : ' ');
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SizedBox(
         height: dp(56),
@@ -113,7 +120,11 @@ class _WeekdayBarsState extends State<WeekdayBars> {
                     ),
                   ),
                   SizedBox(height: dp(12)),
-                  Text(WeekdayBars.days[i], style: SereneType.meta),
+                  Text(
+                    widget.today == i ? 'Today' : WeekdayBars.days[i],
+                    key: widget.today == i ? const Key('todayBarLabel') : null,
+                    style: widget.today == i ? SereneType.meta.copyWith(color: SereneColors.amber) : SereneType.meta,
+                  ),
                 ]),
               ),
           ]),
