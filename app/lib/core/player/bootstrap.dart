@@ -53,7 +53,10 @@ Future<SerenePlayer> _start(Future<void>? coreReady) async {
         androidNotificationChannelId: 'music.serene.playback',
         androidNotificationChannelName: 'Playback',
         androidNotificationOngoing: false,
-        androidStopForegroundOnPause: true,
+        // Stay a foreground (protected) service while paused too, so Android
+        // does not close Serene after a car or headset pause and the car's
+        // play button resumes it straight away.
+        androidStopForegroundOnPause: false,
       ),
     );
     try {

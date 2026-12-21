@@ -57,6 +57,7 @@ Future<void> _main() async {
   await AppLog.start();
   unawaited(logPhoneAndExitReasons());
   watchNetwork();
+  watchMemory();
   attachBootFileLog();
   await _installCrashHandlers();
   // The launch bloom shows at once; the core starts underneath it.

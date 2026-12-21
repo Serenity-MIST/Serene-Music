@@ -20,3 +20,28 @@ bool isNotPlayableSidecar(String url) {
   }
   return false;
 }
+
+/// `host` or `host:port` of an http(s) or file URL; null when it has none.
+String? _hostKey(String? url) {
+  if (url == null) return null;
+  final u = Uri.tryParse(url);
+  if (u == null || u.host.isEmpty) return null;
+  return u.hasPort ? '${u.host}:${u.port}' : u.host;
+}
+
+/// Does this player error name the preloaded (next) song's address and not
+/// the playing song's? mpv reports the next entry's open failure on the same
+/// error stream, so without this the playing song (often a phone copy) is
+/// blamed and retried while it plays fine.
+bool errorIsForPreloaded(String message, {String? current, String? preloaded}) {
+  final next = _hostKey(preloaded);
+  if (next == null) return false;
+  final m = message.toLowerCase();
+  if (!m.contains(next.toLowerCase())) return false;
+  final now = _hostKey(current);
+  if (now == null) return true;
+  if (now != next) return !m.contains(now.toLowerCase());
+  // Same relay host and port: only the path tells them apart.
+  final np = Uri.tryParse(preloaded!)?.path ?? '';
+  return np.isNotEmpty && m.contains(np.toLowerCase());
+}

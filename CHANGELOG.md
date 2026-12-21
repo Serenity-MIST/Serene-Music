@@ -2,6 +2,18 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.5] (21 Dec 2026)
+
+Smoother playback in the car and on weak signal.
+
+### Fixed
+- **A saved song no longer stalls when the next song fails to load.** The player reported the next song's loading error against the song playing, so a downloaded song was retried for minutes on weak data. The next song is now dropped and fetched afresh, and the song playing carries on.
+- **A saved song never waits for internet.** If a phone copy fails it moves on instead of waiting for the connection.
+
+### Changed
+- **The song after next is saved ahead** while there is signal (the next song already was), following the Wi-Fi-only setting.
+- **Fewer closes by Android:** the music service stays protected while paused, pictures held in memory are freed when you leave the app or memory runs low, and the log records memory use every 5 minutes.
+
 ## [1.0.4] (21 Dec 2026)
 
 Offline playlists, clearer logs, and a steadier import.
