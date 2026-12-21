@@ -236,6 +236,8 @@ pub trait LibraryStore: Send + Sync {
     async fn import_files(&self) -> Result<Vec<ImportFileProgress>>;
     /// Play events in `range`, oldest first. `include_private = false` for stats/mixes.
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>>;
+    /// When the earliest non-private play started, if there is one.
+    async fn first_play_at(&self) -> Result<Option<UnixMs>>;
     /// Recently played, collapsed by context, newest first.
     async fn recently_played(&self, limit: u32) -> Result<Vec<RecentItem>>;
 

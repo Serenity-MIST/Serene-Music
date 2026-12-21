@@ -1853,8 +1853,24 @@ async fn import_listening_history_matches_and_does_not_double_count() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+async fn wait_for_lookups() -> crate::history_import_api::HistoryImportProgress {
+    let mut p = crate::history_import_api::history_import_progress()
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        if !p.running && p.songs_waiting == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        p = crate::history_import_api::history_import_progress()
+            .await
+            .unwrap();
+    }
+    p
+}
+
 #[tokio::test]
-async fn history_import_saves_by_name_then_links_in_the_background() {
+async fn history_import_counts_at_once_then_finds_songs_file_by_file() {
     use crate::history_import_api as hi;
     let _l = LOCK.lock().await;
     fresh();
@@ -1865,19 +1881,19 @@ async fn history_import_saves_by_name_then_links_in_the_background() {
     let inner = dir.join("Spotify Extended Streaming History");
     std::fs::create_dir_all(&inner).unwrap();
     std::fs::write(
-        inner.join("Streaming_History_Audio_2026.json"),
+        inner.join("Streaming_History_Audio_2020.json"),
         r#"[
- {"ts":"2026-05-01T12:30:00Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":200000},
- {"ts":"2026-05-02T12:30:00Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":5000},
- {"ts":"2026-05-03T12:30:00Z","master_metadata_track_name":"Not A Song At All","master_metadata_album_artist_name":"Nobody Real","ms_played":200000},
- {"ts":"2026-05-03T13:00:00Z","master_metadata_track_name":null,"episode_name":"A podcast","ms_played":900000}
+ {"ts":"2020-05-01T12:30:00Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":200000},
+ {"ts":"2020-05-02T12:30:00Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":5000},
+ {"ts":"2020-05-03T12:30:00Z","master_metadata_track_name":"Not A Song At All","master_metadata_album_artist_name":"Nobody Real","ms_played":200000},
+ {"ts":"2020-05-03T13:00:00Z","master_metadata_track_name":null,"episode_name":"A podcast","ms_played":900000}
 ]"#,
     )
     .unwrap();
-    let other = dir.join("Streaming_History_Audio_2026_other_account.json");
+    let other = dir.join("Streaming_History_Audio_2020_other_account.json");
     std::fs::write(
         &other,
-        r#"[{"ts":"2026-05-01T12:30:20Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":210000}]"#,
+        r#"[{"ts":"2020-05-01T12:30:20Z","master_metadata_track_name":"Neon Tides","master_metadata_album_artist_name":"Nova Lights","ms_played":210000}]"#,
     )
     .unwrap();
     let bad = dir.join("broken.json");
@@ -1900,27 +1916,46 @@ async fn history_import_saves_by_name_then_links_in_the_background() {
             too_short: 1,
             duplicates: 1,
             not_music: 1,
-            songs_to_link: 2,
+            // "Neon Tides" is already in the library; only the other is new.
+            songs_to_link: 1,
         }
     );
-    // The background job links what it can and keeps the rest.
-    let mut p = hi::history_import_progress().await.unwrap();
-    for _ in 0..100 {
-        if !p.running && p.songs_waiting == 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        p = hi::history_import_progress().await.unwrap();
-    }
-    assert_eq!((p.songs_waiting, p.songs_linked, p.plays_added), (0, 1, 1));
-    assert_eq!((p.songs_not_found, p.plays_not_found), (1, 1));
-    assert_eq!(play_events_now().await.len(), before + 1);
+    // Every play counts at once, found or not.
+    assert_eq!(play_events_now().await.len(), before + 2);
+    let p = wait_for_lookups().await;
+    assert_eq!(p.songs_waiting, 0);
+    let f2020 = p
+        .files
+        .iter()
+        .find(|f| f.name == "Streaming_History_Audio_2020.json")
+        .unwrap();
+    // The 2020 file's "Neon Tides" was the same play as the other account's
+    // (kept there, as the longer one), so this file holds the other song only.
+    assert_eq!(
+        (f2020.songs, f2020.songs_found, f2020.songs_not_found),
+        (1, 0, 1)
+    );
+    let other_file = p
+        .files
+        .iter()
+        .find(|f| f.name == "Streaming_History_Audio_2020_other_account.json")
+        .unwrap();
+    assert_eq!((other_file.plays, other_file.songs_found), (1, 1));
+    assert_eq!(play_events_now().await.len(), before + 2);
 
-    // Again: nothing new.
+    // Again (as after reinstalling an update): nothing counts twice.
     let r = hi::start_history_import(vec![dir.to_string_lossy().into()])
         .await
         .unwrap();
-    assert_eq!((r.plays_saved, r.already_there), (0, 2));
+    assert_eq!((r.plays_saved, r.already_there, r.songs_to_link), (0, 2, 0));
+    assert_eq!(play_events_now().await.len(), before + 2);
+    // Earlier files keep their progress after a second import.
+    let p = wait_for_lookups().await;
+    assert!(
+        p.files
+            .iter()
+            .any(|f| f.name == "Streaming_History_Audio_2020.json")
+    );
     // Nothing readable at all is an error.
     assert!(
         hi::start_history_import(vec![bad.to_string_lossy().into()])
@@ -1928,6 +1963,33 @@ async fn history_import_saves_by_name_then_links_in_the_background() {
             .is_err()
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn plays_left_waiting_by_1_0_1_move_into_the_history() {
+    use crate::history_import_api as hi;
+    let _l = LOCK.lock().await;
+    fresh();
+    let before = play_events_now().await.len();
+    let lib = state::core().unwrap().services.library.clone();
+    lib.add_pending_plays(&[st::PendingPlay {
+        id: crate::library_tools_api::import_event_id(1_600_000_000_000, "Old Song", "Old Band"),
+        started_at: 1_600_000_000_000,
+        title: "Old Song".into(),
+        artist: "Old Band".into(),
+        ms_played: Some(200_000),
+    }])
+    .await
+    .unwrap();
+    hi::resume_history_import().await.unwrap();
+    let p = wait_for_lookups().await;
+    assert_eq!(play_events_now().await.len(), before + 1);
+    assert_eq!(lib.pending_counts().await.unwrap().plays, 0);
+    assert!(
+        p.files
+            .iter()
+            .any(|f| f.name == "Earlier import" && f.plays == 1)
+    );
 }
 
 #[tokio::test]

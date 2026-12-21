@@ -120,6 +120,9 @@ class YouBackend {
       api.unhideItem(entityType: t, entityId: id);
 
   // Stats
+  /// When the earliest counted play started (ms), imported ones included.
+  Future<int?> firstPlayAt() async => (await api.firstPlayAt())?.toInt();
+
   Future<api.StatsSummary> statsSummary(api.StatsPeriod p) =>
       api.statsSummary(period: p);
   Future<api.YearRecap> yearRecap(int year) => api.yearRecap(year: year);

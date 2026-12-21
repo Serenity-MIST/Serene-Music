@@ -2220,6 +2220,16 @@ impl LibraryStore for FakeLibraryStore {
             .collect())
     }
 
+    async fn first_play_at(&self) -> Result<Option<UnixMs>> {
+        Ok(self
+            .st()
+            .play_events()
+            .into_iter()
+            .filter(|e| !e.private)
+            .map(|e| e.started_at)
+            .min())
+    }
+
     async fn recently_played(&self, limit: u32) -> Result<Vec<RecentItem>> {
         let st = self.st();
         let mut seen = HashSet::new();

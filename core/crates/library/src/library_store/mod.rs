@@ -727,6 +727,9 @@ impl LibraryStore for SqliteStore {
     async fn play_events(&self, range: TimeRange, include_private: bool) -> Result<Vec<PlayEvent>> {
         self.play_events_sync(range, include_private)
     }
+    async fn first_play_at(&self) -> Result<Option<UnixMs>> {
+        self.first_play_at_sync()
+    }
     async fn recently_played(&self, limit: u32) -> Result<Vec<RecentItem>> {
         self.recently_played_sync(limit)
     }

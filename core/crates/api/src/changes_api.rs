@@ -104,6 +104,15 @@ pub(crate) fn play_saved(core: &Arc<Core>, track_id: &str) {
     schedule_mix_rebuild(core, false);
 }
 
+/// Many listens were saved at once (a history import): tell the app once.
+pub(crate) fn plays_imported(core: &Core) {
+    let _ = core.changes.send(LibraryChange::new(
+        LibraryChangeKind::Plays,
+        None,
+        Vec::new(),
+    ));
+}
+
 /// Rebuild the mixes in the background. `full` also builds Release Radar
 /// (network). Calls that arrive while a rebuild runs make it run once more.
 pub(crate) fn schedule_mix_rebuild(core: &Arc<Core>, full: bool) {

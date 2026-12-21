@@ -496,3 +496,11 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Who needs it: library, types, api, the app's import screens.
 - Workaround meanwhile: none; applied directly.
 - Status: done (20 Dec 2026)
+
+### Imported plays count at once, file by file
+- Chat: cloud session, 21 Dec 2026 (approved by the user in that chat)
+- What: `types/src/library.rs` gains `ImportSongStatus`, `ImportSong`, `ImportFileProgress`. `LibraryStore` gains `import_songs`, `save_import_file`, `waiting_import_songs`, `set_import_song_status`, `import_files`, `first_play_at` (SQLite store and the fake). Migration 0007 adds the device-only tables `import_songs`, `import_files`, `import_file_songs` (Supabase unchanged). In the `api`, `HistoryImportProgress` becomes `running`, `songs_waiting`, `files: Vec<HistoryImportFile>`, and `stats_api::first_play_at` is new.
+- Why: plays are saved as real plays under a name-only song, so stats count them at once; the background job merges each name-only song into the real track. Repeat songs are reused, and progress is kept per file.
+- Who needs it: library, types, api, the app's import screens and profile.
+- Workaround meanwhile: none; applied directly.
+- Status: done (21 Dec 2026)

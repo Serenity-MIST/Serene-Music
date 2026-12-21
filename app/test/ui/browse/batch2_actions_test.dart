@@ -94,7 +94,7 @@ void main() {
   const start = HistoryImportStart(
     filesRead: 1, filesFailed: 0, playsSaved: 40, alreadyThere: 0, tooShort: 3, duplicates: 0, notMusic: 0, songsToLink: 12);
   const working = HistoryImportProgress(
-    running: true, songsWaiting: 7, playsWaiting: 20, songsLinked: 5, playsAdded: 18, songsNotFound: 0, playsNotFound: 0);
+    running: true, songsWaiting: 7, files: [HistoryImportFile(name: 'history.json', plays: 40, songs: 12, songsFound: 5, songsNotFound: 0)]);
 
   testWidgets('import listening history: saved at once, then the background progress', (t) async {
     List<String>? picked;
@@ -110,9 +110,9 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(picked, ['/phone/history.json']);
-    expect(find.textContaining('Saved 40 plays. Finding 12 songs in the background.'), findsOneWidget);
+    expect(find.textContaining('Added 40 plays to your history and stats. Finding 12 new songs in the background.'), findsOneWidget);
     expect(find.textContaining('3 plays under 30 seconds left out'), findsOneWidget);
-    expect(find.textContaining('Finding your songs: 7 songs left. 18 plays added so far.'), findsOneWidget);
+    expect(find.textContaining('history.json: 40 plays · 5 of 12 songs found'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
   });
 

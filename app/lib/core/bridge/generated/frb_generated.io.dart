@@ -346,6 +346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   HiddenItem dco_decode_hidden_item(dynamic raw);
 
   @protected
+  HistoryImportFile dco_decode_history_import_file(dynamic raw);
+
+  @protected
   HistoryImportProgress dco_decode_history_import_progress(dynamic raw);
 
   @protected
@@ -467,6 +470,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HiddenItem> dco_decode_list_hidden_item(dynamic raw);
+
+  @protected
+  List<HistoryImportFile> dco_decode_list_history_import_file(dynamic raw);
 
   @protected
   List<HomePin> dco_decode_list_home_pin(dynamic raw);
@@ -1380,6 +1386,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   HiddenItem sse_decode_hidden_item(SseDeserializer deserializer);
 
   @protected
+  HistoryImportFile sse_decode_history_import_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   HistoryImportProgress sse_decode_history_import_progress(
     SseDeserializer deserializer,
   );
@@ -1521,6 +1532,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HiddenItem> sse_decode_list_hidden_item(SseDeserializer deserializer);
+
+  @protected
+  List<HistoryImportFile> sse_decode_list_history_import_file(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<HomePin> sse_decode_list_home_pin(SseDeserializer deserializer);
@@ -2614,6 +2630,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_hidden_item(HiddenItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_history_import_file(
+    HistoryImportFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_history_import_progress(
     HistoryImportProgress self,
     SseSerializer serializer,
@@ -2784,6 +2806,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_hidden_item(
     List<HiddenItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_history_import_file(
+    List<HistoryImportFile> self,
     SseSerializer serializer,
   );
 

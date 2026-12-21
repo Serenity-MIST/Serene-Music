@@ -35,6 +35,12 @@ pub async fn listening_totals(period: StatsPeriod) -> anyhow::Result<ListeningTo
         .into())
 }
 
+/// When the earliest counted play started (ms), imported plays included;
+/// None with no plays. Used by: profile "Listening since".
+pub async fn first_play_at() -> anyhow::Result<Option<i64>> {
+    Ok(state::services()?.library.first_play_at().await?)
+}
+
 /// Most played songs (`limit` 0 = 10). Used by: Stats "Top songs" (see all).
 pub async fn top_tracks(period: StatsPeriod, limit: u32) -> anyhow::Result<Vec<TopTrack>> {
     Ok(convert::vec(

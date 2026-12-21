@@ -420,6 +420,26 @@ impl SqliteStore {
         Ok(false)
     }
 
+    pub(super) fn first_play_at_sync(&self) -> Result<Option<UnixMs>> {
+        self.read_only(|c| {
+            let gone = deleted_play_ids(c)?;
+            let mut stmt = c
+                .prepare_cached(
+                    "SELECT id, started_at FROM play_events WHERE private = 0 \
+                     ORDER BY started_at, id",
+                )
+                .db()?;
+            let mut rows = stmt.query([]).db()?;
+            while let Some(row) = rows.next().db()? {
+                let id: String = row.get(0).db()?;
+                if !gone.contains(&id) {
+                    return Ok(Some(row.get(1).db()?));
+                }
+            }
+            Ok(None)
+        })
+    }
+
     pub(super) fn play_events_sync(
         &self,
         range: TimeRange,
