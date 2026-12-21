@@ -79,7 +79,7 @@ class LibraryItem {
     _ => null,
   };
 
-  /// Offline, only liked songs, folders and downloaded playlists are usable.
+  /// Offline, only liked songs, folders and playlists with a downloaded song are usable.
   bool get unavailable =>
       offline &&
       switch (e.kind) {

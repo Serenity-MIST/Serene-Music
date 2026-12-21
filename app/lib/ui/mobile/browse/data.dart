@@ -111,6 +111,10 @@ class DownloadCount {
 /// Key for Liked Songs in [BrowseData.downloadCounts].
 const likedCountKey = 'liked';
 
+/// A playlist opens offline when at least one of its songs is downloaded or local.
+bool playsOffline(Iterable<Track> tracks, Set<String> downloaded) =>
+    tracks.any((t) => t.isLocal || downloaded.contains(t.id));
+
 abstract class BrowseData {
   // Listening and plays (Home pill, Artist page)
   Future<WeekListening?> weekListening();
@@ -165,7 +169,8 @@ abstract class BrowseData {
   Future<Set<String>> downloadedIds();
   Future<Set<String>> likedIds();
 
-  /// Ids of playlists whose every song is downloaded or local.
+  /// Ids of playlists with at least one song downloaded or local: offline they open and
+  /// play those songs, skipping the rest.
   Future<Set<String>> offlineReadyPlaylists();
 
   // Search
@@ -429,8 +434,7 @@ class BridgeBrowseData implements BrowseData {
     final out = <String>{};
     for (final p in await b.playlists()) {
       final items = await b.playlistItems(playlistId: p.id);
-      if (items.isNotEmpty &&
-          items.every((i) => dl.contains(i.track.id) || i.track.isLocal)) {
+      if (playsOffline(items.map((i) => i.track), dl)) {
         out.add(p.id);
       }
     }
