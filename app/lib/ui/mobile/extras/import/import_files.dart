@@ -13,6 +13,7 @@ import '../../../../design/design.dart';
 import '../../browse/actions.dart' show errorText;
 import '../../browse/nav.dart';
 import '../../browse/widgets.dart';
+import 'history_import_progress_page.dart';
 import 'history_import_text.dart';
 
 enum ImportFileKind { playlistFile, historyFile, historyFolder }
@@ -186,9 +187,13 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
               ),
               _Done(:final text, :final playlist, :final history) => SereneEmptyState(
                 message: history ? [text, ?ref.watch(importHistoryProgressProvider).whenOrNull(data: historyProgressText)].join('\n\n') : text,
-                actionLabel: playlist == null ? 'Done' : 'View playlist',
+                actionLabel: history ? 'See each file' : (playlist == null ? 'Done' : 'View playlist'),
                 onAction: () {
-                  if (playlist == null) {
+                  if (history) {
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => HistoryImportProgressPage(read: ref.read(importHistoryProgressFnProvider)),
+                    ));
+                  } else if (playlist == null) {
                     Navigator.of(context).maybePop();
                   } else {
                     openPlaylist(context, playlist.id);

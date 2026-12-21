@@ -7,6 +7,7 @@ import '../../../core/player/player_providers.dart';
 import '../../../design/design.dart';
 import '../../../core/bridge/bridge.dart' show HistoryImportProgress;
 import '../browse/pages/home/home_shelves.dart' show defaultShelves, homeShelvesProvider;
+import '../extras/import/history_import_progress_page.dart';
 import '../extras/import/history_import_text.dart';
 import 'data_parts.dart' show confirmSheet;
 import 'playback_page.dart' show MkChoiceCard, MkGroup, MkItem, MkLabel, MkPage, MkSubtitle;
@@ -185,7 +186,19 @@ class EntryRow extends ConsumerWidget {
     final result = [?done, ?progress].isEmpty ? null : [?done, ?progress].join('\n');
     final shown = result == null ? sub : (sub == null ? result : '$sub\n$result');
     final soon = !e.coreReads && e.kind != SettingKind.link;
-    final extra = soon ? const _Soon() : null;
+    final extra = soon
+        ? const _Soon()
+        : progress == null
+            ? null
+            : Padding(
+                padding: EdgeInsets.only(top: dp(14)),
+                child: SereneTag(
+                  'See each file',
+                  key: const Key('seeImportFiles'),
+                  icon: SereneIcons.document,
+                  onTap: () => pushYou<void>(context, HistoryImportProgressPage(read: ref.read(youBackendProvider).historyImportProgress)),
+                ),
+              );
     final Widget row = switch (e.kind) {
       SettingKind.switchRow => () {
         final on = value == true;
