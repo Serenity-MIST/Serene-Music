@@ -3895,3 +3895,139 @@ async fn set_track_loudness_updates_the_prepared_and_current_streams() {
     let now = core.player.lock().current_stream.clone().unwrap();
     assert_eq!(now.loudness_lufs, Some(-13.5));
 }
+
+/// Three search sources: "a" knows "Song A", "b" knows "Song B", MusicBrainz
+/// knows "Song C"; nobody knows "Song D". Records every (song, source) asked.
+struct SpreadMatcher {
+    inner: std::sync::Arc<dyn st::traits::Matcher>,
+    library: std::sync::Arc<dyn st::traits::LibraryStore>,
+    asked: parking_lot::Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait::async_trait]
+impl st::traits::Matcher for SpreadMatcher {
+    async fn candidates(&self, track: &st::Track) -> st::Result<Vec<st::StreamCandidate>> {
+        self.inner.candidates(track).await
+    }
+    async fn resolve(
+        &self,
+        track: &st::Track,
+        quality: st::StreamQuality,
+    ) -> st::Result<st::ResolvedStream> {
+        self.inner.resolve(track, quality).await
+    }
+    async fn resolve_excluding(
+        &self,
+        track: &st::Track,
+        quality: st::StreamQuality,
+        exclude: &[(String, String)],
+    ) -> st::Result<st::ResolvedStream> {
+        self.inner.resolve_excluding(track, quality, exclude).await
+    }
+    async fn refresh_if_expiring(
+        &self,
+        stream: &st::ResolvedStream,
+        margin_ms: i64,
+    ) -> st::Result<st::ResolvedStream> {
+        self.inner.refresh_if_expiring(stream, margin_ms).await
+    }
+    async fn pick(&self, candidate: &st::StreamCandidate) -> st::Result<()> {
+        self.inner.pick(candidate).await
+    }
+    async fn clear_pick(&self, track_id: &st::SereneId) -> st::Result<()> {
+        self.inner.clear_pick(track_id).await
+    }
+    fn score(&self, track: &st::Track, candidate: &st::ProviderTrack) -> f32 {
+        self.inner.score(track, candidate)
+    }
+    async fn match_imported(
+        &self,
+        _item: &st::ImportedTrack,
+    ) -> st::Result<Option<(st::Track, f32)>> {
+        panic!("songs should be spread over the sources")
+    }
+    async fn import_sources(&self) -> st::Result<Vec<st::PluginId>> {
+        Ok(vec!["a".into(), "b".into(), "serene.musicbrainz".into()])
+    }
+    async fn match_imported_on(
+        &self,
+        item: &st::ImportedTrack,
+        plugin: &st::PluginId,
+    ) -> st::Result<Option<(st::Track, f32)>> {
+        self.asked.lock().push((item.title.clone(), plugin.clone()));
+        let id = match (item.title.as_str(), plugin.as_str()) {
+            ("Song A", "a") => data::TRACK_02,
+            ("Song B", "b") => data::TRACK_03,
+            ("Song C", "serene.musicbrainz") => data::TRACK_04,
+            _ => return Ok(None),
+        };
+        Ok(self.library.track(&id.into()).await?.map(|t| (t, 1.0)))
+    }
+    async fn import_playlist(
+        &self,
+        url: &str,
+        progress: Option<Box<dyn Fn(st::ImportProgress) + Send + Sync>>,
+    ) -> st::Result<st::ImportReport> {
+        self.inner.import_playlist(url, progress).await
+    }
+}
+
+#[tokio::test]
+async fn history_import_spreads_songs_over_the_sources_and_retries_misses_on_the_others() {
+    use crate::history_import_api as hi;
+    let _l = LOCK.lock().await;
+    let mut svc = serene_types::fakes::services();
+    let sm = std::sync::Arc::new(SpreadMatcher {
+        inner: svc.matcher.clone(),
+        library: svc.library.clone(),
+        asked: Default::default(),
+    });
+    svc.matcher = sm.clone();
+    let _core = state::install_for_tests(svc, config());
+    let dir = temp_dir("spread");
+    let file = dir.join("Streaming_History_Audio_2021.json");
+    let row = |day: u32, t: &str| {
+        format!(
+            r#"{{"ts":"2021-03-{day:02}T10:00:00Z","master_metadata_track_name":"{t}","master_metadata_album_artist_name":"Someone Unknown","ms_played":200000}}"#
+        )
+    };
+    let rows = [
+        row(1, "Song A"),
+        row(2, "Song B"),
+        row(3, "Song C"),
+        row(4, "Song D"),
+    ];
+    std::fs::write(&file, format!("[{}]", rows.join(","))).unwrap();
+    let r = hi::start_history_import(vec![file.to_string_lossy().into()])
+        .await
+        .unwrap();
+    assert_eq!(r.songs_to_link, 4);
+    let p = wait_for_lookups().await;
+    assert_eq!(p.songs_waiting, 0);
+    let f = &p.files[0];
+    assert_eq!((f.songs, f.songs_found, f.songs_not_found), (4, 3, 1));
+
+    let asked = sm.asked.lock().clone();
+    let sources_for = |t: &str| -> Vec<String> {
+        asked
+            .iter()
+            .filter(|(s, _)| s == t)
+            .map(|(_, p)| p.clone())
+            .collect()
+    };
+    // The first round spreads the songs over the fast sources, both in use.
+    let first_round: Vec<&String> = ["Song A", "Song B", "Song C", "Song D"]
+        .iter()
+        .map(|t| asked.iter().find(|(s, _)| s == t).map(|(_, p)| p).unwrap())
+        .collect();
+    assert!(first_round.iter().any(|p| *p == "a") && first_round.iter().any(|p| *p == "b"));
+    assert!(first_round.iter().all(|p| *p != "serene.musicbrainz"));
+    // A miss moves on to the other sources, MusicBrainz last, each once.
+    let c = sources_for("Song C");
+    assert_eq!(c.last().unwrap(), "serene.musicbrainz");
+    assert_eq!(c.len(), 3);
+    let mut d = sources_for("Song D");
+    assert_eq!(d.last().unwrap(), "serene.musicbrainz");
+    d.sort();
+    assert_eq!(d, ["a", "b", "serene.musicbrainz"]);
+}

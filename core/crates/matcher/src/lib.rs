@@ -146,6 +146,18 @@ impl Matcher for StreamMatcher {
         self.do_match_imported(item).await
     }
 
+    async fn import_sources(&self) -> Result<Vec<PluginId>> {
+        self.do_import_sources().await
+    }
+
+    async fn match_imported_on(
+        &self,
+        item: &ImportedTrack,
+        plugin: &PluginId,
+    ) -> Result<Option<(Track, f32)>> {
+        self.do_match_imported_on(item, plugin).await
+    }
+
     async fn import_playlist(
         &self,
         url: &str,
