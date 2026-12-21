@@ -49,7 +49,7 @@ final _innerTags = RegExp(r'^(?:\[([^\]]+)\] ?)+');
 String categoryOf(String source, String text) {
   final s = '$source $text'.toLowerCase();
   bool has(List<String> words) => words.any(s.contains);
-  if (has(['app-exit', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked'])) {
+  if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked'])) {
     return 'Crashes and app closes';
   }
   if (has(['[bluetooth]', 'bluetooth', 'media-button', 'headset', '[audio]', '[focus]', 'unplugged', 'becoming noisy'])) {
