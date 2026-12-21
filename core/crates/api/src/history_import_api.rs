@@ -32,10 +32,12 @@ const MIN_PLAY_MS: u64 = 30_000;
 /// The same song logged twice this close together is one play (two accounts
 /// playing at once, or a file imported from both accounts).
 const SAME_PLAY_WINDOW_MS: i64 = 60_000;
-/// Songs looked up at the same time in the background.
-const LINK_CONCURRENCY: usize = 6;
+/// Songs looked up at the same time in the background. Only names are searched
+/// (nothing plays), so many go at once; MusicBrainz keeps its own budget and a
+/// host that fails is skipped for a while.
+const LINK_CONCURRENCY: usize = 32;
 /// Songs taken from the waiting list per round.
-const LINK_BATCH: u32 = 48;
+const LINK_BATCH: u32 = 256;
 /// Plays 1.0.1 left waiting, moved over per round.
 const LEGACY_BATCH: u32 = 500;
 
@@ -627,7 +629,8 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
         if songs.is_empty() {
             return Ok(());
         }
-        let found: Vec<(st::ImportSong, st::Result<Option<st::Track>>)> =
+        // Each song is saved as soon as its lookup ends, so progress moves song by song.
+        let mut found = std::pin::pin!(
             futures::stream::iter(songs)
                 .map(|song| {
                     let matcher = matcher.clone();
@@ -637,11 +640,11 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
                         (song, hit)
                     }
                 })
-                .buffered(LINK_CONCURRENCY)
-                .collect()
-                .await;
+                .buffer_unordered(LINK_CONCURRENCY)
+        );
         let mut failed = None;
-        for (song, hit) in found {
+        let mut saved = 0u32;
+        while let Some((song, hit)) = found.next().await {
             match hit {
                 Ok(Some(track)) => {
                     // Its own name-only track coming back is not a find.
@@ -666,6 +669,11 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
                         .await?
                 }
                 Err(e) => failed = Some(e),
+            }
+            saved += 1;
+            // Stats follow along every 32 songs, not only at the end of a round.
+            if saved % 32 == 0 {
+                crate::changes_api::plays_imported(core);
             }
         }
         core.changed();
