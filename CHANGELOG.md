@@ -2,6 +2,22 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.2] (21 Dec 2026)
+
+Imported plays count straight away. Checked by tests in the cloud; the phone pass comes with the APK.
+
+### Changed
+- **Plays count at once:** each imported file is saved in one go as real plays, under a song made from its name, so stats, Year in music and the profile see them straight away. The background job then links each song to the real track and merges the two.
+- **Repeat songs are reused:** a song already imported, or already in your library, is not looked up again, so later files are found almost at once.
+- **Progress per file:** each file shows its plays and how many of its songs are found. A second import while one runs no longer resets the progress.
+- **Stats refresh** as soon as an import step finishes.
+- **Profile "Since"** uses your earliest play, imported ones included.
+- **Stats: All time** tab, and **Your all-time Wrapped**, the recap story over your whole history.
+- **Stats: weekday bars** name the busiest day (the white bar) and mark today in amber, so the white bar is no longer mistaken for today.
+- **Stats: Pick dates** opens a calendar; typing dates failed with "Invalid format" unless they were in the phone's exact format.
+- **Plays left waiting by 1.0.1** move into the history as the file "Earlier import". Importing the same files again never counts a play twice.
+- **Api and library:** migration 0007 `import_songs`, `import_files`, `import_file_songs`; `LibraryStore` gains `import_songs`, `save_import_file`, `waiting_import_songs`, `set_import_song_status`, `import_files`, `first_play_at`; api `HistoryImportProgress` now lists files; new `first_play_at` (see CONTRACT-CHANGES.md).
+
 ## [1.0.1] (20 Dec 2026)
 
 Listening-history import rebuilt for big histories. Checked by tests in the cloud; the phone pass comes with the APK.
