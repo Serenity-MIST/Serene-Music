@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'network_wait.dart' show isLocalUrl;
 
@@ -49,6 +50,26 @@ Future<OpenTarget> chooseOpenTarget({
   } catch (_) {
     log?.call('[player] relay unavailable, direct link');
     return OpenTarget(url, headers);
+  }
+}
+
+/// The HTTP status [url] answers for its first byte, or null when it can't be
+/// reached in 4 s or isn't http(s).
+Future<int?> probeLinkStatus(String url, Map<String, String> headers) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) return null;
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+  try {
+    final req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
+    headers.forEach(req.headers.set);
+    req.headers.set('Range', 'bytes=0-0');
+    final res = await req.close().timeout(const Duration(seconds: 4));
+    await res.drain<void>().catchError((_) {});
+    return res.statusCode;
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
   }
 }
 

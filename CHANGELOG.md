@@ -2,6 +2,18 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.6] (22 Dec 2026)
+
+Refused links, memory and half-saved songs.
+
+### Fixed
+- **A link the source refuses no longer looks like no signal.** mpv says only "Failed to open" for both; the player now asks the link itself, and a refused one (403, 404, 410) goes to the core at once, which drops it and tries another source. On 21 Dec this waited almost 3 minutes.
+
+### Changed
+- **Half-saved songs are kept for 3 days** between runs, with a map of the pieces already in, so playing one again only fetches the rest.
+- **Less memory:** mpv keeps at most 16 MB ahead and 4 MB behind (was 150 MB and 50 MB), and at most 60 MB of pictures.
+- **Clearer logs:** memory lines split out pictures from the player and core, and a song no source matches logs the five closest results and their scores.
+
 ## [1.0.5] (21 Dec 2026)
 
 Smoother playback in the car and on weak signal.

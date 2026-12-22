@@ -141,6 +141,7 @@ impl Session {
                 st.status = Status::Dropped;
                 self.cancel.cancel();
                 let _ = std::fs::remove_file(&self.part);
+                let _ = std::fs::remove_file(map_path(&self.part));
                 if st.counted {
                     tracing::info!("relay: dropped track={} ({why})", self.track_id);
                 } else {
@@ -153,6 +154,7 @@ impl Session {
             Status::Ready => {
                 st.status = Status::Dropped;
                 let _ = std::fs::remove_file(&st.path);
+                let _ = std::fs::remove_file(map_path(&st.path));
                 tracing::info!(
                     "relay: temporary file deleted (left before the play counted) track={} ({why})",
                     self.track_id
@@ -160,6 +162,7 @@ impl Session {
             }
             Status::Complete { kept: false } => {
                 let _ = std::fs::remove_file(&st.path);
+                let _ = std::fs::remove_file(map_path(&st.path));
                 tracing::info!("relay: dropped track={} ({why})", self.track_id);
             }
             Status::Finishing | Status::Complete { kept: true } | Status::Dropped => {}
@@ -243,15 +246,27 @@ impl RelayCore {
         }
     }
 
-    /// Delete temporary files a run that never ended left behind.
+    /// Tidy the temporary files a run that never ended left behind. A
+    /// half-saved song with its map (which pieces are in) and under
+    /// [`KEEP_HALF_SAVED`] old is kept, so playing it again only fetches the
+    /// rest; anything else goes.
     pub(crate) fn clean_leftovers(dir: &Path) {
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().is_some_and(|x| x == "relay") {
-                    let _ = std::fs::remove_file(&p);
-                    tracing::info!("relay: deleted a leftover temporary file");
-                }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+            let keep = match ext {
+                "relay" => fresh_file(&map_path(&p)),
+                "relaymap" => fresh_file(&p) && p.with_extension("relay").is_file(),
+                _ => continue,
+            };
+            if keep {
+                tracing::info!("relay: kept a half-saved song from last time");
+            } else {
+                let _ = std::fs::remove_file(&p);
+                tracing::info!("relay: deleted a leftover temporary file");
             }
         }
     }
@@ -758,6 +773,7 @@ async fn run_fetcher(
         Ok(Fin::Cancelled) => {
             if sess.sl().status == Status::Dropped {
                 let _ = tokio::fs::remove_file(&sess.part).await;
+                let _ = tokio::fs::remove_file(map_path(&sess.part)).await;
             }
         }
         Err(msg) => {
@@ -769,6 +785,7 @@ async fn run_fetcher(
                     // Left behind and failed: it goes away.
                     st.status = Status::Dropped;
                     let _ = std::fs::remove_file(&sess.part);
+                    let _ = std::fs::remove_file(map_path(&sess.part));
                     gone = true;
                 } else {
                     st.status = Status::Failed(msg);
@@ -935,6 +952,7 @@ async fn fetch_piece(
                     next_mark += 1;
                 }
                 st.cursor = next_mark;
+                save_map(&sess.part, &st.stream.source_ref, total, &st.have);
             }
             sess.bump();
         }
@@ -957,6 +975,43 @@ async fn fetch_piece(
         });
     }
     Ok(())
+}
+
+/// How long a half-saved song is kept between runs.
+const KEEP_HALF_SAVED: Duration = Duration::from_secs(3 * 24 * 3600);
+
+/// The map beside a part file: which pieces are in.
+fn map_path(part: &Path) -> PathBuf {
+    part.with_extension("relaymap")
+}
+
+fn fresh_file(p: &Path) -> bool {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < KEEP_HALF_SAVED)
+}
+
+/// Write the map of a part file: its source, size and pieces in ("1" in, "0" not).
+fn save_map(part: &Path, source_ref: &str, total: u64, have: &[bool]) {
+    let bits: String = have.iter().map(|h| if *h { '1' } else { '0' }).collect();
+    let json = serde_json::json!({ "source_ref": source_ref, "total": total, "have": bits });
+    let _ = std::fs::write(map_path(part), json.to_string());
+}
+
+/// The pieces already in a part file from an earlier run, when its map says it
+/// is the same source and size; None to start afresh.
+fn load_map(part: &Path, source_ref: &str, total: u64) -> Option<Vec<bool>> {
+    if !part.is_file() {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(map_path(part)).ok()?).ok()?;
+    if v["source_ref"].as_str()? != source_ref || v["total"].as_u64()? != total {
+        return None;
+    }
+    let have: Vec<bool> = v["have"].as_str()?.chars().map(|c| c == '1').collect();
+    (have.len() == sess_chunks(total)).then_some(have)
 }
 
 fn sess_chunks(total: u64) -> usize {
@@ -1061,6 +1116,18 @@ impl DownloadManager {
         );
         let part = self.download_dir.join(format!("{id}.relay"));
         let chunks = sess_chunks(total);
+        let (have, have_count) = match load_map(&part, &stream.source_ref, total) {
+            Some(h) => {
+                let n = h.iter().filter(|x| **x).count();
+                tracing::info!("relay: resuming a half-saved song track={id} pieces={n}/{chunks}");
+                (h, n)
+            }
+            None => {
+                let _ = std::fs::remove_file(&part);
+                let _ = std::fs::remove_file(map_path(&part));
+                (vec![false; chunks], 0)
+            }
+        };
         let (version, _) = watch::channel(0u64);
         let sess = Arc::new(Session {
             track_id: id.clone(),
@@ -1070,8 +1137,8 @@ impl DownloadManager {
                 total,
                 content_type,
                 path: part,
-                have: vec![false; chunks],
-                have_count: 0,
+                have,
+                have_count,
                 cursor: 0,
                 want: None,
                 max_req: 0,
@@ -1229,6 +1296,7 @@ impl DownloadManager {
             st.status = Status::Complete { kept };
             if st.released && !kept {
                 let _ = std::fs::remove_file(&st.path);
+                let _ = std::fs::remove_file(map_path(&st.path));
             }
             gone = st.outside;
         }
@@ -1330,5 +1398,40 @@ impl DownloadManager {
         self.emit_storage().await;
         self.evict(&rules, None).await?;
         Ok(Ok(final_path))
+    }
+}
+
+#[cfg(test)]
+mod half_saved_tests {
+    use super::*;
+
+    #[test]
+    fn a_half_saved_song_is_kept_and_resumed_from_its_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("t1.relay");
+        std::fs::write(&part, vec![0u8; 10]).unwrap();
+        let total = CHUNK * 3 + 5;
+        save_map(&part, "yt:abc", total, &[true, true, false, false]);
+        RelayCore::clean_leftovers(dir.path());
+        assert!(part.is_file(), "kept between runs");
+        assert_eq!(
+            load_map(&part, "yt:abc", total),
+            Some(vec![true, true, false, false])
+        );
+        // Another source or size: start afresh.
+        assert_eq!(load_map(&part, "yt:other", total), None);
+        assert_eq!(load_map(&part, "yt:abc", total + CHUNK), None);
+    }
+
+    #[test]
+    fn a_part_file_without_a_map_and_an_orphan_map_are_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let bare = dir.path().join("a.relay");
+        std::fs::write(&bare, b"x").unwrap();
+        let orphan = dir.path().join("b.relaymap");
+        std::fs::write(&orphan, b"{}").unwrap();
+        RelayCore::clean_leftovers(dir.path());
+        assert!(!bare.exists());
+        assert!(!orphan.exists());
     }
 }

@@ -244,6 +244,11 @@ class SerenePlayer {
       // (media_kit already sets both; this keeps them if its defaults change).
       await platform.setProperty('vid', 'no');
       await platform.setProperty('audio-display', 'no');
+      // Memory: mpv keeps up to 150 MB ahead and 50 MB behind by default. A
+      // song is 3 to 10 MB, so 16 MB ahead and 4 MB behind hold a whole song
+      // (and the start of the next) for a fraction of the memory.
+      await platform.setProperty('demuxer-max-bytes', '16MiB');
+      await platform.setProperty('demuxer-max-back-bytes', '4MiB');
     }
     final s = _player.stream;
     _subs.add(
@@ -401,8 +406,31 @@ class SerenePlayer {
   /// source or moves on). See [PlaybackRecovery].
   void _onStreamFailed(String why, {String? message, Duration? position}) {
     if (_disposed || _book.currentId == null) return;
-    unawaited(_recovery.onFailure(message ?? why, why: why, position: position));
+    unawaited(_classifyAndRecover(why, message: message, position: position));
   }
+
+  /// mpv only says "Failed to open" for a link YouTube refuses (403) as well
+  /// as for no signal. Ask the link itself first: a refused link is reported
+  /// at once (the core tries another source) instead of waiting for a signal
+  /// that is already there (this waited 3 minutes in the 21 Dec log).
+  Future<void> _classifyAndRecover(String why, {String? message, Duration? position}) async {
+    final m = (message ?? why).toLowerCase();
+    final s = _currentStream;
+    if (m.contains('failed to open') && s != null && !_recovery.isWaiting) {
+      final status = await linkStatus(s.url, s.headers);
+      if (isRefusedLinkStatus(status)) {
+        appLog('[player] the source refused this link (HTTP $status), trying another source');
+        _reportFailure('link refused (HTTP $status)', position: position);
+        return;
+      }
+    }
+    await _recovery.onFailure(message ?? why, why: why, position: position);
+  }
+
+  /// The HTTP status a link answers with for its first bytes, or null when
+  /// it can't be reached (no signal) or isn't http(s). Overridable in tests.
+  @visibleForTesting
+  Future<int?> Function(String url, Map<String, String> headers) linkStatus = probeLinkStatus;
 
   /// The loaded stream can't be played (the song's fault): the core tries
   /// another source (or the next song) and answers with `StreamRefreshed` /

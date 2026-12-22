@@ -21,4 +21,8 @@ void main() {
     expect(categoryOf('memory', 'left the app: 300 MB, freed pictures, now 220 MB'),
         'Crashes and app closes');
   });
+
+  test('the memory line splits out the pictures', () {
+    expect(memoryLine(), matches(RegExp(r'^\d+ MB \(pictures \d+ MB in \d+, live \d+; player and core the rest\)$')));
+  });
 }
