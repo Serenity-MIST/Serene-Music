@@ -939,6 +939,22 @@ impl StreamMatcher {
             cands.len()
         );
         last_plugins.dedup();
+        // A song no source finds (or finds only weakly): say what came back
+        // and how close it was, so the log shows why it was turned down.
+        if !cands.iter().any(|c| c.score >= MIN_AUTO_SCORE) {
+            let mut near: Vec<_> = cands.iter().collect();
+            near.sort_by(|a, b| b.score.total_cmp(&a.score));
+            let near: Vec<String> = near
+                .iter()
+                .take(5)
+                .map(|c| format!("{:.2} {} ({})", c.score, c.label, c.plugin_id))
+                .collect();
+            warn!(
+                title = %track.title,
+                artist = %track.artist_display,
+                "no good match: closest {near:?} (needs {MIN_AUTO_SCORE})"
+            );
+        }
         let mut cands = cands;
         cands.sort_by_key(|c| last_plugins.contains(&c.plugin_id)); // stable
         // Cooling sources only get their turn when nothing else is left.
