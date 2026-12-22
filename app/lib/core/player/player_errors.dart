@@ -45,3 +45,9 @@ bool errorIsForPreloaded(String message, {String? current, String? preloaded}) {
   final np = Uri.tryParse(preloaded!)?.path ?? '';
   return np.isNotEmpty && m.contains(np.toLowerCase());
 }
+
+/// An HTTP answer that means the link itself is dead or refused (expired,
+/// forbidden, gone), not that the connection is down: another link or source
+/// is needed, waiting for signal never helps.
+bool isRefusedLinkStatus(int? status) =>
+    status != null && status >= 400 && status < 500 && status != 408 && status != 429;
