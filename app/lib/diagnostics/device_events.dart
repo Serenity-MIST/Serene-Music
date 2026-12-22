@@ -112,6 +112,15 @@ void watchNetwork() {
 /// Memory used by the whole app process, in MB (Dart, Rust core and player).
 int memoryMb() => ProcessInfo.currentRss ~/ (1024 * 1024);
 
+/// The memory line: the whole app, then what pictures and the Dart side
+/// hold, so the rest (the player and the core) can be told apart.
+String memoryLine() {
+  final c = PaintingBinding.instance.imageCache;
+  final pics = c.currentSizeBytes ~/ (1024 * 1024);
+  return '${memoryMb()} MB (pictures $pics MB in ${c.currentSize}, '
+      'live ${c.liveImageCount}; player and core the rest)';
+}
+
 /// Frees the pictures held in memory (covers, artwork). They load again from
 /// the disk cache when a screen needs them. Returns the MB freed.
 int freePictureMemory() {
@@ -132,9 +141,14 @@ void watchMemory() {
   if (_memoryWatch != null) return;
   final w = _memoryWatch = _MemoryWatch();
   WidgetsBinding.instance.addObserver(w);
-  AppLog.line('memory', 'at start ${memoryMb()} MB');
+  // Pictures: at most 60 MB and 300 decoded covers kept (Flutter's default is
+  // 100 MB and 1000).
+  PaintingBinding.instance.imageCache
+    ..maximumSizeBytes = 60 << 20
+    ..maximumSize = 300;
+  AppLog.line('memory', 'at start ${memoryLine()}');
   w.timer = Timer.periodic(const Duration(minutes: 5), (_) {
-    AppLog.line('memory', 'now ${memoryMb()} MB');
+    AppLog.line('memory', 'now ${memoryLine()}');
   });
 }
 
@@ -146,7 +160,7 @@ class _MemoryWatch with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) {
       final before = memoryMb();
       freePictureMemory();
-      AppLog.line('memory', 'left the app: $before MB, freed pictures, now ${memoryMb()} MB');
+      AppLog.line('memory', 'left the app: $before MB, freed pictures, now ${memoryLine()}');
     }
   }
 
@@ -154,6 +168,6 @@ class _MemoryWatch with WidgetsBindingObserver {
   void didHaveMemoryPressure() {
     final before = memoryMb();
     freePictureMemory();
-    AppLog.line('memory', 'Android says memory is low: $before MB, freed pictures, now ${memoryMb()} MB');
+    AppLog.line('memory', 'Android says memory is low: $before MB, freed pictures, now ${memoryLine()}');
   }
 }
