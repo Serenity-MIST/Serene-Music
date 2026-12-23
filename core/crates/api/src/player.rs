@@ -339,6 +339,7 @@ pub async fn play_tracks(
 ) -> anyhow::Result<QueueState> {
     let tap = std::time::Instant::now();
     let core = state::core()?;
+    core.note_play_request();
     let _guard = core.player_lock.lock().await;
     tracing::info!(
         "start timing: api play_tracks entered, waited for the player lock ms={} songs={} start_index={start_index}",
@@ -502,6 +503,7 @@ pub async fn play_context(
         context_id: Some(context_id),
         title,
     };
+    core.note_play_request();
     let _guard = core.player_lock.lock().await;
     play_ids(&core, tracks, start, Some(context), shuffle).await
 }
@@ -560,6 +562,7 @@ pub async fn start_radio(seed_kind: RadioSeedKind, seed_id: String) -> anyhow::R
             None => "Radio".to_string(),
         }),
     };
+    core.note_play_request();
     let _guard = core.player_lock.lock().await;
     play_ids(&core, ids, 0, Some(context), false).await
 }
@@ -603,7 +606,13 @@ fn parse_radio_context(context_id: &str) -> Option<st::RadioSeed> {
 /// Used by: app start (mini player), media "play" with nothing loaded.
 pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
     let core = state::core()?;
+    let seen = core.play_requests.load(std::sync::atomic::Ordering::SeqCst);
     let _guard = core.player_lock.lock().await;
+    if core.play_requests.load(std::sync::atomic::Ordering::SeqCst) != seen {
+        // The person picked a song while this waited: theirs plays instead.
+        tracing::info!("start timing: resume skipped, a newer play request came first");
+        return Ok(None);
+    }
     let st_state = core.services.queue.state();
     let Some(item) = st_state.current().cloned() else {
         return Ok(None);
@@ -615,7 +624,16 @@ pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
     if let Some(stale) = stale.filter(|c| c.track_id == item.track_id) {
         drop_cached_stream(core.services.plugin_store.as_ref(), &stale).await;
     }
-    begin_current(&core, Some(st_state.position_ms), autoplay).await?;
+    // Loading the song from last time (often online, and slow on weak
+    // signal) never holds up a song the person taps: a newer play request
+    // stops it and takes the player.
+    tokio::select! {
+        r = begin_current(&core, Some(st_state.position_ms), autoplay) => r?,
+        _ = core.newer_play_request(seen) => {
+            tracing::info!("start timing: resume stopped, a newer play request takes over");
+            return Ok(None);
+        }
+    }
     Ok(core
         .services
         .catalog
@@ -1826,6 +1844,7 @@ async fn refresh_if_expiring(core: &Core) {
 /// The user pressed next. Returns the queue. Used by: player controls, media buttons.
 pub async fn skip_next() -> anyhow::Result<QueueState> {
     let core = state::core()?;
+    core.note_play_request();
     let _guard = core.player_lock.lock().await;
     core.player.lock().repeat_remaining = None;
     finish_listen(&core, false).await;
@@ -1855,6 +1874,7 @@ pub async fn skip_next() -> anyhow::Result<QueueState> {
 /// Used by: player controls, media buttons.
 pub async fn skip_previous(position_ms: i64) -> anyhow::Result<QueueState> {
     let core = state::core()?;
+    core.note_play_request();
     let _guard = core.player_lock.lock().await;
     finish_listen(&core, false).await;
     let index_before = core.services.queue.state().index;
@@ -1875,6 +1895,7 @@ pub async fn skip_previous(position_ms: i64) -> anyhow::Result<QueueState> {
 /// the queue. Used by: Queue screen (tap a song).
 pub async fn skip_to(index: u32) -> anyhow::Result<QueueState> {
     let core = state::core()?;
+    core.note_play_request();
     let _guard = core.player_lock.lock().await;
     let len = core.services.queue.state().items.len();
     if index as usize >= len {

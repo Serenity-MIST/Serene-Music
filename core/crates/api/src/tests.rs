@@ -4031,3 +4031,31 @@ async fn history_import_spreads_songs_over_the_sources_and_retries_misses_on_the
     d.sort();
     assert_eq!(d, ["a", "b", "serene.musicbrainz"]);
 }
+
+#[tokio::test]
+async fn a_tap_never_waits_behind_loading_the_song_from_last_time() {
+    let _l = LOCK.lock().await;
+    let (_core, _cm) = fresh_counting(2_000, None);
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    // App start: the song from last time loads (slow: 2 s to find online).
+    let resume = tokio::spawn(player::resume_playback(false));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The person taps another song meanwhile.
+    let tap = std::time::Instant::now();
+    player::play_tracks(ids(&[data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    let waited = tap.elapsed();
+    assert!(
+        waited < Duration::from_millis(3_000),
+        "the tap waited {waited:?} (it used to wait for the old song first)"
+    );
+    assert!(
+        resume.await.unwrap().unwrap().is_none(),
+        "the old song gave way"
+    );
+    let q = player::queue_state().await.unwrap();
+    assert_eq!(q.items[q.index as usize].track_id, data::TRACK_02);
+}
