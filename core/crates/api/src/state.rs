@@ -27,6 +27,11 @@ pub(crate) struct Core {
     /// Serialises queue transitions (next/previous/play/...) so two quick
     /// taps can't interleave.
     pub(crate) player_lock: tokio::sync::Mutex<()>,
+    /// Bumped by every play the person asks for (a tap, next, previous), so
+    /// loading the song from last time gives way at once (see
+    /// `resume_playback`).
+    pub(crate) play_requests: std::sync::atomic::AtomicU64,
+    pub(crate) play_request_notify: tokio::sync::Notify,
     pub(crate) player: Mutex<PlayerSession>,
     pub(crate) audio: RwLock<m::AudioSettings>,
     /// Last network reported by the app (for streaming quality).
@@ -422,6 +427,8 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         config,
         events,
         player_lock: tokio::sync::Mutex::new(()),
+        play_requests: std::sync::atomic::AtomicU64::new(0),
+        play_request_notify: tokio::sync::Notify::new(),
         player: Mutex::new(PlayerSession::default()),
         audio: RwLock::new(default_audio_settings()),
         network: RwLock::new(st::NetworkKind::Wifi),
@@ -504,6 +511,27 @@ pub(crate) fn update(kind: m::PlaybackUpdateKind) -> m::PlaybackUpdate {
         sleep_fading: false,
         sleep_end_of_track: false,
         message: None,
+    }
+}
+
+impl Core {
+    /// The person asked for a song: anything loading the song from last
+    /// time stops and lets this through.
+    pub(crate) fn note_play_request(&self) {
+        self.play_requests
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.play_request_notify.notify_waiters();
+    }
+
+    /// Resolves once a play request newer than `seen` arrives.
+    pub(crate) async fn newer_play_request(&self, seen: u64) {
+        loop {
+            let wake = self.play_request_notify.notified();
+            if self.play_requests.load(std::sync::atomic::Ordering::SeqCst) != seen {
+                return;
+            }
+            wake.await;
+        }
     }
 }
 

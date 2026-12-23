@@ -2,6 +2,14 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.7] (23 Dec 2026)
+
+A song you tap plays straight away, even just after opening the app.
+
+### Fixed
+- **A tap no longer waits for the song from last time.** At start-up the app loads the song you were on last time, which can take half a minute online on weak signal; a song tapped meanwhile waited for it. A tap, next or previous now stops that load and plays at once. On 23 Dec a downloaded song took about 25 seconds.
+- **A tapped song no longer waits behind getting the next song ready.** Finding the next song's address (up to 16 s on weak signal) now happens off to the side; only the quick add to the playlist waits its turn, and a late one for an old song is dropped.
+
 ## [1.0.6] (22 Dec 2026)
 
 Refused links, memory and half-saved songs.
