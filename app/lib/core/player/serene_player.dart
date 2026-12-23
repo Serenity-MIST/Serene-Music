@@ -789,6 +789,7 @@ class SerenePlayer {
   }
 
   Future<void> _onNowPlaying(PlaybackUpdate u) async {
+    _preloadToken++; // a preload still finding its address is for the old song
     final track = u.track;
     final stream = u.stream;
     if (track == null || stream == null) return;
@@ -909,6 +910,15 @@ class SerenePlayer {
     await _preload(track, stream, force: false);
   }
 
+  /// Bumped for every preload and every new song, so a slow preload that
+  /// finishes late is dropped.
+  int _preloadToken = 0;
+
+  /// Get the next song ready without holding up anything else. Finding its
+  /// address can take up to 16 s on weak signal (the relay's first answer), so
+  /// that happens off the event chain; only the quick add to the playlist goes
+  /// on it, and only if nothing changed meanwhile. (In the 23 Dec log a song
+  /// the person tapped waited 15 s behind the next song's preload.)
   Future<void> _preload(
     Track track,
     ResolvedStream stream, {
@@ -919,13 +929,35 @@ class SerenePlayer {
       appLog('[player] refused to preload a side file as audio: ${logSafe(stream.url)}');
       return;
     }
+    final token = ++_preloadToken;
+    final current = _book.currentId;
+    unawaited(() async {
+      final mk.Media media;
+      try {
+        media = await _mediaFor(stream);
+      } catch (e) {
+        appLog('[player] next song not ready: ${logSafe('$e')}');
+        return;
+      }
+      _eventChain = _eventChain.then((_) async {
+        if (_disposed || token != _preloadToken || _book.currentId != current) return;
+        await _applyPreload(track, stream, media, force: force);
+      }).catchError((Object e) => _emit(_snap.copyWith(lastError: () => '$e')));
+    }());
+  }
+
+  Future<void> _applyPreload(
+    Track track,
+    ResolvedStream stream,
+    mk.Media media, {
+    required bool force,
+  }) async {
     final plan = _book.planPreload(track.id, force: force);
     for (final i in plan.removeIndices) {
       await _player.remove(i);
     }
     _trackCache.put(track);
     if (plan.add) {
-      final media = await _mediaFor(stream);
       await _prepareOpen(media.uri);
       await _player.add(media);
       _preloadedOpenedUrl = media.uri;
