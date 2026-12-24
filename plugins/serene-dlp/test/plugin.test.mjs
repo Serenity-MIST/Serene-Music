@@ -426,13 +426,26 @@ test("resolveStream asks as VISIONOS with the visitor id and picks AAC for norma
   assert.equal(s.bitrateKbps, 131);
   assert.match(s.url, /itag=140/);
   assert.equal(s.expiresAt, EXPIRE * 1000);
-  assert.equal(s.headers, undefined, "YouTube links need no extra headers");
+  assert.equal(s.headers["user-agent"], player.headers["user-agent"], "the link opens as the app that asked for it");
 
   // Visitor id and stream are both cached.
   assert.deepEqual(await p.call("resolveStream", { id: ID, quality: "normal" }), s);
   assert.equal(seen.length, 2);
   await p.call("resolveStream", { id: ID, quality: "low" });
   assert.equal(seen.length, 3, "new quality: one player call, visitor id reused");
+});
+
+test("a refused link is replaced through another YouTube app", async () => {
+  // Links about to expire are never cached, like one the core dropped because it failed.
+  const soon = fx("player-ok.json").replaceAll(String(EXPIRE), String(Math.floor(Date.now() / 1000) + 600));
+  const seen = fakeNet((req) => (req.url === SW ? [200, fx("sw.js_data.txt")] : req.url.startsWith(PLAYER) ? [200, soon] : [200, '#EXT-X-MEDIA:URI="https://manifest.googlevideo.com/a/234/index.m3u8",TYPE=AUDIO,GROUP-ID="234"']));
+  const p = await load();
+  const got = [];
+  for (let i = 0; i < 4; i++) got.push(await p.call("resolveStream", { id: ID, quality: "normal" }));
+  const apps = seen.filter((x) => x.url.startsWith(PLAYER)).map((x) => x.body.context.client.clientName);
+  assert.deepEqual(apps, ["VISIONOS", "IOS_PRODUCER", "VISIONOS", "VISIONOS"]);
+  assert.deepEqual(got.map((s) => s.format), ["m4a", "m4a", "hls", "m4a"]);
+  assert.match(got[1].headers["user-agent"], /youtubeproducer/);
 });
 
 test("quality picks: low is the smallest, high prefers Opus, never video", async () => {
@@ -490,7 +503,9 @@ test("with no direct audio it falls back to the HLS audio playlist", async () =>
     format: "hls",
     bitrateKbps: 128,
     expiresAt: EXPIRE * 1000,
+    headers: s.headers,
   });
+  assert.match(s.headers["user-agent"], /Safari/);
   const low = await p.call("resolveStream", { id: ID, quality: "low" });
   assert.equal(low.url, "https://manifest.googlevideo.com/a/233/index.m3u8");
   assert.equal(seen.filter((x) => x.url === SW).length, 1);
