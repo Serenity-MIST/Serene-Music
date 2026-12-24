@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../core/desktop/desktop.dart';
+import '../core/desktop/desktop_updates.dart' show pickWindowsAsset;
+
 sealed class UpdateResult {
   const UpdateResult();
 }
@@ -266,6 +269,8 @@ UpdateResult parseRelease(String body, String currentVersion) {
         found.add(ReleaseAsset(name: n, url: u, size: sz is num ? sz.toInt() : null));
       }
     }
+    // A release made only for phones is no update for a PC.
+    if (isDesktop && pickWindowsAsset(found) == null) return const UpdateUpToDate();
     final notes = ((m['body'] ?? '') as String).trim();
     return UpdateAvailable(
       version: SemVer.tryParse(tag)!.toString(),
