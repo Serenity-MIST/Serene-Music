@@ -149,7 +149,8 @@ class CoverArt extends StatelessWidget {
           fill,
           if (image != null)
             Image(
-              image: ResizeImage.resizeIfNeeded((size * MediaQuery.devicePixelRatioOf(context)).round(), null, image!),
+              // A picture already sized for its place is not sized twice (Flutter refuses).
+              image: image is ResizeImage ? image! : ResizeImage.resizeIfNeeded((size * MediaQuery.devicePixelRatioOf(context)).round(), null, image!),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => errorFill!,
@@ -166,10 +167,13 @@ class CoverArt extends StatelessWidget {
             ),
           // The hairline ring (#149): ink at 8%, painted inside the clip over the art,
           // so dark covers keep an edge. A border on the same stack: no extra layer.
-          const DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
-          ),
+          if (size > 350)
+            const CustomPaint(painter: _BigHairline())
+          else
+            const DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
+            ),
           if (icon != null) Center(child: sereneGlyph(icon, size: iconSize ?? size * 44 / 96, color: iconColor ?? (color == null && c != null ? SereneColors.ink : SereneColors.ink2))),
           if (child != null) Center(child: child),
         ]),
@@ -197,6 +201,27 @@ class CoverArt extends StatelessWidget {
     art = label == null ? ExcludeSemantics(child: art) : Semantics(label: label, image: true, excludeSemantics: true, child: art);
     return SizedBox(width: size, height: size, child: art);
   }
+}
+
+/// A circle as two half circles. Flutter's OpenGL renderer draws a big circle's line
+/// far too thick, or fills its whole square, on some graphics drivers; arcs come out right.
+Path circleOfArcs(Rect r) => Path()
+  ..addArc(r, 0, math.pi)
+  ..addArc(r, math.pi, math.pi);
+
+/// The hairline of a cover bigger than any phone shows (Now Playing on a PC).
+class _BigHairline extends CustomPainter {
+  const _BigHairline();
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+    circleOfArcs((Offset.zero & size).deflate(0.5)),
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = SereneColors.fill,
+  );
+  @override
+  bool shouldRepaint(_BigHairline oldDelegate) => false;
 }
 
 /// A title disc: the colour fill with the title's first letter in the middle.

@@ -20,6 +20,15 @@ import 'pressable.dart';
 /// Page header: the 64 px title with an optional 96 px round back button (24 px gap,
 /// ink arrow: Settings pages) or a [leading] mark (the logo on Home: 16 px gap), and
 /// trailing round buttons 20 px apart (Library: search + "+").
+/// Pages below draw no back button of their own: the PC window has one that
+/// stays in the same place.
+class OwnBackHidden extends InheritedWidget {
+  const OwnBackHidden({super.key, required super.child});
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<OwnBackHidden>() != null;
+  @override
+  bool updateShouldNotify(OwnBackHidden oldWidget) => false;
+}
+
 class PageHeader extends StatelessWidget {
   const PageHeader({super.key, required this.title, this.onBack, this.actions = const [], this.leading, this.subtitle, this.padding = const EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, 0)});
   final String title;
@@ -34,6 +43,7 @@ class PageHeader extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) {
+    final onBack = OwnBackHidden.of(context) ? null : this.onBack;
     // The back circle is drawn 40 real dp inside a 48 dp touch area (fix #21).
     final btn = SereneFit.realDp(context, SereneSizes.iconButton);
     final slop = onBack == null ? 0.0 : math.max(0.0, (SereneFit.minTapOf(context) - btn) / 2);
@@ -42,11 +52,11 @@ class PageHeader extends StatelessWidget {
       slop: EdgeInsets.symmetric(vertical: slop),
       xLimit: left + btn + slop,
       minX: left,
-      child: _body(context, slop),
+      child: _body(context, slop, onBack),
     );
   }
 
-  Widget _body(BuildContext context, double slop) => Padding(
+  Widget _body(BuildContext context, double slop, VoidCallback? onBack) => Padding(
         padding: padding,
         child: Row(children: [
           if (onBack != null) ...[

@@ -18,13 +18,25 @@ import 'tokens.dart';
 /// Put it round the navigator once:
 /// `MaterialApp(builder: (context, child) => SereneFit(child: child!), ...)`.
 class SereneFit extends StatelessWidget {
-  const SereneFit({super.key, required this.child, this.designWidth = SereneFit.mockupWidth});
+  const SereneFit({super.key, required this.child, this.designWidth = SereneFit.mockupWidth}) : desktop = false;
+
+  /// The PC app: the window keeps its own shape, and everything is drawn at [desktopScale]
+  /// (a phone's sizes are too big for a mouse). Sizes in layout units read as normal.
+  const SereneFit.desktop({super.key, required this.child}) : designWidth = SereneFit.mockupWidth, desktop = true;
+
+  /// 14 px song rows on a PC, against 16 to 18 on a phone.
+  static const desktopScale = 0.8;
+
+  /// How tall the PC app's player along the bottom is (layout units); 0 on a phone.
+  /// Messages stay above it.
+  static double playerBar = 0;
 
   /// 1080 mockup px / 2.7.
   static const mockupWidth = 400.0;
 
   final Widget child;
   final double designWidth;
+  final bool desktop;
 
   /// The current scale (real width / [mockupWidth]); 1 when there is no [SereneFit].
   static double scaleOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_FitScale>()?.scale ?? 1;
@@ -56,6 +68,7 @@ class SereneFit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
+    if (desktop) return _FitScale(scale: 1, child: _scaled(mq, desktopScale));
     final wide = appWidth(mq.size);
     if (wide < mq.size.width) {
       return ColoredBox(
@@ -78,6 +91,10 @@ class SereneFit extends StatelessWidget {
     final width = mq.size.width;
     if (width <= 0 || (width - designWidth).abs() < 0.01) return _FitScale(scale: 1, child: child);
     final s = width / designWidth;
+    return _FitScale(scale: s, child: _scaled(mq, s));
+  }
+
+  Widget _scaled(MediaQueryData mq, double s) {
     EdgeInsets d(EdgeInsets e) => e / s;
     final scaled = mq.copyWith(
       size: mq.size / s,
@@ -87,15 +104,12 @@ class SereneFit extends StatelessWidget {
       viewInsets: d(mq.viewInsets),
       systemGestureInsets: d(mq.systemGestureInsets),
     );
-    return _FitScale(
-      scale: s,
-      child: MediaQuery(
-        data: scaled,
-        child: FittedBox(
-          fit: BoxFit.fill,
-          alignment: Alignment.topLeft,
-          child: SizedBox(width: designWidth, height: mq.size.height / s, child: child),
-        ),
+    return MediaQuery(
+      data: scaled,
+      child: FittedBox(
+        fit: BoxFit.fill,
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: mq.size.width / s, height: mq.size.height / s, child: child),
       ),
     );
   }
