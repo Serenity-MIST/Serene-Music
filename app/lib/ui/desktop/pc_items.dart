@@ -12,8 +12,9 @@ import '../mobile/browse/nav.dart';
 import '../mobile/browse/playlist_cover.dart';
 import '../mobile/browse/providers.dart';
 import 'pages/pc_collection.dart' show playlistMenu;
-import 'pc_kit.dart';
+import '../../design/desktop/pc_kit.dart';
 import 'pc_tiles.dart';
+import 'pc_icons.dart';
 
 class PcItems {
   PcItems(this.context, this.ref) : _from = ref.watch(playingContextProvider);
@@ -74,6 +75,14 @@ class PcItems {
     onPlay: () => _play(ContextType.mix, m.id, m.title),
   );
 
+  PcTileData liked(int songs) => PcTileData(
+    title: 'Liked Songs',
+    subtitle: songsLabel(songs),
+    cover: (s) => CoverArt(gradient: SereneCovers.liked, icon: PcIcons.liked, iconSize: s * 0.36, size: s),
+    playing: _on(ContextType.liked, ''),
+    onOpen: () => openContext(context, ContextType.liked, ''),
+  );
+
   PcTileData recent(RecentItem r) => PcTileData(
     title: r.title,
     subtitle: r.subtitle ?? switch (r.contextType) {
@@ -83,7 +92,7 @@ class PcItems {
       _ => 'Playlist',
     },
     cover: r.contextType == ContextType.liked
-        ? (s) => CoverArt(gradient: SereneCovers.liked, icon: SereneIcons.heartFilled, iconSize: s * 0.36, size: s)
+        ? (s) => CoverArt(gradient: SereneCovers.liked, icon: PcIcons.liked, iconSize: s * 0.36, size: s)
         : r.contextType == ContextType.playlist
         ? (s) => PlaylistCover(id: r.contextId, coverUrl: r.artworkUrl, size: s)
         : _cover(r.artworkUrl, r.contextType == ContextType.artist ? coverForNamed(r.artworkUrl, r.title, r.contextId) : coverFor(r.artworkUrl, r.contextId)),
