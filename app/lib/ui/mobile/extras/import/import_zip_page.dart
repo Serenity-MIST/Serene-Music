@@ -1,6 +1,6 @@
 /// Import all playlists at once: the playlists inside a zip, tick the ones to
-/// keep, and Serene finds their songs in the background, one playlist after
-/// the other, also after the app was closed.
+/// keep. Every song shows at once; Serene finds them in the background, one
+/// playlist after the other, also after the app was closed.
 library;
 
 import 'package:flutter/material.dart';
@@ -180,7 +180,8 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
         Text('Importing ${sereneCount(_started!, 'playlist')}', style: SereneType.title),
         SizedBox(height: dp(20)),
         Text(
-          'They are in your library now and fill up as songs are found. You can leave this page. '
+          'They are in your library now, with every song. Tap any song to play it; '
+          'Serene looks up the rest in the background. You can leave this page. '
           'If you close Serene, it carries on the next time you open it.',
           style: SereneType.meta,
         ),
