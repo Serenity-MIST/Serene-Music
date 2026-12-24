@@ -13,6 +13,8 @@ import 'package:media_kit/media_kit.dart';
 
 import '../device/device_links.dart' show appLog;
 import 'audio_handler.dart';
+import '../desktop/desktop.dart';
+import '../desktop/desktop_equaliser.dart';
 import 'eq_controller.dart';
 import 'focus_policy.dart';
 import 'log_safe.dart';
@@ -52,7 +54,7 @@ Future<SerenePlayer> _start(Future<void>? coreReady) async {
     final audioSession = await session;
     await player.reloadPrefs();
     // Before the first song is opened. Does nothing while the equaliser is off.
-    final eq = _eq = EqController(player);
+    final eq = _eq = isDesktop ? EqController(const DesktopEqOutput(), calls: DesktopEqCalls(player)) : EqController(player);
     await eq.start().timeout(const Duration(seconds: 2), onTimeout: () {});
     _listenToSession(audioSession, player);
     watchAudioSession(audioSession);

@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import '../you/you_common.dart' show plainError;
 import '../you/you_backend.dart' show youBackendProvider;
@@ -97,7 +98,7 @@ class _EqualiserPageState extends ConsumerState<EqualiserPage> {
     return MomentPage(title: 'Equaliser', children: [
       const Note('New. If the sound misbehaves, turn it off here and tell us.', top: 0),
       if (!_eq.available)
-        const Note("This phone doesn't offer an equaliser.", top: 24)
+        const Note("This $deviceWord doesn't offer an equaliser.", top: 24)
       else if (_error != null)
         ErrorState(title: "Couldn't open the equaliser", message: _error!, onRetry: _load)
       else if (info == null)
