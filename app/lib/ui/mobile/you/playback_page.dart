@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/audio_settings_provider.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
 import '../playing/car_mode.dart';
 import 'alarm_page.dart';
@@ -272,15 +273,17 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
 
     List<Widget> body(api.AudioSettings a) => [
       const MkLabel('Quality', bold: true),
-      quality('playback.quality.wifi', SereneIcons.wifi, 'Wi-Fi', a.wifiQuality, n.setWifiQuality),
+      quality('playback.quality.wifi', SereneIcons.wifi, isDesktop ? 'Streaming' : 'Wi-Fi', a.wifiQuality, n.setWifiQuality),
+      if (!isDesktop) ...[
       SizedBox(height: gap()),
       // Data saver plays mobile data at Low whatever is picked, so the row says so and stays still.
       quality('playback.quality.mobile', SereneIcons.signalBars, 'Mobile data', a.dataSaver ? api.StreamQuality.low : a.mobileQuality, a.dataSaver ? null : n.setMobileQuality, note: a.dataSaver ? 'Data saver is on' : null),
+      ],
       SizedBox(height: gap()),
       quality('playback.quality.download', SereneIcons.download, 'Download quality', a.downloadQuality, n.setDownloadQuality),
       SizedBox(height: gap()),
       MkGroup(children: [
-        SettingAnchor(id: 'playback.datasaver', child: MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver)),
+        if (!isDesktop) SettingAnchor(id: 'playback.datasaver', child: MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver)),
         PlayOrderNavRow(highlight: highlight == playOrderEntryId),
       ]),
       const MkLabel('Volume', bold: true),
@@ -289,8 +292,8 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
         SettingAnchor(id: 'playback.mono', child: MkToggle(title: 'Mono audio', value: a.mono, onChanged: n.setMono)),
       ]),
       ...registrySections('playback', highlight: highlight),
-      SizedBox(height: gap()),
-      MkGroup(children: [
+      if (!isDesktop) SizedBox(height: gap()),
+      if (!isDesktop) MkGroup(children: [
         SettingAnchor(id: 'playback.alarm', child: MkNav(icon: SereneIcons.moon, title: 'Alarm', subtitle: 'Wake-up alarm and sleep timer fade', onTap: () => pushYou(context, const AlarmPage()))),
         // TODO(you): the Playing chat's CarModePage reads the player snapshot, so it only works inside the full app.
         SettingAnchor(id: 'playback.carmode', child: MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage()))),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import 'you_backend.dart';
 import 'data_parts.dart';
@@ -56,7 +57,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
                   if (await guarded(context, () => backend.setUpSecrets(_a.text), done: 'Passphrase set')) _done();
                 },
               ),
-              const NoteLine('You type it once: this phone stays unlocked until you tap Lock now. If you forget it, your saved keys cannot be recovered. You would add them again.'),
+              const NoteLine('You type it once: this $deviceWord stays unlocked until you tap Lock now. If you forget it, your saved keys cannot be recovered. You would add them again.'),
             ]);
           }
           if (!unlocked) {
@@ -69,7 +70,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
                   if (await guarded(context, () => backend.unlockSecrets(_a.text), done: 'Unlocked')) _done();
                 },
               ),
-              const NoteLine('This phone then stays unlocked until you tap Lock now.'),
+              const NoteLine('This $deviceWord then stays unlocked until you tap Lock now.'),
             ]);
           }
           if (_changing) {
@@ -92,7 +93,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
             ]);
           }
           return SettingsGroup(children: [
-            NavRow(grouped: true, chevron: false, icon: SereneIcons.lock, title: 'Unlocked', subtitle: 'Stays unlocked on this phone until you tap Lock now'),
+            NavRow(grouped: true, chevron: false, icon: SereneIcons.lock, title: 'Unlocked', subtitle: 'Stays unlocked on this $deviceWord until you tap Lock now'),
             NavRow(
               grouped: true,
               chevron: false,

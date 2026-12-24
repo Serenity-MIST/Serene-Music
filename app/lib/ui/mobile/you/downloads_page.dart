@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'downloads_list_page.dart';
@@ -17,7 +18,7 @@ import 'you_providers.dart';
 const _capScaleMb = 5000;
 
 const cacheExplanation =
-    'Songs you play are kept on this phone for 14 days, so playing them again starts at once and uses no data. '
+    'Songs you play are kept on this $deviceWord for 14 days, so playing them again starts at once and uses no data. '
     "A song you keep coming back to is saved for good: 3 plays a day on 3 days, 2 a day on 4 days, or 1 a day on 8 days "
     "(the days don't need to be in a row). A play counts after half the song or 30 seconds. "
     'When space runs out, the least played songs go first.';
@@ -39,14 +40,14 @@ class DownloadsPage extends ConsumerWidget {
       final files = ref.watch(songsOnPhoneCountProvider).value ?? 0;
       return [
         const DownloadingNowSection(),
-        const MkSubtitle('What this phone keeps, and when. Rules stay on this phone.', top: 14),
-        const MkLabel('Download over', top: 24, bottom: 10),
-        SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
+        const MkSubtitle('What this $deviceWord keeps, and when. Rules stay on this $deviceWord.', top: 14),
+        if (!isPc) const MkLabel('Download over', top: 24, bottom: 10),
+        if (!isPc) SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
           segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
         )),
-        if (mobile) ...[
+        if (mobile && !isPc) ...[
           SizedBox(height: dp(20)),
           SettingAnchor(id: 'downloads.cap', child: _LimitBlock(
             title: 'Monthly mobile data cap',
@@ -67,7 +68,7 @@ class DownloadsPage extends ConsumerWidget {
           SettingAnchor(id: 'downloads.smart', child: MkToggle(
             icon: SereneIcons.sparkles,
             title: 'Smart downloads',
-            subtitle: 'Keeps what you play lately on this phone',
+            subtitle: 'Keeps what you play lately on this $deviceWord',
             value: r.enabled,
             onChanged: (v) => setSmartEnabled(ref, v),
           )),
@@ -83,7 +84,7 @@ class DownloadsPage extends ConsumerWidget {
         SizedBox(height: dp(20)),
         MkGroup(children: [
           SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
-          SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this phone · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
+          SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this $deviceWord · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
         ]),
       ];
     }

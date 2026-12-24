@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import '../../../diagnostics/app_version.dart';
 import '../../../diagnostics/log_bundle.dart';
@@ -213,7 +214,7 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
             key: const Key('saveLogsRow'),
             grouped: true,
             icon: SereneIcons.download,
-            title: 'Save logs to this phone',
+            title: 'Save logs to this $deviceWord',
             subtitle: 'Keep the file in Downloads or any folder',
             chevron: false,
             onTap: _busy ? null : () => _make(save: true),

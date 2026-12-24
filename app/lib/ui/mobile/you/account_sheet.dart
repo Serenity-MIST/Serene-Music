@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../diagnostics/app_log.dart';
 import '../../../design/design.dart';
@@ -219,7 +220,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     final (title, subtitle) = switch (_mode) {
       _Mode.password => (_creating ? 'Create account' : 'Sign in', 'Keep your library on every device.'),
-      _Mode.checkEmail => ('Check your email', 'We sent a link to $_mail. Open it on this phone to finish.'),
+      _Mode.checkEmail => ('Check your email', 'We sent a link to $_mail. Open it on this $deviceWord to finish.'),
       _Mode.emailLink => ('Email link', 'We send a 6-digit code to your email.'),
       _Mode.code => ('Type your code', 'Sent to $_mail'),
     };

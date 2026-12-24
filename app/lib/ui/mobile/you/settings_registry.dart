@@ -8,6 +8,8 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/device_word.dart';
 import 'about_section.dart' show AboutPage, shareLogsEntryId;
 import '../moments/score_page.dart' show ScorePage;
 import '../moments/sound_pages.dart' show CarDevicesPage, EqualiserPage;
@@ -92,8 +94,8 @@ class SettingEntry {
 }
 
 const settingPages = <SettingPage>[
-  SettingPage('playback', 'Playback', 'Quality, autoplay, fades, calls'),
-  SettingPage('lyrics', 'Lyrics', 'Preview, contrast, timing'),
+  SettingPage('playback', 'Playback', isPc ? 'Quality, volume, autoplay, fades' : 'Quality, autoplay, fades, calls'),
+  SettingPage('lyrics', 'Lyrics', isPc ? 'Timing' : 'Preview, contrast, timing'),
   SettingPage('library', 'Library', 'Files, folders, artist names'),
   SettingPage('history', 'History and stats', 'What counts as a play'),
   SettingPage('notifications', 'Notifications', 'Like button, lock screen'),
@@ -155,10 +157,24 @@ String _songsAdjusted(Object? v) {
 const playOrderEntryId = 'playback:Play order';
 
 /// Every setting. Keys and values are in plans/settings-keys.md.
-final settingEntries = <SettingEntry>[
+/// Settings that only mean something on a phone: calls, the car, vibration, and
+/// how the phone's own Now Playing looks. The PC app leaves them out.
+bool isPhoneOnly(SettingEntry e) =>
+    const {'notifications', 'look'}.contains(e.page) ||
+    e.section == 'Car' ||
+    const {'Equaliser', 'Playback score'}.contains(e.title) ||
+    const {
+      'resume_on_connect', 'pause_on_call', 'duck_on_notification', 'np_time_left', 'dj_voice', //
+      'lyrics_blur_cover', 'lyrics_preview', 'lyrics_high_contrast', 'nightly_enabled', 'nightly_other_devices',
+    }.contains(e.key);
+
+/// The entries this device shows.
+final settingEntries = [for (final e in allSettingEntries) if (!isDesktop || !isPhoneOnly(e)) e];
+
+final allSettingEntries = <SettingEntry>[
   // Playback
   const SettingEntry(
-    page: 'playback', section: 'Quality', kind: SettingKind.link, title: 'Play order', subtitle: 'Phone first or online first.', coreReads: true,
+    page: 'playback', section: 'Quality', kind: SettingKind.link, title: 'Play order', subtitle: isPc ? 'This PC first or online first.' : 'Phone first or online first.', coreReads: true,
     keywords: 'play order phone first online first downloaded first offline source order',
   ),
   const SettingEntry(
@@ -175,7 +191,7 @@ final settingEntries = <SettingEntry>[
   ),
   const SettingEntry(page: 'playback', section: 'Headphones and calls', key: 'pause_on_call', title: 'Pause for phone calls', def: true, coreReads: true),
   const SettingEntry(
-    page: 'playback', section: 'Headphones and calls', key: 'pause_on_volume_zero', title: 'Pause when volume is 0',
+    page: 'playback', section: isPc ? 'Volume' : 'Headphones and calls', key: 'pause_on_volume_zero', title: 'Pause when volume is 0',
     subtitle: 'Pauses when you turn the volume in Serene all the way down.', def: false, enc: SettingEnc.json, coreReads: true,
     keywords: 'mute silent volume zero pause',
   ),
@@ -250,7 +266,7 @@ final settingEntries = <SettingEntry>[
     choices: _searchTapChoices, def: 'song', coreReads: true,
   ),
   const SettingEntry(
-    page: 'library', section: 'Files on this phone', key: 'min_local_file_seconds', kind: SettingKind.choice, title: 'Ignore short files',
+    page: 'library', section: 'Files on this $deviceWord', key: 'min_local_file_seconds', kind: SettingKind.choice, title: 'Ignore short files',
     subtitle: 'Leave out voice notes and sound effects.', choices: _shortFileChoices, def: 30, coreReads: true,
   ),
   const SettingEntry(

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import '../../../diagnostics/crash_log.dart';
 import 'data_parts.dart';
@@ -24,7 +25,7 @@ class CrashLogPage extends ConsumerWidget {
       context,
       builder: (c) => SheetScaffold(
         title: 'Clear the crash log?',
-        subtitle: 'This removes every entry from this phone.',
+        subtitle: 'This removes every entry from this $deviceWord.',
         child: Column(children: [
           PrimaryButton(label: 'Clear', expand: true, onPressed: () => Navigator.of(c).pop(true)),
           SizedBox(height: SereneFit.realDp(c, SereneSizes.gapGroup)),
@@ -42,7 +43,7 @@ class CrashLogPage extends ConsumerWidget {
     final list = entries.value ?? const <CrashEntry>[];
     return DataFrame(
       title: 'Crash log',
-      subtitle: 'Kept on this phone only. Nothing is sent anywhere.',
+      subtitle: 'Kept on this $deviceWord only. Nothing is sent anywhere.',
       children: [
         if (entries.isLoading && !entries.hasValue)
           const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)])

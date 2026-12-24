@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../browse/providers.dart';
@@ -86,7 +87,7 @@ class _AskPageState extends ConsumerState<AskPage> {
   Future<void> _listen() async {
     final voice = ref.read(voiceInputProvider);
     if (!voice.available) {
-      showSereneMessage(context, "Voice typing isn't available on this phone.");
+      showSereneMessage(context, "Voice typing isn't available on this $deviceWord.");
       return;
     }
     setState(() => _listening = true);

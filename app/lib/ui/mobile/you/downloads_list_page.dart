@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'playback_page.dart' show MkCollapse, MkPage;
@@ -232,7 +233,7 @@ class _Summary extends StatelessWidget {
           SizedBox(height: dp(20)),
           line(SereneColors.ink.withValues(alpha: 0.55), 'Smart and recently played', '${formatBytes(smart)} of ${formatMb(limitMb ?? (limit / 1e6).round())} limit'),
           SizedBox(height: dp(20)),
-          line(SereneColors.ink14, 'Free on phone', free == null ? 'Not known yet' : formatBytes(free!)),
+          line(SereneColors.ink14, 'Free on $deviceWord', free == null ? 'Not known yet' : formatBytes(free!)),
         ]),
       ),
     ]);

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../moments/common.dart';
@@ -139,7 +140,7 @@ class _UnlockCard extends ConsumerWidget {
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Your keys are locked', style: SereneType.row),
-      Text('One passphrase opens all of them. They stay open on this phone until you tap Lock now.', style: SereneType.meta),
+      Text('One passphrase opens all of them. They stay open on this $deviceWord until you tap Lock now.', style: SereneType.meta),
       SizedBox(height: dp(20)),
       SecondaryButton(
         key: const Key('unlockKeys'),
@@ -271,7 +272,7 @@ class _EditKeySheetState extends ConsumerState<_EditKeySheet> {
             await _close(() => ai.setOnline(k.id, !k.online));
           },
         ),
-        if (k.online) const Note('It stays on this phone.'),
+        if (k.online) const Note('It stays on this $deviceWord.'),
         SizedBox(height: dp(16)),
         SecondaryButton(
           key: const Key('deleteKey'),
@@ -279,7 +280,7 @@ class _EditKeySheetState extends ConsumerState<_EditKeySheet> {
           expand: true,
           outlined: true,
           onPressed: () async {
-            if (!await confirmSheet(context, 'Delete this key?', 'It is removed from this phone and from your account.', 'Delete')) return;
+            if (!await confirmSheet(context, 'Delete this key?', 'It is removed from this $deviceWord and from your account.', 'Delete')) return;
             if (!mounted) return;
             await _close(() => ai.removeKey(k.id));
           },
@@ -413,7 +414,7 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
         _LimitField(_limit),
         const Note('Where to keep it', top: 12),
         Chips(children: [
-          SereneChip(key: const Key('keepPhone'), label: 'Only on this phone', selected: !_online, onTap: () => setState(() => _online = false)),
+          SereneChip(key: const Key('keepPhone'), label: 'Only on this $deviceWord', selected: !_online, onTap: () => setState(() => _online = false)),
           SereneChip(key: const Key('keepAccount'), label: 'Saved to my account, encrypted', selected: _online, onTap: () => setState(() => _online = true)),
         ]),
         Note(
