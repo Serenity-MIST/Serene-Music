@@ -73,7 +73,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         Row(children: [
           // Only the picture and the name open the editor: the account pill has its own tap.
           parts.PressDip(
-            key: const Key('profilePicture'),
+            key: const Key('editPicture'),
             scale: 0.98,
             onTap: openEdit,
             child: ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath),
