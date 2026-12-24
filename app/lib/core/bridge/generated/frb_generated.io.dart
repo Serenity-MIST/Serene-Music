@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'ai_api.dart';
 import 'bookmarks_api.dart';
 import 'catalog_api.dart';
 import 'changes_api.dart';
@@ -24,6 +25,7 @@ import 'library_tools_api.dart';
 import 'lyrics_api.dart';
 import 'mixes_api.dart';
 import 'models.dart';
+import 'moments_api.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
@@ -107,6 +109,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AiKeyInfo dco_decode_ai_key_info(dynamic raw);
+
+  @protected
+  AiProvider dco_decode_ai_provider(dynamic raw);
+
+  @protected
   Album dco_decode_album(dynamic raw);
 
   @protected
@@ -123,6 +131,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArtistPage dco_decode_artist_page(dynamic raw);
+
+  @protected
+  AskKind dco_decode_ask_kind(dynamic raw);
+
+  @protected
+  AskResult dco_decode_ask_result(dynamic raw);
 
   @protected
   AudioSettings dco_decode_audio_settings(dynamic raw);
@@ -211,6 +225,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Mix dco_decode_box_autoadd_mix(dynamic raw);
 
   @protected
+  NewAiKey dco_decode_box_autoadd_new_ai_key(dynamic raw);
+
+  @protected
+  NightlyReport dco_decode_box_autoadd_nightly_report(dynamic raw);
+
+  @protected
   PlayContext dco_decode_box_autoadd_play_context(dynamic raw);
 
   @protected
@@ -236,6 +256,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SettingValue dco_decode_box_autoadd_setting_value(dynamic raw);
+
+  @protected
+  SongSound dco_decode_box_autoadd_song_sound(dynamic raw);
 
   @protected
   StatsPeriod dco_decode_box_autoadd_stats_period(dynamic raw);
@@ -272,6 +295,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DayPlays dco_decode_day_plays(dynamic raw);
+
+  @protected
+  DayScore dco_decode_day_score(dynamic raw);
 
   @protected
   DecadeShare dco_decode_decade_share(dynamic raw);
@@ -427,6 +453,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<AiKeyInfo> dco_decode_list_ai_key_info(dynamic raw);
+
+  @protected
   List<Album> dco_decode_list_album(dynamic raw);
 
   @protected
@@ -446,6 +475,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DayPlays> dco_decode_list_day_plays(dynamic raw);
+
+  @protected
+  List<DayScore> dco_decode_list_day_score(dynamic raw);
 
   @protected
   List<DecadeShare> dco_decode_list_decade_share(dynamic raw);
@@ -511,7 +543,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LyricLineWords> dco_decode_list_lyric_line_words(dynamic raw);
 
   @protected
+  List<LyricNote> dco_decode_list_lyric_note(dynamic raw);
+
+  @protected
   List<LyricWord> dco_decode_list_lyric_word(dynamic raw);
+
+  @protected
+  List<MemoryHit> dco_decode_list_memory_hit(dynamic raw);
 
   @protected
   List<MetadataOverride> dco_decode_list_metadata_override(dynamic raw);
@@ -626,6 +664,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TableCount> dco_decode_list_table_count(dynamic raw);
 
   @protected
+  List<TimeMonth> dco_decode_list_time_month(dynamic raw);
+
+  @protected
   List<TopAlbum> dco_decode_list_top_album(dynamic raw);
 
   @protected
@@ -665,10 +706,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LyricLineWords dco_decode_lyric_line_words(dynamic raw);
 
   @protected
+  LyricNote dco_decode_lyric_note(dynamic raw);
+
+  @protected
   LyricWord dco_decode_lyric_word(dynamic raw);
 
   @protected
   Lyrics dco_decode_lyrics(dynamic raw);
+
+  @protected
+  LyricsExplained dco_decode_lyrics_explained(dynamic raw);
+
+  @protected
+  MemoryHit dco_decode_memory_hit(dynamic raw);
 
   @protected
   MetadataOverride dco_decode_metadata_override(dynamic raw);
@@ -680,6 +730,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MixKind dco_decode_mix_kind(dynamic raw);
 
   @protected
+  MomentKind dco_decode_moment_kind(dynamic raw);
+
+  @protected
   MoodKind dco_decode_mood_kind(dynamic raw);
 
   @protected
@@ -687,6 +740,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkPolicy dco_decode_network_policy(dynamic raw);
+
+  @protected
+  NewAiKey dco_decode_new_ai_key(dynamic raw);
+
+  @protected
+  NightlyReport dco_decode_nightly_report(dynamic raw);
 
   @protected
   OnThisDayItem dco_decode_on_this_day_item(dynamic raw);
@@ -751,6 +810,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Mix? dco_decode_opt_box_autoadd_mix(dynamic raw);
 
   @protected
+  NightlyReport? dco_decode_opt_box_autoadd_nightly_report(dynamic raw);
+
+  @protected
   PlayContext? dco_decode_opt_box_autoadd_play_context(dynamic raw);
 
   @protected
@@ -770,6 +832,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SettingValue? dco_decode_opt_box_autoadd_setting_value(dynamic raw);
+
+  @protected
+  SongSound? dco_decode_opt_box_autoadd_song_sound(dynamic raw);
 
   @protected
   StorageUsage? dco_decode_opt_box_autoadd_storage_usage(dynamic raw);
@@ -958,6 +1023,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SnoozedTrack dco_decode_snoozed_track(dynamic raw);
 
   @protected
+  SongSet dco_decode_song_set(dynamic raw);
+
+  @protected
+  SongSound dco_decode_song_sound(dynamic raw);
+
+  @protected
   SourceHealth dco_decode_source_health(dynamic raw);
 
   @protected
@@ -971,6 +1042,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatsSummary dco_decode_stats_summary(dynamic raw);
+
+  @protected
+  SteerKind dco_decode_steer_kind(dynamic raw);
 
   @protected
   StorageUsage dco_decode_storage_usage(dynamic raw);
@@ -1010,6 +1084,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TableCount dco_decode_table_count(dynamic raw);
+
+  @protected
+  TimeMonth dco_decode_time_month(dynamic raw);
 
   @protected
   TopAlbum dco_decode_top_album(dynamic raw);
@@ -1115,6 +1192,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AiKeyInfo sse_decode_ai_key_info(SseDeserializer deserializer);
+
+  @protected
+  AiProvider sse_decode_ai_provider(SseDeserializer deserializer);
+
+  @protected
   Album sse_decode_album(SseDeserializer deserializer);
 
   @protected
@@ -1131,6 +1214,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArtistPage sse_decode_artist_page(SseDeserializer deserializer);
+
+  @protected
+  AskKind sse_decode_ask_kind(SseDeserializer deserializer);
+
+  @protected
+  AskResult sse_decode_ask_result(SseDeserializer deserializer);
 
   @protected
   AudioSettings sse_decode_audio_settings(SseDeserializer deserializer);
@@ -1231,6 +1320,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Mix sse_decode_box_autoadd_mix(SseDeserializer deserializer);
 
   @protected
+  NewAiKey sse_decode_box_autoadd_new_ai_key(SseDeserializer deserializer);
+
+  @protected
+  NightlyReport sse_decode_box_autoadd_nightly_report(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlayContext sse_decode_box_autoadd_play_context(SseDeserializer deserializer);
 
   @protected
@@ -1266,6 +1363,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SettingValue sse_decode_box_autoadd_setting_value(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SongSound sse_decode_box_autoadd_song_sound(SseDeserializer deserializer);
 
   @protected
   StatsPeriod sse_decode_box_autoadd_stats_period(SseDeserializer deserializer);
@@ -1308,6 +1408,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DayPlays sse_decode_day_plays(SseDeserializer deserializer);
+
+  @protected
+  DayScore sse_decode_day_score(SseDeserializer deserializer);
 
   @protected
   DecadeShare sse_decode_decade_share(SseDeserializer deserializer);
@@ -1481,6 +1584,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<AiKeyInfo> sse_decode_list_ai_key_info(SseDeserializer deserializer);
+
+  @protected
   List<Album> sse_decode_list_album(SseDeserializer deserializer);
 
   @protected
@@ -1504,6 +1610,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DayPlays> sse_decode_list_day_plays(SseDeserializer deserializer);
+
+  @protected
+  List<DayScore> sse_decode_list_day_score(SseDeserializer deserializer);
 
   @protected
   List<DecadeShare> sse_decode_list_decade_share(SseDeserializer deserializer);
@@ -1583,7 +1692,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<LyricNote> sse_decode_list_lyric_note(SseDeserializer deserializer);
+
+  @protected
   List<LyricWord> sse_decode_list_lyric_word(SseDeserializer deserializer);
+
+  @protected
+  List<MemoryHit> sse_decode_list_memory_hit(SseDeserializer deserializer);
 
   @protected
   List<MetadataOverride> sse_decode_list_metadata_override(
@@ -1738,6 +1853,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TableCount> sse_decode_list_table_count(SseDeserializer deserializer);
 
   @protected
+  List<TimeMonth> sse_decode_list_time_month(SseDeserializer deserializer);
+
+  @protected
   List<TopAlbum> sse_decode_list_top_album(SseDeserializer deserializer);
 
   @protected
@@ -1779,10 +1897,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LyricLineWords sse_decode_lyric_line_words(SseDeserializer deserializer);
 
   @protected
+  LyricNote sse_decode_lyric_note(SseDeserializer deserializer);
+
+  @protected
   LyricWord sse_decode_lyric_word(SseDeserializer deserializer);
 
   @protected
   Lyrics sse_decode_lyrics(SseDeserializer deserializer);
+
+  @protected
+  LyricsExplained sse_decode_lyrics_explained(SseDeserializer deserializer);
+
+  @protected
+  MemoryHit sse_decode_memory_hit(SseDeserializer deserializer);
 
   @protected
   MetadataOverride sse_decode_metadata_override(SseDeserializer deserializer);
@@ -1794,6 +1921,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MixKind sse_decode_mix_kind(SseDeserializer deserializer);
 
   @protected
+  MomentKind sse_decode_moment_kind(SseDeserializer deserializer);
+
+  @protected
   MoodKind sse_decode_mood_kind(SseDeserializer deserializer);
 
   @protected
@@ -1801,6 +1931,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkPolicy sse_decode_network_policy(SseDeserializer deserializer);
+
+  @protected
+  NewAiKey sse_decode_new_ai_key(SseDeserializer deserializer);
+
+  @protected
+  NightlyReport sse_decode_nightly_report(SseDeserializer deserializer);
 
   @protected
   OnThisDayItem sse_decode_on_this_day_item(SseDeserializer deserializer);
@@ -1879,6 +2015,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Mix? sse_decode_opt_box_autoadd_mix(SseDeserializer deserializer);
 
   @protected
+  NightlyReport? sse_decode_opt_box_autoadd_nightly_report(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlayContext? sse_decode_opt_box_autoadd_play_context(
     SseDeserializer deserializer,
   );
@@ -1908,6 +2049,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SettingValue? sse_decode_opt_box_autoadd_setting_value(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SongSound? sse_decode_opt_box_autoadd_song_sound(
     SseDeserializer deserializer,
   );
 
@@ -2118,6 +2264,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SnoozedTrack sse_decode_snoozed_track(SseDeserializer deserializer);
 
   @protected
+  SongSet sse_decode_song_set(SseDeserializer deserializer);
+
+  @protected
+  SongSound sse_decode_song_sound(SseDeserializer deserializer);
+
+  @protected
   SourceHealth sse_decode_source_health(SseDeserializer deserializer);
 
   @protected
@@ -2131,6 +2283,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatsSummary sse_decode_stats_summary(SseDeserializer deserializer);
+
+  @protected
+  SteerKind sse_decode_steer_kind(SseDeserializer deserializer);
 
   @protected
   StorageUsage sse_decode_storage_usage(SseDeserializer deserializer);
@@ -2170,6 +2325,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TableCount sse_decode_table_count(SseDeserializer deserializer);
+
+  @protected
+  TimeMonth sse_decode_time_month(SseDeserializer deserializer);
 
   @protected
   TopAlbum sse_decode_top_album(SseDeserializer deserializer);
@@ -2288,6 +2446,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ai_key_info(AiKeyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ai_provider(AiProvider self, SseSerializer serializer);
+
+  @protected
   void sse_encode_album(Album self, SseSerializer serializer);
 
   @protected
@@ -2304,6 +2468,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_artist_page(ArtistPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_kind(AskKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_result(AskResult self, SseSerializer serializer);
 
   @protected
   void sse_encode_audio_settings(AudioSettings self, SseSerializer serializer);
@@ -2435,6 +2605,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_mix(Mix self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_new_ai_key(
+    NewAiKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_nightly_report(
+    NightlyReport self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_play_context(
     PlayContext self,
     SseSerializer serializer,
@@ -2482,6 +2664,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_setting_value(
     SettingValue self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_song_sound(
+    SongSound self,
     SseSerializer serializer,
   );
 
@@ -2535,6 +2723,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_day_plays(DayPlays self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_day_score(DayScore self, SseSerializer serializer);
 
   @protected
   void sse_encode_decade_share(DecadeShare self, SseSerializer serializer);
@@ -2741,6 +2932,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_ai_key_info(
+    List<AiKeyInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_album(List<Album> self, SseSerializer serializer);
 
   @protected
@@ -2766,6 +2963,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_day_plays(List<DayPlays> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_day_score(List<DayScore> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_decade_share(
@@ -2882,8 +3082,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_lyric_note(
+    List<LyricNote> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_lyric_word(
     List<LyricWord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_memory_hit(
+    List<MemoryHit> self,
     SseSerializer serializer,
   );
 
@@ -3095,6 +3307,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_time_month(
+    List<TimeMonth> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_top_album(List<TopAlbum> self, SseSerializer serializer);
 
   @protected
@@ -3149,10 +3367,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_lyric_note(LyricNote self, SseSerializer serializer);
+
+  @protected
   void sse_encode_lyric_word(LyricWord self, SseSerializer serializer);
 
   @protected
   void sse_encode_lyrics(Lyrics self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lyrics_explained(
+    LyricsExplained self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_memory_hit(MemoryHit self, SseSerializer serializer);
 
   @protected
   void sse_encode_metadata_override(
@@ -3167,6 +3397,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mix_kind(MixKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_moment_kind(MomentKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_mood_kind(MoodKind self, SseSerializer serializer);
 
   @protected
@@ -3174,6 +3407,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_network_policy(NetworkPolicy self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_new_ai_key(NewAiKey self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_nightly_report(NightlyReport self, SseSerializer serializer);
 
   @protected
   void sse_encode_on_this_day_item(
@@ -3275,6 +3514,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_mix(Mix? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_nightly_report(
+    NightlyReport? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_play_context(
     PlayContext? self,
     SseSerializer serializer,
@@ -3313,6 +3558,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_setting_value(
     SettingValue? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_song_sound(
+    SongSound? self,
     SseSerializer serializer,
   );
 
@@ -3563,6 +3814,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_snoozed_track(SnoozedTrack self, SseSerializer serializer);
 
   @protected
+  void sse_encode_song_set(SongSet self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_song_sound(SongSound self, SseSerializer serializer);
+
+  @protected
   void sse_encode_source_health(SourceHealth self, SseSerializer serializer);
 
   @protected
@@ -3582,6 +3839,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stats_summary(StatsSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_steer_kind(SteerKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_storage_usage(StorageUsage self, SseSerializer serializer);
@@ -3627,6 +3887,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_table_count(TableCount self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_time_month(TimeMonth self, SseSerializer serializer);
 
   @protected
   void sse_encode_top_album(TopAlbum self, SseSerializer serializer);
