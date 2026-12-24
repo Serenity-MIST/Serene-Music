@@ -404,8 +404,9 @@ fn blocked(
         }
     }
     if cond.network == NetworkKind::Mobile {
-        let ok = rules.network == NetworkPolicy::Any
-            || (origin == DownloadOrigin::Manual && allow_mobile);
+        // Songs Serene picks by itself never use mobile data.
+        let ok = origin == DownloadOrigin::Manual
+            && (allow_mobile || rules.network == NetworkPolicy::Any);
         if !ok {
             return Some(Block {
                 reason: "waiting for Wi-Fi",
@@ -1633,8 +1634,6 @@ impl Downloads for DownloadManager {
                 "storage limit must be above 0".into(),
             ));
         }
-        self.relay
-            .set_wifi_only(rules.network == NetworkPolicy::WifiOnly);
         if !rules.enabled {
             self.relay.drop_all("smart downloads are off");
         }

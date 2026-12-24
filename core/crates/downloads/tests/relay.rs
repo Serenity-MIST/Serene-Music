@@ -369,6 +369,50 @@ async fn wifi_only_on_mobile_data_fetches_only_near_what_the_player_asked_for() 
 }
 
 #[tokio::test]
+async fn mobile_data_saves_the_song_playing_and_the_next_two_only() {
+    let env = env().await;
+    env.set_net(NetworkKind::Mobile, false).await;
+    env.rules(|r| r.network = NetworkPolicy::Any).await;
+    let data = pattern(8 * MIB);
+    for t in [T01, T02, T03, T04] {
+        serve_ranged(&env, t, data.clone(), 0, None).await;
+        env.mgr.relay_url(&stream(&env, t)).await.unwrap();
+    }
+    env.mgr
+        .relay_keep(&[sid(T01), sid(T02), sid(T03), sid(T04)]);
+    counted(&env, T01);
+    wait_done(&env, T01).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let highest = |t: &'static str| {
+        let env = &env;
+        async move {
+            env.server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .filter(|r| r.url.path().contains(t))
+                .filter_map(|r| r.headers.get("range")?.to_str().ok().map(str::to_string))
+                .filter_map(|r| {
+                    r.trim_start_matches("bytes=")
+                        .split('-')
+                        .next()?
+                        .parse()
+                        .ok()
+                })
+                .max()
+                .unwrap_or(0usize)
+        }
+    };
+    assert!(highest(T02).await > 6 * MIB);
+    assert!(highest(T03).await > 6 * MIB);
+    assert!(
+        highest(T04).await < 6 * MIB,
+        "a song not coming up used mobile data"
+    );
+}
+
+#[tokio::test]
 async fn smart_downloads_off_hls_and_files_pass_the_url_through() {
     let env = env().await;
     serve_ranged(&env, T01, pattern(MIB), 0, None).await;

@@ -49,7 +49,7 @@ Future<void> startConditions(ProviderContainer container) async {
 /// Android may not say that the network changed while the app was hidden, so
 /// the reporter's last known one can be old: ask afresh.
 Future<void> _reportFreshNetwork(SereneDevice device) async {
-  final network = networkKindFrom(await Connectivity().checkConnectivity());
+  final network = networkKindFrom(await Connectivity().checkConnectivity(), metered: await device.isMetered());
   final charging = await _guard('charging', device.isCharging) ?? false;
   final free = await _guard('free space', device.freeBytes);
   await api.setDeviceConditions(

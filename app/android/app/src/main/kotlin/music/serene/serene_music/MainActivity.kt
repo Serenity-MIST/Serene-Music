@@ -262,6 +262,10 @@ class MainActivity : AudioServiceActivity() {
                         status == BatteryManager.BATTERY_STATUS_FULL
                 )
             }
+            "isMetered" -> {
+                val cm = getSystemService(CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                result.success(cm?.isActiveNetworkMetered ?: false)
+            }
             "freeBytes" -> {
                 try {
                     result.success(StatFs(filesDir.absolutePath).availableBytes)
