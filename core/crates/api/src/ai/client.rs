@@ -67,6 +67,8 @@ pub(crate) enum Fail {
     BadKey,
     /// The model's name is unknown to the company.
     BadModel,
+    /// Gemini only: this model can't be told to think less.
+    NoQuickMode,
     /// The company says it is overloaded or broken (HTTP 5xx).
     Busy(u16),
     /// The company's side is down or slow.
@@ -85,6 +87,7 @@ impl Fail {
             Fail::BadModel => {
                 format!("{who} doesn't know that model. Add the key again with another model.")
             }
+            Fail::NoQuickMode => format!("{who} gave an answer Serene couldn't read. Try again."),
             Fail::Busy(_) => format!(
                 "{who} is overloaded right now. That's on their side, not your key. Try again in a few minutes."
             ),
@@ -127,6 +130,28 @@ async fn ask_one(
     timeout: Duration,
     model: &str,
 ) -> Result<String, Fail> {
+    let end = tokio::time::Instant::now() + timeout;
+    // Gemini's long thinking made picking songs slow. A model that has no
+    // such switch says so, and is asked the plain way.
+    if k.rec.provider == "gemini" {
+        match send(k, system, user, json_only, timeout, model, true).await {
+            Err(Fail::NoQuickMode) => {}
+            r => return r,
+        }
+    }
+    let left = end.saturating_duration_since(tokio::time::Instant::now());
+    send(k, system, user, json_only, left, model, false).await
+}
+
+async fn send(
+    k: &Usable,
+    system: &str,
+    user: &str,
+    json_only: bool,
+    timeout: Duration,
+    model: &str,
+    quick: bool,
+) -> Result<String, Fail> {
     let secret = k.secret.as_deref().ok_or(Fail::BadKey)?;
     let http = http().map_err(|_| Fail::Odd)?;
     let req = match k.rec.provider.as_str() {
@@ -140,7 +165,10 @@ async fn ask_one(
                 "contents": [{ "role": "user", "parts": [{ "text": user }] }],
             });
             if json_only {
-                body["generationConfig"] = json!({ "responseMimeType": "application/json" });
+                body["generationConfig"]["responseMimeType"] = json!("application/json");
+            }
+            if quick {
+                body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": "low" });
             }
             http.post(format!(
                 "{}/v1beta/models/{model}:generateContent",
@@ -193,6 +221,10 @@ async fn ask_one(
         raw.extend_from_slice(&chunk);
     }
     if status != 200 {
+        let said = String::from_utf8_lossy(&raw).to_lowercase();
+        if quick && status == 400 && said.contains("thinking") {
+            return Err(Fail::NoQuickMode);
+        }
         return Err(fail_for(status, &String::from_utf8_lossy(&raw)));
     }
     let v: Value = serde_json::from_slice(&raw).map_err(|_| Fail::Odd)?;

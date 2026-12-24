@@ -222,6 +222,26 @@ async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
 }
 
 #[tokio::test]
+async fn a_model_without_the_quick_switch_is_asked_the_plain_way() {
+    let _l = LOCK.lock().await;
+    let (_core, server) = setup().await;
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_string_contains("thinkingLevel"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": { "message": "Thinking level is not supported for this model." }
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    gemini(&server, "gemini-secret-1111", gemini_says("OK")).await;
+    let k = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    assert_eq!(ai_test_key(k.id).await.unwrap(), "Gemini works.");
+}
+
+#[tokio::test]
 async fn an_overloaded_service_is_asked_again_then_its_lighter_model() {
     let _l = LOCK.lock().await;
     let (_core, server) = setup().await;
