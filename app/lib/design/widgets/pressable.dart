@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../tokens.dart';
 
 /// The one pressed look for anything tappable (design/MOTION.md section 6, #84, #125, #126).
@@ -178,8 +180,33 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
     widget.onTap?.call();
   }
 
+  /// A PC has square corners, a mouse and a keyboard; nothing sinks under a finger.
+  Widget _pc() {
+    Widget body = Padding(padding: widget.padding ?? EdgeInsets.zero, child: widget.child);
+    if (widget.alignment != null) body = Align(alignment: widget.alignment!, child: body);
+    if (widget.width != null || widget.height != null) body = SizedBox(width: widget.width, height: widget.height, child: body);
+    final label = widget.semanticLabel;
+    return MergeSemantics(
+      child: Semantics(
+        button: widget.button,
+        enabled: _enabled,
+        toggled: widget.toggled,
+        child: PcTap(
+          onTap: widget.onTap == null ? null : _tap,
+          onMenu: widget.onLongPress == null ? null : (_) => widget.onLongPress!(),
+          label: label,
+          selected: widget.selected,
+          color: widget.color,
+          radius: widget.shape is CircleBorder ? BorderRadius.circular(px(100)) : PcRadius.control,
+          child: body,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) return _pc();
     Widget body = AnimatedBuilder(
       animation: Listenable.merge([_fill, _sink]),
       builder: (context, child) {

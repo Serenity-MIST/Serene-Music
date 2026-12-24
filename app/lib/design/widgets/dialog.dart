@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../icons.dart';
 import '../tokens.dart';
@@ -59,8 +61,14 @@ Future<T?> showSereneDialog<T>(
       barrierDismissible: dismissible,
       barrierLabel: dismissible ? 'Close' : null,
       barrierColor: SereneColors.transparent,
-      transitionDuration: kDialogOpenDuration,
+      transitionDuration: isDesktop ? const Duration(milliseconds: 120) : kDialogOpenDuration,
       transitionBuilder: (context, animation, secondary, child) {
+        if (isDesktop) {
+          return FadeTransition(
+            opacity: animation,
+            child: Stack(fit: StackFit.expand, children: [const IgnorePointer(child: ColoredBox(color: Color(0x73000000))), child]),
+          );
+        }
         // The route runs one controller (open duration); the reverse curve finishes early so closing takes 150 ms.
         final closeEnd = 1 - kDialogCloseDuration.inMilliseconds / kDialogOpenDuration.inMilliseconds;
         final curved = CurvedAnimation(parent: animation, curve: kDialogOpenCurve, reverseCurve: Interval(closeEnd, 1));
@@ -98,7 +106,7 @@ class _DialogPage extends StatelessWidget {
     final mq = MediaQuery.of(context);
     final scale = SereneFit.scaleOf(context);
     final inset = mq.viewInsets.bottom;
-    final maxWidth = (mq.size.width - 2 * SereneSpace.gutter).clamp(0.0, kDialogMaxWidth / scale);
+    final maxWidth = (mq.size.width - 2 * SereneSpace.gutter).clamp(0.0, isDesktop ? px(440) : kDialogMaxWidth / scale);
     final maxHeight = (mq.size.height - inset) * 0.82;
     void close() => Navigator.of(context).maybePop();
     return GestureDetector(
@@ -122,8 +130,8 @@ class _DialogPage extends StatelessWidget {
                 label: semanticLabel,
                 child: Material(
                   key: const Key('sereneDialogCard'),
-                  color: SereneColors.sheet,
-                  borderRadius: _cardRadius,
+                  color: isDesktop ? PcColors.flyout : SereneColors.sheet,
+                  shape: isDesktop ? RoundedRectangleBorder(borderRadius: PcRadius.flyout, side: BorderSide(color: PcColors.edge, width: px(1))) : const RoundedRectangleBorder(borderRadius: _cardRadius),
                   clipBehavior: Clip.antiAlias,
                   child: SereneDialogScope(
                     dismissible: dismissible,
@@ -162,6 +170,7 @@ class SereneDialogClose extends StatelessWidget {
   final VoidCallback? onPressed;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) return PcIcon(SereneIcons.close, name: 'Close', onTap: onPressed ?? () => Navigator.of(context).maybePop());
     final tap = SereneFit.minTapOf(context);
     return Semantics(
       button: true,
@@ -191,9 +200,46 @@ class SereneDialogScaffold extends StatelessWidget {
   /// Centre the title and subtitle (default); false puts them on the left.
   final bool centered;
 
+  /// Words on the left, and the buttons side by side on a darker band.
+  Widget _pc(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Flexible(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(px(24)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (title != null) Semantics(header: true, child: Text(title!, style: PcType.page.copyWith(fontSize: px(20)))),
+              if (subtitle != null) Padding(padding: EdgeInsets.only(top: px(10)), child: Text(subtitle!, style: PcType.row.copyWith(height: 1.45))),
+              if (child != null) ...[if (title != null || subtitle != null) SizedBox(height: px(18)), child!],
+            ],
+          ),
+        ),
+      ),
+      if (actions.isNotEmpty)
+        Container(
+          padding: EdgeInsets.all(px(24)),
+          color: const Color(0x29000000),
+          child: Row(
+            children: [
+              for (final (i, a) in actions.indexed) ...[
+                if (i > 0) SizedBox(width: px(8)),
+                Expanded(child: PcButton(a.label, onTap: a.onPressed, strong: a.kind == SereneDialogActionKind.primary, wide: true)),
+              ],
+              // One button does not stretch across the whole window.
+              if (actions.length == 1) ...[SizedBox(width: px(8)), const Spacer()],
+            ],
+          ),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final scope = SereneDialogScope.maybeOf(context);
+    if (isDesktop) return _pc(context);
     final buttonH = SereneDialogScope.buttonHeightOf(context);
     final align = centered ? TextAlign.center : TextAlign.start;
     final content = <Widget>[

@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../cover_colors.dart';
 import '../covers.dart';
 import '../fit.dart';
@@ -43,6 +45,20 @@ class PageHeader extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return Padding(
+        padding: padding.add(EdgeInsets.only(bottom: px(4))),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.page)),
+              if (subtitle != null) Padding(padding: EdgeInsets.only(top: px(3)), child: Text(subtitle!, style: PcType.meta)),
+            ]),
+          ),
+          for (final a in actions) ...[SizedBox(width: px(4)), a],
+        ]),
+      );
+    }
     final onBack = OwnBackHidden.of(context) ? null : this.onBack;
     // The back circle is drawn 40 real dp inside a 48 dp touch area (fix #21).
     final btn = SereneFit.realDp(context, SereneSizes.iconButton);
@@ -627,6 +643,8 @@ class SereneScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // On a PC the window draws the frame; this is only the page.
+    if (isDesktop) return Material(color: PcColors.content, child: body);
     final mq = MediaQuery.of(context);
     final hasChrome = miniPlayer != null || nav != null;
     // On a phone with a gesture or button bar keep the nav clear of it.
