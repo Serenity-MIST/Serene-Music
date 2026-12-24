@@ -2,6 +2,21 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [Unreleased]
+
+### Added
+- **Import all playlists at once:** pick the zip with your Spotify playlists, tick the ones you want, and their songs are found in the background, one playlist after the other, also after a restart.
+- **Delete a playlist,** in its menu. It asks first; the songs and downloads stay.
+- **A smaller app file for emulators** on a PC.
+
+### Fixed
+- **The player no longer waits for ever on "no connection"** for a song no source has: the internet is really tested, and the song is skipped when it works.
+- **A saved song that can't start at its saved place** plays from the beginning instead of losing its link.
+- **Ask AI** no longer waits 45 seconds on a busy service: the lighter model gets its turn.
+- **Artist names with a comma** stay whole when a playlist file is imported.
+- **The network is asked for again** at every check, so a missed change no longer leaves Serene thinking there is none.
+- **The log says how far an update is** and why it waits.
+
 ## [1.1.0] (24 Dec 2026)
 
 Your devices work together, songs other people uploaded get found, big playlists come in whole, and a long list of fixes.
