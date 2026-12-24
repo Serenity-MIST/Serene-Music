@@ -392,6 +392,7 @@ async fn play_ids(
     }
     let entered = std::time::Instant::now();
     core.player.lock().repeat_remaining = None;
+    crate::moments::steer::forget_skips(core);
     finish_listen(core, false).await;
     let finished = entered.elapsed().as_millis();
     stash_current_stream(core);
@@ -938,6 +939,7 @@ async fn begin_current(
                         emit_error(core, WAITING_FOR_NETWORK.into());
                         return Ok(());
                     }
+                    help_with_match(core, &track, &e, autoplay);
                     (
                         anyhow::anyhow!("Couldn't play \"{}\": {e}", track.title),
                         Some(track.title),
@@ -1262,6 +1264,7 @@ fn maybe_extend_radio(core: &Arc<Core>) {
             .await
         {
             Ok(tracks) if !tracks.is_empty() => {
+                let tracks = crate::moments::tidy_radio(&core, tracks).await;
                 let _guard = core.player_lock.lock().await;
                 core.services
                     .queue
@@ -1466,6 +1469,7 @@ pub async fn report_player_state(
 }
 
 async fn on_track_ended(core: &Arc<Core>) -> anyhow::Result<()> {
+    crate::moments::steer::forget_skips(core);
     finish_listen(core, true).await;
     let stop_here = {
         let mut p = core.player.lock();
@@ -1541,10 +1545,13 @@ async fn continue_with_similar(core: &Arc<Core>) -> bool {
         .await
     {
         Ok(tracks) if !tracks.is_empty() => {
+            // Not an artist the person had enough of today.
+            let tracks = crate::moments::tidy_radio(core, tracks).await;
             tracing::info!(n = tracks.len(), "queue ended: keep playing similar songs");
+            let any = !tracks.is_empty();
             s.queue
                 .append_radio(tracks.into_iter().map(|t| t.id).collect());
-            true
+            any
         }
         Ok(_) => false,
         Err(e) => {
@@ -1804,6 +1811,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     }
     if over_limit {
         tracing::info!(track = %track.id, error = %err, path = "over the limit", ms = started.elapsed().as_millis() as u64, "skipping");
+        help_with_match(core, &track, &err, autoplay);
         emit_error(core, skipped_message(&track.title));
         return skip_after_failure(core, autoplay).await;
     }
@@ -1828,6 +1836,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
         }
         Err(e) => {
             tracing::info!(track = %track.id, error = %e, path = "fresh resolve failed", ms = started.elapsed().as_millis() as u64, "skipping");
+            help_with_match(core, &track, &e, autoplay);
             emit_error(core, skipped_message(&track.title));
             skip_after_failure(core, autoplay).await
         }
@@ -1889,7 +1898,13 @@ pub async fn skip_next() -> anyhow::Result<QueueState> {
     let core = state::core()?;
     core.note_play_request();
     let _guard = core.player_lock.lock().await;
-    core.player.lock().repeat_remaining = None;
+    let left = {
+        let mut p = core.player.lock();
+        p.repeat_remaining = None;
+        p.listen
+            .as_ref()
+            .map(|l| (l.started_at, l.last_position_ms))
+    };
     finish_listen(&core, false).await;
     let mut moved = core.services.queue.skip_next();
     if moved.is_none() && continue_with_similar(&core).await {
@@ -1897,6 +1912,9 @@ pub async fn skip_next() -> anyhow::Result<QueueState> {
     }
     if moved.is_some() {
         stash_current_stream(&core);
+        // Two quick skips in the Play button's set change direction, in a task
+        // of its own that waits for this skip to be done.
+        crate::moments::steer::on_skip(&core, left.map(|l| l.0), left.map_or(0, |l| l.1));
     }
     emit_queue(&core);
     match moved {
@@ -1970,6 +1988,106 @@ async fn after_queue_edit(core: &Arc<Core>) -> QueueState {
     preload(core).await;
     save_state(core).await;
     core.services.queue.state().into()
+}
+
+/// Did the person put this song in the queue ("play next", "add to queue")?
+pub(crate) fn is_queued_by_person(origin: st::QueueOrigin) -> bool {
+    matches!(origin, st::QueueOrigin::PlayNext | st::QueueOrigin::User)
+}
+
+/// Replace the coming songs, except the ones the person queued, with `ids`.
+/// The current song plays on untouched. False (and nothing changed) when the
+/// queue is no longer the one that had `uid` in it: the person started
+/// something else meanwhile.
+pub(crate) async fn replace_coming(core: &Arc<Core>, uid: &str, ids: Vec<st::SereneId>) -> bool {
+    let _guard = core.player_lock.lock().await;
+    // Read before anything changes: a tap from here on stops the preload.
+    let seen = core.play_requests.load(Ordering::SeqCst);
+    let queue = &core.services.queue;
+    let q = queue.state();
+    if !q.items.iter().any(|i| i.uid == uid) {
+        return false;
+    }
+    let mut taken: Vec<st::SereneId> = q
+        .current()
+        .map(|i| i.track_id.clone())
+        .into_iter()
+        .collect();
+    for item in q.items.iter().skip(q.index + 1) {
+        if is_queued_by_person(item.origin) {
+            taken.push(item.track_id.clone());
+        } else {
+            queue.remove(&item.uid);
+        }
+    }
+    queue.append_radio(ids.into_iter().filter(|i| !taken.contains(i)).collect());
+    emit_queue(core);
+    // Like any queue edit, but a quick tap never waits for the next song's
+    // stream: that tap prepares its own.
+    tokio::select! {
+        _ = preload(core) => {}
+        _ = core.newer_play_request(seen) => {}
+    }
+    save_state(core).await;
+    true
+}
+
+/// Test hook: what the AI's look at unsure matches answers (0 = ask it,
+/// 1 = it chose one).
+#[cfg(test)]
+pub(crate) static MATCH_HELP_OVERRIDE: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(0);
+
+async fn ask_for_match(core: &Core, track: &st::Track) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    if MATCH_HELP_OVERRIDE.swap(0, Ordering::SeqCst) == 1 {
+        return Ok(true);
+    }
+    crate::ai::ask::choose_match(&core.services, track).await
+}
+
+/// No source could play `track` although the internet works: let the AI (when
+/// the person has keys) choose between matches Serene was unsure of, in the
+/// background. The skip goes on as usual. If a match was chosen and the song
+/// is still the current one and silent, it is started once more. It can't go
+/// round in circles: the AI is asked once per song.
+fn help_with_match(core: &Arc<Core>, track: &st::Track, e: &st::SereneError, autoplay: bool) {
+    if !matches!(e, st::SereneError::NoStream(_)) {
+        return;
+    }
+    let (core, track) = (core.clone(), track.clone());
+    let e = st::SereneError::NoStream(track.title.clone());
+    state::runtime().spawn(async move {
+        // A phone copy can fail while offline: that says nothing about the
+        // sources, and would use up the one question.
+        let network = *core.network.read();
+        if failure_is_network(&e, network).await {
+            return;
+        }
+        match ask_for_match(&core, &track).await {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => {
+                tracing::debug!(track = %track.id, error = %e, "asking the AI for a match failed");
+                return;
+            }
+        }
+        tracing::info!(track = %track.id, "a match was chosen for a song no source could play");
+        core.prepared.lock().remove(&track.id);
+        let _guard = core.player_lock.lock().await;
+        let current = core
+            .services
+            .queue
+            .current()
+            .is_some_and(|i| i.track_id == track.id);
+        // A song that failed has no stream; one that plays after all has.
+        let silent = core.player.lock().current_stream.is_none();
+        if current && silent {
+            if let Err(e) = begin_current(&core, None, autoplay).await {
+                tracing::info!(track = %track.id, error = %e, "the chosen match did not play either");
+            }
+        }
+    });
 }
 
 /// Play these songs right after the current one (after earlier "play next"
@@ -2347,7 +2465,9 @@ pub async fn suggested_after_queue(limit: u32) -> anyhow::Result<Vec<Track>> {
         .radio(&st::RadioSeed::Track(seed), &exclude, limit)
         .await
     {
-        Ok(tracks) => Ok(convert::vec(tracks)),
+        Ok(tracks) => Ok(convert::vec(
+            crate::moments::tidy_radio(&core, tracks).await,
+        )),
         Err(e) => {
             tracing::debug!(error = %e, "suggested songs failed");
             Ok(Vec::new())
