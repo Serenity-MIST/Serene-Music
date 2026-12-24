@@ -194,8 +194,8 @@ void main() {
       appVersionProvider.overrideWithValue('1.2.3'),
     ];
 
-    Widget page(Future<void> Function(File) share, [String? highlight]) =>
-        _Over(over(share), host(AboutPage(highlight: highlight), _Backend()));
+    Widget page(Future<void> Function(File) share, {Future<bool> Function(File)? save}) =>
+        _Over([...over(share), if (save != null) saveLogFileProvider.overrideWithValue(save)], host(const AboutPage(), _Backend()));
 
     testWidgets('the row is there and a tap shares one file', (t) async {
       tall(t);
@@ -230,6 +230,22 @@ void main() {
       c.complete();
       await drain(t, () => find.text('Getting logs ready…').evaluate().isEmpty);
       expect(find.text('Getting logs ready…'), findsNothing);
+    });
+
+    testWidgets('Save logs keeps the file on the phone without the share sheet', (t) async {
+      tall(t);
+      File? saved;
+      var shared = false;
+      await t.pumpWidget(page((f) async => shared = true, save: (f) async {
+        saved = f;
+        return true;
+      }));
+      await t.pump();
+      await t.tap(find.byKey(const Key('saveLogsRow')));
+      await drain(t, () => find.text('Logs saved').evaluate().isNotEmpty);
+      expect(saved?.path, contains('serene-logs-'));
+      expect(shared, isFalse);
+      expect(find.text('Logs saved'), findsOneWidget);
     });
 
     testWidgets('a failure shows a plain message', (t) async {

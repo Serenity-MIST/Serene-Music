@@ -146,12 +146,16 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
     super.dispose();
   }
 
-  Future<void> _share() async {
+  /// Not every phone has an app to share a file to (an emulator only offered
+  /// Quick Share), so the same file can also be saved to a folder.
+  Future<void> _make({required bool save}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await guarded(context, () async {
         final backend = ref.read(youBackendProvider);
+        final shareFile = ref.read(shareLogFileProvider);
+        final saveFile = ref.read(saveLogFileProvider);
         var core = 'unknown';
         try {
           core = backend.coreVersion();
@@ -173,7 +177,9 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
           flush: ref.read(logFlushProvider),
           outDir: await ref.read(logBundleDirProvider)(),
         );
-        await ref.read(shareLogFileProvider)(file);
+        if (!save) return shareFile(file);
+        final saved = await saveFile(file);
+        if (saved && mounted) showSereneMessage(context, 'Logs saved');
       });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -185,14 +191,25 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
         duration: SereneMotion.medium,
         curve: SereneMotion.enter,
         decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
-        child: NavRow(
-          key: const Key('shareLogsRow'),
-          grouped: true,
-          icon: SereneIcons.share,
-          title: 'Share logs',
-          subtitle: _busy ? 'Getting logs ready…' : "Send the app's logs to report a problem",
-          chevron: false,
-          onTap: _busy ? null : _share,
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          NavRow(
+            key: const Key('shareLogsRow'),
+            grouped: true,
+            icon: SereneIcons.share,
+            title: 'Share logs',
+            subtitle: _busy ? 'Getting logs ready…' : "Send the app's logs to report a problem",
+            chevron: false,
+            onTap: _busy ? null : () => _make(save: false),
+          ),
+          NavRow(
+            key: const Key('saveLogsRow'),
+            grouped: true,
+            icon: SereneIcons.download,
+            title: 'Save logs to this phone',
+            subtitle: 'Keep the file in Downloads or any folder',
+            chevron: false,
+            onTap: _busy ? null : () => _make(save: true),
+          ),
+        ]),
       );
 }
