@@ -453,7 +453,10 @@ impl crate::engine::SupabaseSync {
     async fn finish_login(&self, session: &StoredSession) -> Result<AuthSession> {
         self.store_new_session(session).await?;
         // How long the pass lasts, never who signed in.
-        tracing::info!(lasts_s = (session.expires_at - now_ms()) / 1000, "signed in on this device");
+        tracing::info!(
+            lasts_s = (session.expires_at - now_ms()) / 1000,
+            "signed in on this device"
+        );
         let public = session.public();
         self.emit(SyncEvent::SignedIn {
             session: public.clone(),
