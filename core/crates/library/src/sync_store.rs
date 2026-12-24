@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 use serde_json::Value;
 use serene_types::traits::SyncStore;
 use serene_types::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Entries that failed this often are dead: not offered, not counted (the
 /// sync crate has the same number as `MAX_ATTEMPTS`). They stay stored.
@@ -75,11 +75,13 @@ fn stored_stamp(
         "SELECT updated_at, updated_by FROM {table} WHERE {}",
         where_sql.join(" AND ")
     );
-    tx.query_row(&sql, params_from_iter(key_vals.iter()), |r| {
-        Ok((r.get(0)?, r.get(1)?))
-    })
-    .optional()
-    .db()
+    tx.prepare_cached(&sql)
+        .db()?
+        .query_row(params_from_iter(key_vals.iter()), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()
+        .db()
 }
 
 fn row_exists(tx: &Transaction, table: &str, key_cols: &[&str], key_vals: &[Sql]) -> Result<bool> {
@@ -90,7 +92,9 @@ fn row_exists(tx: &Transaction, table: &str, key_cols: &[&str], key_vals: &[Sql]
         .collect();
     let sql = format!("SELECT 1 FROM {table} WHERE {}", where_sql.join(" AND "));
     Ok(tx
-        .query_row(&sql, params_from_iter(key_vals.iter()), |_| Ok(()))
+        .prepare_cached(&sql)
+        .db()?
+        .query_row(params_from_iter(key_vals.iter()), |_| Ok(()))
         .optional()
         .db()?
         .is_some())
@@ -345,6 +349,7 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
         .ok_or_else(|| SereneError::InvalidInput(format!("unknown synced table {table}")))?;
     let columns = local_columns(tx, table)?;
     let (mut applied, mut skipped) = (0u32, 0u32);
+    let mut covers: HashSet<&str> = HashSet::new();
     for row in rows {
         let obj = row
             .as_object()
@@ -414,7 +419,10 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
             placeholders.join(", "),
             key_cols.join(", "),
         );
-        tx.execute(&sql, params_from_iter(values.iter())).db()?;
+        tx.prepare_cached(&sql)
+            .db()?
+            .execute(params_from_iter(values.iter()))
+            .db()?;
 
         if let Some(list) = obj.get("artists_json").and_then(Value::as_array) {
             let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -438,13 +446,13 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
                 crate::art_guard::clear_for_artist(tx, id)?;
             }
             "tracks" | "albums" => {
-                let cover = obj.get("artwork_url").and_then(Value::as_str);
-                crate::art_guard::clear_for_cover(tx, cover)?;
+                covers.extend(obj.get("artwork_url").and_then(Value::as_str));
             }
             _ => {}
         }
         applied += 1;
     }
+    crate::art_guard::clear_for_covers(tx, &covers)?;
     // Artists may have just arrived for albums or tracks parked earlier.
     if matches!(table, "artists" | "albums" | "tracks") {
         retry_pending(tx)?;
