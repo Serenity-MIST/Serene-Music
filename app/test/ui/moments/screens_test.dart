@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -5,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/ask/ai_backend.dart';
+import 'package:serene_music/ui/mobile/ask/ai_settings_page.dart';
 import 'package:serene_music/ui/mobile/ask/explain_page.dart';
 import 'package:serene_music/ui/mobile/ask/story_page.dart';
 import 'package:serene_music/ui/mobile/browse/providers.dart' show isOfflineProvider;
@@ -51,8 +54,34 @@ class _Moments extends MomentsBackend {
   Future<api.NightlyReport?> lastNightly() async => null;
 }
 
+api.AiKeyInfo _aiKey(String id, {bool locked = false}) => api.AiKeyInfo(
+  id: id,
+  provider: api.AiProvider.gemini,
+  label: 'Gemini',
+  model: 'gemini-flash',
+  hint: '…$id',
+  online: locked,
+  paid: false,
+  usedToday: 0,
+  dailyLimit: 0,
+  locked: locked,
+);
+
 class _Ai extends AiBackend {
   bool? paid;
+  int reads = 0;
+  final testing = Completer<String>();
+  List<api.AiKeyInfo> list = [_aiKey('k1')];
+
+  @override
+  Future<List<api.AiKeyInfo>> keys() async {
+    reads++;
+    return list;
+  }
+
+  @override
+  Future<String> testKey(String id) => testing.future;
+
   @override
   Future<api.AskResult> musicStory({int? year, required bool allowPaid}) async {
     paid = allowPaid;
@@ -167,6 +196,21 @@ void main() {
     await _show(t, const ScorePage(), [momentsBackendProvider.overrideWithValue(_Moments())]);
     expect(find.text('91'), findsOneWidget);
     expect(find.text('12 songs started · usually in 640 ms · stopped by itself 1 time'), findsOneWidget);
+  });
+
+  testWidgets('a key test that answers after the card is gone reads the keys again and does not crash', (t) async {
+    final ai = _Ai();
+    await _show(t, const AiSettingsPage(), [aiBackendProvider.overrideWithValue(ai)]);
+    await t.tap(find.byKey(const Key('test:k1')));
+    ai.list = const [];
+    ProviderScope.containerOf(t.element(find.byType(AiSettingsPage))).invalidate(aiKeysProvider);
+    await _settle(t);
+    expect(find.byKey(const Key('test:k1')), findsNothing);
+    final before = ai.reads;
+    ai.testing.complete('Works');
+    await _settle(t);
+    expect(t.takeException(), isNull);
+    expect(ai.reads, before + 1);
   });
 
   testWidgets('the story asks before a key that can cost money', (t) async {

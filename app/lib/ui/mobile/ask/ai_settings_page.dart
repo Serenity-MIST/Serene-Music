@@ -35,6 +35,13 @@ String companyFor(api.AiProvider p, String address) => switch (p) {
 
 bool paidByDefault(api.AiProvider p) => p == api.AiProvider.openAi || p == api.AiProvider.claude;
 
+/// Reads the keys again, also after an answer that came once the card or page
+/// that asked was gone (its own `ref` can't be used by then).
+VoidCallback _reloadKeys(BuildContext context) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  return () => container.invalidate(aiKeysProvider);
+}
+
 /// True once the passphrase is set up and unlocked; else sends the person to the
 /// passphrase page and checks again when they come back.
 Future<bool> ensurePassphrase(BuildContext context, WidgetRef ref) async {
@@ -102,10 +109,11 @@ class AiSettingsPage extends ConsumerWidget {
             itemCount: list.length,
             proxyDecorator: (child, _, _) => Material(type: MaterialType.transparency, child: child),
             onReorderItem: (from, to) async {
+              final reload = _reloadKeys(context);
               final ids = [for (final k in list) k.id];
               ids.insert(to, ids.removeAt(from));
               await guarded(context, () => ref.read(aiBackendProvider).reorder(ids));
-              ref.invalidate(aiKeysProvider);
+              reload();
             },
             itemBuilder: (context, i) => Padding(
               key: ValueKey(list[i].id),
@@ -157,8 +165,9 @@ class _KeyCard extends ConsumerWidget {
               label: 'Type passphrase',
               color: SereneColors.surface2,
               onPressed: () async {
+                final reload = _reloadKeys(context);
                 await ensurePassphrase(context, ref);
-                ref.invalidate(aiKeysProvider);
+                reload();
               },
             )
           else
@@ -169,13 +178,14 @@ class _KeyCard extends ConsumerWidget {
               color: SereneColors.surface2,
               onPressed: () async {
                 final ai = ref.read(aiBackendProvider);
+                final reload = _reloadKeys(context);
                 try {
                   final line = await ai.testKey(k.id);
                   if (context.mounted) showSereneMessage(context, line);
                 } catch (e) {
                   if (context.mounted) showSereneMessage(context, plainError(e));
                 }
-                ref.invalidate(aiKeysProvider);
+                reload();
               },
             ),
           SecondaryButton(
@@ -209,8 +219,9 @@ class _EditKeySheetState extends ConsumerState<_EditKeySheet> {
   }
 
   Future<void> _close(Future<void> Function() job) async {
+    final reload = _reloadKeys(context);
     final ok = await guarded(context, job);
-    ref.invalidate(aiKeysProvider);
+    reload();
     if (ok && mounted) Navigator.of(context).pop();
   }
 
@@ -322,6 +333,7 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
     final ai = ref.read(aiBackendProvider);
     // An error must never carry the key back to the screen.
     String clean(Object e) => plainError(e).replaceAll(secret, 'the key');
+    final reload = _reloadKeys(context);
     final api.AiKeyInfo added;
     try {
       added = await ai.addKey(api.NewAiKey(
@@ -342,16 +354,16 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
       }
       return;
     }
-    _key.clear();
-    ref.invalidate(aiKeysProvider);
+    reload();
+    if (mounted) _key.clear();
     String line;
     try {
       line = await ai.testKey(added.id);
     } catch (e) {
       line = 'Saved, but the test failed: ${clean(e)}';
     }
+    reload();
     if (!mounted) return;
-    ref.invalidate(aiKeysProvider);
     showSereneMessage(context, line);
     Navigator.of(context).pop();
   }
