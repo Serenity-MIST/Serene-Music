@@ -299,6 +299,7 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             scroll: _scroll,
             titleKey: _titleKey,
             title: a.title,
+            backdrop: SereneColors.tintBg(tint ?? ref.watch(currentTintProvider)),
             height: barH,
             topInset: topInset,
             leading: TopRoundButton(

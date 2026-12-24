@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../motion/collapsing_header.dart' show BarCollapse;
 import '../../../../../design/design.dart';
 import '../../shelf.dart';
 
@@ -14,6 +15,7 @@ class TopRoundButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onTap;
   final bool strong;
+  Color get _fill => strong ? SereneColors.ink20 : SereneColors.fill;
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
@@ -21,7 +23,8 @@ class TopRoundButton extends StatelessWidget {
     child: PressableSurface(
       onTap: onTap,
       circle: true,
-      color: strong ? SereneColors.ink20 : SereneColors.fill,
+      // In a collapsed bar only the icon is left (and the circle while it is pressed).
+      color: _fill.withValues(alpha: _fill.a * (1 - BarCollapse.of(context))),
       pressed: SereneColors.surface2,
       width: SereneSpace.roundBtn,
       height: SereneSpace.roundBtn,
