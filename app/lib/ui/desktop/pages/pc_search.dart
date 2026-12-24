@@ -11,8 +11,10 @@ import '../../mobile/browse/data.dart';
 import '../../mobile/browse/feature_providers.dart';
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/pages/search/merge.dart';
+import '../../mobile/browse/pages/search/more_results.dart';
 import '../../mobile/browse/pages/search/no_source.dart';
 import '../../mobile/browse/pages/search/tap_plays.dart';
+import '../../mobile/browse/pages/search/versions.dart' show versionLabel;
 import '../../mobile/browse/providers.dart';
 import '../pc_items.dart';
 import '../../../design/desktop/pc_kit.dart';
@@ -32,7 +34,7 @@ final pcQueryProvider = NotifierProvider<PcQuery, String>(PcQuery.new);
 /// Asks the search box to take these words (a recent search was clicked).
 final pcSearchFill = ValueNotifier<String?>(null);
 
-enum _Show { all, songs, albums, artists, playlists }
+enum _Show { all, songs, albums, artists, playlists, here }
 
 class PcSearch extends ConsumerStatefulWidget {
   const PcSearch({super.key});
@@ -107,9 +109,9 @@ class _PcSearchState extends ConsumerState<PcSearch> {
     final saved = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final items = PcItems(context, ref);
 
-    final songs = [for (final t in _songs.items) if (trackPlayable(t, saved, offline)) t];
+    final songs = [for (final t in _songs.items) if (trackPlayable(t, saved, offline || _show == _Show.here)) t];
     final done = online.hasError || (online.value?.done ?? false);
-    final nothing = songs.isEmpty && _albums.isEmpty && _artists.isEmpty && _lists.isEmpty && _remote.isEmpty;
+    final nothing = songs.isEmpty && (_show == _Show.here || (_albums.isEmpty && _artists.isEmpty && _lists.isEmpty && _remote.isEmpty));
     final failed = online.value?.failedSources ?? const <String>[];
     bool on(_Show s) => _show == _Show.all || _show == s;
     final all = _show == _Show.all;
@@ -118,7 +120,9 @@ class _PcSearchState extends ConsumerState<PcSearch> {
       child: PcSection(text, trailing: all && n > few ? PcButton('Show all', quiet: true, onTap: () => more(s)) : null),
     );
 
-    final status = online.hasError
+    final status = offline
+        ? 'Offline, music on this PC only'
+        : online.hasError
         ? 'Your sources didn’t answer'
         : !done
         ? 'Still searching'
@@ -138,7 +142,7 @@ class _PcSearchState extends ConsumerState<PcSearch> {
                   child: Transform.translate(
                     offset: Offset(-px(10), 0),
                     child: PcTabs<_Show>(
-                      tabs: const [(_Show.all, 'Everything'), (_Show.songs, 'Songs'), (_Show.albums, 'Albums'), (_Show.artists, 'Artists'), (_Show.playlists, 'Playlists')],
+                      tabs: const [(_Show.all, 'Everything'), (_Show.songs, 'Songs'), (_Show.albums, 'Albums'), (_Show.artists, 'Artists'), (_Show.playlists, 'Playlists'), (_Show.here, 'On this PC')],
                       selected: _show,
                       onChanged: more,
                       line: false,
@@ -151,7 +155,9 @@ class _PcSearchState extends ConsumerState<PcSearch> {
             ),
           ),
         ),
-        if (nothing && !done)
+        if (nothing && _show == _Show.here)
+          const SliverToBoxAdapter(child: PcEmpty('None of these are on this PC', 'Songs you download, and songs in your music folders, show up here.'))
+        else if (nothing && !done)
           SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(PcSize.gutter), child: const LoadingSkeleton(caption: 'Asking your sources', rows: 5)))
         else if (nothing)
           SliverToBoxAdapter(
@@ -164,9 +170,14 @@ class _PcSearchState extends ConsumerState<PcSearch> {
                   : 'Check the spelling, or try fewer words.',
             ),
           ),
-        if (on(_Show.songs) && songs.isNotEmpty) ...[
+        if ((on(_Show.songs) || _show == _Show.here) && songs.isNotEmpty) ...[
           head('Songs', _Show.songs, songs.length, 5),
-          PcSongs(tracks: all ? songs.take(5).toList() : songs, onPlay: (t) => _play(t, q)),
+          PcSongs(
+            tracks: all ? songs.take(5).toList() : songs,
+            onPlay: (t) => _play(t, q),
+            // Which version it is, for one whose name is cut off or alike.
+            notes: {for (final t in songs) if (versionLabel(t.title) case final v when v != 'Version') t.id: v},
+          ),
         ],
         if (on(_Show.artists) && _artists.isNotEmpty && !offline) ...[
           head('Artists', _Show.artists, _artists.length, 4),
@@ -180,6 +191,16 @@ class _PcSearchState extends ConsumerState<PcSearch> {
           head('Playlists', _Show.playlists, _lists.length + _remote.length, 4),
           PcGrid([for (final p in _lists.values) items.playlist(p), for (final p in _remote.values) items.remote(p)], rows: all ? 1 : null),
         ],
+        if (offline)
+          SliverToBoxAdapter(
+            child: Consumer(
+              builder: (_, ref, _) {
+                final n = ref.watch(moreOnlineProvider((q, songs.length + _albums.length + _artists.length + _lists.length + _remote.length))).value ?? 0;
+                if (n <= 0) return const SizedBox.shrink();
+                return Padding(padding: EdgeInsets.fromLTRB(PcSize.gutter, px(24), PcSize.gutter, 0), child: Text("$n more ${n == 1 ? 'result' : 'results'} when you're back online", style: PcType.meta));
+              },
+            ),
+          ),
       ],
     );
   }
