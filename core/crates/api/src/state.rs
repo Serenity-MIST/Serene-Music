@@ -115,6 +115,9 @@ pub(crate) struct PlayerSession {
     pub(crate) local_retried: Vec<(String, String)>,
     /// Failures reported for the current song.
     pub(crate) stream_failures: usize,
+    /// Songs in a row skipped because no source could play them; back to 0
+    /// once any song is heard.
+    pub(crate) unplayable_in_a_row: usize,
     /// Last state the player reported: playing (true) or not.
     pub(crate) playing: bool,
     /// "Repeat this song N more times" (None = off).

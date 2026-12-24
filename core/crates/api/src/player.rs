@@ -1416,12 +1416,14 @@ pub async fn report_player_state(
     let playing = status == PlayerStatus::Playing;
     let mut now_counts: Option<st::SereneId> = None;
     {
+        let mut heard = false;
         let mut p = core.player.lock();
         if let Some(l) = p.listen.as_mut() {
             if (playing || status == PlayerStatus::Ended) && pos > l.last_position_ms {
                 let delta = pos - l.last_position_ms;
                 if delta <= MAX_REPORT_GAP_MS {
                     l.listened_ms += delta;
+                    heard = true;
                 }
             }
             l.last_position_ms = pos;
@@ -1433,6 +1435,9 @@ pub async fn report_player_state(
                 l.relay_told = true;
                 now_counts = Some(l.track_id.clone());
             }
+        }
+        if heard {
+            p.unplayable_in_a_row = 0;
         }
         // What the user wants: playing, or paused part-way. (A pause at 0
         // while a stream fails to open is not the user's pause.)
@@ -1787,8 +1792,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     };
     let err = match s.matcher.resolve_excluding(&track, quality, &failed).await {
         Ok(_) if over_limit => {
-            emit_error(core, skipped_message(&track.title));
-            return skip_after_failure(core, autoplay).await;
+            return skip_after_failure(core, &track.title, autoplay).await;
         }
         Ok(stream) => {
             tracing::info!(
@@ -1812,8 +1816,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     if over_limit {
         tracing::info!(track = %track.id, error = %err, path = "over the limit", ms = started.elapsed().as_millis() as u64, "skipping");
         help_with_match(core, &track, &err, autoplay);
-        emit_error(core, skipped_message(&track.title));
-        return skip_after_failure(core, autoplay).await;
+        return skip_after_failure(core, &track.title, autoplay).await;
     }
     // No other source (for instance only one is installed): ask again with
     // no exclusions. The cached link was dropped above, so the source gives
@@ -1837,15 +1840,38 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
         Err(e) => {
             tracing::info!(track = %track.id, error = %e, path = "fresh resolve failed", ms = started.elapsed().as_millis() as u64, "skipping");
             help_with_match(core, &track, &e, autoplay);
-            emit_error(core, skipped_message(&track.title));
-            skip_after_failure(core, autoplay).await
+            skip_after_failure(core, &track.title, autoplay).await
         }
     }
 }
 
+/// After this many songs in a row that no source could play, the music stops
+/// and says why, instead of running through the whole queue.
+const MAX_UNPLAYABLE_IN_A_ROW: usize = 3;
+/// The text shown then.
+pub(crate) const SOURCES_REFUSE: &str = "Your music sources aren't giving songs right now. Turn on another source in Settings, or try again later.";
+
 /// The current song can't be played by any source: go to the next one.
-async fn skip_after_failure(core: &Arc<Core>, autoplay: bool) -> anyhow::Result<()> {
+async fn skip_after_failure(core: &Arc<Core>, title: &str, autoplay: bool) -> anyhow::Result<()> {
     finish_listen(core, false).await;
+    let in_a_row = {
+        let mut p = core.player.lock();
+        p.unplayable_in_a_row += 1;
+        p.unplayable_in_a_row
+    };
+    if in_a_row >= MAX_UNPLAYABLE_IN_A_ROW {
+        tracing::warn!(in_a_row, "no source plays anything: stopping");
+        {
+            let mut p = core.player.lock();
+            p.unplayable_in_a_row = 0;
+            p.playing = false;
+        }
+        emit_error(core, SOURCES_REFUSE.into());
+        end_of_queue(core);
+        save_state(core).await;
+        return Ok(());
+    }
+    emit_error(core, skipped_message(title));
     if core.services.queue.skip_next().is_none() {
         end_of_queue(core);
         save_state(core).await;

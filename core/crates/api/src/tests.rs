@@ -2878,6 +2878,31 @@ async fn a_definite_failure_four_times_skips_with_the_song_name() {
 }
 
 #[tokio::test]
+async fn three_songs_in_a_row_that_nothing_plays_stop_the_music_and_say_why() {
+    let _l = LOCK.lock().await;
+    fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    let more = [
+        data::TRACK_01,
+        data::TRACK_02,
+        data::TRACK_03,
+        data::TRACK_04,
+    ];
+    player::play_tracks(ids(&more), 0, None, false)
+        .await
+        .unwrap();
+    drain_errors(&mut rx);
+    for _ in 0..12 {
+        player_error().await;
+    }
+    let errors = drain_errors(&mut rx);
+    assert_eq!(errors.len(), 3, "{errors:?}");
+    assert_eq!(errors[2], player::SOURCES_REFUSE);
+    // It stays on the third song instead of running through the queue.
+    assert_eq!(player::queue_state().await.unwrap().index, 2);
+}
+
+#[tokio::test]
 async fn network_failures_between_definite_ones_do_not_count() {
     let _l = LOCK.lock().await;
     let timeout = || {
