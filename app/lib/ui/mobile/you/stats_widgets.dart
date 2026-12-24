@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../browse/helpers.dart' show imageFor, namedCoverPrefix;
 import 'device_types.dart';
 import 'you_common.dart' show MinTap;
@@ -76,8 +78,8 @@ class HeatmapGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     key: const Key('heatmap'),
-    width: dp(960),
-    height: dp(300),
+    width: isDesktop ? px(560) : dp(960),
+    height: isDesktop ? px(175) : dp(300),
     child: CustomPaint(painter: _HeatPainter(heatmap)),
   );
 }
@@ -165,7 +167,7 @@ class DeviceSplit extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(height: dp(14)),
+        SizedBox(height: pageGap(14)),
         Wrap(
           spacing: dp(40),
           children: [

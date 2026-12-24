@@ -1,36 +1,41 @@
-/// A page that is the same on the phone (settings, stats, sources), in a column
-/// in the middle so its lines stay a comfortable length.
+/// A page the phone has too (stats, sources, history), drawn with the PC's own
+/// pieces and laid out from the left, no wider than is comfortable to read.
 library;
 
 import 'package:flutter/material.dart';
 
 import '../../../design/design.dart';
-import '../pc_kit.dart';
+import '../../../design/desktop/pc_kit.dart';
 
 class PcWrapped extends StatelessWidget {
-  const PcWrapped({super.key, required this.child});
+  const PcWrapped({super.key, required this.child, this.whole = false});
   final Widget child;
-  static final width = px(640);
+
+  /// The page fills the room there is (Your year in music).
+  final bool whole;
+  static final width = px(840);
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: SereneColors.ground,
-    child: LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth < width ? box.maxWidth : width;
-        return Padding(
-          padding: EdgeInsets.only(top: px(44)),
-          child: Center(
-            child: SizedBox(
+    color: PcColors.content,
+    child: Padding(
+      // With the page's own side space this makes the PC's gutter.
+      padding: whole ? EdgeInsets.zero : EdgeInsets.only(left: PcSize.gutter - SereneSpace.gutter, top: px(14)),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final w = whole ? box.maxWidth : box.maxWidth.clamp(0.0, width);
+            return SizedBox(
               width: w,
               child: MediaQuery(
-                data: MediaQuery.of(context).copyWith(size: Size(w, box.maxHeight - px(44)), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
-                child: OwnBackHidden(child: ClipRect(child: child)),
+                data: MediaQuery.of(context).copyWith(size: Size(w, box.maxHeight), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
+                child: OwnBackHidden(child: child),
               ),
-            ),
-          ),
-        );
-      },
+            );
+          },
+        ),
+      ),
     ),
   );
 }
