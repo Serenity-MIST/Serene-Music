@@ -211,6 +211,27 @@ async fn anonymous_sign_in_refresh_and_sign_out() {
 }
 
 #[tokio::test]
+async fn signing_out_everywhere_tells_the_server_or_changes_nothing() {
+    let server = MockServer::start().await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    // The server can't be told: still signed in.
+    assert!(e.sign_out_everywhere().await.is_err());
+    assert!(e.session().await.unwrap().is_some());
+    for scope in ["global", "local"] {
+        Mock::given(method("POST"))
+            .and(path("/auth/v1/logout"))
+            .and(query_param("scope", scope))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    e.sign_out_everywhere().await.unwrap();
+    assert!(e.session().await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn no_signal_is_not_a_sign_out_but_a_refusal_is() {
     let server = MockServer::start().await;
     let b = bundle(true, "dev-a");

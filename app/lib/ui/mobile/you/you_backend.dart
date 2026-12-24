@@ -58,6 +58,7 @@ class YouBackend {
   Future<api.AuthSession> signUp(String email, String password) =>
       api.signUp(email: email, password: password);
   Future<void> signOut() => api.signOut();
+  Future<void> signOutEverywhere() => api.signOutEverywhere();
 
   /// Creates the account. Never throws for sign-up problems.
   Future<CreateOutcome> createAccount(String email, String password) async {

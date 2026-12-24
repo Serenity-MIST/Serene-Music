@@ -452,6 +452,8 @@ impl crate::engine::SupabaseSync {
     /// Store a fresh session, tell listeners and register this device.
     async fn finish_login(&self, session: &StoredSession) -> Result<AuthSession> {
         self.store_new_session(session).await?;
+        // How long the pass lasts, never who signed in.
+        tracing::info!(lasts_s = (session.expires_at - now_ms()) / 1000, "signed in on this device");
         let public = session.public();
         self.emit(SyncEvent::SignedIn {
             session: public.clone(),
@@ -588,6 +590,30 @@ impl crate::engine::SupabaseSync {
 
     pub(crate) async fn do_sign_in_anonymously(&self) -> Result<AuthSession> {
         self.login("/auth/v1/signup", json!({"data": {}})).await
+    }
+
+    /// Sign out here and on every other device of the account. Fails, with
+    /// nothing changed, when the server can't be told.
+    pub async fn sign_out_everywhere(&self) -> Result<()> {
+        let cfg = self
+            .read_config()
+            .await?
+            .ok_or(SereneError::SyncNotConfigured)?;
+        if let Some(s) = self.fresh_session().await? {
+            let (status, text) = self
+                .auth_post(
+                    &cfg,
+                    "/auth/v1/logout?scope=global",
+                    json!({}),
+                    Some(&s.access_token),
+                )
+                .await?;
+            if !status.is_success() {
+                return Err(status_error(status, &text));
+            }
+            tracing::info!("signed out on every device");
+        }
+        self.do_sign_out().await
     }
 
     pub(crate) async fn do_sign_out(&self) -> Result<()> {

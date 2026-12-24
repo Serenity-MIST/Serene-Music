@@ -488,6 +488,12 @@ class AccountFakeBackend extends FakeBackend {
   }
 
   @override
+  Future<void> signOutEverywhere() async {
+    calls.add('signOutEverywhere');
+    session = null;
+  }
+
+  @override
   Future<void> sendPasswordReset(String email) async {
     if (failWith != null) throw failWith!;
     calls.add('reset:$email');

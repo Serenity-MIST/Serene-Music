@@ -109,6 +109,18 @@ void main() {
     expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
   });
 
+  testWidgets('Sign out everywhere is its own button', (t) async {
+    tall(t);
+    final b = AccountFakeBackend(session: _signedIn);
+    await t.pumpWidget(host(const ProfilePage(), b));
+    await settle(t);
+    await openPanel(t, session: _signedIn);
+    await t.tap(find.byKey(const Key('signOutEverywhere')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(b.calls, contains('signOutEverywhere'));
+    expect(b.calls, isNot(contains('signOut')));
+  });
+
   testWidgets('forgot password sends a reset email', (t) async {
     tall(t);
     final b = AccountFakeBackend();

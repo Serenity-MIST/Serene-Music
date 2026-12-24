@@ -289,9 +289,10 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _signOut() async {
+  Future<void> _signOut({bool everywhere = false}) async {
     final nav = Navigator.of(context);
-    if (await guarded(context, ref.read(youBackendProvider).signOut, done: 'Signed out')) nav.pop();
+    final b = ref.read(youBackendProvider);
+    if (await guarded(context, everywhere ? b.signOutEverywhere : b.signOut, done: everywhere ? 'Signed out on every device' : 'Signed out on this device')) nav.pop();
   }
 
   @override
@@ -310,6 +311,8 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
         DataPillButton(label: _busy ? 'Syncing...' : 'Sync now', icon: SereneIcons.sync, primary: true, onTap: _syncNow),
         SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
         DataPillButton(label: 'Sign out', icon: SereneIcons.logout, onTap: _signOut),
+        SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
+        DataPillButton(key: const Key('signOutEverywhere'), label: 'Sign out everywhere', icon: SereneIcons.logout, onTap: () => _signOut(everywhere: true)),
       ]),
     );
   }

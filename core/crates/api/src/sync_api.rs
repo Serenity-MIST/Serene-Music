@@ -157,6 +157,11 @@ pub async fn sign_out() -> anyhow::Result<()> {
     Ok(state::services()?.sync.sign_out().await?)
 }
 
+/// Sign out on every device of the account. Used by: account sheet.
+pub async fn sign_out_everywhere() -> anyhow::Result<()> {
+    Ok(engine(&state::services()?)?.sign_out_everywhere().await?)
+}
+
 /// The signed-in account, or None. Used by: Settings > Sync.
 pub async fn auth_session() -> anyhow::Result<Option<AuthSession>> {
     Ok(state::services()?.sync.session().await?.map(Into::into))

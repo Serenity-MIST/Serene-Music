@@ -113,6 +113,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 )
               else
                 SecondaryButton(key: const Key('signInPill'), label: 'Sign in', small: true, onPressed: openAccount),
+              // The server ended the sign-in (a weak signal never lands here).
+              if (session == null && ref.watch(authSessionProvider).hasError) ...[
+                SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
+                Text('Your account signed this phone out. Sign in again to sync.', key: const Key('signInEnded'), style: SereneType.meta),
+              ],
               if (priv) ...[SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)), const SereneTag('Private session', key: Key('privatePill'), icon: SereneIcons.eyeOff, tone: TagTone.outline)],
             ]),
           ),
