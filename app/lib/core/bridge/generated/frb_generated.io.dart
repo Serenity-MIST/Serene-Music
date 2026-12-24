@@ -708,6 +708,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TrackVersion> dco_decode_list_track_version(dynamic raw);
 
   @protected
+  List<ZippedPlaylist> dco_decode_list_zipped_playlist(dynamic raw);
+
+  @protected
   ListeningAge dco_decode_listening_age(dynamic raw);
 
   @protected
@@ -1179,6 +1182,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YearRecap dco_decode_year_recap(dynamic raw);
+
+  @protected
+  ZippedPlaylist dco_decode_zipped_playlist(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -1947,6 +1953,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ZippedPlaylist> sse_decode_list_zipped_playlist(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ListeningAge sse_decode_listening_age(SseDeserializer deserializer);
 
   @protected
@@ -2472,6 +2483,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YearRecap sse_decode_year_recap(SseDeserializer deserializer);
+
+  @protected
+  ZippedPlaylist sse_decode_zipped_playlist(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -3469,6 +3483,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_zipped_playlist(
+    List<ZippedPlaylist> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_listening_age(ListeningAge self, SseSerializer serializer);
 
   @protected
@@ -4100,6 +4120,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_year_recap(YearRecap self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_zipped_playlist(
+    ZippedPlaylist self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class

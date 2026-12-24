@@ -7,9 +7,9 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `begin`, `blank`, `carry_on`, `csv_rows`, `finish_adding`, `folder`, `forget`, `job_path`, `load`, `log_summary`, `look_up`, `pause`, `read_csv`, `resume_all`, `run`, `save`, `songs_path`, `unfinished`
+// These functions are ignored because they are not marked as `pub`: `begin`, `blank`, `carry_on`, `csv_rows`, `finish_adding`, `folder`, `forget`, `is_spotify_data`, `job_path`, `load`, `log_summary`, `look_up`, `make`, `pause`, `queued`, `read_csv`, `read_spotify_data`, `read_zip`, `resume_all`, `run`, `save`, `songs_path`, `start_zip`, `unfinished`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`, `Job`, `OnList`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Read a link without importing it. Used by: Import playlist, to say
@@ -17,9 +17,28 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<ImportPreview> previewImport({required String url}) =>
     RustLib.instance.api.cratePlaylistImportApiPreviewImport(url: url);
 
-/// Imports going now. Cheap. Used by: Import playlist ("Still importing").
+/// Imports going now, then those waiting their turn. Cheap.
+/// Used by: Import playlist ("Still importing").
 Future<List<RunningImport>> runningImports() =>
     RustLib.instance.api.cratePlaylistImportApiRunningImports();
+
+/// The playlists in a zip: CSV files (Exportify's "Export All"), or Spotify's
+/// own "Download your data".
+/// Used by: Import all playlists.
+Future<List<ZippedPlaylist>> zippedPlaylists({required String path}) =>
+    RustLib.instance.api.cratePlaylistImportApiZippedPlaylists(path: path);
+
+/// Import these playlists of the zip. The playlists are made at once and the
+/// zip is not needed afterwards; the songs are found in the background, one
+/// playlist after the other, also after a restart. Returns how many started.
+/// Used by: Import all playlists.
+Future<int> importZippedPlaylists({
+  required String path,
+  required List<String> files,
+}) => RustLib.instance.api.cratePlaylistImportApiImportZippedPlaylists(
+  path: path,
+  files: files,
+);
 
 /// What a link holds, read before anything is imported.
 class ImportPreview {
@@ -64,12 +83,16 @@ class RunningImport {
   /// No signal, or no source answers: it carries on by itself.
   final bool waiting;
 
+  /// Its turn comes after the imports before it.
+  final bool queued;
+
   const RunningImport({
     required this.playlistId,
     required this.title,
     required this.done,
     required this.total,
     required this.waiting,
+    required this.queued,
   });
 
   static Future<RunningImport> default_() =>
@@ -81,7 +104,8 @@ class RunningImport {
       title.hashCode ^
       done.hashCode ^
       total.hashCode ^
-      waiting.hashCode;
+      waiting.hashCode ^
+      queued.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -92,5 +116,35 @@ class RunningImport {
           title == other.title &&
           done == other.done &&
           total == other.total &&
-          waiting == other.waiting;
+          waiting == other.waiting &&
+          queued == other.queued;
+}
+
+/// One playlist inside a zip of playlist files.
+class ZippedPlaylist {
+  /// Where it is in the zip, handed back to import it.
+  final String file;
+  final String title;
+  final int songs;
+
+  const ZippedPlaylist({
+    required this.file,
+    required this.title,
+    required this.songs,
+  });
+
+  static Future<ZippedPlaylist> default_() =>
+      RustLib.instance.api.cratePlaylistImportApiZippedPlaylistDefault();
+
+  @override
+  int get hashCode => file.hashCode ^ title.hashCode ^ songs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ZippedPlaylist &&
+          runtimeType == other.runtimeType &&
+          file == other.file &&
+          title == other.title &&
+          songs == other.songs;
 }

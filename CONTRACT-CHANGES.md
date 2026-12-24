@@ -553,3 +553,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: the "Wrong song" button.
 - Who needs it: matcher, library, api.
 - Status: done (24 Dec 2026)
+
+### All playlists at once
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: the `api` outline gains `zipped_playlists(path)` and `import_zipped_playlists(path, files)`, and `RunningImport` gains `queued`. `core/crates/api` uses the `zip` crate (deflate only). `types` is unchanged.
+- Why: bring over every playlist from one zip (Exportify's, or Spotify's own data download) in the background, one after the other.
+- Who needs it: api, Import from a file.
+- Status: done (24 Dec 2026)
