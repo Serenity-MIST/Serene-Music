@@ -13,6 +13,7 @@ import '../mobile/playing/playing_backend.dart';
 import '../../design/desktop/pc_kit.dart';
 import 'pc_lyrics.dart';
 import 'pc_nav.dart';
+import 'pc_song_extras.dart';
 import 'pc_songs.dart';
 
 class PcSidePanel extends ConsumerWidget {
@@ -32,6 +33,7 @@ class PcSidePanel extends ConsumerWidget {
             child: Row(
               children: [
                 Expanded(child: Semantics(header: true, child: Text(queue ? 'Queue' : 'Lyrics', style: PcType.rowStrong))),
+                if (queue && (ref.watch(queueViewProvider).value?.upcoming.isNotEmpty ?? false)) PcIcon(SereneIcons.plus, name: 'Save the queue in a playlist', glyph: 15, onTap: () => saveQueue(context, ref)),
                 if (queue) const _Clear(),
                 PcIcon(SereneIcons.close, name: 'Close', glyph: 15, onTap: () => nav.togglePanel(nav.panel)),
               ],
@@ -101,7 +103,7 @@ class PcQueue extends ConsumerWidget {
 
     return DragTarget<PcDrag>(
       onAcceptWithDetails: (d) => act(ref.read(browseDataProvider).addToQueue([for (final t in d.data.tracks) t.id])),
-      builder: (context, over, _) => CustomScrollView(
+      builder: (context, over, _) => PcScroll(builder: (context, scroll) => CustomScrollView(controller: scroll, 
         slivers: [
           if (v.current != null) ...[
             SliverToBoxAdapter(child: _Item(v.current!.track, now: true)),
@@ -125,7 +127,7 @@ class PcQueue extends ConsumerWidget {
           ),
           SliverToBoxAdapter(child: SizedBox(height: px(24))),
         ],
-      ),
+      )),
     );
   }
 }

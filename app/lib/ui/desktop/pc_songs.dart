@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/bridge/bridge.dart';
 import '../../design/design.dart';
 import '../mobile/browse/actions.dart';
+import '../mobile/browse/features/home_extras.dart' show skippedInPlaylistProvider;
 import '../mobile/browse/helpers.dart';
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/playlist_cover.dart';
@@ -23,6 +24,7 @@ import '../mobile/extras/share/share.dart';
 import 'pc_data.dart';
 import 'pc_dialogs.dart';
 import 'pc_icons.dart';
+import 'pc_song_extras.dart';
 import '../../design/desktop/pc_kit.dart';
 
 /// Songs being dragged with the mouse.
@@ -32,7 +34,7 @@ class PcDrag {
 }
 
 /// What you can do with [tracks]. [onRemove] takes them out of the list shown.
-Future<void> showSongMenu(BuildContext context, WidgetRef ref, Offset at, List<Track> tracks, {VoidCallback? onPlay, VoidCallback? onRemove, String removeText = 'Remove from playlist'}) {
+Future<void> showSongMenu(BuildContext context, WidgetRef ref, Offset at, List<Track> tracks, {VoidCallback? onPlay, VoidCallback? onRemove, String removeText = 'Remove from playlist', String? playlistId, List<PcMenuItem?> extra = const []}) {
   final data = ref.read(browseDataProvider);
   final ids = [for (final t in tracks) t.id];
   final one = tracks.length == 1 ? tracks.first : null;
@@ -52,11 +54,6 @@ Future<void> showSongMenu(BuildContext context, WidgetRef ref, Offset at, List<T
     }
   }
 
-  Future<void> addTo(Playlist p) => run(() async {
-    await data.addToPlaylist(p.id, ids);
-    refreshBrowse(ref);
-  }, 'Added $what to ${p.name}');
-
   final lists = ref.read(playlistsProvider).value ?? const <Playlist>[];
   final file = one != null && (one.isLocal || saved.contains(one.id));
   return showPcMenu(context, at, [
@@ -66,7 +63,7 @@ Future<void> showSongMenu(BuildContext context, WidgetRef ref, Offset at, List<T
     PcMenuItem(SereneIcons.plus, 'Add to playlist', null, sub: [
       PcMenuItem(SereneIcons.plus, 'New playlist', () => newPlaylist(context, ref, songs: tracks)),
       if (lists.isNotEmpty) null,
-      for (final p in lists) PcMenuItem(null, p.name, () => addTo(p), leading: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: px(18))),
+      for (final p in lists) PcMenuItem(null, p.name, () => addSongsTo(context, ref, p, tracks), leading: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: px(18))),
     ]),
     null,
     PcMenuItem(SereneIcons.heart, allLiked ? 'Remove from Liked Songs' : 'Like', () => likeSongs(context, ref, tracks), keys: 'Ctrl+L'),
@@ -84,8 +81,10 @@ Future<void> showSongMenu(BuildContext context, WidgetRef ref, Offset at, List<T
           if (context.mounted) showSereneMessage(context, "Couldn't find the file for ${one.title}.");
         }),
       PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.track(one))),
-      PcMenuItem(SereneIcons.info, 'About this song', () => showTrackMore(context, ref, one, downloaded: saved.contains(one.id), offline: offline)),
+      if (!offline && !one.isLocal) PcMenuItem(SereneIcons.radioWaves, 'Start radio', () => startSongRadio(context, ref, one)),
+      PcMenuItem(SereneIcons.moreHorizontal, 'More', null, sub: songExtras(context, ref, one, playlistId: playlistId)),
     ],
+    if (extra.isNotEmpty) ...[null, ...extra],
     if (onRemove != null) ...[null, PcMenuItem(SereneIcons.trash, removeText, onRemove, keys: 'Delete')],
   ]);
 }
@@ -127,7 +126,10 @@ List<Track> arrangeSongs(List<Track> all, {String filter = '', PcSort sort = PcS
 }
 
 class PcSongs extends ConsumerStatefulWidget {
-  const PcSongs({super.key, required this.tracks, required this.onPlay, this.showAlbum = true, this.showCover = true, this.showArtist = true, this.added, this.onChosen, this.sort = PcSort.none, this.sortDown = false, this.onSort, this.onRemove, this.removeText = 'Remove from playlist'});
+  const PcSongs({super.key, required this.tracks, required this.onPlay, this.showAlbum = true, this.showCover = true, this.showArtist = true, this.added, this.onChosen, this.sort = PcSort.none, this.sortDown = false, this.onSort, this.onRemove, this.removeText = 'Remove from playlist', this.playlistId});
+
+  /// Set in a playlist of your own.
+  final String? playlistId;
   final List<Track> tracks;
   final void Function(Track t) onPlay;
 
@@ -231,7 +233,7 @@ class _PcSongsState extends ConsumerState<PcSongs> {
   void _menu(int i, Offset at) {
     if (!_chosen.contains(i)) _choose(i);
     final songs = _picked;
-    showSongMenu(context, ref, at, songs, onPlay: () => widget.onPlay(widget.tracks[i]), onRemove: widget.onRemove == null ? null : () => widget.onRemove!(songs), removeText: widget.removeText);
+    showSongMenu(context, ref, at, songs, onPlay: () => widget.onPlay(widget.tracks[i]), onRemove: widget.onRemove == null ? null : () => widget.onRemove!(songs), removeText: widget.removeText, playlistId: widget.playlistId);
   }
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
@@ -311,6 +313,8 @@ class _PcSongsState extends ConsumerState<PcSongs> {
     final liked = ref.watch(likedIdsProvider).value ?? const <String>{};
     final saved = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final hidden = ref.watch(hiddenTrackIdsProvider).value ?? const <String>{};
+    final list = widget.playlistId;
+    final skipped = list == null ? const <String>{} : ref.watch(skippedInPlaylistProvider(list)).value ?? const <String>{};
     final offline = ref.watch(isOfflineProvider);
     final now = ref.watch(nowPlayingIdProvider);
     final playing = ref.watch(isPlayingProvider);
@@ -342,7 +346,7 @@ class _PcSongsState extends ConsumerState<PcSongs> {
               playing: playing,
               liked: liked.contains(t.id),
               saved: t.isLocal || saved.contains(t.id),
-              dim: hidden.contains(t.id) || !trackPlayable(t, saved, offline),
+              dim: hidden.contains(t.id) || skipped.contains(t.id) || !trackPlayable(t, saved, offline),
               shape: shape,
               added: widget.added?[t.id],
               dragging: () => _chosen.contains(i) ? _picked : [t],

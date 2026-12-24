@@ -10,6 +10,8 @@ import '../../mobile/browse/actions.dart';
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/pages/artist/artist_lookup.dart';
 import '../../mobile/browse/providers.dart';
+import '../../mobile/extras/edit/edit_sheet.dart' show showEditArtist;
+import '../../mobile/extras/share/share.dart';
 import '../pc_items.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../pc_songs.dart';
@@ -90,6 +92,13 @@ class _PcArtistState extends ConsumerState<PcArtist> {
                         PcButton('Play', icon: SereneIcons.play, strong: true, onTap: p.topTracks.isEmpty ? null : play),
                         PcButton('Shuffle', icon: SereneIcons.shuffle, quiet: true, onTap: p.topTracks.isEmpty ? null : () => play(shuffle: true)),
                         if (a.id.isNotEmpty) PcButton(following ? 'Following' : 'Follow', icon: following ? SereneIcons.check : SereneIcons.userAdd, quiet: true, onTap: () => _follow(a, !following)),
+                        if (a.id.isNotEmpty)
+                          Builder(
+                            builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(c, [
+                              PcMenuItem(SereneIcons.edit, 'Edit artist info', () => showEditArtist(context, ref, a)),
+                              PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.artist(a))),
+                            ])),
+                          ),
                       ],
                     ),
                   ],

@@ -4,14 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api;
+import 'package:serene_music/core/desktop/desktop.dart';
 import 'package:serene_music/core/player/player_types.dart';
 import 'package:serene_music/core/player/remote_link.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/ui/desktop/pc_sidebar.dart';
 import 'package:serene_music/ui/mobile/browse/pages/home/other_device_card.dart';
+import 'package:serene_music/ui/mobile/browse/providers.dart';
 import 'package:serene_music/ui/mobile/shell/device_strip.dart';
 import 'package:serene_music/ui/mobile/shell/shell.dart';
 
-import '../../ui/browse/fakes.dart' show track;
+import '../../ui/browse/fakes.dart' show FakeData, pumpBrowseOverrides, track;
 
 /// One device on a made-up account: what it sends goes straight to the others.
 class _Device {
@@ -252,6 +255,36 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
     }
   }
+
+  linkTest('a PC shows the other device in its side bar, with the same controls', (t) async {
+    desktopOverride = true;
+    addTearDown(() => desktopOverride = null);
+    t.view.physicalSize = const Size(1280, 800);
+    t.view.devicePixelRatio = SereneFit.desktopScale;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        remoteLinkProvider.overrideWithValue(() => phone.link),
+        playsHereProvider.overrideWithValue(() => true),
+        browseDataProvider.overrideWithValue(FakeData()),
+        ...pumpBrowseOverrides(),
+      ],
+      child: MaterialApp(theme: sereneTheme(), home: const Material(child: Align(alignment: Alignment.topLeft, child: PcSidebar(compact: false)))),
+    ));
+    await t.pump(wait);
+    await t.pump(wait);
+    await t.tap(find.bySemanticsLabel('Pause on The pc'));
+    await t.pump(wait);
+    expect(pc.snap.playing, isFalse);
+    await t.pump(wait);
+    await t.tap(find.text('Paused on The pc'));
+    await t.pump(wait);
+    await t.pump(wait);
+    expect(find.text('Play here instead'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
 
   linkTest('opening Serene asks where to play; the strip stays and pauses the other one', (t) async {
     await shell(t);

@@ -12,6 +12,9 @@ import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../../mobile/browse/actions.dart' show playCollection;
 import '../../mobile/browse/data.dart';
+import '../../mobile/browse/features/home_extras.dart' show snoozedTracksProvider;
+import '../../mobile/browse/features/smart_playlist_page.dart' show openNewSmartPlaylist;
+import '../../mobile/browse/features/snooze.dart' show openSnoozedSongs;
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/nav.dart';
 import '../../mobile/browse/pages/library/library_item.dart';
@@ -69,7 +72,7 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
   bool _down = false;
   String? _chosen;
   final _focus = FocusNode(debugLabel: 'library');
-  final _scroll = ScrollController();
+  final _scroll = PcScrollController();
   List<_Thing> _shown = const [];
 
   @override
@@ -179,6 +182,8 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
     final items = PcItems(context, ref);
     final folder = widget.folder;
     final covers = ref.watch(_coversProvider);
+    // Loaded for the More menu, which can't wait.
+    ref.watch(snoozedTracksProvider);
     final add = Builder(
       builder: (c) => PcButton(
         'New playlist',
@@ -216,7 +221,9 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
             PcButton('Add folder', icon: SereneIcons.folderPlus, quiet: true, onTap: () => pushBrowse<void>(context, const MusicFoldersPage())),
             Builder(
               builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(c, [
+                PcMenuItem(SereneIcons.sparkles, 'New smart playlist', () => openNewSmartPlaylist(context)),
                 PcMenuItem(SereneIcons.folder, 'New playlist folder', _newFolder),
+                if (ref.read(snoozedTracksProvider).value?.isNotEmpty ?? false) PcMenuItem(SereneIcons.alarm, 'Snoozed songs', () => openSnoozedSongs(context)),
                 null,
                 PcMenuItem(SereneIcons.link, 'Import from a link', () => pushBrowse<void>(context, const ImportPlaylistPage())),
                 PcMenuItem(SereneIcons.importTray, 'Import from files', () => pushBrowse<void>(context, const ImportFilesPage())),
@@ -263,11 +270,11 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
           };
         }
         if (covers) {
-          return CustomScrollView(slivers: [
+          return PcScroll(builder: (context, scroll) => CustomScrollView(controller: scroll, slivers: [
             SliverToBoxAdapter(child: SizedBox(height: px(12))),
             PcGrid([for (final t in _shown) t.tile]),
             SliverToBoxAdapter(child: SizedBox(height: px(40))),
-          ]);
+          ]));
         }
         return LayoutBuilder(
           builder: (context, box) {
@@ -457,7 +464,7 @@ class _Preview extends ConsumerWidget {
       width: px(336),
       margin: EdgeInsets.only(top: px(12)),
       decoration: BoxDecoration(border: Border(left: BorderSide(color: PcColors.line, width: px(1)))),
-      child: ListView(
+      child: PcScroll(builder: (context, scroll) => ListView(controller: scroll, 
         padding: EdgeInsets.fromLTRB(px(20), px(12), px(20), px(24)),
         children: [
           Center(child: tile.cover(px(196))),
@@ -509,7 +516,7 @@ class _Preview extends ConsumerWidget {
             ),
           if (songs.length > 30) Align(alignment: Alignment.centerLeft, child: PcButton('Show all ${songs.length}', quiet: true, onTap: tile.onOpen)),
         ],
-      ),
+      )),
     );
   }
 }
@@ -534,7 +541,7 @@ class _FilesState extends ConsumerState<_Files> {
     data: (all) {
       if (all.isEmpty) return PcEmpty('No music files yet', 'Choose a folder and Serene plays what is in it.', action: 'Add folder', onAction: () => pushBrowse<void>(context, const MusicFoldersPage()));
       final songs = arrangeSongs([for (final f in all) f.track], sort: _sort, down: _down);
-      return CustomScrollView(
+      return PcScroll(builder: (context, scroll) => CustomScrollView(controller: scroll, 
         slivers: [
           PcSongs(
             tracks: songs,
@@ -548,7 +555,7 @@ class _FilesState extends ConsumerState<_Files> {
           ),
           SliverToBoxAdapter(child: SizedBox(height: px(40))),
         ],
-      );
+      ));
     },
   );
 }

@@ -9,6 +9,7 @@ import '../../../design/design.dart';
 import '../../mobile/browse/actions.dart';
 import '../../mobile/browse/async_view.dart';
 import '../../mobile/browse/features/home_extras.dart' show smartRulesProvider, smartTracksProvider;
+import '../../mobile/browse/features/smart_playlist_page.dart' show openEditSmartPlaylist;
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/nav.dart';
 import '../../mobile/browse/pages/collection_page.dart' show askMoveToFolder;
@@ -16,12 +17,14 @@ import '../../mobile/browse/pages/edit_playlist_page.dart';
 import '../../mobile/browse/pages/playlist/cover_picker.dart';
 import '../../mobile/browse/playlist_cover.dart';
 import '../../mobile/browse/providers.dart';
+import '../../mobile/extras/edit/edit_sheet.dart' show showEditAlbum;
 import '../../mobile/extras/share/share.dart';
 import '../pc_data.dart';
 import '../pc_dialogs.dart';
 import '../pc_icons.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../pc_nav.dart';
+import '../pc_song_extras.dart';
 import '../pc_songs.dart';
 import 'pc_library.dart';
 import 'pc_page.dart';
@@ -210,6 +213,7 @@ class _PcCollectionState extends ConsumerState<PcCollection> {
             onSort: _sortBy,
             onRemove: w.onRemove,
             removeText: w.removeText,
+            playlistId: w.onRemove != null && w.ctx.contextType == ContextType.playlist ? w.ctx.contextId : null,
             onPlay: (t) => _play(shown, start: t),
           ),
         ...w.after,
@@ -324,6 +328,7 @@ class _PcAlbumState extends ConsumerState<PcAlbum> {
           PcMenuItem(SereneIcons.queueNext, 'Play next', () => ref.read(browseDataProvider).playNext([for (final t in p.tracks) t.id])),
           PcMenuItem(SereneIcons.queueAdd, 'Add to queue', () => ref.read(browseDataProvider).addToQueue([for (final t in p.tracks) t.id])),
           PcMenuItem(SereneIcons.plus, 'Add to playlist', () => showAddToPlaylist(context, ref, [for (final t in p.tracks) t.id])),
+          PcMenuItem(SereneIcons.edit, 'Edit album info', () => showEditAlbum(context, ref, a)),
           PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.album(a))),
         ],
       );
@@ -362,12 +367,7 @@ class PcPlaylist extends ConsumerWidget {
   Future<void> _add(BuildContext context, WidgetRef ref, Playlist pl) async {
     final songs = await pickSongs(context, into: pl.name);
     if (songs.isEmpty || !context.mounted) return;
-    try {
-      await ref.read(browseDataProvider).addToPlaylist(pl.id, [for (final t in songs) t.id]);
-      refreshBrowse(ref);
-    } catch (_) {
-      if (context.mounted) showSereneMessage(context, "Couldn't change ${pl.name}.");
-    }
+    await addSongsTo(context, ref, pl, songs);
   }
 
   @override
@@ -404,6 +404,7 @@ class PcPlaylist extends ConsumerWidget {
           onRemove: smart ? null : (songs) => _remove(context, ref, pl, songs),
           added: smart ? null : added,
           actions: [
+            if (smart) PcButton('Change rules', icon: PcIcons.filter, quiet: true, onTap: () => openEditSmartPlaylist(context, pl.id)),
             if (!smart) PcButton('Add songs', icon: SereneIcons.plus, quiet: true, onTap: () => _add(context, ref, pl)),
             PcButton('Rename', icon: SereneIcons.edit, quiet: true, onTap: () => renamePlaylist(context, ref, pl)),
           ],

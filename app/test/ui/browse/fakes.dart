@@ -155,6 +155,8 @@ class FakeData implements BrowseData {
   @override
   Future<void> setAlbumSaved(String albumId, bool saved) async => calls.add('save:$albumId:$saved');
   @override
+  Future<void> addToPlaylist(String playlistId, List<String> ids) async => calls.add('add:$playlistId:$ids');
+  @override
   Future<void> hideTrack(String trackId) async => calls.add('hide:$trackId');
   @override
   Future<void> addToQueue(List<String> ids) async => calls.add('queue:$ids');

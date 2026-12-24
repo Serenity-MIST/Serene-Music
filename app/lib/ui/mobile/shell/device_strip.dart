@@ -9,9 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' show RemoteAction;
+import '../../../core/desktop/desktop.dart';
 import '../../../core/player/remote_link.dart';
 import '../../../core/player/player_providers.dart' show playerSnapshotProvider;
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../browse/pages/home/other_device_card.dart';
 
 /// Is this device playing? Tests override this.
@@ -65,7 +67,9 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
     super.dispose();
   }
 
-  void _changed() => WidgetsBinding.instance.addPostFrameCallback((_) {
+  /// Asks for a frame too: a still window would show the news only later.
+  void _changed() => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
     if (!mounted) return;
     setState(() {});
     final now = DateTime.now();
@@ -78,7 +82,8 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
       unawaited(_ask(d));
       return;
     }
-  });
+  })
+    ..ensureVisualUpdate();
 
   Future<void> _ask(OtherDevice d) async {
     _asking = true;
@@ -126,12 +131,42 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
     }
   }
 
+  /// The PC: a row of its side bar.
+  Widget _pcRow(OtherDevice d) {
+    final on = d.state.playing;
+    final where = '${on ? 'Playing' : 'Paused'} on ${d.name}';
+    return Row(children: [
+      Expanded(
+        child: PcTap(
+          key: const Key('deviceStrip'),
+          onTap: _open,
+          label: '${d.state.title}. $where',
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(4)),
+            child: Row(children: [
+              SereneIcon(SereneIcons.phone, size: px(16), color: SereneColors.amber),
+              SizedBox(width: px(12)),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(d.state.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row),
+                  Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+      PcIcon(on ? SereneIcons.pause : SereneIcons.play, name: '${on ? 'Pause' : 'Play'} on ${d.name}', onTap: () => unawaited(_toggle(d))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final list = _link?.others.value ?? const <OtherDevice>[];
     if (list.isEmpty) return widget.builder(context, null);
     final d = list.firstWhere((d) => d.state.playing, orElse: () => list.first);
     final on = d.state.playing;
+    if (isDesktop) return widget.builder(context, _pcRow(d));
     return widget.builder(
       context,
       Material(

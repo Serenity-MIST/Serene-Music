@@ -204,7 +204,7 @@ class _PickState extends ConsumerState<_Pick> {
                       child: Text(_q.isEmpty ? 'Search for a song to add it.' : (found!.value?.done ?? found.hasError) ? 'Nothing found for “$_q”.' : 'Searching', style: PcType.cell.copyWith(color: PcColors.quiet)),
                     ),
                   )
-                : ListView.builder(
+                : PcScroll(builder: (context, scroll) => ListView.builder(controller: scroll, 
                     itemCount: songs.length,
                     itemExtent: px(44),
                     itemBuilder: (context, i) {
@@ -236,7 +236,7 @@ class _PickState extends ConsumerState<_Pick> {
                         ),
                       );
                     },
-                  ),
+                  )),
           ),
         ],
       ),

@@ -7,11 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/bridge/bridge.dart';
 import '../../design/design.dart';
 import '../mobile/browse/actions.dart';
-import '../mobile/browse/add_to_playlist_checks.dart';
 import '../mobile/browse/helpers.dart' show songsLabel;
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/playlist_cover.dart';
 import '../mobile/browse/providers.dart';
+import '../mobile/shell/device_strip.dart';
+import '../mobile/you/library_arriving.dart';
 import '../mobile/you/music_folders.dart';
 import '../mobile/you/settings_page.dart';
 import '../mobile/you/you_providers.dart' show localFoldersProvider;
@@ -22,6 +23,7 @@ import 'pc_icons.dart';
 import '../../design/desktop/pc_kit.dart';
 import 'pc_dialogs.dart' show newPlaylist;
 import 'pc_nav.dart';
+import 'pc_song_extras.dart';
 import 'pc_songs.dart';
 
 class PcSidebar extends ConsumerWidget {
@@ -130,13 +132,16 @@ class PcSidebar extends ConsumerWidget {
                     padding: EdgeInsets.fromLTRB(px(20), px(4), px(20), 0),
                     child: Text('None yet. Press + to make one.', style: PcType.meta),
                   )
-                : ListView.builder(padding: EdgeInsets.symmetric(horizontal: px(8)), itemCount: rows.length, itemBuilder: (_, i) => rows[i]),
+                : PcScroll(builder: (context, scroll) => ListView.builder(controller: scroll, padding: EdgeInsets.symmetric(horizontal: px(8)), itemCount: rows.length, itemBuilder: (_, i) => rows[i])),
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(px(8), px(8), px(8), px(6)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Watches on a narrow window too: it asks where to go on.
+                DeviceWatch(builder: (_, row) => compact || row == null ? const SizedBox.shrink() : row),
+                if (!compact) LibraryArrivingLine(padding: EdgeInsets.fromLTRB(px(12), px(8), px(12), px(8))),
                 if (watched.isNotEmpty && !compact)
                   PcTap(
                     onTap: () => nav.open(const MusicFoldersPage()),
@@ -171,17 +176,7 @@ class PcSidebar extends ConsumerWidget {
     );
   }
 
-  Future<void> _drop(BuildContext context, WidgetRef ref, Playlist p, List<Track> songs) async {
-    try {
-      final ids = await resolveAddToPlaylist(context, ref, p, [for (final t in songs) t.id]);
-      if (ids == null) return;
-      await ref.read(browseDataProvider).addToPlaylist(p.id, ids);
-      refreshBrowse(ref);
-      if (context.mounted) showSereneMessage(context, ids.length == 1 ? 'Added to ${p.name}' : 'Added ${ids.length} songs to ${p.name}');
-    } catch (_) {
-      if (context.mounted) showSereneMessage(context, "Couldn't add to ${p.name}.");
-    }
-  }
+  Future<void> _drop(BuildContext context, WidgetRef ref, Playlist p, List<Track> songs) => addSongsTo(context, ref, p, songs);
 }
 
 class PcSideItem extends StatelessWidget {

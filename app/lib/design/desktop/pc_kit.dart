@@ -14,6 +14,7 @@ import '../../core/desktop/desktop.dart';
 import '../design.dart';
 
 export 'pc_menu.dart';
+export 'pc_scroll.dart';
 
 double px(num v) => v / SereneFit.desktopScale;
 

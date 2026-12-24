@@ -18,6 +18,7 @@ import '../../design/desktop/pc_kit.dart';
 import 'pc_mini.dart';
 import 'pc_nav.dart';
 import 'pc_sleep.dart';
+import 'pc_song_extras.dart';
 import 'pc_songs.dart';
 import 'pc_volume.dart';
 
@@ -108,7 +109,7 @@ class _Now extends ConsumerWidget {
       children: [
         PcTap(
           onTap: () => nav.showNowPlaying(!nav.nowPlaying),
-          onMenu: (at) => showSongMenu(context, ref, at, [t]),
+          onMenu: (at) => showSongMenu(context, ref, at, [t], extra: playingExtras(context, ref, t)),
           radius: BorderRadius.circular(px(26)),
           label: nav.nowPlaying ? 'Close Now Playing' : 'Open Now Playing',
           tooltip: nav.nowPlaying ? 'Close Now Playing' : 'Now Playing (Ctrl+P)',
@@ -117,7 +118,7 @@ class _Now extends ConsumerWidget {
         SizedBox(width: px(12)),
         Flexible(
           child: GestureDetector(
-            onSecondaryTapDown: (d) => showSongMenu(context, ref, d.globalPosition, [t]),
+            onSecondaryTapDown: (d) => showSongMenu(context, ref, d.globalPosition, [t], extra: playingExtras(context, ref, t)),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -149,7 +149,7 @@ class _PcSettingsState extends ConsumerState<PcSettings> {
                   ),
                   SizedBox(height: px(10)),
                   Expanded(
-                    child: ListView(
+                    child: PcScroll(builder: (context, scroll) => ListView(controller: scroll, 
                       padding: EdgeInsets.symmetric(horizontal: px(8)),
                       children: [
                         if (!searching)
@@ -159,7 +159,7 @@ class _PcSettingsState extends ConsumerState<PcSettings> {
                         else
                           for (final f in found) _Part(f.part, f.title, under: f.id == null ? null : f.part.title, onTap: () => _open(PcSettings(section: f.part, jump: f.id))),
                       ],
-                    ),
+                    )),
                   ),
                 ],
               ),

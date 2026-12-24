@@ -15,10 +15,12 @@ import '../mobile/browse/helpers.dart';
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/playing/calm_mode.dart';
+import '../mobile/playing/bookmarks.dart' show bookmarksProvider;
 import '../mobile/playing/playing_backend.dart';
 import '../mobile/playing/source_sheet.dart';
 import '../../design/desktop/pc_kit.dart';
 import 'pc_lyrics.dart';
+import 'pc_song_extras.dart';
 import 'pc_panel.dart';
 import 'pc_songs.dart';
 import 'pc_icons.dart';
@@ -41,6 +43,8 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
     if (t == null) return const Center(child: PcEmpty('Nothing playing', 'Double-click any song to start.'));
     final liked = ref.watch(likedIdsProvider).value?.contains(t.id) ?? false;
     final words = ref.watch(lyricsProvider(t.id));
+    // Loaded for the menu, which can't wait.
+    ref.watch(bookmarksProvider(t.id));
     final has = words.isLoading || (words.value != null && (words.value!.synced.isNotEmpty || (words.value!.plain?.trim().isNotEmpty ?? false)));
     final tab = _picked ?? (has ? _Tab.lyrics : _Tab.next);
     return LayoutBuilder(
@@ -86,7 +90,7 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
                   Builder(
                     builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () {
                       final box = c.findRenderObject()! as RenderBox;
-                      showSongMenu(context, ref, box.localToGlobal(Offset(0, box.size.height)), [t]);
+                      showSongMenu(context, ref, box.localToGlobal(Offset(0, box.size.height)), [t], extra: playingExtras(context, ref, t));
                     }),
                   ),
                 ],
@@ -152,7 +156,7 @@ class _About extends ConsumerWidget {
       ('Plays from', t.isLocal ? 'This PC' : 'Your sources'),
       for (final e in by.entries) (e.key.isEmpty ? 'Credit' : e.key[0].toUpperCase() + e.key.substring(1), e.value.join(', ')),
     ];
-    return ListView(
+    return PcScroll(builder: (context, scroll) => ListView(controller: scroll, 
       padding: EdgeInsets.fromLTRB(px(10), px(8), px(10), px(24)),
       children: [
         for (final (what, value) in facts)
@@ -176,7 +180,7 @@ class _About extends ConsumerWidget {
           ],
         ),
       ],
-    );
+    ));
   }
 }
 

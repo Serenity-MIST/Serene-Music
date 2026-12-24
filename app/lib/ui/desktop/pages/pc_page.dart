@@ -16,7 +16,7 @@ class PcPage extends StatefulWidget {
 }
 
 class _PcPageState extends State<PcPage> {
-  final _scroll = ScrollController();
+  final _scroll = PcScrollController();
   @override
   void dispose() {
     _scroll.dispose();
