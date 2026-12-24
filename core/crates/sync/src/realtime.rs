@@ -212,6 +212,9 @@ impl SupabaseSync {
             o.remove("user_id");
             o.remove("server_updated_at");
         }
+        if crate::live::is_live(table, &record) {
+            return self.take_live(&record);
+        }
         match self.apply_rows(table, &[record]).await {
             Ok((applied, _)) if applied > 0 => {
                 self.emit(SyncEvent::RemoteChanges {

@@ -532,3 +532,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: the key made from the passphrase is kept on the phone, encrypted with the phone's own key, so the passphrase is typed once. A passphrase changed on another device locks this one.
 - Who needs it: secrets, api.
 - Status: done (24 Dec 2026)
+
+### Live notes between the person's devices
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `SyncEngine` gains `send_live(name, value)` and `live_notes()`, with default bodies (do nothing; never says anything), and `types` gains `LiveNote`. The `api` outline gains `remote_api`.
+- Why: see what the other device plays and control it. A note is a row in the existing `settings` table with a key starting `remote.`; it needs no database change, and is never stored on the receiving device.
+- Who needs it: sync, api.
+- Status: done (24 Dec 2026)

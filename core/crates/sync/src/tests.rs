@@ -1539,3 +1539,92 @@ fn android_backup_rules_exclude_the_session_folder() {
     assert!(manifest.contains("android:fullBackupContent=\"@xml/backup_rules\""));
     assert!(manifest.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""));
 }
+
+// ---- live notes ------------------------------------------------------------
+
+#[tokio::test]
+async fn a_live_note_reaches_the_other_device_and_is_never_stored() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (sock, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+        ws.next().await.unwrap().unwrap();
+        let row = |from: &str, key: &str| {
+            json!({"topic": "realtime:serene", "event": "postgres_changes",
+            "payload": {"data": {"schema": "public", "table": "settings", "type": "UPDATE",
+              "record": {"user_id": "user-1", "key": key, "value_json": {"kind": "pause"},
+                         "updated_at": 4_000_000_000_000i64, "updated_by": from, "deleted": false}}}})
+        };
+        for (from, key) in [
+            ("dev-a", "remote.command.dev-b.dev-a"), // its own, comes back
+            ("dev-b", "remote.command.dev-a.dev-b"),
+            ("dev-b", "theme"),
+        ] {
+            ws.send(row(from, key).to_string().into()).await.unwrap();
+        }
+        while ws.next().await.is_some() {}
+    });
+    let b = bundle(true, "dev-a");
+    let me = b.store.device_id().0;
+    assert_eq!(me, "dev-a");
+    let e = signed_in(&b, &format!("http://127.0.0.1:{port}")).await;
+    let mut notes = e.live_notes();
+    let e2 = e.clone();
+    let task = tokio::spawn(async move { e2.realtime_session().await });
+    let n = tokio::time::timeout(Duration::from_secs(5), notes.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(n.name, "command.dev-a.dev-b");
+    assert_eq!(n.from.0, "dev-b");
+    assert_eq!(n.value["kind"], "pause");
+    for _ in 0..50 {
+        if b.store.setting("theme").await.unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let kept = b.store.settings().await.unwrap();
+    assert!(kept.contains_key("theme"), "real settings still arrive");
+    assert!(!kept.keys().any(|k| k.starts_with("remote.")), "{kept:?}");
+    task.abort();
+}
+
+#[tokio::test]
+async fn sent_live_notes_carry_the_user_and_always_get_newer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/v1/settings"))
+        .respond_with(ResponseTemplate::new(201))
+        .mount(&server)
+        .await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    for _ in 0..3 {
+        e.send_live("state.dev-a", json!({"playing": true}))
+            .await
+            .unwrap();
+    }
+    let rows: Vec<Value> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/rest/v1/settings")
+        .map(|r| serde_json::from_slice::<Vec<Value>>(&r.body).unwrap()[0].clone())
+        .collect();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["key"], "remote.state.dev-a");
+    assert_eq!(rows[0]["user_id"], "user-1");
+    assert_eq!(rows[0]["updated_by"], "dev-a");
+    let at: Vec<i64> = rows
+        .iter()
+        .map(|r| r["updated_at"].as_i64().unwrap())
+        .collect();
+    assert!(at[0] < at[1] && at[1] < at[2], "{at:?}");
+    // Pulled rows of this kind are left out.
+    assert!(crate::live::is_live("settings", &rows[0]));
+    assert!(!crate::live::is_live("settings", &json!({"key": "theme"})));
+    assert!(!crate::live::is_live("likes", &rows[0]));
+}
