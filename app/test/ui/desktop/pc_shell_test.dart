@@ -1,15 +1,21 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' show Track;
+import 'package:serene_music/core/desktop/desktop.dart';
+import 'package:serene_music/core/desktop/desktop_window.dart';
 import 'package:serene_music/core/player/player_providers.dart';
 import 'package:serene_music/core/player/player_types.dart' show PlayerSnapshot;
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/desktop/pages/pc_collection.dart';
 import 'package:serene_music/ui/desktop/pages/pc_home.dart';
 import 'package:serene_music/ui/desktop/pages/pc_library.dart';
+import 'package:serene_music/ui/desktop/pages/pc_profile.dart';
 import 'package:serene_music/ui/desktop/pages/pc_search.dart';
+import 'package:serene_music/ui/desktop/pages/pc_settings.dart';
+import 'package:serene_music/ui/desktop/pc_mini.dart';
 import 'package:serene_music/ui/desktop/pc_nav.dart';
 import 'package:serene_music/ui/desktop/pc_now_playing.dart';
 import 'package:serene_music/ui/desktop/pc_panel.dart';
@@ -53,10 +59,13 @@ Future<void> chord(WidgetTester t, LogicalKeyboardKey key, {bool ctrl = false, b
 PcNav nav(WidgetTester t) => ProviderScope.containerOf(t.element(find.byType(PcShell))).read(pcNavProvider);
 
 void main() {
+  setUp(() => desktopOverride = true);
+  tearDown(() => desktopOverride = null);
+
   for (final size in const [Size(800, 560), Size(960, 640), Size(1280, 800), Size(1920, 1080)]) {
     testWidgets('every main page fits a ${size.width.toInt()} wide window', (t) async {
       await pumpShell(t, size: size, song: track('t1', 'A Very Long Song Title That Goes On and On and On'));
-      for (final page in const [PcLibrary(), PcLiked(), PcDownloads(), PcPlaylist('p1'), PcSearch(), PcHome()]) {
+      for (final page in const [PcLibrary(), PcLiked(), PcDownloads(), PcPlaylist('p1'), PcSearch(), PcProfile(), PcSettings(section: PcPart.pc), PcHome()]) {
         nav(t).open(page);
         await settle(t);
         expect(find.byType(page.runtimeType), findsOneWidget);
@@ -101,7 +110,7 @@ void main() {
     await chord(t, LogicalKeyboardKey.space);
     expect(backend.calls.where((c) => c == 'playPause'), hasLength(1));
     await chord(t, LogicalKeyboardKey.keyF, ctrl: true);
-    expect(nav(t).here!.place, PcPlace.search);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'search');
     await chord(t, LogicalKeyboardKey.space);
     expect(backend.calls.where((c) => c == 'playPause'), hasLength(1));
   });
@@ -118,4 +127,47 @@ void main() {
     await chord(t, LogicalKeyboardKey.escape);
     expect(nav(t).panel, PcPanel.none);
   });
+
+  testWidgets('a right click on a song opens its menu, and Escape closes it', (t) async {
+    await pumpShell(t);
+    nav(t).open(const PcLiked());
+    await settle(t);
+    await t.tap(find.text('First Light').first, buttons: kSecondaryButton);
+    await settle(t);
+    expect(find.text('Add to queue'), findsOneWidget);
+    expect(find.text('Ctrl+Q'), findsOneWidget);
+    await chord(t, LogicalKeyboardKey.escape);
+    expect(find.text('Add to queue'), findsNothing);
+    expect(nav(t).here!.place, PcPlace.liked);
+  });
+
+  testWidgets('the new playlist window needs a name', (t) async {
+    await pumpShell(t);
+    await chord(t, LogicalKeyboardKey.keyN, ctrl: true);
+    expect(find.text('Create'), findsOneWidget);
+    await t.tap(find.text('Create'));
+    await settle(t);
+    expect(find.text('Create'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    expect(find.text('Create'), findsNothing);
+  });
+
+  for (final words in [false, true]) {
+    testWidgets('the small player fits its window ${words ? 'with' : 'without'} lyrics', (t) async {
+      addTearDown(() => DesktopWindow.mini.value = false);
+      await pumpShell(t, song: track('t1', 'A Very Long Song Title That Goes On and On and On'));
+      DesktopWindow.mini.value = true;
+      t.view.physicalSize = Size(400, words ? 220 : 148);
+      await settle(t);
+      if (words) {
+        await t.tap(find.bySemanticsLabel('Show the lyrics'));
+        await settle(t);
+      }
+      expect(find.byType(PcMini), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await chord(t, LogicalKeyboardKey.space);
+      expect(backend.calls, contains('playPause'));
+    });
+  }
 }
