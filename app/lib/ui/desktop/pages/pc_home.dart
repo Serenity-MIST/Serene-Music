@@ -9,35 +9,95 @@ import '../../../core/bridge/bridge.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
+import '../../mobile/ask/ask_page.dart' show AskPage;
+import '../../mobile/browse/actions.dart' show playCollection;
 import '../../mobile/browse/async_view.dart';
+import '../../mobile/browse/data.dart' show WeekListening;
+import '../../mobile/browse/features/home_extras.dart' show homePinsProvider, onThisDayProvider;
+import '../../mobile/browse/features/mood_mix.dart' show moodLabels, playMoodMix;
+import '../../mobile/browse/features/on_this_day.dart' show onThisDayLine;
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/nav.dart';
+import '../../mobile/browse/pages/home/home_shelves.dart';
+import '../../mobile/browse/pages/home/home_widgets.dart' show greetingFor, homeClockProvider;
 import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/import/import_page.dart';
+import '../../mobile/moments/backend.dart' show justPlayProvider;
+import '../../mobile/moments/common.dart' show playSet;
+import '../../mobile/moments/for_you_page.dart' show ForYouPage;
 import '../../mobile/playing/playing_backend.dart';
 import '../../mobile/you/history_page.dart';
 import '../../mobile/you/music_folders.dart';
 import '../../mobile/you/sources_page.dart';
+import '../../mobile/you/stats_page.dart' show StatsPage;
 import '../../mobile/you/update_card.dart';
 import '../../mobile/you/you_backend.dart' show PlayEntry;
 import '../../mobile/you/update_providers.dart' show updateOfferProvider;
 import '../pc_data.dart';
 import '../pc_icons.dart';
 import '../pc_items.dart';
+import '../pc_nav.dart';
+import '../pc_pins.dart';
+import '../pc_songs.dart' show showSongMenu;
 import '../pc_tiles.dart';
+import 'pc_collection.dart' show PcDownloads;
 import 'pc_page.dart';
 
-class PcHome extends ConsumerWidget {
+enum _Show { all, mixes, playlists, albums, artists }
+
+class PcHome extends ConsumerStatefulWidget {
   const PcHome({super.key});
+  @override
+  ConsumerState<PcHome> createState() => _PcHomeState();
+}
+
+class _PcHomeState extends ConsumerState<PcHome> {
+  _Show _show = _Show.all;
+  bool _asking = false;
+
+  /// Songs picked for this time of the day.
+  Future<void> _playNow() async {
+    if (_asking) return;
+    setState(() => _asking = true);
+    try {
+      final s = await ref.read(justPlayProvider.future);
+      if (!mounted) return;
+      if (s.tracks.isEmpty) {
+        showSereneMessage(context, 'Play or like a few songs first, then Serene can pick for you.');
+      } else {
+        await playSet(context, ref, s.tracks, contextId: 'moment:just_play', title: s.title);
+      }
+    } catch (_) {
+      if (mounted) showSereneMessage(context, "Couldn't pick songs just now.");
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
+
+  void _shelfMenu(Offset at, String id, List<String> shown) {
+    final n = ref.read(homeShelvesProvider.notifier);
+    final i = shown.indexOf(id);
+    showPcMenu(context, at, [
+      PcMenuItem(null, 'Move up', i > 0 ? () => n.move(id, -1, shown) : null),
+      PcMenuItem(null, 'Move down', i < shown.length - 1 ? () => n.move(id, 1, shown) : null),
+      PcMenuItem(SereneIcons.eyeOff, 'Hide', () => n.hide(id)),
+      null,
+      PcMenuItem(PcIcons.again, 'Reset Home', n.reset),
+    ]);
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final recent = ref.watch(recentProvider);
     final mixes = ref.watch(homeMixesProvider);
     final lists = ref.watch(playlistsProvider);
     final items = PcItems(context, ref);
+    final offline = ref.watch(isOfflineProvider);
+    // Kept warm: Play now answers at once.
+    ref.listen(justPlayProvider, (_, _) {});
 
-    final waiting = !recent.hasValue && !recent.hasError || !mixes.hasValue && !mixes.hasError || !lists.hasValue && !lists.hasError;
+    final layout = ref.watch(homeShelvesReadyProvider);
+    final waiting = !recent.hasValue && !recent.hasError || !mixes.hasValue && !mixes.hasError || !lists.hasValue && !lists.hasError || layout.isLoading && !layout.hasValue;
     final failed = recent.hasError && mixes.hasError && lists.hasError;
     void retry() {
       ref.invalidate(recentProvider);
@@ -62,10 +122,66 @@ class PcHome extends ConsumerWidget {
     final p = lists.value ?? const <Playlist>[];
     if (r.isEmpty && m.isEmpty && p.isEmpty) return const _Start();
 
+    return PcPage(
+      top: 20,
+      slivers: [
+        SliverToBoxAdapter(
+          child: PcTitle(greetingFor(ref.watch(homeClockProvider)()), bottom: 8, trailing: [
+            PcButton(_asking ? 'Picking songs' : 'Play now', icon: SereneIcons.play, strong: true, onTap: _asking ? null : _playNow),
+            PcButton('For you', icon: SereneIcons.sparkles, quiet: true, onTap: () => pushBrowse<void>(context, const ForYouPage())),
+            PcButton('Ask Serene', icon: SereneIcons.search, quiet: true, onTap: () => pushBrowse<void>(context, const AskPage())),
+          ]),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(10)),
+            child: PcTabs<_Show>(
+              tabs: const [(_Show.all, 'Everything'), (_Show.mixes, 'Mixes'), (_Show.playlists, 'Playlists'), (_Show.albums, 'Albums'), (_Show.artists, 'Artists')],
+              selected: _show,
+              onChanged: (s) => setState(() => _show = s),
+            ),
+          ),
+        ),
+        if (offline)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(PcSize.gutter, px(14), PcSize.gutter, 0),
+              child: Row(
+                children: [
+                  SereneIcon(SereneIcons.cloudOff, size: px(15), color: PcColors.quiet),
+                  SizedBox(width: px(8)),
+                  Flexible(child: Text('You’re offline. Music on this PC still plays.', style: PcType.cell.copyWith(color: PcColors.quiet))),
+                  SizedBox(width: px(8)),
+                  PcButton('Open Downloads', quiet: true, onTap: () => ref.read(pcNavProvider).open(const PcDownloads())),
+                ],
+              ),
+            ),
+          ),
+        ...switch (_show) {
+          _Show.all => _everything(items, r, m, mixes.hasError, recent.hasError, retry),
+          _Show.mixes => _only('No mixes yet', 'Serene makes them from what you play. Come back after a few songs.', [for (final x in m) items.mix(x)]),
+          _Show.playlists => _only('No playlists yet', 'Make one in your library, or import one.', [for (final x in p) items.playlist(x)]),
+          _Show.albums => _only('No albums played yet', 'Albums you play show up here.', [for (final x in ref.watch(playedAlbumsProvider).value ?? const <RecentItem>[]) items.recent(x)]),
+          _Show.artists => _only('No artists played yet', 'Artists you play show up here.', [for (final x in ref.watch(playedArtistsProvider).value ?? const <RecentItem>[]) items.recent(x)]),
+        },
+      ],
+    );
+  }
+
+  List<Widget> _only(String none, String why, List<PcTileData> tiles) => [
+    SliverToBoxAdapter(child: SizedBox(height: px(12))),
+    if (tiles.isEmpty) SliverToBoxAdapter(child: PcEmpty(none, why)) else PcGrid(tiles),
+  ];
+
+  List<Widget> _everything(PcItems items, List<RecentItem> r, List<Mix> m, bool mixesFailed, bool recentFailed, VoidCallback retry) {
     final song = ref.watch(playerSnapshotProvider.select((s) => s.value?.track));
     final unfinished = ref.watch(pcUnfinishedProvider).value ?? const <PcUnfinished>[];
     final today = [for (final x in ref.watch(pcPlaysProvider).value ?? const <PlayEntry>[]) if (dayWords(x.playedAtMs) == 'Today') x];
     final added = ref.watch(pcNewAlbumsProvider).value ?? const <Album>[];
+    final pins = ref.watch(homePinsProvider).value ?? const <HomePin>[];
+    final week = ref.watch(weekListeningProvider).value;
+    final past = ref.watch(onThisDayProvider).value ?? const <OnThisDayItem>[];
+    final prefs = ref.watch(homeShelvesProvider);
     final left = song != null
         ? _LeftOff(song)
         : r.isNotEmpty
@@ -75,51 +191,183 @@ class PcHome extends ConsumerWidget {
     Widget failedShelf(String what) => SliverToBoxAdapter(
       child: PcEmpty('Couldn’t load $what', 'The rest of Home is up to date.', action: 'Try again', onAction: retry),
     );
+    Widget inset(Widget w) => SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
+        child: Align(alignment: Alignment.centerLeft, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: px(760)), child: w)),
+      ),
+    );
 
-    return PcPage(
-      // The first shelf's name has its own space above.
-      top: 0,
-      slivers: [
-        const SliverToBoxAdapter(child: _Update()),
-        if (left != null)
-          SliverToBoxAdapter(
-            child: _Pair(
-              first: ('Where you left off', left),
-              second: unfinished.isEmpty ? null : ('Not finished', Column(children: [for (final u in unfinished) _Unfinished(u)])),
-            ),
+    // The parts you can move and hide. The phone keeps the same order.
+    final parts = <String, Widget>{
+      if (recentFailed)
+        'jump': failedShelf('what you played last')
+      else if (r.length > 1)
+        'jump': PcGrid([for (final x in r.skip(song == null ? 1 : 0)) items.recent(x)], rows: 1),
+      if (pins.isNotEmpty) 'pins': PcGrid(pinTiles(context, ref, pins)),
+      'mood': inset(
+        Wrap(spacing: px(8), runSpacing: px(8), children: [for (final mood in MoodKind.values) if (moodLabels[mood] case final name?) PcButton(name, onTap: () => playMoodMix(context, ref, mood))]),
+      ),
+      if (week != null) 'week': inset(_Week(week)),
+      if (past.isNotEmpty)
+        'onthisday': inset(
+          Column(
+            children: [
+              for (final x in past)
+                _Row(
+                  cover: (s) => CoverArt(image: imageForSize(context, x.track.artworkUrl, s * 2.7), gradient: coverFor(x.track.artworkUrl, x.track.id), size: s),
+                  title: x.track.title,
+                  under: x.track.artistDisplay,
+                  end: onThisDayLine(x),
+                  onTap: () => playCollection(context, ref, tracks: [for (final i in past) i.track], start: x.track, ctx: const PlayContext(contextType: ContextType.other, title: 'On this day')),
+                  onMenu: (at) => showSongMenu(context, ref, at, [x.track], onPlay: () => playCollection(context, ref, tracks: [x.track], ctx: const PlayContext(contextType: ContextType.other, title: 'On this day'))),
+                ),
+            ],
           ),
-        if (mixes.hasError)
-          failedShelf('your mixes')
-        else if (m.isNotEmpty) ...[
-          const SliverToBoxAdapter(child: PcSection('Made for you')),
-          PcGrid([for (final x in m) items.mix(x)], rows: 1),
-        ],
-        if (today.isNotEmpty || added.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _Pair(
-              first: today.isEmpty
-                  ? null
-                  : (
-                      'Played today',
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final x in today.take(5)) _Played(x),
-                          SizedBox(height: px(6)),
-                          PcButton('See history', quiet: true, icon: PcIcons.history, onTap: () => pushBrowse<void>(context, const HistoryPage())),
-                        ],
+        ),
+      if (mixesFailed) 'made': failedShelf('your mixes') else if (m.isNotEmpty) 'made': PcGrid([for (final x in m) items.mix(x)], rows: 1),
+    };
+    final shown = [for (final x in prefs) if (!x.hidden && parts.containsKey(x.id)) x.id];
+
+    return [
+      const SliverToBoxAdapter(child: _Update()),
+      if (left != null)
+        SliverToBoxAdapter(
+          child: _Pair(
+            first: ('Where you left off', left),
+            second: unfinished.isEmpty ? null : ('Not finished', Column(children: [for (final u in unfinished) _Unfinished(u)])),
+          ),
+        ),
+      for (final id in shown) ...[
+        SliverToBoxAdapter(child: _ShelfName(homeShelfTitles[id]!, onMenu: (at) => _shelfMenu(at, id, shown))),
+        parts[id]!,
+      ],
+      if (today.isNotEmpty || added.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _Pair(
+            first: today.isEmpty
+                ? null
+                : (
+                    'Played today',
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final x in today.take(5)) _Played(x),
+                        SizedBox(height: px(6)),
+                        PcButton('See history', quiet: true, icon: PcIcons.history, onTap: () => pushBrowse<void>(context, const HistoryPage())),
+                      ],
+                    ),
+                  ),
+            second: added.isEmpty ? null : ('Added this week', Column(children: [for (final a in added.take(5)) _Row(cover: items.album(a).cover, title: a.title, under: a.artistDisplay, end: a.trackCount == null ? null : songsLabel(a.trackCount!), onTap: () => openAlbum(context, a.id), onMenu: items.album(a).onMenu)])),
+          ),
+        ),
+      if (prefs.any((x) => x.hidden && parts.containsKey(x.id)))
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(PcSize.gutter - px(10), px(28), PcSize.gutter, 0),
+            child: Align(alignment: Alignment.centerLeft, child: PcButton('Show the hidden parts of Home', quiet: true, onTap: ref.read(homeShelvesProvider.notifier).reset)),
+          ),
+        ),
+    ];
+  }
+}
+
+/// A shelf's name. Right-click it, or use the button that shows under the mouse, to move or hide the shelf.
+class _ShelfName extends StatefulWidget {
+  const _ShelfName(this.text, {required this.onMenu});
+  final String text;
+  final ValueChanged<Offset> onMenu;
+  @override
+  State<_ShelfName> createState() => _ShelfNameState();
+}
+
+class _ShelfNameState extends State<_ShelfName> {
+  bool _over = false, _focus = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _over = true),
+    onExit: (_) => setState(() => _over = false),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (d) => widget.onMenu(d.globalPosition),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(PcSize.gutter, px(24), PcSize.gutter, px(6)),
+        child: Row(
+          children: [
+            Flexible(child: Semantics(header: true, child: Text(widget.text, style: PcType.section))),
+            SizedBox(width: px(4)),
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: (f) => setState(() => _focus = f),
+              child: Opacity(
+                opacity: _over || _focus ? 1 : 0,
+                child: Builder(
+                  builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'Move or hide ${widget.text}', size: 28, onTap: () {
+                    final box = c.findRenderObject()! as RenderBox;
+                    widget.onMenu(box.localToGlobal(Offset(0, box.size.height + px(4))));
+                  }),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// How long you listened in the last seven days, a bar for each.
+class _Week extends StatelessWidget {
+  const _Week(this.w);
+  final WeekListening w;
+  @override
+  Widget build(BuildContext context) {
+    final most = w.days.fold(1, (a, b) => a > b ? a : b);
+    final now = DateTime.now().weekday;
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return PcTap(
+      onTap: () => pushBrowse<void>(context, const StatsPage()),
+      label: 'This week, ${w.total}. Open your stats',
+      child: Padding(
+        padding: EdgeInsets.all(px(8)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(w.total, style: PcType.page),
+                  SizedBox(height: px(2)),
+                  Text(w.split.isEmpty ? 'listened this week' : w.split, style: PcType.meta),
+                ],
+              ),
+            ),
+            for (final (i, min) in w.days.indexed)
+              SizedBox(
+                width: px(40),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: px(56),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Container(
+                          width: px(18),
+                          height: px(3 + 53 * min / most),
+                          decoration: BoxDecoration(color: i == w.days.length - 1 ? SereneColors.ink : SereneColors.ink52, borderRadius: BorderRadius.circular(px(3))),
+                        ),
                       ),
                     ),
-              second: added.isEmpty ? null : ('Added this week', Column(children: [for (final a in added.take(5)) _Row(cover: items.album(a).cover, title: a.title, under: a.artistDisplay, end: a.trackCount == null ? null : songsLabel(a.trackCount!), onTap: () => openAlbum(context, a.id), onMenu: items.album(a).onMenu)])),
-            ),
-          ),
-        if (recent.hasError)
-          failedShelf('what you played last')
-        else if (r.length > 1) ...[
-          const SliverToBoxAdapter(child: PcSection('Played lately')),
-          PcGrid([for (final x in r.skip(song == null ? 1 : 0)) items.recent(x)], rows: 1),
-        ],
-      ],
+                    SizedBox(height: px(6)),
+                    Text(names[(now - w.days.length + i) % 7], style: PcType.meta),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
