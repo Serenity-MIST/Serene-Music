@@ -69,7 +69,7 @@ jobs:
       - name: Build the Rust core (serene_api.dll)
         working-directory: core
         run: cargo build -p serene-api --release
-      - name: Defines (sync is compiled into a release)
+      - name: Defines (sync is compiled in, so test copies can sign in too)
         env:
           RELEASE: ${{ inputs.release }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -80,7 +80,11 @@ jobs:
             if [ -z "$SUPABASE_ANON_KEY" ]; then echo "::error::SUPABASE_ANON_KEY secret is not set (a release without sync must not ship)"; exit 1; fi
             jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" \
               '{SERENE_DESKTOP: "true", SERENE_SUPABASE_URL: $url, SERENE_SUPABASE_ANON_KEY: $key}' > app/defines.json
+          elif [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" \
+              '{SERENE_DESKTOP: "true", SERENE_SUPABASE_URL: $url, SERENE_SUPABASE_ANON_KEY: $key}' > app/defines.json
           else
+            # A fork has no secrets: its test copy works, without signing in.
             echo '{"SERENE_DESKTOP": "true"}' > app/defines.json
           fi
       - name: Build the app
