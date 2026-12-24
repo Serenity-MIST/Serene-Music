@@ -149,6 +149,7 @@ void main() {
     useMockupView(t);
     final f = FakeBackend();
     await openMenu(t, f);
+    await t.ensureVisible(find.text('Add to playlist'));
     await t.tap(find.text('Add to playlist'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 800));
