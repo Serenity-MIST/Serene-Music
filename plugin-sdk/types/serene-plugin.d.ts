@@ -266,6 +266,8 @@ export interface SearchQuery {
   /** Per type. Default 20. */
   limit?: number;
   offset?: number;
+  /** Look through ordinary uploads by anyone too: the normal search found nothing good. */
+  uploads?: boolean;
 }
 
 export interface SearchResults {

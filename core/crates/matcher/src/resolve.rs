@@ -3,7 +3,8 @@
 
 use crate::StreamMatcher;
 use crate::cooldown::is_hard_error;
-use crate::score::{MIN_AUTO_SCORE, score};
+use crate::score::MIN_AUTO_SCORE;
+use crate::uploads::{judge, rate, wordings};
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use serene_types::*;
@@ -18,6 +19,9 @@ pub(crate) const SEARCH_GRACE: Duration = Duration::from_millis(600);
 
 /// A search result set per source: (plugin, its results or why it failed).
 type SearchResults = Vec<(String, Result<ProviderSearchResults>)>;
+
+/// Scores of what a wider search found, by (plugin, source id).
+type WideScores = HashMap<(String, String), f32>;
 
 /// What the searches gave, and how long they were waited for.
 pub(crate) struct Gathered {
@@ -464,8 +468,8 @@ impl StreamMatcher {
             .sources
             .search_all(&cx.q, Some(cx.order.clone()))
             .await?;
-        let results = self.search_wider(track, &cx, results, GOOD_MATCH).await;
-        self.build_candidates(track, &cx, results).await
+        let (results, wide) = self.search_wider(track, &cx, results, GOOD_MATCH).await;
+        self.build_candidates(track, &cx, results, &wide).await
     }
 
     /// The candidates for playing a song now: every source is searched at
@@ -502,70 +506,91 @@ impl StreamMatcher {
             !exclude.iter().any(|(p, _)| p == id)
                 && got.iter().any(|(_, r)| {
                     r.as_ref()
-                        .is_ok_and(|r| r.tracks.iter().any(|pt| score(track, pt) >= GOOD_MATCH))
+                        .is_ok_and(|r| r.tracks.iter().any(|pt| rate(track, pt) >= GOOD_MATCH))
                 })
         })
         .await;
-        let results = self
+        let (results, wide) = self
             .search_wider(track, &cx, g.results, MIN_AUTO_SCORE)
             .await;
-        let cands = self.build_candidates(track, &cx, results).await?;
+        let cands = self.build_candidates(track, &cx, results, &wide).await?;
         Ok((cands, g.gave_up_on))
     }
 
-    /// When nothing found reaches `enough`, search again in other words: the
-    /// title alone, then the artist alone. Small artists are often uploaded
-    /// under another spelling, or with the name only in the channel, and the
-    /// "artist title" search then finds nothing.
+    /// When nothing found reaches `enough`, search again in other words (see
+    /// [`wordings`]) and look through ordinary uploads too. Small artists are
+    /// often put online by somebody else, or under another spelling, and the
+    /// "artist title" search then finds nothing. An upload that is not a sure
+    /// match gets a score too low to play by itself.
     async fn search_wider(
         &self,
         track: &Track,
         cx: &SearchCtx,
         mut results: SearchResults,
         enough: f32,
-    ) -> SearchResults {
-        let found = |results: &SearchResults| {
-            results
-                .iter()
-                .filter_map(|(_, r)| r.as_ref().ok())
-                .flat_map(|r| &r.tracks)
-                .any(|pt| score(track, pt) >= enough)
-        };
+    ) -> (SearchResults, WideScores) {
+        let mut wide = WideScores::new();
+        let found = results
+            .iter()
+            .filter_map(|(_, r)| r.as_ref().ok())
+            .flat_map(|r| &r.tracks)
+            .any(|pt| rate(track, pt) >= enough);
         // No source answered at all: there is no signal, not a wrong word.
-        if found(&results) || !results.iter().any(|(_, r)| r.is_ok()) {
-            return results;
+        if found || !results.iter().any(|(_, r)| r.is_ok()) {
+            return (results, wide);
         }
+        let mut seen: HashSet<(String, String)> = results
+            .iter()
+            .filter_map(|(id, r)| r.as_ref().ok().map(|r| (id, r)))
+            .flat_map(|(id, r)| r.tracks.iter().map(|t| (id.clone(), t.id.clone())))
+            .collect();
         let artist = cx.q.artist.clone().unwrap_or_default();
-        for text in [track.title.trim(), artist.trim()] {
-            if text.is_empty() {
-                continue;
+        for round in wordings(&track.title, &artist) {
+            let searches = round.into_iter().map(|text| {
+                let q = ProviderSearchQuery {
+                    text: Some(text),
+                    album: None,
+                    duration_ms: None,
+                    isrc: None,
+                    uploads: Some(true),
+                    limit: Some(25),
+                    ..cx.q.clone()
+                };
+                async move {
+                    let search = self.sources.search_all(&q, Some(cx.order.clone()));
+                    tokio::time::timeout(WIDER_SEARCH_MAX, search).await
+                }
+            });
+            let mut sure = false;
+            for more in futures::future::join_all(searches).await {
+                let Ok(Ok(more)) = more else { continue };
+                for (id, r) in more {
+                    let Ok(mut r) = r else { continue };
+                    // Only what could be the song: such a search brings many others.
+                    r.tracks.retain(|pt| {
+                        let key = (id.clone(), pt.id.clone());
+                        if seen.contains(&key) {
+                            return false;
+                        }
+                        let Some(s) = judge(track, pt).filter(|s| *s >= WIDER_KEEP) else {
+                            return false;
+                        };
+                        sure |= s >= enough;
+                        seen.insert(key.clone());
+                        wide.insert(key, s);
+                        true
+                    });
+                    if !r.tracks.is_empty() {
+                        results.push((id, Ok(r)));
+                    }
+                }
             }
-            let q = ProviderSearchQuery {
-                text: Some(text.to_string()),
-                title: None,
-                artist: None,
-                album: None,
-                duration_ms: None,
-                isrc: None,
-                limit: Some(25),
-                ..cx.q.clone()
-            };
-            let search = self.sources.search_all(&q, Some(cx.order.clone()));
-            let Ok(Ok(more)) = tokio::time::timeout(WIDER_SEARCH_MAX, search).await else {
-                continue;
-            };
-            // Only what could be the song: a title search brings many others.
-            results.extend(more.into_iter().filter_map(|(id, r)| {
-                let mut r = r.ok()?;
-                r.tracks.retain(|pt| score(track, pt) >= WIDER_KEEP);
-                (!r.tracks.is_empty()).then_some((id, Ok(r)))
-            }));
-            if found(&results) {
+            if sure {
                 info!(title = %track.title, "found with a wider search");
                 break;
             }
         }
-        results
+        (results, wide)
     }
 
     /// Score and order what the sources' searches gave (plus the song's
@@ -575,6 +600,7 @@ impl StreamMatcher {
         track: &Track,
         cx: &SearchCtx,
         mut results: SearchResults,
+        wide: &WideScores,
     ) -> Result<Vec<StreamCandidate>> {
         let SearchCtx {
             order, names, pick, ..
@@ -632,7 +658,10 @@ impl StreamMatcher {
                         artist_display,
                         album_title: pt.album.as_ref().map(|a| a.title.clone()),
                         duration_ms: pt.duration_ms,
-                        score: score(track, &pt),
+                        score: wide
+                            .get(&(plugin.clone(), pt.id.clone()))
+                            .copied()
+                            .unwrap_or_else(|| rate(track, &pt)),
                         label,
                         picked,
                     },

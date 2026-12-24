@@ -122,6 +122,46 @@ test("a failing Videos request still returns the songs", async () => {
   assert.equal(r.tracks[0].id, "J7p4bzqLvCw");
 });
 
+const YT_SEARCH = "https://www.youtube.com/youtubei/v1/search";
+const ytReply = (rows) =>
+  JSON.stringify({
+    contents: { twoColumnSearchResultsRenderer: { primaryContents: { sectionListRenderer: { contents: [
+      { itemSectionRenderer: { contents: [{ adSlotRenderer: {} }, ...rows.map(([videoId, title, by, len]) => ({
+        videoRenderer: { videoId, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: by }] }, lengthText: len && { simpleText: len }, thumbnail: { thumbnails: [{ url: "https://i.ytimg.com/a.jpg", width: 720, height: 404 }] } },
+      }))] } },
+      { continuationItemRenderer: {} },
+    ] } } } },
+  });
+
+test("uploads: true also reads YouTube's own videos, by whoever uploaded them", async () => {
+  const rows = [
+    ["UUUUUUUUUU1", "uMgqashiyo Ndlovu - Ukufa", "Maskandi Channel", "4:51"],
+    ["UUUUUUUUUU2", "Live now", "Someone", undefined],
+    ["UUUUUUUUUU3", "Ukufa cover", "Fan", "1:02:03"],
+  ];
+  const music = bySide([["SSSSSSSSSS1", "Ukufa", "Another Act", 200, "ATV", "album"]], [["UUUUUUUUUU1", "again", "x", 291, "UGC", "x"]]);
+  const seen = fakeNet((req) => (req.url.startsWith(YT_SEARCH) ? [200, ytReply(rows)] : music(req)));
+  const p = await load();
+  const q = { text: "Ukufa uMgqashiyo Ndlovu", title: "Ukufa", artist: "uMgqashiyo Ndlovu", types: ["track"], uploads: true, limit: 25 };
+  const r = await p.call("search", q);
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((x) => x.body.query === "Ukufa uMgqashiyo Ndlovu"));
+  assert.deepEqual(r.tracks.map((t) => [t.id, t.kind]), [
+    ["UUUUUUUUUU1", "upload"], ["SSSSSSSSSS1", "cover"], ["UUUUUUUUUU3", "cover"],
+  ]);
+  assert.equal(r.tracks[0].artists[0].name, "Maskandi Channel");
+  assert.equal(r.tracks[0].durationMs, 291000);
+  await p.call("search", q);
+  assert.equal(seen.length, 3, "cached");
+});
+
+test("uploads: true still answers when YouTube's own search fails", async () => {
+  fakeNet(bySide([["SSSSSSSSSS1", "Ukufa", "uMgqashiyo Ndlovu", 200, "ATV", "album"]], []));
+  const p = await load();
+  const r = await p.call("search", { text: "Ukufa", types: ["track"], uploads: true });
+  assert.deepEqual(r.tracks.map((t) => t.id), ["SSSSSSSSSS1"]);
+});
+
 test("search-box text sends only the Songs request", async () => {
   const seen = fakeNet((req) => bySearch(req, {}));
   const p = await load();

@@ -6,6 +6,7 @@ mod import;
 mod normalise;
 mod resolve;
 mod score;
+mod uploads;
 
 pub use import::importer_accepts;
 pub use resolve::file_url;

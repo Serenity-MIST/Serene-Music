@@ -539,3 +539,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: see what the other device plays and control it. A note is a row in the existing `settings` table with a key starting `remote.`; it needs no database change, and is never stored on the receiving device.
 - Who needs it: sync, api.
 - Status: done (24 Dec 2026)
+
+### Wider search through uploads
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `ProviderSearchQuery` gains an optional `uploads` flag (left out when not set, ignored by plugins that don't know it).
+- Why: when no source has a good match, sources are asked once more to look through what other people uploaded.
+- Who needs it: matcher, Serene DLP 0.3.3.
+- Status: done (24 Dec 2026)

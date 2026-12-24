@@ -486,6 +486,9 @@ pub struct ProviderSearchQuery {
     /// Ask for other versions of the song (remixes, live, covers...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<bool>,
+    /// Also look through ordinary uploads by anyone (a wider search).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uploads: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
