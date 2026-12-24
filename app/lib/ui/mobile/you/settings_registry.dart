@@ -241,6 +241,11 @@ final settingEntries = <SettingEntry>[
     keywords: 'overnight repair broken dead links save',
   ),
   const SettingEntry(
+    page: 'library', section: 'At night', key: 'nightly_other_devices', title: 'Save songs from my other devices',
+    subtitle: 'Songs you played on another signed-in device, saved here at night.', def: true, enc: SettingEnc.json, coreReads: true,
+    keywords: 'overnight tablet phone sync download',
+  ),
+  const SettingEntry(
     page: 'library', section: 'Search', key: 'search.tapPlays', kind: SettingKind.choice, title: 'When you tap a search result',
     choices: _searchTapChoices, def: 'song', coreReads: true,
   ),

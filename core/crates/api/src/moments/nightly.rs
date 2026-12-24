@@ -12,13 +12,20 @@ use crate::{player, state};
 use anyhow::{Result, bail};
 use chrono::{Datelike, Timelike};
 use serene_types as st;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Device setting, on unless set to false.
 const ENABLED_KEY: &str = "nightly_enabled";
+/// Device setting, on unless set to false: save what the person's other
+/// devices played.
+const OTHER_DEVICES_KEY: &str = "nightly_other_devices";
+/// How far back their plays count.
+const OTHER_DAYS: i64 = 14;
+/// Longest wait for the other devices' newest plays.
+const SYNC_WAIT: Duration = Duration::from_secs(90);
 /// Device setting: the last report.
 const REPORT_KEY: &str = "moments.nightly";
 /// Device setting: the last song checked, so every night goes on from there.
@@ -182,6 +189,33 @@ fn likely(pool: &Pool, taste: &Taste, day: chrono::Weekday, hour: u32) -> Vec<st
     out.into_iter().map(|(_, t)| t.clone()).collect()
 }
 
+/// Songs the person's other devices played lately, private sessions and skips
+/// left out: played often and recently first.
+async fn played_elsewhere(core: &Core, pool: &Pool, taste: &Taste) -> Result<Vec<st::Track>> {
+    let lib = &core.services.library;
+    let me = lib.device_id();
+    let since = st::TimeRange {
+        from: Some(taste.now - OTHER_DAYS * DAY_MS),
+        to: None,
+    };
+    let mut score: HashMap<st::SereneId, f64> = HashMap::new();
+    for e in lib.play_events(since, false).await? {
+        if e.device_id == me || e.private || e.skipped {
+            continue;
+        }
+        // Half as much after three days.
+        let age = (taste.now - e.started_at).max(0) as f64 / DAY_MS as f64;
+        *score.entry(e.track_id).or_default() += 0.5f64.powf(age / 3.0);
+    }
+    let mut out: Vec<(f64, &st::Track)> = score
+        .iter()
+        .filter_map(|(id, n)| Some((*n, &pool.get(id)?.track)))
+        .filter(|(_, t)| !t.is_local && taste.allows(t) && !taste.less.has(t))
+        .collect();
+    out.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    Ok(out.into_iter().map(|(_, t)| t.clone()).collect())
+}
+
 /// Bytes a song may take: 256 kbit/s for its length.
 fn guess_bytes(t: &st::Track) -> u64 {
     t.duration_ms.unwrap_or(240_000).saturating_mul(32)
@@ -189,6 +223,19 @@ fn guess_bytes(t: &st::Track) -> u64 {
 
 async fn save_likely(core: &Core) -> Result<(u32, Allowed)> {
     let s = &core.services;
+    let others = switch(core, OTHER_DEVICES_KEY, true).await
+        && matches!(
+            *core.network.read(),
+            st::NetworkKind::Wifi | st::NetworkKind::Other
+        );
+    if others {
+        // The other devices' plays from today may not be here yet.
+        match tokio::time::timeout(SYNC_WAIT, s.sync.sync_now()).await {
+            Ok(Ok(_)) => super::forget_pool(core),
+            Ok(Err(e)) => tracing::info!(error = %e, "night work: no sync first"),
+            Err(_) => tracing::info!("night work: the sync took too long, going on"),
+        }
+    }
     let pool = pool(core).await?;
     let taste = Taste::read(core).await?;
     let now = chrono::Local::now();
@@ -209,10 +256,22 @@ async fn save_likely(core: &Core) -> Result<(u32, Allowed)> {
             _ => d.bytes_total.unwrap_or(10 * 1024 * 1024),
         };
     }
+    let mut songs = Vec::new();
+    if others {
+        songs = played_elsewhere(core, &pool, &taste).await?;
+        // At most half, so tomorrow's likely songs keep their place.
+        songs.truncate(SAVE_MAX / 2);
+        tracing::info!(songs = songs.len(), "night work: played on other devices");
+    }
+    songs.extend(likely(&pool, &taste, day, now.hour()));
+    let mut chosen = HashSet::new();
     let mut wanted = Vec::new();
-    for t in likely(&pool, &taste, day, now.hour()) {
+    for t in songs {
         if wanted.len() >= SAVE_MAX {
             break;
+        }
+        if !chosen.insert(t.id.clone()) {
+            continue;
         }
         if have.contains(&t.id) || s.device_store.local_file_for_track(&t.id).await?.is_some() {
             continue;
@@ -569,4 +628,13 @@ pub(crate) async fn listen_to_saved(core: &Core, limit: u32) -> Result<u32> {
         save_sounds(core, all).await?;
     }
     Ok(worked)
+}
+
+#[cfg(test)]
+pub(crate) async fn tests_elsewhere(core: &Core) -> Vec<st::SereneId> {
+    let taste = Taste::read(core).await.unwrap();
+    super::forget_pool(core);
+    let pool = pool(core).await.unwrap();
+    let songs = played_elsewhere(core, &pool, &taste).await.unwrap();
+    songs.into_iter().map(|t| t.id).collect()
 }
