@@ -34,6 +34,9 @@ class StaleEventGate {
   /// True while events are being dropped until the new media settles.
   bool get waiting => _waiting;
 
+  /// The newest switch has opened its song: an event may be the new song's.
+  bool get isOpened => !_waiting || _openedAt != null;
+
   /// A song switch starts (an open is about to happen, or a skip began): the
   /// older song's errors and ends are stale from now on. Returns the
   /// generation to pass to [opened].

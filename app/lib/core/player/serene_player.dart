@@ -45,7 +45,7 @@ class SerenePlayer implements EqOutput, MixHost {
     _recovery = PlaybackRecovery(
       hasTrack: () => _book.currentId != null,
       isLocal: _playingFromFile,
-      position: () => _lastPosition,
+      position: () => _wantedPlace ?? _lastPosition,
       wantsToPlay: () => _wantPlay,
       isOnline: _probeOnline,
       reportFailure: (why, position) => _reportFailure(why, position: position),
@@ -108,6 +108,14 @@ class SerenePlayer implements EqOutput, MixHost {
   /// The song was just opened at [_watchFrom]: the position resets that open
   /// causes (back to 0) are not real.
   bool _awaitingFirstSound = false;
+
+  /// The saved place this stream could not move to. Kept until there is
+  /// sound, so another link still starts there.
+  Duration? _wantedPlace;
+
+  /// Opens a link again from its beginning, at most once per load.
+  final FilterReopenGuard _startReopen = FilterReopenGuard();
+  Timer? _startReopenTimer;
 
   // --- debug hook: pretend the network is gone for N seconds ----------------
   DateTime? _dropUntil;
@@ -257,6 +265,10 @@ class SerenePlayer implements EqOutput, MixHost {
   /// No sound this long after opening (while meant to play) = failed stream.
   static const _stuckAfter = Duration(seconds: 20);
 
+  /// A stream that could not move to the saved place has this long to be heard
+  /// from its beginning before the same link is opened again.
+  static const _startReopenAfter = Duration(seconds: 5);
+
   /// A song that "ends" more than this before its end broke part-way.
   static const _earlyEndMargin = Duration(seconds: 10);
 
@@ -302,6 +314,8 @@ class SerenePlayer implements EqOutput, MixHost {
         _lastPosition = p;
         if (p > _watchFrom + const Duration(milliseconds: 500)) {
           _awaitingFirstSound = false;
+          _wantedPlace = null;
+          _startReopenTimer?.cancel();
           _stopNoted = false;
           if (_openedForRetry && _snap.playing) {
             _openedForRetry = false;
@@ -491,9 +505,10 @@ class SerenePlayer implements EqOutput, MixHost {
     if (_failureReported || _book.currentId == null) return;
     _failureReported = true;
     _stuckTimer?.cancel();
+    _startReopenTimer?.cancel();
     _timing('stream failed (${logSafe(why)}), asking the core for another');
     appLog('[player] stream failed for good (${logSafe(why)}), the core tries another source');
-    _report(PlayerStatus.error, position: position ?? _lastPosition);
+    _report(PlayerStatus.error, position: position ?? _wantedPlace ?? _lastPosition);
   }
 
   /// Is the network really usable? Connectivity must say online and the
@@ -539,6 +554,7 @@ class SerenePlayer implements EqOutput, MixHost {
       _noteStop('waiting for the network');
       // Stop the half-dead stream (and any preloaded song it jumped to).
       _stuckTimer?.cancel();
+      _startReopenTimer?.cancel();
       _reportTimer?.cancel();
       _openedForRetry = false;
       unawaited(_player.pause());
@@ -668,11 +684,12 @@ class SerenePlayer implements EqOutput, MixHost {
   }
 
   /// Opens the song now loaded again at the same position, with the same
-  /// play / pause state, without telling the core.
-  Future<void> _reopenSameSong(String id) async {
+  /// play / pause state, without telling the core. [fromStart]: at its
+  /// beginning, with no move asked of the player at all.
+  Future<void> _reopenSameSong(String id, {bool fromStart = false}) async {
     final stream = _currentStream;
     if (stream == null) return;
-    final pos = _lastPosition;
+    final pos = fromStart ? Duration.zero : _lastPosition;
     final play = _snap.playing || _wantPlay;
     final keep = _preloaded;
     _expectFrom(pos);
@@ -681,7 +698,7 @@ class SerenePlayer implements EqOutput, MixHost {
     _failureReported = false;
     _endedReported = false;
     _lastPosition = pos;
-    final media = await _mediaFor(stream, start: pos);
+    final media = await _mediaFor(stream, start: fromStart ? null : pos);
     _openedUrl = media.uri;
     _preloadedOpenedUrl = null;
     final gen = _gate.bump();
@@ -690,6 +707,53 @@ class SerenePlayer implements EqOutput, MixHost {
     _gate.opened(gen);
     if (play) _watchForStuck(from: pos);
     if (keep != null) await _preload(keep.track, keep.stream, force: false);
+  }
+
+  /// mpv could not move to a place in this stream. The link is not to blame
+  /// (see [isCannotSeekError]): this song's good link was thrown away for it
+  /// when the app opened, and music came 18 s later (24 Dec 2026 log).
+  void _onCannotSeek(String message) {
+    if (_skip.pending || !_gate.isOpened) {
+      appLog('[player] dropped stale error/completed from an older song');
+      return;
+    }
+    final id = _book.currentId;
+    if (id == null) return;
+    if (!_awaitingFirstSound) {
+      appLog('[player] this stream can\'t be moved in (${logSafe(message)}), it plays on');
+      return;
+    }
+    // Opened at a saved place: it plays from the beginning instead.
+    final place = _wantedPlace = _watchFrom;
+    appLog(
+      '[player] this stream can\'t start at ${place.inSeconds} s (${logSafe(message)}), '
+      'playing the same link from the beginning',
+    );
+    _awaitingFirstSound = false;
+    _watchFrom = _lastPosition = Duration.zero;
+    _emit(_snap.copyWith(position: Duration.zero));
+    // Opened paused: nothing to hear yet, and "play" watches for silence.
+    if (!_wantPlay) return;
+    _watchForStuck();
+    _startReopenTimer?.cancel();
+    _startReopenTimer = Timer(_startReopenAfter, () {
+      if (_disposed || _book.currentId != id || _wantedPlace == null) return;
+      if (!_wantPlay || _skip.pending || _recovery.isWaiting || _failureReported) return;
+      if (!_startReopen.shouldReopen(id)) return;
+      appLog('[player] still silent, opening the same link once more from the beginning');
+      _eventChain = _eventChain.then((_) async {
+        // Something newer was loaded while this waited its turn.
+        if (_disposed || _book.currentId != id || _wantedPlace == null || _failureReported) return;
+        await _reopenSameSong(id, fromStart: true);
+      }).catchError((Object e) => _emit(_snap.copyWith(lastError: () => '$e')));
+    });
+  }
+
+  /// Another stream is being loaded: what the last one could not do is over.
+  void _forgetWantedPlace() {
+    _wantedPlace = null;
+    _startReopenTimer?.cancel();
+    _startReopen.reset();
   }
 
   void _onPlayerError(String message) {
@@ -706,6 +770,10 @@ class SerenePlayer implements EqOutput, MixHost {
     }
     if (isIgnorablePlayerError(message)) {
       appLog('[player] ignored external file error: ${logSafe(message)}');
+      return;
+    }
+    if (isCannotSeekError(message)) {
+      _onCannotSeek(message);
       return;
     }
     if (_preloaded != null &&
@@ -931,6 +999,7 @@ class SerenePlayer implements EqOutput, MixHost {
     }
     _book.reset(track.id);
     _filterReopen.reset();
+    _forgetWantedPlace();
     _currentStream = stream;
     _openedUrl = media.uri;
     _preloadedOpenedUrl = null;
@@ -1096,6 +1165,7 @@ class SerenePlayer implements EqOutput, MixHost {
     _dj?.abort('a new link', keepPlace: false);
     final media = await _mediaFor(stream, start: pos);
     _book.reset(stream.trackId);
+    _forgetWantedPlace();
     _currentStream = stream;
     _openedUrl = media.uri;
     _expectFrom(pos);
@@ -1239,6 +1309,7 @@ class SerenePlayer implements EqOutput, MixHost {
 
   Future<void> seek(Duration position) async {
     _awaitingFirstSound = false;
+    _wantedPlace = null; // the person chose another place
     _dj?.abort('moved in the song', keepPlace: false);
     // Moving forward early in a song teaches where its good part is.
     final id = _book.currentId;
@@ -1624,6 +1695,7 @@ class SerenePlayer implements EqOutput, MixHost {
     _softTimer?.cancel();
     _fadeInTimer?.cancel();
     _stuckTimer?.cancel();
+    _startReopenTimer?.cancel();
     for (final s in _subs) {
       await s.cancel();
     }
