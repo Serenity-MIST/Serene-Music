@@ -67,7 +67,7 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
         InstallWaitingForSwitch() => 'Turn the switch on, then come back here',
         InstallHandedOff() => 'The installer is open. Confirm there to finish',
         InstallFailed() => '${st.message}. Tap to retry',
-        InstallIdle() => 'Version ${r.version} is available · tap to install',
+        InstallIdle() => '${r.beta ? 'Beta' : 'Version'} ${r.version} is available · tap to install',
       };
     }
     if (r is UpdateUpToDate) return 'You are up to date';
@@ -102,6 +102,14 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
           subtitle: _status(result, inst),
           chevron: false,
           onTap: _tap(result, inst),
+        ),
+        ToggleRow(
+          key: const Key('betaUpdates'),
+          icon: SereneIcons.sparkles,
+          title: 'Beta updates',
+          subtitle: 'Get new versions early. They can have more bugs.',
+          value: ref.watch(updateBetaProvider).value ?? false,
+          onChanged: inst is InstallIdle || inst is InstallFailed ? (on) => guarded(context, () => ref.read(updateBetaProvider.notifier).set(on)) : null,
         ),
         info('App version', ref.watch(appVersionProvider)),
         info('Core version', core.value ?? (core.hasError ? 'unknown' : '...')),

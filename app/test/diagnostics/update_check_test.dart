@@ -86,4 +86,29 @@ void main() {
     expect((http as UpdateError).message, 'GitHub answered 403');
     expect(await checkForUpdates(repo: 'not a repo', currentVersion: '0.1.0', fetch: (_) async => ''), isA<UpdateError>());
   });
+
+  group('beta updates', () {
+    String list(List<(String, bool)> r) => jsonEncode([
+      for (final (tag, pre) in r) {'tag_name': tag, 'prerelease': pre, 'html_url': 'h', 'assets': const <Object>[]},
+    ]);
+    Future<UpdateResult> ask(String current, List<(String, bool)> r) => checkForUpdates(
+      repo: 'o/r', currentVersion: current, beta: true,
+      fetch: (u) async {
+        expect(u.toString(), 'https://api.github.com/repos/o/r/releases?per_page=30');
+        return list(r);
+      },
+    );
+
+    test('offers the newest one, beta or not', () async {
+      final beta = await ask('1.1.0', [('v1.1.0', false), ('v1.2.0-beta.2', true), ('v1.2.0-beta.1', true)]);
+      expect(beta, isA<UpdateAvailable>().having((u) => u.version, 'version', '1.2.0-beta.2').having((u) => u.beta, 'beta', isTrue));
+      final done = await ask('1.2.0-beta.2', [('v1.2.0-beta.2', true), ('v1.2.0', false)]);
+      expect(done, isA<UpdateAvailable>().having((u) => u.version, 'version', '1.2.0').having((u) => u.beta, 'beta', isFalse));
+    });
+
+    test('never goes back, and no releases is a plain error', () async {
+      expect(await ask('1.2.0', [('v1.2.0-beta.2', true), ('v1.1.0', false)]), isA<UpdateUpToDate>());
+      expect(await ask('1.2.0', []), isA<UpdateError>());
+    });
+  });
 }

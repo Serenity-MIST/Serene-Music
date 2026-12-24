@@ -130,6 +130,31 @@ void main() {
     expect(find.text('Version 9.0.0 is available · tap to install'), findsOneWidget);
   });
 
+  testWidgets('about page: beta updates is off, and turning it on asks for betas', (t) async {
+    tall(t);
+    final b = FakeBackend();
+    final asked = <String>[];
+    await t.pumpWidget(app(const AboutPage(), b, extra: [
+      releaseFetcherProvider.overrideWithValue((u) async {
+        asked.add(u.path + (u.hasQuery ? '?' : ''));
+        return u.hasQuery ? '[{"tag_name":"v9.1.0-beta.1","prerelease":true,"html_url":"h","assets":[]}]' : _release;
+      }),
+    ]));
+    await settle(t);
+    expect(t.widget<ToggleRow>(find.byKey(const Key('betaUpdates'))).value, isFalse);
+    await t.tap(find.text('Check for updates'));
+    await settle(t);
+    expect(asked.single, endsWith('/releases/latest'));
+    await t.tap(find.byKey(const Key('betaUpdates')));
+    await settle(t);
+    expect(asked.last, endsWith('/releases?'));
+    expect(b.settings['update_beta'], 'true');
+    expect(find.text('Beta 9.1.0-beta.1 is available · tap to install'), findsOneWidget);
+    await t.tap(find.byKey(const Key('betaUpdates')));
+    await settle(t);
+    expect(find.text('Version 9.0.0 is available · tap to install'), findsOneWidget);
+  });
+
   testWidgets('about page: checking, then tapping installs in the app', (t) async {
     tall(t);
     final b = FakeBackend();

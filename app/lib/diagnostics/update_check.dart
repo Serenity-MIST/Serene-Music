@@ -56,8 +56,12 @@ class UpdateAvailable extends UpdateResult {
     this.apkUrl,
     this.assets = const [],
     this.hashes = const {},
+    this.beta = false,
   });
   final String version;
+
+  /// Not finished: only offered with "Beta updates" on.
+  final bool beta;
   final String notes;
   final String htmlUrl;
   final String? apkUrl;
@@ -75,6 +79,7 @@ class UpdateAvailable extends UpdateResult {
     'apk_url': apkUrl,
     'assets': [for (final a in assets) a.toJson()],
     'hashes': hashes,
+    'beta': beta,
   };
 
   static UpdateAvailable? tryFromJson(Object? m) {
@@ -89,6 +94,7 @@ class UpdateAvailable extends UpdateResult {
       apkUrl: m['apk_url'] as String?,
       assets: a is List ? [for (final x in a) ?ReleaseAsset.tryFromJson(x)] : const [],
       hashes: h is Map ? {for (final e in h.entries) if (e.key is String && e.value is String) e.key as String: e.value as String} : const {},
+      beta: m['beta'] == true,
     );
   }
 }
@@ -158,7 +164,9 @@ final _repoRe = RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
 
 bool isValidRepo(String s) => _repoRe.hasMatch(s);
 
-Uri releasesUri(String repo) => Uri.parse('https://api.github.com/repos/$repo/releases/latest');
+/// GitHub leaves betas out of `latest`; the list has them.
+Uri releasesUri(String repo, {bool beta = false}) =>
+    Uri.parse('https://api.github.com/repos/$repo/releases${beta ? '?per_page=30' : '/latest'}');
 
 /// Real fetcher: HTTPS GET with a time limit.
 Future<String> httpFetch(Uri url) async {
@@ -218,6 +226,24 @@ bool isNewerVersion(String latest, String current) {
   return l.compareTo(c) > 0;
 }
 
+/// The newest release of a GitHub release list, betas included, as one release body.
+String newestOfList(String body) {
+  final list = jsonDecode(body);
+  if (list is! List) throw const FormatException('not a list');
+  Map? best;
+  SemVer? bestVersion;
+  for (final m in list) {
+    if (m is! Map || m['draft'] == true) continue;
+    final tag = m['tag_name'];
+    final v = tag is String ? SemVer.tryParse(tag) : null;
+    if (v == null || (bestVersion != null && v.compareTo(bestVersion) <= 0)) continue;
+    best = m;
+    bestVersion = v;
+  }
+  if (best == null) throw const HttpException('No releases found for that repo');
+  return jsonEncode(best);
+}
+
 /// Reads a GitHub "latest release" body. Returns up to date, available or error.
 UpdateResult parseRelease(String body, String currentVersion) {
   try {
@@ -247,6 +273,7 @@ UpdateResult parseRelease(String body, String currentVersion) {
       apkUrl: pickApkAsset(found, null)?.url,
       assets: found,
       hashes: parseNoteHashes(notes),
+      beta: m['prerelease'] == true || SemVer.tryParse(tag)!.pre.isNotEmpty,
     );
   } catch (_) {
     return const UpdateError('Could not read the answer from GitHub');
@@ -257,15 +284,19 @@ Future<UpdateResult> checkForUpdates({
   required String repo,
   required String currentVersion,
   ReleaseFetcher fetch = httpFetch,
+  bool beta = false,
 }) async {
   final r = effectiveUpdateRepo(repo);
   if (!isValidRepo(r)) return const UpdateError('Use the form owner/repo');
   try {
-    return parseRelease(await fetch(releasesUri(r)), currentVersion);
+    final body = await fetch(releasesUri(r, beta: beta));
+    return parseRelease(beta ? newestOfList(body) : body, currentVersion);
   } on TimeoutException {
     return const UpdateError('GitHub did not answer in time');
   } on HttpException catch (e) {
     return UpdateError(e.message);
+  } on FormatException {
+    return const UpdateError('Could not read the answer from GitHub');
   } on SocketException {
     return const UpdateError('No connection');
   } catch (e) {
