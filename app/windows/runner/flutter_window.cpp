@@ -28,6 +28,8 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   serene_native_ = std::make_unique<SereneNative>(
       flutter_controller_->engine()->messenger(), initial_link_);
+  taskbar_buttons_ = std::make_unique<TaskbarButtons>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -43,6 +45,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  taskbar_buttons_ = nullptr;
   serene_native_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -64,6 +67,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (link.rfind("serene://", 0) == 0) serene_native_->OnLink(link);
       return TRUE;
     }
+  }
+
+  if (taskbar_buttons_ && taskbar_buttons_->HandleMessage(message, wparam)) {
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

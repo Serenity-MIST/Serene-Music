@@ -9,6 +9,7 @@
 #include <string>
 
 #include "serene_native.h"
+#include "taskbar_buttons.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -35,6 +36,7 @@ class FlutterWindow : public Win32Window {
 
   std::string initial_link_;
   std::unique_ptr<SereneNative> serene_native_;
+  std::unique_ptr<TaskbarButtons> taskbar_buttons_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
