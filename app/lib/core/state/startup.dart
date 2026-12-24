@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../alarm/alarm.dart';
 import '../bridge/bridge.dart' as api;
 import '../car/car_services.dart';
+import '../desktop/desktop.dart';
+import '../desktop/desktop_key.dart';
 import '../device/device_info.dart';
 import '../device/device_key.dart';
 import '../device/download_keeper.dart';
@@ -81,6 +83,7 @@ Future<void> runStartup(
 
   // The key for saved AI keys: beside the rest, nothing waits for it.
   if (SereneNative.onAndroid) unawaited(giveCoreItsKey());
+  if (isDesktop) unawaited(giveCoreItsKey(read: desktopDeviceKey));
 
   final alarm = container.read(sereneAlarmProvider);
   // The alarm can also fire while the app is already open.

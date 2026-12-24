@@ -29,7 +29,7 @@ Future<Uri?> lockscreenArt(String url, {bool blur = false}) async {
     );
     if (await out.exists() && await out.length() > 0) return out.uri;
     final File source;
-    if (url.startsWith('/')) {
+    if (url.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(url)) {
       source = File(url);
     } else if (url.startsWith('file:')) {
       source = File.fromUri(Uri.parse(url));

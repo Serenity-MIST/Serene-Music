@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import '../../ui/mobile/browse/pages/home/other_device_card.dart' show remoteLinkProvider;
 import '../../ui/mobile/moments/core_hooks.dart';
 import '../bridge/bridge.dart' as api;
+import '../desktop/desktop.dart';
 import '../device/device_links.dart' show appLog;
 import '../device/native_bridge.dart';
 import '../guests/guest_server.dart';
@@ -96,8 +97,9 @@ RemoteLink _makeRemoteLink(SerenePlayer player) {
     pause: player.pause,
     next: player.next,
     previous: player.previous,
-    volume: () async => await native.call<double>('mediaVolume') ?? 1,
-    setVolume: (v) => native.call<void>('setMediaVolume', {'volume': v}),
+    // A PC has no media volume of its own to turn: Serene's is used.
+    volume: () async => isDesktop ? player.userVolume : await native.call<double>('mediaVolume') ?? 1,
+    setVolume: (v) => isDesktop ? player.setUserVolume(v) : native.call<void>('setMediaVolume', {'volume': v}),
     private: api.isPrivateSession,
     log: appLog,
   ));

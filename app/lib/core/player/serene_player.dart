@@ -16,6 +16,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import '../bridge/bridge.dart' as core;
 import '../bridge/bridge.dart' hide Playlist;
+import '../desktop/desktop.dart';
 import '../device/device_links.dart' show appLog, networkDropRequests, publishAppMessage;
 import '../device/native_bridge.dart';
 import 'audio_filter_guard.dart';
@@ -763,6 +764,15 @@ class SerenePlayer implements EqOutput, MixHost {
       unawaited(_leaveEqOutput());
       return;
     }
+    if (isDesktop && isAudioOutputError(message)) {
+      // No speakers or headphones: every song would fail the same way, so none is skipped.
+      if (_snap.playing) {
+        appLog('[player] no sound device: ${logSafe(message)}');
+        publishAppMessage('No speakers or headphones found. Connect some, then press play.');
+        unawaited(pause());
+      }
+      return;
+    }
     if (isAudioFilterError(message)) {
       // Never the song's fault: drop the filter, play on. No failure, no skip.
       unawaited(_onAudioFilterRefused());
@@ -1428,6 +1438,9 @@ class SerenePlayer implements EqOutput, MixHost {
     final mode = normaliseModeFor(enabled: _audio?.normalisation ?? false, lufs: lufs);
     appLog(normaliseLogLine(mode, lufs));
   }
+
+  /// The volume the person chose, 0..1 (before normalising and fades).
+  double get userVolume => _userVolume;
 
   /// The user's own volume, 0..1.
   Future<void> setUserVolume(double v) async {
