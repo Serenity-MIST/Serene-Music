@@ -33,6 +33,12 @@ const BUSY_WAITS: [Duration; 2] = [Duration::from_millis(1500), Duration::from_s
 #[cfg(test)]
 const BUSY_WAITS: [Duration; 2] = [Duration::from_millis(5), Duration::from_millis(5)];
 
+/// Less time than this is not worth another try.
+#[cfg(not(test))]
+const MIN_TRY: Duration = Duration::from_secs(3);
+#[cfg(test)]
+const MIN_TRY: Duration = Duration::from_millis(200);
+
 #[cfg(test)]
 pub(crate) static TEST_BASE: parking_lot::RwLock<Option<String>> = parking_lot::RwLock::new(None);
 
@@ -71,8 +77,10 @@ pub(crate) enum Fail {
     NoQuickMode,
     /// The company says it is overloaded or broken (HTTP 5xx).
     Busy(u16),
-    /// The company's side is down or slow.
+    /// The company's side is down.
     Down,
+    /// No answer within the time this try had.
+    Slow,
     /// No connection from here.
     Offline,
     /// It answered, but with nothing usable.
@@ -91,7 +99,9 @@ impl Fail {
             Fail::Busy(_) => format!(
                 "{who} is overloaded right now. That's on their side, not your key. Try again in a few minutes."
             ),
-            Fail::Down => format!("{who} isn't answering right now. Try again in a while."),
+            Fail::Down | Fail::Slow => {
+                format!("{who} isn't answering right now. Try again in a while.")
+            }
             Fail::Offline => "There's no internet right now.".into(),
             Fail::Odd => format!("{who} gave an answer Serene couldn't read. Try again."),
         }
@@ -207,6 +217,8 @@ async fn send(
     let net = |e: reqwest::Error| {
         if e.is_connect() {
             Fail::Offline
+        } else if e.is_timeout() {
+            Fail::Slow
         } else {
             Fail::Down
         }
@@ -253,7 +265,8 @@ async fn send(
 }
 
 /// Ask one key, and again when the company is only overloaded: twice more
-/// after a short wait, then its lighter model. All within `timeout`.
+/// after a short wait, then its lighter model. A try that hangs goes straight
+/// to the next model. All within `timeout`.
 async fn ask_patiently(
     k: &Usable,
     system: &str,
@@ -263,22 +276,51 @@ async fn ask_patiently(
 ) -> Result<String, Fail> {
     let end = tokio::time::Instant::now() + timeout;
     let usual = k.rec.model.as_str();
+    let backup = backup_model(&k.rec.provider, usual);
     let mut tries: Vec<(Duration, &str)> = vec![(Duration::ZERO, usual)];
     tries.extend(BUSY_WAITS.map(|w| (w, usual)));
-    if let Some(m) = backup_model(&k.rec.provider, usual) {
-        tries.push((Duration::ZERO, m));
-    }
+    tries.extend(backup.map(|m| (Duration::ZERO, m)));
+    let last_try = tries.len() - 1;
     let mut last = Fail::Down;
+    let mut hung = false;
     for (n, (wait, model)) in tries.into_iter().enumerate() {
-        let left = end.saturating_duration_since(tokio::time::Instant::now());
-        if n > 0 && left < wait + Duration::from_secs(3) {
-            break;
+        // The usual model hung: asking it again would only hang again.
+        if hung && backup.is_some() && n < last_try {
+            continue;
         }
+        let left = end
+            .saturating_duration_since(tokio::time::Instant::now())
+            .saturating_sub(wait);
+        // Every try but the last leaves room for the one after it.
+        let need = if n < last_try { MIN_TRY * 2 } else { MIN_TRY };
+        if n > 0 && left < need {
+            continue;
+        }
+        // How long one try may take. A long answer is normal, so a first try
+        // gets two thirds of the time (30 s of 45, 60 of 90) and only then
+        // gives way to the lighter, quicker model; with no lighter model to
+        // give way to it gets everything. Once the service has said it is
+        // overloaded a silent try is most likely stuck, so it gets half of
+        // what is left. The last try always gets all of it.
+        let cap = match n {
+            0 if backup.is_some() => left * 2 / 3,
+            0 => left,
+            _ if n < last_try => left / 2,
+            _ => left,
+        };
         tokio::time::sleep(wait).await;
-        match ask_one(k, system, user, json_only, left.saturating_sub(wait), model).await {
+        match ask_one(k, system, user, json_only, cap, model).await {
             Err(Fail::Busy(status)) => {
                 tracing::warn!(provider = %k.rec.provider, model, status, attempt = n + 1, "the AI service is overloaded");
                 last = Fail::Busy(status);
+            }
+            Err(Fail::Slow) => {
+                tracing::warn!(provider = %k.rec.provider, model, ms = cap.as_millis() as u64, attempt = n + 1, "the AI service did not answer in time");
+                hung = true;
+                // "Overloaded" says more than "no answer", so it is kept.
+                if last == Fail::Down {
+                    last = Fail::Slow;
+                }
             }
             // The lighter model failing another way doesn't hide the real reason.
             Err(_) if model != usual => break,
