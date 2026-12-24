@@ -6,3 +6,7 @@ library;
 const isPc = bool.fromEnvironment('SERENE_DESKTOP');
 
 const deviceWord = isPc ? 'PC' : 'phone';
+
+/// What you do to a button here.
+const tapWord = isPc ? 'click' : 'tap';
+const tapWordFirst = isPc ? 'Click' : 'Tap';

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../moments/common.dart';
 import '../you/data_parts.dart' show confirmSheet;
 import '../you/passphrase_page.dart';
@@ -77,7 +78,7 @@ class AiSettingsPage extends ConsumerWidget {
         'What you type, the songs you played lately, and lyrics or listening totals when you ask about them, are sent to the company whose key is used. '
         "Google's free plan may use what is sent to improve its products.",
       ),
-      SizedBox(height: dp(24)),
+      SizedBox(height: pageGap(24)),
       if (list.any((k) => k.locked)) const _UnlockCard(),
     ]);
     final foot = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -140,8 +141,8 @@ class _UnlockCard extends ConsumerWidget {
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Your keys are locked', style: SereneType.row),
-      Text('One passphrase opens all of them. They stay open on this $deviceWord until you tap Lock now.', style: SereneType.meta),
-      SizedBox(height: dp(20)),
+      Text('One passphrase opens all of them. They stay open on this $deviceWord until you $tapWord Lock now.', style: SereneType.meta),
+      SizedBox(height: pageGap(20)),
       SecondaryButton(
         key: const Key('unlockKeys'),
         small: true,
@@ -187,7 +188,7 @@ class _KeyCard extends ConsumerWidget {
         ]),
         Text('${k.model} · ${k.online ? 'Saved to your account, encrypted' : 'Only on this phone'}${k.locked ? ' · Locked' : ''}', style: SereneType.meta),
         Text('$used${k.paid ? ' · can cost money' : ''}', style: SereneType.meta),
-        SizedBox(height: dp(20)),
+        SizedBox(height: pageGap(20)),
         Chips(children: [
           if (!k.locked)
             SecondaryButton(
@@ -261,7 +262,7 @@ class _EditKeySheetState extends ConsumerState<_EditKeySheet> {
           expand: true,
           onPressed: () => _close(() => ai.updateKey(k.id, paid: _paid, dailyLimit: int.tryParse(_limit.text) ?? 0)),
         ),
-        SizedBox(height: dp(24)),
+        SizedBox(height: pageGap(24)),
         SecondaryButton(
           key: const Key('moveKey'),
           label: k.online ? 'Remove from my account' : 'Save to my account',
@@ -273,7 +274,7 @@ class _EditKeySheetState extends ConsumerState<_EditKeySheet> {
           },
         ),
         if (k.online) const Note('It stays on this $deviceWord.'),
-        SizedBox(height: dp(16)),
+        SizedBox(height: pageGap(16)),
         SecondaryButton(
           key: const Key('deleteKey'),
           label: 'Delete',
@@ -398,7 +399,7 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
           for (final p in api.AiProvider.values)
             SereneChip(key: Key('provider:${p.name}'), label: providerName(p), selected: _provider == p, onTap: () => setState(() => _provider = p)),
         ]),
-        SizedBox(height: dp(24)),
+        SizedBox(height: pageGap(24)),
         Row(children: [
           Expanded(child: FormField2(key: const Key('keyField'), controller: _key, hint: 'Your key', obscure: true)),
           SizedBox(width: dp(16)),
@@ -424,7 +425,7 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
           top: 20,
         ),
         if (_problem != null) Text(_problem!, key: const Key('keyProblem'), style: SereneType.meta.copyWith(color: SereneColors.bad)),
-        SizedBox(height: dp(20)),
+        SizedBox(height: pageGap(20)),
         PrimaryButton(key: const Key('saveKey'), label: _busy ? 'Testing…' : 'Save and test', expand: true, onPressed: _busy ? null : _save),
       ]),
     );

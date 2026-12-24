@@ -25,7 +25,7 @@ class AboutPage extends StatelessWidget {
   /// Glows the row with this settings-search id ([shareLogsEntryId]) for a moment.
   final String? highlight;
   @override
-  Widget build(BuildContext context) => DataFrame(title: 'About Serene', children: [AboutSection(highlight: highlight)]);
+  Widget build(BuildContext context) => DataFrame(title: 'About Serene', children: [if (isPc) const SizedBox(height: 20), AboutSection(highlight: highlight)]);
 }
 
 /// About content: app and core version, licence, update check.
@@ -64,16 +64,16 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
             ? 'Downloading · ${megabytesLine(st.received, st.total)}'
             : 'Downloading ${(st.fraction! * 100).floor()}% · ${megabytesLine(st.received, st.total)}',
         InstallVerifying() => 'Checking the file...',
-        InstallNeedsPermission() => 'Tap to allow installs, then come back here',
+        InstallNeedsPermission() => '$tapWordFirst to allow installs, then come back here',
         InstallWaitingForSwitch() => 'Turn the switch on, then come back here',
         InstallHandedOff() => 'The installer is open. Confirm there to finish',
-        InstallFailed() => '${st.message}. Tap to retry',
-        InstallIdle() => '${r.beta ? 'Beta' : 'Version'} ${r.version} is available · tap to install',
+        InstallFailed() => '${st.message}. $tapWordFirst to retry',
+        InstallIdle() => '${r.beta ? 'Beta' : 'Version'} ${r.version} is available · $tapWord to install',
       };
     }
     if (r is UpdateUpToDate) return 'You are up to date';
     if (r is UpdateError) return 'Could not check: ${r.message}';
-    return 'Tap to check';
+    return isPc ? 'Look for a newer version' : 'Tap to check';
   }
 
   VoidCallback? _tap(UpdateResult? r, InstallState st) {

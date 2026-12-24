@@ -191,7 +191,7 @@ final allSettingEntries = <SettingEntry>[
   ),
   const SettingEntry(page: 'playback', section: 'Headphones and calls', key: 'pause_on_call', title: 'Pause for phone calls', def: true, coreReads: true),
   const SettingEntry(
-    page: 'playback', section: isPc ? 'Volume' : 'Headphones and calls', key: 'pause_on_volume_zero', title: 'Pause when volume is 0',
+    page: 'playback', section: isPc ? 'Pausing' : 'Headphones and calls', key: 'pause_on_volume_zero', title: 'Pause when volume is 0',
     subtitle: 'Pauses when you turn the volume in Serene all the way down.', def: false, enc: SettingEnc.json, coreReads: true,
     keywords: 'mute silent volume zero pause',
   ),
@@ -202,7 +202,7 @@ final allSettingEntries = <SettingEntry>[
   ),
   const SettingEntry(
     page: 'playback', section: 'Now Playing', key: 'np_time_left', title: 'Show time left',
-    subtitle: 'You can also tap the time on Now Playing.', def: false, enc: SettingEnc.json, coreReads: true,
+    subtitle: 'You can also $tapWord the time on Now Playing.', def: false, enc: SettingEnc.json, coreReads: true,
   ),
   const SettingEntry(
     page: 'playback', section: 'Songs', key: 'good_part_start', title: 'Start at the good part',
@@ -262,7 +262,7 @@ final allSettingEntries = <SettingEntry>[
     keywords: 'overnight tablet phone sync download',
   ),
   const SettingEntry(
-    page: 'library', section: 'Search', key: 'search.tapPlays', kind: SettingKind.choice, title: 'When you tap a search result',
+    page: 'library', section: 'Search', key: 'search.tapPlays', kind: SettingKind.choice, title: 'When you $tapWord a search result',
     choices: _searchTapChoices, def: 'song', coreReads: true,
   ),
   const SettingEntry(

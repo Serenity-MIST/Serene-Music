@@ -164,7 +164,7 @@ class LikedSongsPage extends ConsumerWidget {
         failedLabel: 'Couldn’t load your liked songs · Try again',
         onRetry: () => ref.invalidate(likedTracksProvider),
         builder: (tracks) => _SongsPage(
-          emptyMessage: 'No liked songs yet. Tap the heart on one you love.',
+          emptyMessage: 'No liked songs yet. $tapWordFirst the heart on one you love.',
           title: 'Liked Songs',
           meta: sereneCount(tracks.length, 'song'),
           cover: CoverArt(

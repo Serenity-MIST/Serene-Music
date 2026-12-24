@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../browse/actions.dart' show promptName;
 import '../browse/helpers.dart';
 import '../browse/providers.dart';
@@ -53,7 +54,7 @@ class Note extends StatelessWidget {
   final double top;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: dp(top), bottom: dp(12)),
+    padding: EdgeInsets.only(top: pageGap(top), bottom: dp(12)),
     child: Text(text, style: SereneType.meta),
   );
 }
