@@ -161,6 +161,7 @@ async fn anonymous_sign_in_refresh_and_sign_out() {
         .await;
     Mock::given(method("POST"))
         .and(path("/auth/v1/logout"))
+        .and(query_param("scope", "local")) // never the other devices
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
@@ -207,6 +208,32 @@ async fn anonymous_sign_in_refresh_and_sign_out() {
     e.sign_out().await.unwrap();
     assert!(e.session().await.unwrap().is_none());
     assert_eq!(e.status().phase, SyncPhase::SignedOut);
+}
+
+#[tokio::test]
+async fn no_signal_is_not_a_sign_out_but_a_refusal_is() {
+    let server = MockServer::start().await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let mut stored = e.read_session().await.unwrap().unwrap();
+    stored.expires_at = now_ms() - 1;
+    e.write_session(Some(&stored)).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/token"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    assert!(e.session().await.unwrap().is_some());
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({"msg": "gone"})))
+        .mount(&server)
+        .await;
+    assert!(matches!(
+        e.session().await.unwrap_err(),
+        SereneError::Auth(_)
+    ));
 }
 
 #[tokio::test]

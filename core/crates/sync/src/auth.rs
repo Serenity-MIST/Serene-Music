@@ -595,10 +595,17 @@ impl crate::engine::SupabaseSync {
             t.abort();
         }
         if let (Some(cfg), Some(s)) = (self.read_config().await?, self.read_session().await?) {
-            // Best effort: the local session goes either way.
-            let _ = self
-                .auth_post(&cfg, "/auth/v1/logout", json!({}), Some(&s.access_token))
+            // Only this device: without a scope Supabase ends the account's
+            // sessions on every device. Best effort: the local one goes either way.
+            let r = self
+                .auth_post(
+                    &cfg,
+                    "/auth/v1/logout?scope=local",
+                    json!({}),
+                    Some(&s.access_token),
+                )
                 .await;
+            tracing::info!(told_server = r.is_ok(), "signed out on this device");
         }
         let had = self.read_session().await?.is_some();
         self.write_session(None).await?;
@@ -631,12 +638,15 @@ impl crate::engine::SupabaseSync {
             )
             .await?;
         if !status.is_success() {
-            return Err(status_error(status, &text));
+            let e = status_error(status, &text);
+            tracing::warn!(status = status.as_u16(), error = %e, "the sign-in could not be renewed");
+            return Err(e);
         }
         let v: Value = serde_json::from_str(&text)
             .map_err(|_| SereneError::Network("the server's answer was not JSON".into()))?;
         let fresh = parse_auth_response(&v)?;
         self.write_session(Some(&fresh)).await?;
+        tracing::info!("the sign-in was renewed");
         Ok(Some(fresh))
     }
 }

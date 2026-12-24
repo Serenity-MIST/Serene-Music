@@ -573,7 +573,15 @@ impl SyncEngine for SupabaseSync {
         let r = if self.read_config().await?.is_none() {
             None
         } else {
-            self.fresh_session().await?.map(|s| s.public())
+            match self.fresh_session().await {
+                Ok(s) => s.map(|s| s.public()),
+                // No signal or a server fault is not a sign-out: still signed in.
+                Err(e) if !matches!(e, SereneError::Auth(_)) => {
+                    tracing::info!(error = %e, "keeping the sign-in: it could not be renewed now");
+                    self.read_session().await?.map(|s| s.public())
+                }
+                Err(e) => return Err(e),
+            }
         };
         self.refresh_basic_status().await;
         Ok(r)
