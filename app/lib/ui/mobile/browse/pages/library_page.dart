@@ -239,6 +239,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   togglePin(context, ref, homeKind, e.id);
                 },
               ),
+            if (e.e.playlist case final pl?)
+              NavRow(
+                grouped: true,
+                icon: SereneIcons.trash,
+                title: 'Delete playlist',
+                chevron: false,
+                onTap: () {
+                  Navigator.pop(c);
+                  confirmDeletePlaylist(context, ref, pl);
+                },
+              ),
           ],
         ),
       ),

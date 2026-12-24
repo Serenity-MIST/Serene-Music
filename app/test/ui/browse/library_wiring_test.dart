@@ -16,6 +16,8 @@ class Fx extends HomeExtrasBackend {
   final List<SnoozedTrack> snoozedList;
   final pinList = <HomePin>[];
   final calls = <String>[];
+  @override
+  Future<void> deletePlaylist(String id) async => calls.add('deletePlaylist:$id');
 
   @override
   Future<List<HomePin>> pins() async => [...pinList];
@@ -83,6 +85,21 @@ void main() {
   testWidgets('no Snoozed songs row when nothing is snoozed', (t) async {
     await openLibrary(t, Fx());
     expect(find.text('Snoozed songs'), findsNothing);
+  });
+
+  testWidgets('holding a playlist can delete it, after asking', (t) async {
+    final fx = Fx();
+    await openLibrary(t, fx);
+    await t.longPress(find.text('Night drive'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Delete playlist'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(fx.calls, isEmpty);
+    expect(find.text("Delete 'Night drive'?"), findsOneWidget);
+    await t.tap(find.text('Delete'));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(fx.calls, ['deletePlaylist:p1']);
   });
 
   testWidgets('a playlist in Library can be pinned to Home, then unpinned', (t) async {
