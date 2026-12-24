@@ -27,6 +27,8 @@ class UpdateDownloadCalls {
   Future<void> cancel() => _native.call<void>('updateCancel');
 }
 
+String _mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
+
 String waitingNote(Object? reason) => reason == 'wifi' ? 'Waiting for Wi-Fi' : 'Waiting for the network';
 
 /// The [ApkDownloader] the app uses.
@@ -91,12 +93,23 @@ class UpdateDownloader {
     if (cancel.isCancelled) throw const DownloadCancelled();
     await calls.start(url, dest.uri.pathSegments.last);
     log("[update] Android's downloader has it");
+    var said = '';
+    var saidPart = -1;
     while (true) {
       if (cancel.isCancelled) throw const DownloadCancelled();
       final s = await calls.status();
       if (cancel.isCancelled) throw const DownloadCancelled();
       final got = (s['got'] as num?)?.toInt() ?? 0;
       final total = (s['total'] as num?)?.toInt() ?? -1;
+      // Where it is, when that changes and every tenth: never twice a second.
+      final now = "${s['state']} ${s['reason'] ?? ''}".trim();
+      final part = total > 0 ? got * 10 ~/ total : 0;
+      if (now != said || part != saidPart) {
+        final joined = said.isEmpty && got > 0 ? 'carrying on, ' : '';
+        said = now;
+        saidPart = part;
+        log('[update] $joined$now, ${_mb(got)} of ${total > 0 ? _mb(total) : '?'} MB');
+      }
       switch (s['state']) {
         case 'done':
           cancel.note(null);
