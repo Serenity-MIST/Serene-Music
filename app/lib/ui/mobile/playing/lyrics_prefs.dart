@@ -207,12 +207,20 @@ class _Step extends StatelessWidget {
 
 /// Device-setting keys for the Now Playing look.
 const coverSpinKey = 'cover_spin';
+const movingBackgroundKey = 'moving_background';
 const lyricsBlurCoverKey = 'lyrics_blur_cover';
 const npTimeLeftKey = 'np_time_left';
 
 class _CoverSpinNotifier extends _BoolSetting {
   @override
   String get key => coverSpinKey;
+  @override
+  bool get fallback => false;
+}
+
+class _MovingBackgroundNotifier extends _BoolSetting {
+  @override
+  String get key => movingBackgroundKey;
   @override
   bool get fallback => false;
 }
@@ -233,6 +241,10 @@ class _TimeLeftNotifier extends _BoolSetting {
 
 /// #139: the big cover turns slowly while the song plays. Default off.
 final coverSpinProvider = NotifierProvider<_CoverSpinNotifier, bool>(_CoverSpinNotifier.new);
+
+/// The colours behind Now Playing and Calm drift and pulse with the music. Default off:
+/// it draws the whole screen again on every frame.
+final movingBackgroundProvider = NotifierProvider<_MovingBackgroundNotifier, bool>(_MovingBackgroundNotifier.new);
 
 /// #141: lyrics sit over a blurred, darkened copy of the cover. Default off.
 final lyricsBlurCoverProvider = NotifierProvider<_LyricsBlurNotifier, bool>(_LyricsBlurNotifier.new);

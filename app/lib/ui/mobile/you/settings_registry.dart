@@ -294,6 +294,10 @@ final settingEntries = <SettingEntry>[
     page: 'look', section: 'Motion and feel', key: 'cover_spin', title: 'Record spin',
     subtitle: 'The round cover turns slowly while music plays. Off when animations are removed.', def: false, enc: SettingEnc.json, coreReads: true,
   ),
+  const SettingEntry(
+    page: 'look', section: 'Motion and feel', key: 'moving_background', title: 'Moving background',
+    subtitle: 'The colours behind Now Playing and Calm move with the music. Can feel slow on some phones.', def: false, enc: SettingEnc.json, coreReads: true,
+  ),
   // About Serene. The row itself is drawn by the About page (ShareLogsRow); search opens that page and glows it.
   SettingEntry(
     page: 'about', section: 'About', kind: SettingKind.link, title: 'Share logs', subtitle: "Send the app's logs to report a problem", coreReads: true,

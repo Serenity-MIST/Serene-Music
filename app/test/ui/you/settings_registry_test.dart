@@ -526,6 +526,7 @@ void main() {
       'lyrics_high_contrast': (SettingStore.device, 'lyrics_high_contrast'),
       'lyrics_offsets': (SettingStore.device, 'lyrics_offsets'),
       'cover_spin': (SettingStore.device, 'cover_spin'),
+      'moving_background': (SettingStore.device, 'moving_background'),
       'mini_player_glow': (SettingStore.device, 'mini_player_glow'),
       // app/lib/ui/mobile/browse/feature_providers.dart (getDeviceSetting)
       'search.tapPlays': (SettingStore.device, 'search.tapPlays'),

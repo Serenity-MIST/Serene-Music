@@ -595,7 +595,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           child: IgnorePointer(
             child: Opacity(
               opacity: widget.coverFrom == null ? 1 : _iv(r, 0.13, 0.93),
-              child: SereneAmbience(colors: coverColorsFor(ref, t), playing: s.playing, bpm: t?.bpm, position: _position),
+              child: SereneAmbience(colors: coverColorsFor(ref, t), playing: s.playing, moving: ref.watch(movingBackgroundProvider), bpm: t?.bpm, position: _position),
             ),
           ),
         ),

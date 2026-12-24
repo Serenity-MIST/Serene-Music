@@ -40,6 +40,7 @@ class SereneAmbience extends StatefulWidget {
     super.key,
     required this.colors,
     this.playing = true,
+    this.moving = true,
     this.bpm,
     this.position,
     this.level,
@@ -52,6 +53,9 @@ class SereneAmbience extends StatefulWidget {
 
   /// False eases everything to still.
   final bool playing;
+
+  /// False keeps it a still picture: the ticker runs only to crossfade a new cover.
+  final bool moving;
 
   /// Beats per minute of the track. Null (or 0) uses a calm 72.
   final int? bpm;
@@ -137,7 +141,7 @@ class SereneAmbienceState extends State<SereneAmbience> with SingleTickerProvide
   bool get ticking => _ticker.isActive;
 
   int get _bpm => (widget.bpm == null || widget.bpm! <= 0) ? SereneAmbience.defaultBpm : widget.bpm!;
-  bool get _wantMotion => widget.playing && !_reduced;
+  bool get _wantMotion => widget.playing && widget.moving && !_reduced;
 
   static double _ease(double t) => t * t * (3 - 2 * t);
 

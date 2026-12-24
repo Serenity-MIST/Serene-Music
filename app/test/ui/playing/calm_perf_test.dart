@@ -19,7 +19,8 @@ void main() {
 
   testWidgets('Calm: only the field painter and the ambience repaint per frame', (t) async {
     useMockupView(t);
-    final f = FakeBackend()..lyricsResult = calmLyrics();
+    final f = FakeBackend()..lyricsResult = calmLyrics()
+      ..settings['moving_background'] = 'true';
     final snaps = StreamController<PlayerSnapshot>();
     addTearDown(snaps.close);
     await t.pumpWidget(ProviderScope(
