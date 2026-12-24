@@ -299,3 +299,31 @@ fn spotifys_own_data_download_is_read() {
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].1.title, "Two");
 }
+#[test]
+fn one_damaged_file_or_an_odd_name_costs_no_other_playlist() {
+    let dir = std::env::temp_dir().join(format!("serene-badzip-{}", std::process::id()));
+    let csv = |song: &str| format!("Track Name,Artist Name(s)\n{song},Somebody\n");
+    let path = zip_of(
+        &dir,
+        &[
+            ("gym.csv", csv("One")),
+            ("broken.csv", csv("Two")),
+            (".csv", csv("Three")),
+            ("._gym.csv", csv("Four")),
+        ],
+    );
+    let good = read_zip(&path, None).unwrap();
+    let names: Vec<&str> = good.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(names, ["gym.csv", "broken.csv", ".csv"]);
+    assert!(!good[2].1.title.trim().is_empty(), "it needs a name");
+
+    // Damage what is kept of the second file (right after its name).
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.windows(10).position(|w| w == b"broken.csv").unwrap() + 10;
+    bytes[at + 8] ^= 0xff;
+    std::fs::write(&path, &bytes).unwrap();
+    let left = read_zip(&path, None).unwrap();
+    std::fs::remove_file(&dir).unwrap();
+    let names: Vec<&str> = left.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(names, ["gym.csv", ".csv"]);
+}

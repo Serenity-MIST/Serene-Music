@@ -757,14 +757,29 @@ fn read_zip(
     wanted: Option<&[String]>,
 ) -> anyhow::Result<Vec<(String, st::ImportedPlaylist)>> {
     use std::io::Read;
-    let no_zip = |_| anyhow::anyhow!("This is not a zip file, or it is damaged. Export it again.");
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?).map_err(no_zip)?;
+    let opened = std::fs::File::open(path)?;
+    let size = opened.metadata().map_or(0, |m| m.len());
+    let mut zip = zip::ZipArchive::new(opened).map_err(|e| {
+        tracing::warn!(error = %e, size, "playlist zip: it does not open");
+        anyhow::anyhow!("This is not a zip file, or it is damaged. Export it again.")
+    })?;
     let (mut out, mut left) = (Vec::new(), ZIP_MAX);
+    let mut damaged = 0;
     for i in 0..zip.len() {
-        let file = zip.by_index(i).map_err(no_zip)?;
+        // One bad file must not cost the other playlists.
+        let file = match zip.by_index(i) {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!(error = %e, "playlist zip: a file does not open");
+                damaged += 1;
+                continue;
+            }
+        };
         let name = file.name().to_string();
+        // The Mac's own extra files. A name may start with a dot by itself:
+        // Exportify leaves out signs, so a playlist "???" comes as ".csv".
         let hidden =
-            name.starts_with("__MACOSX") || name.rsplit('/').next().unwrap_or("").starts_with('.');
+            name.starts_with("__MACOSX") || name.rsplit('/').next().unwrap_or("").starts_with("._");
         let csv = name.to_lowercase().ends_with(".csv");
         let own_data = !csv && is_spotify_data(&name);
         let asked = wanted.is_none_or(|w| {
@@ -775,7 +790,11 @@ fn read_zip(
             continue;
         }
         let mut bytes = Vec::new();
-        file.take(left + 1).read_to_end(&mut bytes)?;
+        if let Err(e) = file.take(left + 1).read_to_end(&mut bytes) {
+            tracing::warn!(error = %e, "playlist zip: a file is damaged");
+            damaged += 1;
+            continue;
+        }
         left = left
             .checked_sub(bytes.len() as u64)
             .ok_or_else(|| anyhow::anyhow!("This zip is too big."))?;
@@ -799,7 +818,17 @@ fn read_zip(
             Err(e) => tracing::info!(error = %e, "playlist zip: a file was left out"),
         }
     }
+    tracing::info!(
+        size,
+        files = zip.len(),
+        playlists = out.len(),
+        damaged,
+        "playlist zip read"
+    );
     if out.is_empty() && wanted.is_none() {
+        if damaged > 0 {
+            anyhow::bail!("The files in this zip are damaged. Export it again.");
+        }
         anyhow::bail!("There are no playlists with songs in this zip.");
     }
     Ok(out)
