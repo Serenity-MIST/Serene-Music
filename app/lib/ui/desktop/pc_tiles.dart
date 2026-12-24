@@ -4,7 +4,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../design/design.dart';
-import 'pc_kit.dart';
+import '../../design/desktop/pc_kit.dart';
 
 class PcTileData {
   const PcTileData({required this.title, required this.subtitle, required this.cover, required this.onOpen, this.onPlay, this.onMenu, this.playing = false});
@@ -26,8 +26,7 @@ class PcTile extends StatelessWidget {
   Widget build(BuildContext context) => PcTap(
     onTap: d.onOpen,
     onMenu: d.onMenu,
-    radius: BorderRadius.circular(px(22)),
-    hover: SereneColors.ink7,
+    radius: PcRadius.group,
     builder: (context, active, _) => LayoutBuilder(
       builder: (context, box) {
         final size = box.maxWidth - px(24);
@@ -45,7 +44,7 @@ class PcTile extends StatelessWidget {
                       Positioned(
                         right: px(2),
                         bottom: px(2),
-                        child: ExcludeFocus(child: PcIcon(SereneIcons.play, name: 'Play ${d.title}', size: 42, glyph: 17, color: SereneColors.ink, fill: SereneColors.lifted, onTap: d.onPlay)),
+                        child: ExcludeFocus(child: PcIcon(SereneIcons.play, name: 'Play ${d.title}', size: 40, glyph: 16, round: true, color: SereneColors.ink, fill: PcColors.flyout, onTap: d.onPlay)),
                       ),
                   ],
                 ),
@@ -65,8 +64,8 @@ class PcTile extends StatelessWidget {
 
 /// How many tiles fit, and how tall one is, in [width].
 ({int across, double height}) _fit(BuildContext context, double width) {
-  final across = (width / px(188)).floor().clamp(2, 12);
-  final text = MediaQuery.textScalerOf(context).scale(px(14) * 1.3 + px(12.5) * 1.3);
+  final across = (width / px(174)).floor().clamp(2, 12);
+  final text = MediaQuery.textScalerOf(context).scale(px(14) * 1.3 + px(12) * 1.35);
   return (across: across, height: width / across + text + px(16));
 }
 
@@ -88,54 +87,6 @@ class PcGrid extends StatelessWidget {
           itemCount: n,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: f.across, mainAxisExtent: f.height),
           itemBuilder: (_, i) => PcTile(items[i]),
-        );
-      },
-    ),
-  );
-}
-
-/// Wide pills with a cover and a name: the quickest way back into something.
-class PcQuick extends StatelessWidget {
-  const PcQuick(this.items, {super.key});
-  final List<PcTileData> items;
-  @override
-  Widget build(BuildContext context) => SliverPadding(
-    padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
-    sliver: SliverLayoutBuilder(
-      builder: (context, box) {
-        final across = (box.crossAxisExtent / px(270)).floor().clamp(1, 4);
-        return SliverGrid.builder(
-          itemCount: items.length.clamp(0, across * 2),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: across, mainAxisExtent: px(64), crossAxisSpacing: px(12), mainAxisSpacing: px(12)),
-          itemBuilder: (_, i) {
-            final d = items[i];
-            return PcTap(
-              onTap: d.onOpen,
-              onMenu: d.onMenu,
-              color: SereneColors.surface2,
-              builder: (context, active, _) => Padding(
-                padding: EdgeInsets.fromLTRB(px(6), px(6), px(12), px(6)),
-                child: Row(
-                  children: [
-                    d.cover(px(52)),
-                    SizedBox(width: px(14)),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(d.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(color: d.playing ? SereneColors.amber : null)),
-                          Text(d.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
-                        ],
-                      ),
-                    ),
-                    if (active && d.onPlay != null) ExcludeFocus(child: PcIcon(SereneIcons.play, name: 'Play ${d.title}', size: 38, glyph: 15, color: SereneColors.ink, fill: SereneColors.fillStrong, onTap: d.onPlay)),
-                  ],
-                ),
-              ),
-              child: const SizedBox.shrink(),
-            );
-          },
         );
       },
     ),
