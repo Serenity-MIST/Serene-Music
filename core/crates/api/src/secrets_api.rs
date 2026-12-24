@@ -30,6 +30,10 @@ pub async fn unlock_secrets(passphrase: String) -> anyhow::Result<()> {
     if let Err(e) = s.sources.load_all().await {
         tracing::warn!(error = %e, "reloading plugins after unlock failed");
     }
+    // This phone keeps its own copy of the account's AI keys from now on.
+    if let Err(e) = crate::ai::keys::keep_copies(&s).await {
+        tracing::warn!(error = %e, "keeping the AI keys on this phone failed");
+    }
     Ok(())
 }
 
@@ -77,6 +81,7 @@ pub async fn change_passphrase(
                 .await?;
         }
     }
+    crate::ai::keys::reencrypt(s, &old_params, &old_passphrase).await?;
     core.changed();
     Ok(())
 }
