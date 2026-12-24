@@ -525,3 +525,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: the 1.0.9 list.
 - Who needs it: api, the app's player, car and new screens.
 - Status: done (24 Dec 2026)
+
+### The passphrase is remembered until "Lock now"
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `Secrets` gains `kept_key()`, `unlock_with_kept_key(key)` and `check_unlocked()`, all with default bodies, so other implementations need no change.
+- Why: the key made from the passphrase is kept on the phone, encrypted with the phone's own key, so the passphrase is typed once. A passphrase changed on another device locks this one.
+- Who needs it: secrets, api.
+- Status: done (24 Dec 2026)
