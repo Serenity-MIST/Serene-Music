@@ -17,8 +17,10 @@ import '../../mobile/browse/pages/playlist/cover_picker.dart';
 import '../../mobile/browse/playlist_cover.dart';
 import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/share/share.dart';
-import '../../mobile/playing/covers.dart';
-import '../pc_kit.dart';
+import '../pc_data.dart';
+import '../pc_dialogs.dart';
+import '../pc_icons.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../pc_nav.dart';
 import '../pc_songs.dart';
 import 'pc_library.dart';
@@ -40,8 +42,9 @@ class PcCollection extends ConsumerStatefulWidget {
     this.actions = const [],
     this.menu = const [],
     this.onRemove,
-    this.removeText = 'Remove from this playlist',
+    this.removeText = 'Remove from playlist',
     this.album = false,
+    this.added,
     this.empty,
     this.after = const [],
   });
@@ -65,6 +68,9 @@ class PcCollection extends ConsumerStatefulWidget {
   final ValueChanged<List<Track>>? onRemove;
   final String removeText;
   final bool album;
+
+  /// When each song was added, by its id.
+  final Map<String, int>? added;
   final Widget? empty;
   final List<Widget> after;
 
@@ -77,6 +83,7 @@ class _PcCollectionState extends ConsumerState<PcCollection> {
   final _filterFocus = FocusNode();
   PcSort _sort = PcSort.none;
   bool _down = false;
+  int _chosen = 0;
 
   @override
   void dispose() {
@@ -116,85 +123,70 @@ class _PcCollectionState extends ConsumerState<PcCollection> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(coverLookReadyProvider);
     final w = widget;
-    final shown = arrangeSongs(w.tracks, filter: _filter.text, sort: _sort, down: _down);
+    final shown = arrangeSongs(w.tracks, filter: _filter.text, sort: _sort, down: _down, added: w.added ?? const {});
     final length = w.tracks.fold<int>(0, (n, t) => n + (t.durationMs ?? 0));
-    final tint = SereneColors.tintTopColor(lookFor(w.tracks.firstOrNull).tint);
-    final facts = [?w.detail, songsLabel(w.tracks.length), if (length > 0) formatLength(length)].join(', ');
     final has = w.tracks.isNotEmpty;
+    final facts = [?w.detail, songsLabel(w.tracks.length), if (length > 0) formatLength(length)].join(', ');
 
     return PcPage(
-      tint: tint,
       slivers: [
         SliverToBoxAdapter(
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [tint, SereneColors.ground])),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(PcSize.gutter, px(68), PcSize.gutter, px(24)),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final size = box.maxWidth < px(640) ? px(140) : px(208);
-                  return Row(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(20)),
+            child: Row(
+              children: [
+                w.cover(px(116)),
+                SizedBox(width: px(24)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      w.cover(size),
-                      SizedBox(width: px(28)),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(w.kind, style: PcType.meta.copyWith(color: SereneColors.ink80)),
-                            SizedBox(height: px(4)),
-                            Semantics(header: true, child: Text(w.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: w.title.length > 26 ? PcType.page : PcType.hero)),
-                            if (w.description?.trim().isNotEmpty ?? false) ...[
-                              SizedBox(height: px(6)),
-                              Text(w.description!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: SereneColors.ink80)),
-                            ],
-                            SizedBox(height: px(8)),
-                            if (w.by != null)
-                              Transform.translate(
-                                offset: Offset(-px(8), 0),
-                                child: PcTap(
-                                  onTap: w.onBy,
-                                  child: Padding(padding: EdgeInsets.symmetric(horizontal: px(8), vertical: px(3)), child: Text(w.by!, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong)),
-                                ),
-                              ),
-                            Text(facts, style: PcType.meta.copyWith(color: SereneColors.ink80)),
-                          ],
+                      Text(w.kind, style: PcType.meta),
+                      SizedBox(height: px(3)),
+                      Semantics(header: true, child: Text(w.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: w.title.length > 30 ? PcType.page : PcType.hero)),
+                      if (w.description?.trim().isNotEmpty ?? false) ...[
+                        SizedBox(height: px(4)),
+                        Text(w.description!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: PcColors.quiet)),
+                      ],
+                      SizedBox(height: px(6)),
+                      if (w.by != null)
+                        PcTap(
+                          onTap: w.onBy,
+                          link: true,
+                          hover: SereneColors.transparent,
+                          builder: (context, active, _) => Text(w.by!, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(decoration: active && w.onBy != null ? TextDecoration.underline : null)),
+                          child: const SizedBox.shrink(),
                         ),
-                      ),
+                      SizedBox(height: px(2)),
+                      _Facts(facts, [for (final t in w.tracks) t]),
                     ],
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(18)),
+            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(12)),
             child: Row(
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: px(8),
-                    runSpacing: px(8),
+                    spacing: px(4),
+                    runSpacing: px(6),
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       PcButton('Play', icon: SereneIcons.play, strong: true, onTap: has ? () => _play(shown) : null),
-                      PcButton('Shuffle', icon: SereneIcons.shuffle, onTap: has ? () => _play(shown, shuffle: true) : null),
+                      PcButton('Shuffle', icon: SereneIcons.shuffle, quiet: true, onTap: has ? () => _play(shown, shuffle: true) : null),
                       ...w.actions,
-                      if (w.menu.isNotEmpty)
-                        Builder(
-                          builder: (context) => PcIcon(SereneIcons.moreHorizontal, name: 'More', onTap: () {
-                            final box = context.findRenderObject()! as RenderBox;
-                            showPcMenu(context, box.localToGlobal(Offset(0, box.size.height)), w.menu);
-                          }),
-                        ),
+                      if (w.menu.isNotEmpty) Builder(builder: (context) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(context, w.menu))),
                     ],
                   ),
                 ),
-                if (!w.album && w.tracks.length > 8) PcField(controller: _filter, focus: _filterFocus, hint: 'Filter', width: px(190), onChanged: (_) => setState(() {})),
+                if (_chosen > 1) Padding(padding: EdgeInsets.only(right: px(14)), child: Semantics(liveRegion: true, child: Text('$_chosen selected', style: PcType.meta))),
+                if (!w.album && w.tracks.length > 8) PcField(controller: _filter, focus: _filterFocus, hint: 'Filter', icon: PcIcons.filter, width: px(180), onChanged: (_) => setState(() {})),
               ],
             ),
           ),
@@ -210,16 +202,42 @@ class _PcCollectionState extends ConsumerState<PcCollection> {
             tracks: shown,
             showAlbum: !w.album,
             showCover: !w.album,
-            albumArtist: w.album ? w.by : null,
+            showArtist: !w.album || w.tracks.any((t) => t.artistDisplay != w.by),
+            added: w.added,
+            onChosen: (n) => setState(() => _chosen = n),
             sort: _sort,
             sortDown: _down,
-            onSort: w.album ? null : _sortBy,
+            onSort: _sortBy,
             onRemove: w.onRemove,
             removeText: w.removeText,
             onPlay: (t) => _play(shown, start: t),
           ),
         ...w.after,
       ],
+    );
+  }
+}
+
+/// "13 songs, 47 min. Downloaded to this PC."
+class _Facts extends ConsumerWidget {
+  const _Facts(this.text, this.tracks);
+  final String text;
+  final List<Track> tracks;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(downloadedIdsProvider).value ?? const <String>{};
+    final online = tracks.where((t) => !t.isLocal);
+    final n = online.where((t) => saved.contains(t.id)).length;
+    final here = tracks.isNotEmpty && n == online.length;
+    return Text(
+      here
+          ? online.isEmpty
+                ? '$text. On this PC.'
+                : '$text. Downloaded to this PC.'
+          : n > 0
+          ? '$text. $n downloaded.'
+          : text,
+      style: PcType.meta,
     );
   }
 }
@@ -237,9 +255,9 @@ class PcAsync<T> extends StatelessWidget {
   Widget build(BuildContext context) => value.hasValue
       ? builder(value.requireValue)
       : ColoredBox(
-          color: SereneColors.ground,
+          color: PcColors.content,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(PcSize.gutter, px(76), PcSize.gutter, 0),
+            padding: EdgeInsets.fromLTRB(PcSize.gutter, px(24), PcSize.gutter, 0),
             child: Align(
               alignment: Alignment.topLeft,
               child: ConstrainedBox(
@@ -297,10 +315,10 @@ class _PcAlbumState extends ConsumerState<PcAlbum> {
         tracks: p.tracks,
         album: true,
         ctx: PlayContext(contextType: ContextType.album, contextId: a.id, title: a.title),
-        cover: (s) => CoverArt(image: imageForSize(context, a.artworkUrl, s * 2.7), gradient: coverFor(a.artworkUrl, a.id), size: s, shadow: true),
+        cover: (s) => CoverArt(image: imageForSize(context, a.artworkUrl, s * 2.7), gradient: coverFor(a.artworkUrl, a.id), size: s),
         actions: [
-          PcIcon(saved ? SereneIcons.heartFilled : SereneIcons.heart, name: saved ? 'Remove from your library' : 'Save to your library', on: saved, onTap: () => _save(a, !saved)),
-          PcIcon(SereneIcons.download, name: 'Download', onTap: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m))),
+          PcButton(saved ? 'In your library' : 'Save', icon: saved ? PcIcons.liked : SereneIcons.heart, quiet: true, onTap: () => _save(a, !saved)),
+          PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m))),
         ],
         menu: [
           PcMenuItem(SereneIcons.queueNext, 'Play next', () => ref.read(browseDataProvider).playNext([for (final t in p.tracks) t.id])),
@@ -341,12 +359,24 @@ class PcPlaylist extends ConsumerWidget {
     }
   }
 
+  Future<void> _add(BuildContext context, WidgetRef ref, Playlist pl) async {
+    final songs = await pickSongs(context, into: pl.name);
+    if (songs.isEmpty || !context.mounted) return;
+    try {
+      await ref.read(browseDataProvider).addToPlaylist(pl.id, [for (final t in songs) t.id]);
+      refreshBrowse(ref);
+    } catch (_) {
+      if (context.mounted) showSereneMessage(context, "Couldn't change ${pl.name}.");
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = ref.watch(playlistProvider(id));
     final t = ref.watch(playlistTracksProvider(id));
     final rules = ref.watch(smartRulesProvider(id)).value;
     final smart = rules != null;
+    final added = {for (final i in ref.watch(playlistItemsProvider(id)).value ?? const <PlaylistItem>[]) i.track.id: i.addedAt.toInt()};
     final AsyncValue<(Playlist?, List<Track>)> both = p.hasError
         ? AsyncError(p.error!, StackTrace.empty)
         : t.hasError
@@ -370,14 +400,32 @@ class PcPlaylist extends ConsumerWidget {
           description: pl.description,
           tracks: tracks,
           ctx: PlayContext(contextType: ContextType.playlist, contextId: pl.id, title: pl.name),
-          cover: (s) => PlaylistCover(id: pl.id, coverUrl: pl.coverUrl, size: s, shadow: true),
+          cover: (s) => PlaylistCover(id: pl.id, coverUrl: pl.coverUrl, size: s),
           onRemove: smart ? null : (songs) => _remove(context, ref, pl, songs),
-          actions: [PcIcon(SereneIcons.download, name: 'Download', onTap: tracks.isEmpty ? null : () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadPlaylist(pl.id, m)))],
-          menu: playlistMenu(context, ref, pl, leave: true),
+          added: smart ? null : added,
+          actions: [
+            if (!smart) PcButton('Add songs', icon: SereneIcons.plus, quiet: true, onTap: () => _add(context, ref, pl)),
+            PcButton('Rename', icon: SereneIcons.edit, quiet: true, onTap: () => renamePlaylist(context, ref, pl)),
+          ],
+          menu: [
+            PcMenuItem(SereneIcons.download, 'Download', tracks.isEmpty ? null : () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadPlaylist(pl.id, m))),
+            ...playlistMenu(context, ref, pl, leave: true),
+          ],
           empty: PcEmpty('No songs yet', smart ? 'No song in your library fits its rules yet.' : 'Drag songs here from any list, or right-click a song and choose Add to playlist.', action: 'Find songs', onAction: () => ref.read(pcNavProvider).open(const PcSearch())),
         );
       },
     );
+  }
+}
+
+Future<void> renamePlaylist(BuildContext context, WidgetRef ref, Playlist pl) async {
+  final name = await askName(context, title: 'Rename playlist', action: 'Rename', initial: pl.name);
+  if (name == null || name == pl.name) return;
+  try {
+    await ref.read(browseDataProvider).updatePlaylist(pl.id, name: name);
+    refreshBrowse(ref);
+  } catch (_) {
+    if (context.mounted) showSereneMessage(context, "Couldn't rename ${pl.name}.");
   }
 }
 
@@ -387,16 +435,7 @@ List<PcMenuItem?> playlistMenu(BuildContext context, WidgetRef ref, Playlist pl,
     final tracks = await ref.read(browseDataProvider).playlistTracks(pl.id);
     if (context.mounted) await playCollection(context, ref, tracks: tracks, ctx: PlayContext(contextType: ContextType.playlist, contextId: pl.id, title: pl.name));
   }),
-  PcMenuItem(SereneIcons.edit, 'Rename', () async {
-    final name = await promptName(context, title: 'Rename playlist', action: 'Rename', initial: pl.name);
-    if (name == null || name.isEmpty || name == pl.name) return;
-    try {
-      await ref.read(browseDataProvider).updatePlaylist(pl.id, name: name);
-      refreshBrowse(ref);
-    } catch (_) {
-      if (context.mounted) showSereneMessage(context, "Couldn't rename ${pl.name}.");
-    }
-  }),
+  if (!leave) PcMenuItem(SereneIcons.edit, 'Rename', () => renamePlaylist(context, ref, pl)),
   PcMenuItem(SereneIcons.dragHandle, 'Edit order and details', () => pushFocused<void>(context, EditPlaylistPage(pl.id))),
   PcMenuItem(SereneIcons.disc, 'Change cover', () => showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl)),
   PcMenuItem(SereneIcons.folder, 'Move to folder', () => askMoveToFolder(context, ref, pl)),
@@ -421,8 +460,8 @@ class PcMix extends ConsumerWidget {
             description: m.subtitle,
             tracks: m.tracks,
             ctx: PlayContext(contextType: ContextType.mix, contextId: m.id, title: m.title),
-            cover: (s) => CoverArt(image: imageForSize(context, m.artworkUrls.firstOrNull, s * 2.7), gradient: coverFor(m.artworkUrls.firstOrNull, m.id), size: s, shadow: true),
-            actions: [PcIcon(SereneIcons.download, name: 'Download', onTap: () => runDownload(context, ref, (x) => ref.read(browseDataProvider).downloadTracks([for (final t in m.tracks) t.id], x)))],
+            cover: (s) => CoverArt(image: imageForSize(context, m.artworkUrls.firstOrNull, s * 2.7), gradient: coverFor(m.artworkUrls.firstOrNull, m.id), size: s),
+            actions: [PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: () => runDownload(context, ref, (x) => ref.read(browseDataProvider).downloadTracks([for (final t in m.tracks) t.id], x)))],
           ),
   );
 }
@@ -438,10 +477,11 @@ class PcLiked extends ConsumerWidget {
       kind: 'Playlist',
       title: 'Liked Songs',
       tracks: tracks,
+      added: ref.watch(pcLikedAtProvider).value,
       ctx: const PlayContext(contextType: ContextType.liked, title: 'Liked Songs'),
-      cover: (s) => CoverArt(gradient: SereneCovers.liked, icon: SereneIcons.heartFilled, iconSize: s * 0.32, size: s, shadow: true),
+      cover: (s) => CoverArt(gradient: SereneCovers.liked, icon: PcIcons.liked, iconSize: s * 0.32, size: s),
       removeText: 'Remove from Liked Songs',
-      actions: [PcIcon(SereneIcons.download, name: 'Download', onTap: tracks.isEmpty ? null : () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadTracks([for (final t in tracks) t.id], m)))],
+      actions: [PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: tracks.isEmpty ? null : () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadTracks([for (final t in tracks) t.id], m)))],
       empty: PcEmpty('No liked songs yet', 'Click the heart beside a song, or press Ctrl+L while it plays, to keep it here.', action: 'Find songs', onAction: () => ref.read(pcNavProvider).open(const PcSearch())),
     ),
   );
@@ -459,7 +499,7 @@ class PcDownloads extends ConsumerWidget {
       title: 'Downloads',
       tracks: tracks,
       ctx: const PlayContext(contextType: ContextType.other, title: 'Downloads'),
-      cover: (s) => CoverArt(color: SereneColors.surface2, icon: SereneIcons.downloadedArrow, iconSize: s * 0.3, size: s, shadow: true),
+      cover: (s) => CoverArt(color: PcColors.panel, icon: SereneIcons.downloadedArrow, iconSize: s * 0.3, size: s),
       empty: PcEmpty('Nothing downloaded', 'Downloaded songs play without internet. Use the arrow on any album or playlist.', action: 'Open your library', onAction: () => ref.read(pcNavProvider).open(const PcLibrary())),
     ),
   );
