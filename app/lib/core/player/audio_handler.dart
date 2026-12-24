@@ -10,6 +10,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 
 import '../bridge/bridge.dart';
+import '../car/auto_browse.dart';
 import '../device/device_links.dart' show appLog;
 import 'focus_policy.dart';
 import 'lockscreen_art.dart';
@@ -331,6 +332,39 @@ class SereneAudioHandler extends BaseAudioHandler
     _button('stop');
     await _player.stop();
     await super.stop();
+  }
+
+  // --- Android Auto: lists, taps and spoken searches ------------------------
+
+  final AutoBrowser _auto = AutoBrowser();
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) => _auto.children(parentMediaId);
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) async => _auto.item(mediaId);
+
+  @override
+  Future<List<MediaItem>> search(String query, [Map<String, dynamic>? extras]) => _auto.search(query);
+
+  @override
+  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
+    _button('a song or list chosen in the car');
+    try {
+      if (!await _auto.play(mediaId)) _button('nothing to play there');
+    } catch (e) {
+      _button('that could not play: ${e.runtimeType}');
+    }
+  }
+
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async {
+    _button('a spoken search');
+    try {
+      if (!await _auto.playFromSearch(query)) _button('the spoken search found nothing');
+    } catch (e) {
+      _button('the spoken search could not play: ${e.runtimeType}');
+    }
   }
 
   // --- headset button: 1 click = play/pause, 2 = next, 3 = previous ----------
