@@ -14,12 +14,16 @@ import '../mobile/browse/pages/library_lists.dart';
 import 'pages/pc_artist.dart';
 import 'pages/pc_collection.dart';
 import 'pages/pc_home.dart';
+import '../mobile/you/profile_page.dart';
+import '../mobile/you/recap_page.dart';
 import 'pages/pc_library.dart';
+import 'pages/pc_profile.dart';
+import 'pages/pc_settings.dart';
 import 'pages/pc_search.dart';
 import 'pages/pc_wrapped.dart';
 
 /// Which page is open, for the sidebar's highlight.
-enum PcPlace { home, search, library, liked, downloads, playlist, album, artist, settings, other }
+enum PcPlace { home, search, library, liked, downloads, playlist, album, artist, settings, profile, other }
 
 class PcRoute extends PageRouteBuilder<Object?> {
   PcRoute(this.page, this.place, this.id)
@@ -35,9 +39,9 @@ class PcRoute extends PageRouteBuilder<Object?> {
   final String? id;
 }
 
-/// The PC page for a page the shared code opens. One with no PC page of its
-/// own is shown as it is, in a column in the middle.
-PcRoute pcRouteFor(Widget page) => switch (page) {
+/// The PC page for a page the shared code opens. [from] is the page it was opened
+/// on: a page of settings opened from Settings or Profile stays beside its list.
+PcRoute pcRouteFor(Widget page, [Widget? from]) => switch (page) {
   PcHome() || HomePage() => PcRoute(const PcHome(), PcPlace.home, null),
   PcSearch() || SearchPage() => PcRoute(const PcSearch(), PcPlace.search, null),
   PcLibrary() => PcRoute(page, PcPlace.library, null),
@@ -49,7 +53,12 @@ PcRoute pcRouteFor(Widget page) => switch (page) {
   MixPageView(:final id) => PcRoute(PcMix(id), PcPlace.other, id),
   PcLiked() || LikedSongsPage() => PcRoute(const PcLiked(), PcPlace.liked, null),
   PcDownloads() || DownloadedSongsPage() => PcRoute(const PcDownloads(), PcPlace.downloads, null),
-  _ => PcRoute(PcWrapped(child: page), PcPlace.other, null),
+  ProfilePage() || PcProfile() => PcRoute(const PcProfile(), PcPlace.profile, null),
+  PcSettings(:final section, :final child) => PcRoute(page, PcPlace.settings, child == null ? section.name : null),
+  _ => switch (pcSettingsFor(page) ?? (from is PcSettings ? PcSettings(section: from.section, child: page) : null)) {
+    final PcSettings s => PcRoute(s, PcPlace.settings, s.child == null && s.jump == null ? s.section.name : null),
+    null => PcRoute(PcWrapped(whole: page is RecapPage, child: page), PcPlace.other, null),
+  },
 };
 
 enum PcPanel { none, queue, lyrics }
@@ -87,10 +96,10 @@ class PcNav extends ChangeNotifier {
   }
 
   Future<Object?> open(Widget page) {
-    final r = pcRouteFor(page);
+    final r = pcRouteFor(page, here?.page);
     nowPlaying = false;
     // The page you are on already.
-    if (here != null && here!.place == r.place && here!.id == r.id && (r.place != PcPlace.other || _same(here!.page, r.page))) {
+    if (here != null && here!.place == r.place && here!.id == r.id && (r.id != null || (r.place != PcPlace.other && r.place != PcPlace.settings) || _same(here!.page, r.page))) {
       notifyListeners();
       return Future.value();
     }

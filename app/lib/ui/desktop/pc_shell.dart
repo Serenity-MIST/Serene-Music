@@ -1,4 +1,5 @@
-/// The PC app's window: sidebar, page, panel, and the player along the bottom.
+/// The PC app's window: the title bar, sidebar and player are one frame in the
+/// colour of the cover that is playing; the page lies on it.
 library;
 
 import 'dart:async';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/bridge/bridge.dart' show Track;
+import '../../core/desktop/desktop_window.dart';
 import '../../core/player/player_providers.dart';
 import '../../core/player/serene_player.dart' show openSongChoices;
 import '../../design/design.dart';
@@ -16,19 +18,23 @@ import '../../diagnostics/app_log.dart';
 import '../mobile/browse/actions.dart' show toggleLike;
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/providers.dart';
+import '../mobile/playing/covers.dart';
 import '../mobile/playing/playing_backend.dart';
+import '../mobile/playing/sleep_sheet.dart';
 import '../mobile/playing/source_sheet.dart';
 import '../mobile/you/settings_page.dart';
 import '../mobile/you/settings_registry_page.dart' show applyYouPrefs;
 import 'pages/pc_home.dart';
-import 'pages/pc_library.dart';
-import 'pages/pc_search.dart';
-import 'pc_kit.dart';
+import '../../design/desktop/pc_kit.dart';
+import 'pc_dialogs.dart';
+import 'pc_mini.dart';
 import 'pc_nav.dart';
 import 'pc_now_playing.dart';
 import 'pc_panel.dart';
 import 'pc_player_bar.dart';
 import 'pc_sidebar.dart';
+import 'pc_songs.dart' show pcSongsHaveKeys;
+import 'pc_title_bar.dart';
 import 'pc_volume.dart';
 
 class PcShell extends ConsumerStatefulWidget {
@@ -49,6 +55,7 @@ class _PcShellState extends ConsumerState<PcShell> {
     SereneFit.playerBar = PcSize.playerBar;
     desktopPush = _nav.open;
     openSongChoices = _chooseUpload;
+    DesktopWindow.onSleep = _sleep;
     HardwareKeyboard.instance.addHandler(_key);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -64,10 +71,16 @@ class _PcShellState extends ConsumerState<PcShell> {
     HardwareKeyboard.instance.removeHandler(_key);
     if (openSongChoices == _chooseUpload) openSongChoices = null;
     desktopPush = null;
+    DesktopWindow.onSleep = null;
     SereneFit.playerBar = 0;
     _search.dispose();
     _heroes.dispose();
     super.dispose();
+  }
+
+  void _sleep(int? minutes) {
+    final c = ref.read(sleepControlProvider);
+    unawaited((minutes == null ? c.cancel() : minutes == 0 ? c.endOfSong() : c.minutes(minutes)).catchError((Object _) {}));
   }
 
   /// No source was sure of [t]: its uploads to choose from.
@@ -89,12 +102,12 @@ class _PcShellState extends ConsumerState<PcShell> {
   }
 
   void _find() {
-    _nav.open(const PcSearch());
-    // The page that opens takes the keyboard first, so ask again once it is there.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _search.requestFocus());
-    Timer(const Duration(milliseconds: 160), () {
-      if (mounted && !_search.hasFocus && _nav.here?.place == PcPlace.search) _search.requestFocus();
+    if (_nav.nowPlaying) _nav.showNowPlaying(false);
+    // The box is not there yet when Now Playing was open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _search.requestFocus();
     });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   bool get _typing {
@@ -112,6 +125,7 @@ class _PcShellState extends ConsumerState<PcShell> {
   bool _key(KeyEvent e) {
     if (e is KeyUpEvent || !mounted) return false;
     if (ModalRoute.of(context)?.isCurrent == false) return false;
+    if (DesktopWindow.mini.value) return _miniKey(e);
     final k = HardwareKeyboard.instance;
     final b = ref.read(playingBackendProvider);
     final ctrl = k.isControlPressed, alt = k.isAltPressed, shift = k.isShiftPressed;
@@ -152,10 +166,12 @@ class _PcShellState extends ConsumerState<PcShell> {
           _nav.togglePanel(PcPanel.queue);
         case LogicalKeyboardKey.keyL when shift:
           _nav.togglePanel(PcPanel.lyrics);
-        case LogicalKeyboardKey.keyL when song != null:
+        case LogicalKeyboardKey.keyL when song != null && !pcSongsHaveKeys:
           toggleLike(ref, song, !(ref.read(likedIdsProvider).value?.contains(song.id) ?? false));
         case LogicalKeyboardKey.keyP when song != null:
           _nav.showNowPlaying(!_nav.nowPlaying);
+        case LogicalKeyboardKey.keyM when shift:
+          if (song != null) showPcMini();
         case LogicalKeyboardKey.keyM:
           v.mute();
         case LogicalKeyboardKey.arrowRight when song != null:
@@ -178,80 +194,119 @@ class _PcShellState extends ConsumerState<PcShell> {
     return false;
   }
 
+  bool _miniKey(KeyEvent e) {
+    if (e.logicalKey == LogicalKeyboardKey.escape) {
+      hidePcMini();
+    } else if (e.logicalKey == LogicalKeyboardKey.space && e is KeyDownEvent && !_onButton) {
+      ref.read(playingBackendProvider).playPause();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final nav = ref.watch(pcNavProvider);
-    return Scaffold(
-      backgroundColor: SereneColors.ground,
-      body: Listener(
-        // The mouse's own Back and Forward buttons.
-        onPointerDown: (e) {
-          if (e.buttons & kBackMouseButton != 0) nav.back();
-          if (e.buttons & kForwardMouseButton != 0) nav.forward();
-        },
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final compact = box.maxWidth < PcSize.compact;
-            // In a narrow window the panel lies over the page instead of squeezing it.
-            final beside = box.maxWidth >= px(1120);
-            final panel = nav.panel == PcPanel.none ? null : const PcSidePanel();
-            return Column(
-              children: [
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: ExcludeFocus(
-                          excluding: nav.nowPlaying,
-                          child: Row(
-                            children: [
-                              PcSidebar(compact: compact, searchFocus: _search),
-                              Expanded(
-                                child: Stack(
+    final track = ref.watch(playerSnapshotProvider.select((s) => s.value?.track));
+    ref.watch(coverLookReadyProvider);
+    final cover = track == null ? null : lookFor(track).tint;
+    final still = MediaQuery.disableAnimationsOf(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: DesktopWindow.mini,
+      builder: (context, mini, app) => Stack(
+        fit: StackFit.expand,
+        children: [
+          // The whole app stays as it was underneath, so coming back is instant.
+          // It keeps a window's size: nothing in it is made for the small player's.
+          Offstage(
+            offstage: mini,
+            child: OverflowBox(
+              minWidth: mini ? px(1280) : null,
+              maxWidth: mini ? px(1280) : null,
+              minHeight: mini ? px(800) : null,
+              maxHeight: mini ? px(800) : null,
+              child: ExcludeFocus(excluding: mini, child: TickerMode(enabled: !mini, child: app!)),
+            ),
+          ),
+          if (mini) const PcMini(),
+        ],
+      ),
+      child: Scaffold(
+        backgroundColor: PcColors.frame(cover),
+        body: Listener(
+          // The mouse's own Back and Forward buttons.
+          onPointerDown: (e) {
+            if (e.buttons & kBackMouseButton != 0) nav.back();
+            if (e.buttons & kForwardMouseButton != 0) nav.forward();
+          },
+          child: AnimatedContainer(
+            duration: still ? Duration.zero : const Duration(milliseconds: 500),
+            color: nav.nowPlaying ? PcColors.stage(cover) : PcColors.frame(cover),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final compact = box.maxWidth < PcSize.compact;
+                // In a narrow window the panel lies over the page instead of squeezing it.
+                final beside = box.maxWidth >= px(1160);
+                final panel = nav.panel == PcPanel.none ? null : const PcSidePanel();
+                return Column(
+                  children: [
+                    PcTitleBar(compact: compact, search: _search),
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Offstage(
+                              offstage: nav.nowPlaying,
+                              child: ExcludeFocus(
+                                excluding: nav.nowPlaying,
+                                child: Row(
                                   children: [
-                                    Positioned.fill(
-                                      child: ClipRect(
-                                        child: Navigator(
-                                          key: nav.key,
-                                          observers: [nav.observer, _heroes, AppLogRouteObserver(skipFirst: true)],
-                                          onGenerateInitialRoutes: (_, _) => [pcRouteFor(const PcHome())],
+                                    PcSidebar(compact: compact),
+                                    Expanded(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.horizontal(left: Radius.circular(px(8))),
+                                        child: ColoredBox(
+                                          color: PcColors.content,
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Stack(
+                                                  children: [
+                                                    Positioned.fill(
+                                                      child: ClipRect(
+                                                        child: Navigator(
+                                                          key: nav.key,
+                                                          observers: [nav.observer, _heroes, AppLogRouteObserver(skipFirst: true)],
+                                                          onGenerateInitialRoutes: (_, _) => [pcRouteFor(const PcHome())],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (panel != null && !beside) Positioned(right: 0, top: 0, bottom: 0, child: panel),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (panel != null && beside) panel,
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
-                                    Positioned(
-                                      left: px(20),
-                                      top: px(12),
-                                      child: Row(
-                                        children: [
-                                          PcIcon(SereneIcons.back, name: 'Back', keys: 'Alt+Left', onTap: nav.canBack ? nav.back : null),
-                                          PcIcon(SereneIcons.chevronRight, name: 'Forward', keys: 'Alt+Right', onTap: nav.canForward ? nav.forward : null),
-                                        ],
-                                      ),
-                                    ),
-                                    if (compact && nav.here?.place == PcPlace.search)
-                                      Positioned(right: PcSize.gutter, top: px(12), width: px(280), child: PcSearchBox(focus: _search)),
-                                    if (panel != null && !beside) Positioned(right: 0, top: 0, bottom: 0, child: panel),
                                   ],
                                 ),
                               ),
-                              if (panel != null && beside) panel,
-                            ],
+                            ),
                           ),
-                        ),
+                          if (nav.nowPlaying) const Positioned.fill(child: PcNowPlaying()),
+                        ],
                       ),
-                      Positioned.fill(
-                        child: AnimatedSwitcher(
-                          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
-                          child: nav.nowPlaying ? const PcNowPlaying() : const IgnorePointer(child: SizedBox.expand()),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const PcPlayerBar(),
-              ],
-            );
-          },
+                    ),
+                    const PcPlayerBar(),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );

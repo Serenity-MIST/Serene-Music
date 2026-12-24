@@ -1,7 +1,5 @@
-/// The left side: search, the four places, your playlists, and you.
+/// The left side: the four places, your playlists, your music folder and Settings.
 library;
-
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,26 +8,27 @@ import '../../core/bridge/bridge.dart';
 import '../../design/design.dart';
 import '../mobile/browse/actions.dart';
 import '../mobile/browse/add_to_playlist_checks.dart';
+import '../mobile/browse/helpers.dart' show songsLabel;
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/playlist_cover.dart';
 import '../mobile/browse/providers.dart';
-import '../mobile/you/profile_page.dart';
+import '../mobile/you/music_folders.dart';
 import '../mobile/you/settings_page.dart';
-import '../mobile/you/you_providers.dart' show profileProvider;
+import '../mobile/you/you_providers.dart' show localFoldersProvider;
 import 'pages/pc_collection.dart';
 import 'pages/pc_home.dart';
 import 'pages/pc_library.dart';
-import 'pages/pc_search.dart';
-import 'pc_kit.dart';
+import 'pc_icons.dart';
+import '../../design/desktop/pc_kit.dart';
+import 'pc_dialogs.dart' show newPlaylist;
 import 'pc_nav.dart';
 import 'pc_songs.dart';
 
 class PcSidebar extends ConsumerWidget {
-  const PcSidebar({super.key, required this.compact, required this.searchFocus});
+  const PcSidebar({super.key, required this.compact});
 
   /// Icons only.
   final bool compact;
-  final FocusNode searchFocus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,13 +37,15 @@ class PcSidebar extends ConsumerWidget {
     final lists = ref.watch(playlistsProvider);
     final folders = ref.watch(foldersProvider).value ?? const <Folder>[];
     final from = ref.watch(playingContextProvider);
-    final profile = ref.watch(profileProvider).value;
+    final liked = ref.watch(likedCountProvider).value ?? 0;
+    final watched = ref.watch(localFoldersProvider).value ?? const <LocalFolder>[];
 
-    Widget item(SereneIconData icon, String name, PcPlace p, Widget page) => PcSideItem(
+    Widget item(SereneIconData icon, String name, PcPlace p, Widget page, {int count = 0}) => PcSideItem(
       compact: compact,
       name: name,
       selected: place == p,
-      leading: SereneIcon(icon, size: px(18), color: place == p ? SereneColors.ink : SereneColors.ink2),
+      leading: SereneIcon(icon, size: px(16), color: SereneColors.ink),
+      trailing: count == 0 ? null : Text('$count', style: PcType.meta.tabular),
       onTap: () => nav.open(page),
     );
 
@@ -57,7 +58,7 @@ class PcSidebar extends ConsumerWidget {
         name: p.name,
         selected: place == PcPlace.playlist && nav.here?.id == p.id,
         playing: from?.contextType == ContextType.playlist && from?.contextId == p.id,
-        leading: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: px(26)),
+        leading: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: px(20)),
         onTap: () => openPlaylist(context, p.id),
         onMenu: (at) => showPcMenu(context, at, playlistMenu(context, ref, p)),
       ),
@@ -75,18 +76,13 @@ class PcSidebar extends ConsumerWidget {
         if (p.folderId == null || !known.contains(p.folderId)) playlist(p),
     ];
 
-    return Container(
+    final songs = watched.fold<int>(0, (n, f) => n + f.fileCount);
+    return SizedBox(
       width: compact ? PcSize.rail : PcSize.sidebar,
-      color: SereneColors.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(px(12), px(12), px(12), px(10)),
-            child: compact
-                ? Center(child: PcIcon(SereneIcons.search, name: 'Search', keys: 'Ctrl+F', size: 40, onTap: () => nav.open(const PcSearch())))
-                : PcSearchBox(focus: searchFocus),
-          ),
+          SizedBox(height: px(4)),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: px(8)),
             child: Column(
@@ -100,16 +96,17 @@ class PcSidebar extends ConsumerWidget {
                     }
                     if (context.mounted) showSereneMessage(context, 'Added to Liked Songs');
                   },
-                  child: item(SereneIcons.heart, 'Liked Songs', PcPlace.liked, const PcLiked()),
+                  child: item(SereneIcons.heart, 'Liked Songs', PcPlace.liked, const PcLiked(), count: liked),
                 ),
                 item(SereneIcons.download, 'Downloads', PcPlace.downloads, const PcDownloads()),
               ],
             ),
           ),
+          Padding(padding: EdgeInsets.fromLTRB(px(12), px(6), px(12), px(8)), child: SizedBox(height: px(1), child: const ColoredBox(color: PcColors.line))),
           Padding(
-            padding: EdgeInsets.fromLTRB(px(20), px(18), px(12), px(4)),
+            padding: EdgeInsets.only(left: px(compact ? 0 : 20), right: px(compact ? 0 : 10), bottom: px(4)),
             child: compact
-                ? Container(height: px(1), color: SereneColors.line)
+                ? null
                 : Row(
                     children: [
                       Expanded(child: Semantics(header: true, child: Text('Playlists', style: PcType.meta))),
@@ -135,25 +132,37 @@ class PcSidebar extends ConsumerWidget {
                   )
                 : ListView.builder(padding: EdgeInsets.symmetric(horizontal: px(8)), itemCount: rows.length, itemBuilder: (_, i) => rows[i]),
           ),
-          Container(height: px(1), color: SereneColors.line),
           Padding(
-            padding: EdgeInsets.all(px(8)),
-            child: Flex(
-              direction: compact ? Axis.vertical : Axis.horizontal,
+            padding: EdgeInsets.fromLTRB(px(8), px(8), px(8), px(6)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (compact)
-                  PcIcon(SereneIcons.profile, name: 'Profile', size: 40, onTap: () => pushBrowse<void>(context, const ProfilePage()))
-                else
-                  Expanded(
-                    child: PcSideItem(
-                      compact: false,
-                      name: (profile?.displayName?.trim().isNotEmpty ?? false) ? profile!.displayName!.trim() : 'Profile',
-                      selected: false,
-                      leading: SereneIcon(SereneIcons.profile, size: px(18), color: SereneColors.ink2),
-                      onTap: () => pushBrowse<void>(context, const ProfilePage()),
+                if (watched.isNotEmpty && !compact)
+                  PcTap(
+                    onTap: () => nav.open(const MusicFoldersPage()),
+                    tooltip: watched.map((f) => f.path).join('\n'),
+                    label: '${songsLabel(songs)} from ${watched.length == 1 ? watched.first.path : '${watched.length} folders'}',
+                    child: SizedBox(
+                      height: px(32),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: px(12)),
+                        child: Row(
+                          children: [
+                            SereneIcon(PcIcons.watched, size: px(15), color: PcColors.quiet),
+                            SizedBox(width: px(11)),
+                            Expanded(child: Text('${songsLabel(songs)} from ${watched.length == 1 ? watched.first.path : '${watched.length} folders'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                PcIcon(SereneIcons.settings, name: 'Settings', keys: 'Ctrl+,', size: 40, onTap: () => pushBrowse<void>(context, const SettingsPage())),
+                PcSideItem(
+                  compact: compact,
+                  name: 'Settings',
+                  selected: place == PcPlace.settings,
+                  leading: SereneIcon(SereneIcons.settings, size: px(16), color: SereneColors.ink),
+                  onTap: () => pushBrowse<void>(context, const SettingsPage()),
+                ),
               ],
             ),
           ),
@@ -194,24 +203,37 @@ class PcSideItem extends StatelessWidget {
       selected: selected,
       label: playing ? '$name, playing' : name,
       tooltip: compact ? name : null,
-      color: selected ? SereneColors.fillStrong : SereneColors.transparent,
+      color: selected ? PcColors.selected : SereneColors.transparent,
       child: SizedBox(
-        height: px(38),
-        child: compact
-            ? Center(child: leading)
-            : Padding(
-                padding: EdgeInsets.symmetric(horizontal: px(12)),
-                child: Row(
-                  children: [
-                    SizedBox(width: px(26), child: Center(child: leading)),
-                    SizedBox(width: px(12)),
-                    Expanded(
-                      child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: (selected ? PcType.rowStrong : PcType.row).copyWith(color: playing ? SereneColors.amber : selected ? SereneColors.ink : SereneColors.chipText)),
-                    ),
-                    ?trailing,
-                  ],
+        height: PcSize.row,
+        child: Stack(
+          children: [
+            if (selected)
+              Positioned(
+                left: 0,
+                top: px(10),
+                width: px(3),
+                height: px(16),
+                child: DecoratedBox(decoration: BoxDecoration(color: SereneColors.ink, borderRadius: BorderRadius.circular(px(2)))),
+              ),
+            if (compact)
+              Center(child: leading)
+            else
+              Positioned.fill(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: px(12)),
+                  child: Row(
+                    children: [
+                      SizedBox(width: px(20), child: Center(child: leading)),
+                      SizedBox(width: px(12)),
+                      Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: playing ? SereneColors.amber : SereneColors.ink))),
+                      ?trailing,
+                    ],
+                  ),
                 ),
               ),
+          ],
+        ),
       ),
     ),
   );
@@ -236,7 +258,7 @@ class _FolderRowState extends State<_FolderRow> {
         compact: widget.compact,
         name: widget.folder.name,
         selected: widget.selected,
-        leading: SereneIcon(SereneIcons.folder, size: px(18), color: SereneColors.ink2),
+        leading: SereneIcon(SereneIcons.folder, size: px(16), color: SereneColors.ink),
         onTap: () => widget.compact ? openFolder(context, widget.folder) : setState(() => _open = !_open),
         onMenu: (at) => showPcMenu(context, at, [PcMenuItem(SereneIcons.folder, 'Open folder', () => openFolder(context, widget.folder))]),
         trailing: RotatedBox(quarterTurns: _open ? 1 : 0, child: SereneIcon(SereneIcons.chevronRight, size: px(13), color: SereneColors.ink2)),
@@ -246,57 +268,3 @@ class _FolderRowState extends State<_FolderRow> {
   );
 }
 
-/// The search box. Typing opens the results; Esc empties it.
-class PcSearchBox extends ConsumerStatefulWidget {
-  const PcSearchBox({super.key, required this.focus});
-  final FocusNode focus;
-  @override
-  ConsumerState<PcSearchBox> createState() => _PcSearchBoxState();
-}
-
-class _PcSearchBoxState extends ConsumerState<PcSearchBox> {
-  late final _text = TextEditingController(text: ref.read(pcQueryProvider));
-  Timer? _wait;
-
-  @override
-  void initState() {
-    super.initState();
-    pcSearchFill.addListener(_fill);
-  }
-
-  @override
-  void dispose() {
-    pcSearchFill.removeListener(_fill);
-    _wait?.cancel();
-    _text.dispose();
-    super.dispose();
-  }
-
-  void _fill() {
-    final q = pcSearchFill.value;
-    if (q == null) return;
-    pcSearchFill.value = null;
-    _text.text = q;
-    _go(q);
-  }
-
-  void _go(String q) {
-    _wait?.cancel();
-    ref.read(pcQueryProvider.notifier).set(q);
-    if (q.trim().isNotEmpty) ref.read(pcNavProvider).open(const PcSearch());
-  }
-
-  @override
-  Widget build(BuildContext context) => PcField(
-    controller: _text,
-    focus: widget.focus,
-    hint: 'Search',
-    onTap: () => ref.read(pcNavProvider).open(const PcSearch()),
-    onSubmitted: _go,
-    onChanged: (v) {
-      _wait?.cancel();
-      if (v.trim().isEmpty) return _go('');
-      _wait = Timer(const Duration(milliseconds: 300), () => _go(v));
-    },
-  );
-}

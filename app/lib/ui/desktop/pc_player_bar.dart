@@ -13,9 +13,11 @@ import '../mobile/browse/nav.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/playing/covers.dart';
 import '../mobile/playing/playing_backend.dart';
-import '../mobile/playing/sleep_sheet.dart';
-import 'pc_kit.dart';
+import 'pc_icons.dart';
+import '../../design/desktop/pc_kit.dart';
+import 'pc_mini.dart';
 import 'pc_nav.dart';
+import 'pc_sleep.dart';
 import 'pc_songs.dart';
 import 'pc_volume.dart';
 
@@ -35,45 +37,44 @@ class PcPlayerBar extends ConsumerWidget {
     final waiting = ref.watch(waitingForNetworkProvider);
     final nav = ref.watch(pcNavProvider);
     ref.watch(coverLookReadyProvider);
+    final fly = ref.watch(_sleepOpen);
     return LayoutBuilder(
       builder: (context, box) {
         final small = box.maxWidth < px(1000);
-        return AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 600),
+        final side = small ? px(236) : px(300);
+        return SizedBox(
           height: PcSize.playerBar,
-          color: track == null ? SereneColors.surface : SereneColors.miniTint(lookFor(track).tint),
-          padding: EdgeInsets.symmetric(horizontal: px(16)),
           child: Row(
             children: [
-              Expanded(flex: 3, child: track == null ? const _Nothing() : _Now(track)),
+              SizedBox(width: px(12)),
+              // Now Playing shows the song already.
+              SizedBox(width: side, child: nav.nowPlaying ? null : track == null ? const _Nothing() : _Now(track)),
               Expanded(
-                flex: small ? 4 : 5,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     _Controls(on: track != null),
                     ValueListenableBuilder<bool>(
                       valueListenable: waiting,
-                      builder: (_, w, _) => w
-                          ? SizedBox(height: px(24), child: Center(child: Text('Waiting for the internet', style: PcType.meta.copyWith(color: SereneColors.ink80))))
-                          : const _Line(),
+                      builder: (_, w, _) => w ? SizedBox(height: px(24), child: Center(child: Text('Waiting for the internet', style: PcType.meta.copyWith(color: SereneColors.ink80)))) : const _Line(),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                flex: 3,
+              SizedBox(
+                width: side,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (track != null && !small) const _Sleep(),
-                    PcIcon(SereneIcons.lyrics, name: 'Lyrics', keys: 'Ctrl+Shift+L', on: nav.panel == PcPanel.lyrics, color: SereneColors.ink80, onTap: () => nav.togglePanel(PcPanel.lyrics)),
-                    PcIcon(SereneIcons.queueNext, name: 'Queue', keys: 'Ctrl+U', on: nav.panel == PcPanel.queue, color: SereneColors.ink80, onTap: () => nav.togglePanel(PcPanel.queue)),
-                    SizedBox(width: px(4)),
-                    _Volume(width: small ? px(72) : px(110)),
+                    PcIcon(SereneIcons.lyrics, name: 'Lyrics', keys: 'Ctrl+Shift+L', size: 34, open: nav.panel == PcPanel.lyrics && !nav.nowPlaying, color: SereneColors.ink, onTap: () => nav.togglePanel(PcPanel.lyrics)),
+                    PcIcon(SereneIcons.queueNext, name: 'Queue', keys: 'Ctrl+U', size: 34, open: nav.panel == PcPanel.queue && !nav.nowPlaying, color: SereneColors.ink, onTap: () => nav.togglePanel(PcPanel.queue)),
+                    _Sleep(open: fly),
+                    PcIcon(PcIcons.mini, name: 'Mini player', keys: 'Ctrl+Shift+M', size: 34, color: SereneColors.ink, onTap: track == null ? null : showPcMini),
+                    _Volume(width: small ? px(48) : px(84)),
                   ],
                 ),
               ),
+              SizedBox(width: px(16)),
             ],
           ),
         );
@@ -81,6 +82,14 @@ class PcPlayerBar extends ConsumerWidget {
     );
   }
 }
+
+class _Open extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool v) => state = v;
+}
+
+final _sleepOpen = NotifierProvider<_Open, bool>(_Open.new);
 
 class _Nothing extends StatelessWidget {
   const _Nothing();
@@ -100,9 +109,10 @@ class _Now extends ConsumerWidget {
         PcTap(
           onTap: () => nav.showNowPlaying(!nav.nowPlaying),
           onMenu: (at) => showSongMenu(context, ref, at, [t]),
+          radius: BorderRadius.circular(px(26)),
           label: nav.nowPlaying ? 'Close Now Playing' : 'Open Now Playing',
           tooltip: nav.nowPlaying ? 'Close Now Playing' : 'Now Playing (Ctrl+P)',
-          child: CoverArt(image: imageForSize(context, t.artworkUrl, px(56) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(56)),
+          child: CoverArt(image: imageForSize(context, t.artworkUrl, px(52) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(52)),
         ),
         SizedBox(width: px(12)),
         Flexible(
@@ -118,8 +128,8 @@ class _Now extends ConsumerWidget {
             ),
           ),
         ),
-        SizedBox(width: px(4)),
-        PcIcon(liked ? SereneIcons.heartFilled : SereneIcons.heart, name: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', keys: 'Ctrl+L', on: liked, color: SereneColors.ink80, onTap: () => toggleLike(ref, t, !liked)),
+        SizedBox(width: px(8)),
+        PcIcon(liked ? PcIcons.liked : SereneIcons.heart, name: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', keys: 'Ctrl+L', on: liked, color: SereneColors.ink80, onTap: () => toggleLike(ref, t, !liked)),
       ],
     );
   }
@@ -134,6 +144,7 @@ class _Link extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PcTap(
     onTap: onTap,
+    link: true,
     hover: SereneColors.transparent,
     builder: (context, active, _) => Padding(
       padding: EdgeInsets.symmetric(horizontal: px(4), vertical: px(1)),
@@ -163,10 +174,11 @@ class _Controls extends ConsumerWidget {
           child: PcTap(
             onTap: on ? b.playPause : null,
             label: playing ? 'Pause' : 'Play',
+            radius: BorderRadius.circular(px(20)),
             color: on ? SereneColors.ink : SereneColors.fill,
             hover: const Color(0x24000000),
             child: SizedBox.square(
-              dimension: px(38),
+              dimension: px(40),
               child: buffering && playing
                   ? Padding(padding: EdgeInsets.all(px(10)), child: CircularProgressIndicator(strokeWidth: px(2), color: SereneColors.ground))
                   : Center(child: SerenePlayPauseIcon(playing: playing, size: px(18), color: on ? SereneColors.ground : SereneColors.ink3)),
@@ -208,7 +220,7 @@ class _LineState extends ConsumerState<_Line> {
     Duration of(double x) => Duration(milliseconds: (total * x).round());
     final style = PcType.meta.copyWith(color: SereneColors.ink80).tabular;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: px(620)),
+      constraints: BoxConstraints(maxWidth: px(520)),
       child: Row(
         children: [
           SizedBox(width: px(44), child: Text(total == 0 ? '' : formatClock(of(v)), textAlign: TextAlign.right, style: style)),
@@ -216,6 +228,7 @@ class _LineState extends ConsumerState<_Line> {
           Expanded(
             child: PcSlider(
               name: 'Place in the song',
+              amber: true,
               value: v,
               step: total == 0 ? 0.05 : (5000 / total).clamp(0.001, 1.0),
               say: (x) => '${formatClock(of(x))} of ${formatClock(length)}',
@@ -256,10 +269,25 @@ class _Volume extends ConsumerWidget {
 }
 
 class _Sleep extends ConsumerWidget {
-  const _Sleep();
+  const _Sleep({required this.open});
+  final bool open;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final on = ref.watch(playerSnapshotProvider.select((s) => s.value?.sleepRemaining != null || (s.value?.sleepEndOfTrack ?? false)));
-    return PcIcon(SereneIcons.moon, name: on ? 'Sleep timer is on' : 'Sleep timer', on: on, color: SereneColors.ink80, onTap: () => showSereneSheet<void>(context, builder: (_) => const SleepSheet()));
+    return Builder(
+      builder: (context) => PcIcon(
+        SereneIcons.moon,
+        name: on ? 'Sleep timer is on' : 'Sleep timer',
+        size: 34,
+        on: on,
+        open: open,
+        color: SereneColors.ink,
+        onTap: () async {
+          final o = ref.read(_sleepOpen.notifier)..set(true);
+          await showPcFlyout<void>(context, builder: (_) => const PcSleepFlyout());
+          o.set(false);
+        },
+      ),
+    );
   }
 }

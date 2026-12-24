@@ -10,7 +10,7 @@ import '../../design/design.dart';
 import '../mobile/browse/helpers.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/playing/playing_backend.dart';
-import 'pc_kit.dart';
+import '../../design/desktop/pc_kit.dart';
 import 'pc_lyrics.dart';
 import 'pc_nav.dart';
 import 'pc_songs.dart';
@@ -23,21 +23,21 @@ class PcSidePanel extends ConsumerWidget {
     final queue = nav.panel == PcPanel.queue;
     return Container(
       width: PcSize.panel,
-      color: SereneColors.surface,
+      decoration: BoxDecoration(color: PcColors.content, border: Border(left: BorderSide(color: PcColors.line, width: px(1)))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(px(20), px(12), px(10), px(8)),
+            padding: EdgeInsets.fromLTRB(px(16), px(14), px(8), px(6)),
             child: Row(
               children: [
-                Expanded(child: Semantics(header: true, child: Text(queue ? 'Queue' : 'Lyrics', style: PcType.section))),
+                Expanded(child: Semantics(header: true, child: Text(queue ? 'Queue' : 'Lyrics', style: PcType.rowStrong))),
                 if (queue) const _Clear(),
                 PcIcon(SereneIcons.close, name: 'Close', glyph: 15, onTap: () => nav.togglePanel(nav.panel)),
               ],
             ),
           ),
-          Expanded(child: queue ? const _Queue() : PcLyrics(track: ref.watch(playerSnapshotProvider.select((s) => s.value?.track)))),
+          Expanded(child: queue ? const PcQueue() : PcLyrics(track: ref.watch(playerSnapshotProvider.select((s) => s.value?.track)))),
         ],
       ),
     );
@@ -50,7 +50,10 @@ class _Clear extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final next = ref.watch(queueViewProvider).value?.upcoming ?? const <QueueEntry>[];
     if (next.isEmpty) return const SizedBox.shrink();
-    return PcTap(
+    return PcIcon(
+      SereneIcons.trash,
+      name: 'Clear the queue',
+      glyph: 15,
       onTap: () async {
         final b = ref.read(playingBackendProvider);
         final ids = [for (final e in next) e.track.id];
@@ -63,13 +66,13 @@ class _Clear extends ConsumerWidget {
           });
         }
       },
-      child: Padding(padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(6)), child: Text('Clear', style: PcType.row.copyWith(color: SereneColors.ink2))),
     );
   }
 }
 
-class _Queue extends ConsumerWidget {
-  const _Queue();
+/// What is on and what comes after it.
+class PcQueue extends ConsumerWidget {
+  const PcQueue({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -101,13 +104,12 @@ class _Queue extends ConsumerWidget {
       builder: (context, over, _) => CustomScrollView(
         slivers: [
           if (v.current != null) ...[
-            const SliverToBoxAdapter(child: _Name('Now playing')),
             SliverToBoxAdapter(child: _Item(v.current!.track, now: true)),
           ],
-          SliverToBoxAdapter(child: _Name(over.isNotEmpty ? 'Drop to add to the end' : v.upcoming.isEmpty ? 'Nothing after this' : 'Next')),
+          SliverToBoxAdapter(child: _Name(over.isNotEmpty ? 'Drop to add to the end' : v.upcoming.isEmpty ? 'Nothing after this' : (v.state.context?.title?.isNotEmpty ?? false) ? 'Next from ${v.state.context!.title}' : 'Next')),
           SliverReorderableList(
             itemCount: v.upcoming.length,
-            itemExtent: px(52),
+            itemExtent: px(46),
             onReorderItem: (from, to) => act(b.moveInQueue(v.upcoming[from].uid, to)),
             itemBuilder: (context, i) {
               final e = v.upcoming[i];
@@ -132,7 +134,7 @@ class _Name extends StatelessWidget {
   const _Name(this.text);
   final String text;
   @override
-  Widget build(BuildContext context) => Padding(padding: EdgeInsets.fromLTRB(px(20), px(12), px(20), px(6)), child: Text(text, style: PcType.meta));
+  Widget build(BuildContext context) => Padding(padding: EdgeInsets.fromLTRB(px(16), px(12), px(16), px(6)), child: Text(text, style: PcType.meta));
 }
 
 class _Item extends ConsumerWidget {
@@ -142,28 +144,30 @@ class _Item extends ConsumerWidget {
   final VoidCallback? onPlay, onRemove;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: px(8), vertical: px(1)),
+    padding: EdgeInsets.symmetric(horizontal: px(6), vertical: px(1)),
     child: PcTap(
       onTap: onPlay,
-      hover: SereneColors.ink7,
+      color: now ? PcColors.selected : SereneColors.transparent,
       onMenu: (at) => showSongMenu(context, ref, at, [t], onPlay: onPlay, onRemove: onRemove, removeText: 'Remove from the queue'),
       builder: (context, active, _) => Padding(
-        padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(6)),
+        padding: EdgeInsets.symmetric(horizontal: px(10), vertical: px(5)),
         child: Row(
           children: [
-            CoverArt(image: imageForSize(context, t.artworkUrl, px(36) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(36)),
+            CoverArt(image: imageForSize(context, t.artworkUrl, px(32) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(32)),
             SizedBox(width: px(12)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: now ? SereneColors.amber : null)),
+                  Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: now ? SereneColors.amber : null)),
                   Text(t.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
                 ],
               ),
             ),
-            if (active && onRemove != null) ExcludeFocus(child: PcIcon(SereneIcons.close, name: 'Remove ${t.title}', size: 28, glyph: 13, onTap: onRemove)),
+            if (active && onRemove != null) ExcludeFocus(child: PcIcon(SereneIcons.close, name: 'Remove ${t.title}', size: 26, glyph: 12, onTap: onRemove))
+            else
+              Text(formatDuration(t.durationMs), style: PcType.meta.tabular),
           ],
         ),
       ),
