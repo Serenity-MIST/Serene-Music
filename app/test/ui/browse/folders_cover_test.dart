@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/ui/mobile/browse/pages/collection_page.dart' show PlaylistPageView;
 import 'package:serene_music/ui/mobile/browse/pages/edit_playlist_page.dart';
 import 'package:serene_music/ui/mobile/browse/pages/library_lists.dart';
 import 'package:serene_music/ui/mobile/browse/pages/library_page.dart';
@@ -115,5 +116,28 @@ void main() {
     await _settle(t);
     expect(data.calls, contains('deleteFolder:fo-work'));
     expect(find.byType(FolderPage), findsNothing);
+  });
+
+  testWidgets('deleting a playlist asks first, then goes back', (t) async {
+    final data = MockBrowseData();
+    await _pump(t, data, const PlaylistPageView('pl-low-tide-mornings'));
+    Future<void> ask() async {
+      await t.tap(_byTip('More'));
+      await _settle(t);
+      await t.tap(find.text('Delete playlist'));
+      await _settle(t);
+    }
+
+    await ask();
+    expect(find.textContaining('It goes from your other devices too.'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await _settle(t);
+    expect(data.calls.where((c) => c.startsWith('deletePlaylist')), isEmpty);
+
+    await ask();
+    await t.tap(find.text('Delete').last);
+    await _settle(t);
+    expect(data.calls, contains('deletePlaylist:pl-low-tide-mornings'));
+    expect(find.byType(PlaylistPageView), findsNothing);
   });
 }

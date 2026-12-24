@@ -268,6 +268,7 @@ class PlaylistLayout extends ConsumerWidget {
     this.onEdit,
     this.onChangeCover,
     this.onMoveToFolder,
+    this.onDelete,
     this.keptBy,
     this.hiddenIds = const <String>{},
     this.skippable = false,
@@ -300,6 +301,9 @@ class PlaylistLayout extends ConsumerWidget {
   /// Change cover and Move to folder in the more menu. Null: not offered.
   final VoidCallback? onChangeCover;
   final VoidCallback? onMoveToFolder;
+
+  /// Delete playlist, last in the more menu. Null: not offered.
+  final VoidCallback? onDelete;
 
   /// Why everything is kept: "Smart downloads" or "hand". Unknown: "on this phone".
   final String? keptBy;
@@ -367,6 +371,17 @@ class PlaylistLayout extends ConsumerWidget {
                 onTap: () {
                   Navigator.pop(c);
                   showShareSheet(context, target: shareTarget!);
+                },
+              ),
+            if (onDelete != null)
+              NavRow(
+                grouped: true,
+                chevron: false,
+                icon: SereneIcons.close,
+                title: 'Delete playlist',
+                onTap: () {
+                  Navigator.pop(c);
+                  onDelete!();
                 },
               ),
           ],
@@ -898,6 +913,7 @@ class PlaylistPageView extends ConsumerWidget {
       onChangeCover: () =>
           showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
       onMoveToFolder: () => _moveToFolder(context, ref, pl),
+      onDelete: () => _confirmDelete(context, ref, pl),
       onDownload: (c, r) => runDownload(
         c,
         r,
@@ -906,6 +922,39 @@ class PlaylistPageView extends ConsumerWidget {
     );
   }
 }
+
+/// Asks first; then the playlist goes, here and on the other devices.
+Future<void> _confirmDelete(BuildContext context, WidgetRef ref, Playlist pl) =>
+    showSereneSheet<void>(
+      context,
+      builder: (c) => SereneDialogScaffold(
+        title: "Delete '${pl.name}'?",
+        subtitle:
+            'It goes from your other devices too. The songs stay in Liked Songs, '
+            'your other playlists and your downloads.',
+        centered: false,
+        actions: [
+          SereneDialogAction('Delete', () async {
+            Navigator.pop(c);
+            try {
+              await ref.read(browseDataProvider).deletePlaylist(pl.id);
+              if (!context.mounted) return;
+              refreshBrowse(ref);
+              Navigator.of(context).maybePop();
+            } catch (_) {
+              if (context.mounted) {
+                showSereneMessage(context, "Couldn't delete ${pl.name}.");
+              }
+            }
+          }),
+          SereneDialogAction(
+            'Cancel',
+            () => Navigator.pop(c),
+            kind: SereneDialogActionKind.secondary,
+          ),
+        ],
+      ),
+    );
 
 /// Move to folder: the folders plus "No folder". Browse refreshes after.
 Future<void> _moveToFolder(

@@ -326,6 +326,8 @@ class MockBrowseData implements BrowseData {
   @override
   Future<void> deleteFolder(String id) async => calls.add('deleteFolder:$id');
   @override
+  Future<void> deletePlaylist(String id) async => calls.add('deletePlaylist:$id');
+  @override
   Future<Map<String, Object?>> overrides(EntityType type, String id) async => {...?edits['${type.name}:$id']};
   @override
   Future<void> setOverride(EntityType type, String id, String field, Object? value) async {
