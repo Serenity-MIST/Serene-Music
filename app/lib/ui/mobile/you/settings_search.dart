@@ -9,11 +9,13 @@ import 'settings_registry.dart';
 /// Where a hand-drawn row or page lives.
 const alarmPageId = 'alarm';
 const downloadsPageId = 'downloads';
+const aiPageId = 'ai';
 
 /// Titles of the pages that are not in [settingPages].
 const _extraPageTitles = {
   alarmPageId: 'Alarm',
   downloadsPageId: 'Downloads',
+  aiPageId: 'AI',
 };
 
 String searchPageTitle(String page) => _extraPageTitles[page] ?? pageById(page).title;
@@ -42,6 +44,7 @@ class SearchRow {
 /// Rows that are not in the registry. Keep in step with the pages (ids as used by SettingAnchor).
 const nonRegistryRows = <SearchRow>[
   SearchRow(id: 'alarm', page: 'alarm', title: 'Alarm', subtitle: 'Wake-up alarm and sleep timer fade', isPage: true, keywords: 'wake up clock sleep timer'),
+  SearchRow(id: 'ai', page: 'ai', title: 'AI', subtitle: 'Your own keys for Ask Serene', isPage: true, keywords: 'keys gemini chatgpt claude artificial intelligence'),
   SearchRow(id: 'playback.quality.wifi', page: 'playback', title: 'Wi-Fi', keywords: 'quality low normal high very high streaming'),
   SearchRow(id: 'playback.quality.mobile', page: 'playback', title: 'Mobile data', keywords: 'quality low normal high very high streaming cellular'),
   SearchRow(id: 'playback.quality.download', page: 'playback', title: 'Download quality', keywords: 'low normal high very high offline'),

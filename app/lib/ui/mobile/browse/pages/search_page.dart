@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ask/ask_entry.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../actions.dart';
@@ -186,6 +187,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             ),
           ),
           SizedBox(height: dp(24)),
+          if (!offline && _query.isEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, dp(24)),
+              child: const AskSereneEntry(),
+            ),
           if (offline)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
