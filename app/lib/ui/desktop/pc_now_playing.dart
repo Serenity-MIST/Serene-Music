@@ -7,103 +7,175 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/bridge/bridge.dart' show Track;
 import '../../core/player/player_providers.dart';
 import '../../design/design.dart';
+import '../mobile/browse/actions.dart' show toggleLike;
 import '../mobile/browse/helpers.dart';
 import '../mobile/browse/nav.dart';
+import '../mobile/browse/providers.dart';
 import '../mobile/playing/calm_mode.dart';
-import '../mobile/playing/covers.dart';
 import '../mobile/playing/playing_backend.dart';
 import '../mobile/playing/source_sheet.dart';
-import 'pc_kit.dart';
+import '../../design/desktop/pc_kit.dart';
 import 'pc_lyrics.dart';
-import 'pc_nav.dart';
+import 'pc_panel.dart';
 import 'pc_songs.dart';
+import 'pc_icons.dart';
 
-class PcNowPlaying extends ConsumerWidget {
+enum _Tab { lyrics, next, about }
+
+class PcNowPlaying extends ConsumerStatefulWidget {
   const PcNowPlaying({super.key});
+  @override
+  ConsumerState<PcNowPlaying> createState() => _PcNowPlayingState();
+}
+
+class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
+  /// Null until you pick: the lyrics, or what is next when there are none.
+  _Tab? _picked;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = ref.watch(playerSnapshotProvider.select((s) => s.value?.track));
-    ref.watch(coverLookReadyProvider);
-    final nav = ref.read(pcNavProvider);
-    final look = lookFor(t);
-    return AnimatedContainer(
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 600),
-      decoration: BoxDecoration(gradient: look.npGradient),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          // Without words the cover has the whole window.
-          final words = t == null ? null : ref.watch(lyricsProvider(t.id)).value;
-          final wide = box.maxWidth > px(900) && words != null && (words.synced.isNotEmpty || (words.plain?.trim().isNotEmpty ?? false));
-          final size = math.min(box.maxHeight - px(230), box.maxWidth * (wide ? 0.36 : 0.6)).clamp(px(180), px(520));
-          final cover = Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (t != null) ...[
-                PcRing(
-                  size: size,
-                  child: CoverArt(image: imageForSize(context, t.artworkUrl, size * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: size - px(28), shadow: true),
-                ),
-                SizedBox(height: px(24)),
-                Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: PcType.page.copyWith(fontSize: px(26))),
-                SizedBox(height: px(4)),
-                PcTap(
-                  onTap: t.artists.isEmpty ? null : () => openTrackArtist(context, t),
-                  child: Padding(padding: EdgeInsets.symmetric(horizontal: px(10), vertical: px(4)), child: Text(t.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(fontSize: px(15), color: SereneColors.ink80))),
-                ),
-              ] else
-                const PcEmpty('Nothing playing', 'Double-click any song to start.'),
-            ],
-          );
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(px(40), px(48), px(40), px(16)),
-                  child: wide
-                      ? Row(
-                          children: [
-                            Expanded(child: cover),
-                            SizedBox(width: px(32)),
-                            Expanded(
-                              child: ShaderMask(
-                                blendMode: BlendMode.dstIn,
-                                shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00FFFFFF), SereneColors.white, SereneColors.white, Color(0x00FFFFFF)], stops: [0, 0.1, 0.85, 1]).createShader(r),
-                                child: PcLyrics(track: t, big: true),
-                              ),
-                            ),
-                          ],
-                        )
-                      : Center(child: cover),
-                ),
+    if (t == null) return const Center(child: PcEmpty('Nothing playing', 'Double-click any song to start.'));
+    final liked = ref.watch(likedIdsProvider).value?.contains(t.id) ?? false;
+    final words = ref.watch(lyricsProvider(t.id));
+    final has = words.isLoading || (words.value != null && (words.value!.synced.isNotEmpty || (words.value!.plain?.trim().isNotEmpty ?? false)));
+    final tab = _picked ?? (has ? _Tab.lyrics : _Tab.next);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth > px(900);
+        final size = math.min(box.maxHeight - px(140), wide ? box.maxWidth * 0.36 : box.maxWidth * 0.6).clamp(px(180), px(620));
+        final cover = Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            PcRing(
+              size: size,
+              child: CoverArt(image: imageForSize(context, t.artworkUrl, size * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: size - px(28)),
+            ),
+            SizedBox(height: px(24)),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: math.max(size, px(320))),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.page.copyWith(fontSize: px(28))),
+                        PcTap(
+                          onTap: t.artists.isEmpty ? null : () => openTrackArtist(context, t),
+                          link: true,
+                          hover: SereneColors.transparent,
+                          builder: (context, active, _) => Text(
+                            [t.artistDisplay, if (t.albumTitle?.isNotEmpty ?? false) t.albumTitle!].join(', '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: PcType.row.copyWith(color: SereneColors.ink80, decoration: active && t.artists.isNotEmpty ? TextDecoration.underline : null, decorationColor: SereneColors.ink80),
+                          ),
+                          child: const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: px(18)),
+                  PcIcon(liked ? PcIcons.liked : SereneIcons.heart, name: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', keys: 'Ctrl+L', glyph: 18, on: liked, color: SereneColors.ink, onTap: () => toggleLike(ref, t, !liked)),
+                  SizedBox(width: px(8)),
+                  Builder(
+                    builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () {
+                      final box = c.findRenderObject()! as RenderBox;
+                      showSongMenu(context, ref, box.localToGlobal(Offset(0, box.size.height)), [t]);
+                    }),
+                  ),
+                ],
               ),
-              Positioned(
-                left: px(12),
-                right: px(12),
-                top: px(10),
-                child: Row(
+            ),
+          ],
+        );
+        if (!wide) return Center(child: cover);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(px(40), px(20), px(40), 0),
+          child: Row(
+            children: [
+              Expanded(flex: 10, child: cover),
+              SizedBox(width: px(40)),
+              Expanded(
+                flex: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    PcIcon(SereneIcons.chevronDown, name: 'Close Now Playing', keys: 'Esc', color: SereneColors.ink, onTap: () => nav.showNowPlaying(false)),
-                    const Spacer(),
-                    if (t != null) ...[
-                      PcIcon(SereneIcons.calmWave, name: 'Calm mode', color: SereneColors.ink80, onTap: () => openCalm(context)),
-                      PcIcon(SereneIcons.swap, name: 'Use another source', color: SereneColors.ink80, onTap: () => showSereneSheet<void>(context, builder: (_) => SourceSheet(track: t))),
-                      Builder(
-                        builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink80, onTap: () {
-                          final box = c.findRenderObject()! as RenderBox;
-                          showSongMenu(context, ref, box.localToGlobal(Offset(0, box.size.height)), [t]);
-                        }),
-                      ),
-                    ],
+                    PcTabs<_Tab>(tabs: const [(_Tab.lyrics, 'Lyrics'), (_Tab.next, 'Up next'), (_Tab.about, 'About this song')], selected: tab, onChanged: (v) => setState(() => _picked = v), line: false),
+                    SizedBox(height: px(8)),
+                    Expanded(
+                      child: switch (tab) {
+                        _Tab.lyrics => ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00FFFFFF), SereneColors.white, SereneColors.white, Color(0x00FFFFFF)], stops: [0, 0.04, 0.88, 1]).createShader(r),
+                          child: PcLyrics(track: t, big: true),
+                        ),
+                        _Tab.next => const PcQueue(),
+                        _Tab.about => _About(t),
+                      },
+                    ),
                   ],
                 ),
               ),
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// What is known about the song, and who made it.
+class _About extends ConsumerWidget {
+  const _About(this.t);
+  final Track t;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final credits = ref.watch(creditsProvider(t.id)).value ?? t.credits;
+    final by = <String, List<String>>{};
+    for (final c in credits) {
+      final names = by.putIfAbsent(c.role, () => []);
+      if (!names.contains(c.name)) names.add(c.name);
+    }
+    final facts = <(String, String)>[
+      if (t.albumTitle?.isNotEmpty ?? false) ('Album', t.albumTitle!),
+      ('Artist', t.artistDisplay),
+      if (t.releaseDate?.isNotEmpty ?? false) ('Released', t.releaseDate!.split('-').first),
+      if (t.genres.isNotEmpty) ('Genre', t.genres.take(3).join(', ')),
+      if (t.durationMs != null) ('Length', formatDuration(t.durationMs)),
+      if (t.bpm != null) ('Tempo', '${t.bpm} beats a minute'),
+      ('Plays from', t.isLocal ? 'This PC' : 'Your sources'),
+      for (final e in by.entries) (e.key.isEmpty ? 'Credit' : e.key[0].toUpperCase() + e.key.substring(1), e.value.join(', ')),
+    ];
+    return ListView(
+      padding: EdgeInsets.fromLTRB(px(10), px(8), px(10), px(24)),
+      children: [
+        for (final (what, value) in facts)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: px(7)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: px(130), child: Text(what, style: PcType.cell.copyWith(color: SereneColors.ink80))),
+                Expanded(child: Text(value, style: PcType.row)),
+              ],
+            ),
+          ),
+        SizedBox(height: px(16)),
+        Wrap(
+          spacing: px(8),
+          runSpacing: px(8),
+          children: [
+            if (!t.isLocal) PcButton('Use another source', icon: SereneIcons.swap, onTap: () => showSereneSheet<void>(context, builder: (_) => SourceSheet(track: t))),
+            PcButton('Calm mode', icon: SereneIcons.calmWave, onTap: () => openCalm(context)),
+          ],
+        ),
+      ],
     );
   }
 }

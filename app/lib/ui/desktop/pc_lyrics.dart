@@ -9,7 +9,7 @@ import '../../core/player/player_providers.dart';
 import '../../design/design.dart';
 import '../mobile/playing/lyrics_prefs.dart';
 import '../mobile/playing/playing_backend.dart';
-import 'pc_kit.dart';
+import '../../design/desktop/pc_kit.dart';
 
 class PcLyrics extends ConsumerWidget {
   const PcLyrics({super.key, required this.track, this.big = false});
@@ -100,7 +100,7 @@ class _SyncedState extends ConsumerState<_Synced> {
         if (mounted) _follow(now, jump: first);
       });
     }
-    final style = (widget.big ? PcType.page.copyWith(fontSize: px(26), fontWeight: FontWeight.w700, height: 1.3) : PcType.rowStrong.copyWith(fontSize: px(16), height: 1.4));
+    final style = (widget.big ? PcType.page.copyWith(fontSize: px(26), fontWeight: FontWeight.w700, height: 1.3) : PcType.rowStrong.copyWith(fontSize: px(15), height: 1.4));
     return Listener(
       onPointerSignal: (_) => _hands = DateTime.now(),
       child: ScrollConfiguration(
@@ -114,11 +114,9 @@ class _SyncedState extends ConsumerState<_Synced> {
             for (final (i, line) in widget.lyrics.synced.indexed)
               PcTap(
                 key: _keys[i],
-                radius: BorderRadius.circular(px(16)),
-                hover: SereneColors.ink7,
                 onTap: line.text.trim().isEmpty ? null : () => backend.seek(Duration(milliseconds: (line.startMs.toInt() - offset).clamp(0, 1 << 40))),
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(widget.big ? 8 : 6)),
+                  padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(widget.big ? 8 : 5)),
                   child: Text(
                     line.text.trim().isEmpty ? ' ' : line.text,
                     style: style.copyWith(color: i == now ? SereneColors.amber : (now != null && i < now) ? SereneColors.ink52 : SereneColors.ink80),
