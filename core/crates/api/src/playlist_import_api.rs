@@ -425,7 +425,10 @@ async fn look_up(
     let mut out: Vec<Option<Found>> = batch.iter().map(|_| None).collect();
     let mut tries = 0u32;
     loop {
-        while *core.network.read() == st::NetworkKind::None {
+        // The app's own word can be out of date, so "none" is tested.
+        while *core.network.read() == st::NetworkKind::None
+            && crate::player::internet_is_out(&[]).await
+        {
             tell(0, WAITING, true);
             tokio::time::sleep(pause(2)).await;
         }

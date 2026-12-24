@@ -147,6 +147,7 @@ async fn no_signal_waits_instead_of_losing_songs() {
     let _l = LOCK.lock().await;
     let (core, _dir) = core_with_folder("signal");
     *core.network.write() = st::NetworkKind::None;
+    crate::player::PROBE_OVERRIDE.store(2, std::sync::atomic::Ordering::SeqCst);
     let batch = songs(&core, 5).await;
     let waited = std::sync::atomic::AtomicBool::new(false);
     let left = AtomicU32::new(0);
@@ -159,7 +160,17 @@ async fn no_signal_waits_instead_of_losing_songs() {
     })
     .await
     .unwrap();
+    crate::player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
     assert!(waited.into_inner());
+    assert!(found.iter().all(|f| matches!(f, Ok(Some(_)))), "{found:?}");
+
+    // The app still says "none" while the internet works: no waiting.
+    *core.network.write() = st::NetworkKind::None;
+    let found = look_up(&core, &batch, &left, |_, _, waiting| {
+        assert!(!waiting, "waited for an internet that works");
+    })
+    .await
+    .unwrap();
     assert!(found.iter().all(|f| matches!(f, Ok(Some(_)))), "{found:?}");
 }
 
