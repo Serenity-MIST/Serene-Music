@@ -1,5 +1,5 @@
-/// Home: what the person's other device plays, with play, pause, skip and
-/// volume for it. Nothing shows while no other device has a song.
+/// What the person's other device plays, with play, pause, skip, volume and
+/// "Play here" for it. Opened from the strip above the mini player.
 library;
 
 import 'dart:async';
@@ -15,21 +15,24 @@ import '../../helpers.dart';
 /// The link to the other devices; null until it has started. Set in core.
 final remoteLinkProvider = Provider<RemoteLink? Function()>((ref) => () => null);
 
-class OtherDevices extends ConsumerWidget {
-  const OtherDevices({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final link = ref.watch(remoteLinkProvider)();
-    if (link == null) return const SizedBox.shrink();
-    return ValueListenableBuilder(
-      valueListenable: link.others,
-      builder: (context, list, _) => Column(mainAxisSize: MainAxisSize.min, children: [
-        for (final d in list) OtherDeviceCard(key: ValueKey('device-${d.id}'), device: d, link: link),
-      ]),
-    );
+/// Moves the music of [d] here and says in plain words when that fails.
+Future<bool> playHere(BuildContext context, RemoteLink link, OtherDevice d) async {
+  try {
+    await link.playHere(d);
+    return true;
+  } catch (e) {
+    if (context.mounted) {
+      showSereneMessage(context, switch (e) {
+        DeviceSilent() => silentWords(d),
+        SongNotHere() => "That song isn't on this device yet. Try again in a moment.",
+        _ => "Couldn't play it here",
+      });
+    }
+    return false;
   }
 }
+
+String silentWords(OtherDevice d) => "${d.name} isn't answering. Check that Serene is open and online there.";
 
 class OtherDeviceCard extends StatefulWidget {
   const OtherDeviceCard({super.key, required this.device, required this.link});
@@ -41,6 +44,14 @@ class OtherDeviceCard extends StatefulWidget {
 }
 
 class _OtherDeviceCardState extends State<OtherDeviceCard> {
+  bool _moving = false;
+
+  Future<void> _here() async {
+    setState(() => _moving = true);
+    await playHere(context, widget.link, widget.device);
+    if (mounted) setState(() => _moving = false);
+  }
+
   /// The volume under the finger.
   double? _held;
 
@@ -96,6 +107,7 @@ class _OtherDeviceCardState extends State<OtherDeviceCard> {
               unawaited(_send(RemoteAction.volume, value: v));
             },
           ),
+          SecondaryButton(label: _moving ? 'Moving it here…' : 'Play here instead', expand: true, onPressed: _moving ? null : _here),
         ]),
       ),
     );

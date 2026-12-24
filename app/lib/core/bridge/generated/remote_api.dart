@@ -7,8 +7,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `action_name`, `has_company`, `read_note`, `read_state`, `state_json`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `action_name`, `has_company`, `known_here`, `read_note`, `read_queue`, `read_state`, `state_json`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// What the other devices do and ask, from now on. Subscribe once, at start.
 Stream<RemoteEvent> remoteEvents() =>
@@ -33,7 +33,25 @@ Future<void> remoteCommand({
   value: value,
 );
 
-enum RemoteAction { play, pause, next, previous, volume }
+/// Send this device's queue to `device_id`, which asked for it.
+Future<void> remoteSendQueue({
+  required String deviceId,
+  required RemoteQueue queue,
+}) => RustLib.instance.api.crateRemoteApiRemoteSendQueue(
+  deviceId: deviceId,
+  queue: queue,
+);
+
+enum RemoteAction {
+  play,
+  pause,
+  next,
+  previous,
+  volume,
+
+  /// Send me your queue: I want to play it here.
+  handover,
+}
 
 /// Something from another device.
 class RemoteEvent {
@@ -43,6 +61,7 @@ class RemoteEvent {
   final RemoteState? state;
   final RemoteAction? action;
   final double value;
+  final RemoteQueue? queue;
 
   const RemoteEvent({
     required this.kind,
@@ -51,6 +70,7 @@ class RemoteEvent {
     this.state,
     this.action,
     required this.value,
+    this.queue,
   });
 
   @override
@@ -60,7 +80,8 @@ class RemoteEvent {
       deviceName.hashCode ^
       state.hashCode ^
       action.hashCode ^
-      value.hashCode;
+      value.hashCode ^
+      queue.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -72,7 +93,8 @@ class RemoteEvent {
           deviceName == other.deviceName &&
           state == other.state &&
           action == other.action &&
-          value == other.value;
+          value == other.value &&
+          queue == other.queue;
 }
 
 enum RemoteEventKind {
@@ -84,6 +106,35 @@ enum RemoteEventKind {
 
   /// It wants to know what plays here: report again.
   hello,
+
+  /// Its queue, asked for with [`RemoteAction::Handover`]; `queue` is None
+  /// when its song isn't known here yet.
+  queue,
+}
+
+/// The queue of another device, to go on with here.
+class RemoteQueue {
+  final List<String> trackIds;
+  final int index;
+  final PlatformInt64 positionMs;
+
+  const RemoteQueue({
+    required this.trackIds,
+    required this.index,
+    required this.positionMs,
+  });
+
+  @override
+  int get hashCode => trackIds.hashCode ^ index.hashCode ^ positionMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemoteQueue &&
+          runtimeType == other.runtimeType &&
+          trackIds == other.trackIds &&
+          index == other.index &&
+          positionMs == other.positionMs;
 }
 
 /// What a device is playing.

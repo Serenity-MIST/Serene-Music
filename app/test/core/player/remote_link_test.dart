@@ -8,6 +8,8 @@ import 'package:serene_music/core/player/player_types.dart';
 import 'package:serene_music/core/player/remote_link.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/browse/pages/home/other_device_card.dart';
+import 'package:serene_music/ui/mobile/shell/device_strip.dart';
+import 'package:serene_music/ui/mobile/shell/shell.dart';
 
 import '../../ui/browse/fakes.dart' show track;
 
@@ -24,7 +26,8 @@ class _Device {
       hello: () async => _toOthers(_event(api.RemoteEventKind.hello)),
       command: (to, a, v) async {
         if (offline) throw StateError('no connection');
-        net.firstWhere((d) => d.id == to).inbox.add(_event(api.RemoteEventKind.command, action: a, value: v));
+        final d = net.firstWhere((d) => d.id == to);
+        if (!d.deaf) d.inbox.add(_event(api.RemoteEventKind.command, action: a, value: v));
       },
       now: () => snap,
       snapshots: snaps.stream,
@@ -34,6 +37,10 @@ class _Device {
       previous: () async => set(snap.copyWith(track: () => track('t0', 'Before'))),
       volume: () async => volume,
       setVolume: (v) async => volume = v,
+      sendQueue: (to, q) async => net.firstWhere((d) => d.id == to).inbox.add(
+        api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: id, deviceName: 'The $id', value: 0, queue: q),
+      ),
+      take: (q) async => taken = q,
       private: () async => private,
       log: log.add,
       clock: () => clock,
@@ -49,7 +56,8 @@ class _Device {
   late final RemoteLink link;
   PlayerSnapshot snap = const PlayerSnapshot();
   double volume = 0.5;
-  bool private = false, offline = false;
+  bool private = false, offline = false, deaf = false;
+  api.RemoteQueue? taken;
   DateTime clock = DateTime(2026, 12, 24, 20);
 
   void set(PlayerSnapshot s) {
@@ -108,7 +116,7 @@ void main() {
     await t.pump(wait);
     expect(pc.volume, 0.2);
     expect(seen().state.volume, 0.2);
-    expect(phone.snap.track, isNull, reason: 'the music never moves here');
+    expect(phone.snap.track, isNull, reason: 'the music stays where it is');
   });
 
   linkTest('a private session shows nothing and obeys nothing', (t) async {
@@ -141,24 +149,108 @@ void main() {
     expect(phone.link.others.value, isEmpty);
   });
 
-  linkTest('the card shows the song and its buttons work; no connection says so', (t) async {
-    await t.pumpWidget(ProviderScope(
-      overrides: [remoteLinkProvider.overrideWithValue(() => phone.link)],
-      child: MaterialApp(theme: sereneTheme(), home: const Scaffold(body: OtherDevices())),
+  linkTest('no answer: it shows as it was, and says who is silent', (t) async {
+    final silent = <String>[];
+    phone.link.silent.listen((d) => silent.add(d.name));
+    pc.deaf = true;
+    await phone.link.send(phone.link.others.value.single, api.RemoteAction.pause);
+    expect(phone.link.others.value.single.state.playing, isFalse, reason: 'at once under the finger');
+    await t.pump(RemoteLink.answerIn);
+    expect(phone.link.others.value.single.state.playing, isTrue);
+    expect(silent, ['The pc']);
+  });
+
+  linkTest('both play something else at the same time', (t) async {
+    phone.set(PlayerSnapshot(track: track('p1', 'Mine'), playing: true));
+    await t.pump(wait);
+    expect(pc.snap.playing, isTrue);
+    expect(phone.snap.playing, isTrue);
+    expect(pc.link.others.value.single.state.title, 'Mine');
+    expect(phone.link.others.value.single.state.title, 'First');
+  });
+
+  linkTest('play here: the queue and the place come over, then it pauses there', (t) async {
+    api.QueueItem item(int i) => api.QueueItem(uid: 'u$i', trackId: 't$i', origin: api.QueueOrigin.context);
+    pc.set(pc.snap.copyWith(
+      track: () => track('t50', 'Fifty'),
+      position: const Duration(minutes: 2),
+      queue: () => api.QueueState(items: [for (var i = 0; i < 400; i++) item(i)], index: 50, shuffle: false, repeat: api.RepeatMode.off, positionMs: 0, updatedAt: 0),
     ));
-    await t.pump();
+    await t.pump(wait);
+    await phone.link.playHere(phone.link.others.value.single);
+    await t.pump(wait);
+    final q = phone.taken!;
+    expect(q.trackIds[q.index], 't50');
+    expect(q.trackIds.length, RemoteLink.queueBefore + RemoteLink.queueAfter);
+    expect(q.positionMs, 120000);
+    expect(pc.snap.playing, isFalse);
+  });
+
+  linkTest('play here: a silent device keeps playing and nothing starts here', (t) async {
+    pc.deaf = true;
+    Object? error;
+    unawaited(phone.link.playHere(phone.link.others.value.single).catchError((Object e) => error = e));
+    await t.pump(RemoteLink.answerIn);
+    expect(error, isA<DeviceSilent>());
+    expect(phone.taken, isNull);
+    // A queue nobody asked for does nothing.
+    phone.inbox.add(const api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: 'pc', deviceName: 'pc', value: 0, queue: api.RemoteQueue(trackIds: ['x'], index: 0, positionMs: 0)));
+    await t.pump(wait);
+    expect(phone.taken, isNull);
+  });
+
+  Future<void> shell(WidgetTester t, {bool playsHere = false}) async {
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        remoteLinkProvider.overrideWithValue(() => phone.link),
+        playsHereProvider.overrideWithValue(() => playsHere),
+        shellHasTrackProvider.overrideWithValue(false),
+      ],
+      child: MaterialApp(theme: sereneTheme(), home: const AppShell(pages: [Text('home'), Text('search'), Text('library'), Text('you')])),
+    ));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  linkTest('opening Serene asks where to play; the strip stays and pauses the other one', (t) async {
+    await shell(t);
+    expect(find.text('Playing on The pc'), findsNWidgets(2), reason: 'the question, and the strip behind it');
+    await t.tap(find.text('Keep playing there'));
+    await t.pump(wait);
+    await t.pump(wait);
+    expect(find.text('Keep playing there'), findsNothing);
+    expect(pc.snap.playing, isTrue);
     expect(find.text('Playing on The pc'), findsOneWidget);
     expect(find.text('First'), findsOneWidget);
+    await t.tap(find.text('Library'));
+    await t.pump(wait);
     await t.tap(find.bySemanticsLabel('Pause on The pc'));
     await t.pump(wait);
     expect(pc.snap.playing, isFalse);
     expect(find.text('Paused on The pc'), findsOneWidget);
 
+    // Everything else is behind the strip.
+    await t.tap(find.text('Paused on The pc'));
+    await t.pump(wait);
+    await t.pump(wait);
+    expect(find.bySemanticsLabel('Next song on The pc'), findsOneWidget);
+    await t.tap(find.text('Play here instead'));
+    await t.pump(wait);
+    expect(phone.taken?.trackIds, ['t1']);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
+
+  linkTest('music already playing here: no question, only the strip', (t) async {
+    await shell(t, playsHere: true);
+    expect(find.text('Keep playing there'), findsNothing);
+    expect(find.byKey(const Key('deviceStrip')), findsOneWidget);
     phone.offline = true;
-    await t.tap(find.bySemanticsLabel('Play on The pc'));
+    await t.tap(find.bySemanticsLabel('Pause on The pc'));
     await t.pump();
     await t.pump(wait);
-    expect(find.text('Paused on The pc'), findsOneWidget);
+    expect(find.text('Playing on The pc'), findsOneWidget);
     expect(find.textContaining("Couldn't reach The pc"), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 10));
