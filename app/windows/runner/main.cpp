@@ -30,6 +30,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_SUCCESS;
   }
 
+  // The newer drawing engine takes several times longer for the same picture on
+  // PCs with weak graphics or none, and Windows draws the whole window each time.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project, link);

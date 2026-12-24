@@ -32,6 +32,9 @@ Save-Picture 'open'
 if ($log) { Copy-Item $log.FullName pictures\app-log.txt }
 if (-not $log -or -not (Select-String -Path $log.FullName -Pattern 'step=player_ready' -Quiet)) { throw 'The core or the player did not start' }
 
+# How fast it draws here, with no graphics card.
+if ($log) { Select-String -Path $log.FullName -Pattern '\[slow\]|\[app\] screen' | ForEach-Object { Write-Host $_.Line } }
+
 # A second start must hand over to the first one, not open another window.
 Start-Process $exe 'serene://test' -Wait
 $n = @(Get-Process SereneMusic).Count
