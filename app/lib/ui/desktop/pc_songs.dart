@@ -16,6 +16,7 @@ import '../../core/bridge/bridge.dart';
 import '../../design/design.dart';
 import '../mobile/browse/actions.dart';
 import '../mobile/browse/features/home_extras.dart' show skippedInPlaylistProvider;
+import '../mobile/browse/download_activity.dart' show downloadMarkFor;
 import '../mobile/browse/helpers.dart';
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/playlist_cover.dart';
@@ -126,7 +127,10 @@ List<Track> arrangeSongs(List<Track> all, {String filter = '', PcSort sort = PcS
 }
 
 class PcSongs extends ConsumerStatefulWidget {
-  const PcSongs({super.key, required this.tracks, required this.onPlay, this.showAlbum = true, this.showCover = true, this.showArtist = true, this.added, this.onChosen, this.sort = PcSort.none, this.sortDown = false, this.onSort, this.onRemove, this.removeText = 'Remove from playlist', this.playlistId});
+  const PcSongs({super.key, required this.tracks, required this.onPlay, this.showAlbum = true, this.showCover = true, this.showArtist = true, this.added, this.onChosen, this.sort = PcSort.none, this.sortDown = false, this.onSort, this.onRemove, this.removeText = 'Remove from playlist', this.playlistId, this.notes = const {}});
+
+  /// A few words after a song's name, by its id ("Live", "12 plays").
+  final Map<String, String> notes;
 
   /// Set in a playlist of your own.
   final String? playlistId;
@@ -346,6 +350,7 @@ class _PcSongsState extends ConsumerState<PcSongs> {
               playing: playing,
               liked: liked.contains(t.id),
               saved: t.isLocal || saved.contains(t.id),
+              note: hidden.contains(t.id) ? 'Hidden' : widget.notes[t.id],
               dim: hidden.contains(t.id) || skipped.contains(t.id) || !trackPlayable(t, saved, offline),
               shape: shape,
               added: widget.added?[t.id],
@@ -536,6 +541,31 @@ class _Columns extends ConsumerWidget {
   );
 }
 
+/// Whether a song is downloaded, or how far it is.
+class _SavedMark extends ConsumerWidget {
+  const _SavedMark(this.id, this.saved);
+  final String id;
+  final bool saved;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final m = downloadMarkFor(ref, id, saved);
+    final smart = saved && ref.watch(smartDownloadedIdsProvider.select((v) => v.value?.contains(id) ?? false));
+    Widget icon(SereneIconData i, String say) => Padding(padding: EdgeInsets.only(left: px(8)), child: Tooltip(message: say, child: SereneIcon(i, size: px(12), color: PcColors.quiet)));
+    return switch (m.status) {
+      SereneDownloadStatus.done => icon(SereneIcons.downloadedArrow, smart ? 'Kept by smart downloads' : 'Downloaded'),
+      SereneDownloadStatus.queued => icon(SereneIcons.clock, 'Waiting to download'),
+      SereneDownloadStatus.downloading => Padding(
+        padding: EdgeInsets.only(left: px(8)),
+        child: Tooltip(
+          message: 'Downloading, ${(m.progress * 100).round()}%',
+          child: SizedBox.square(dimension: px(12), child: CircularProgressIndicator(value: m.progress == 0 ? 0.04 : m.progress, strokeWidth: px(2), color: SereneColors.ink, backgroundColor: PcColors.line)),
+        ),
+      ),
+      _ => const SizedBox.shrink(),
+    };
+  }
+}
+
 class _Row extends StatefulWidget {
   const _Row({
     super.key,
@@ -547,6 +577,7 @@ class _Row extends StatefulWidget {
     required this.playing,
     required this.liked,
     required this.saved,
+    this.note,
     required this.dim,
     required this.shape,
     required this.added,
@@ -559,6 +590,7 @@ class _Row extends StatefulWidget {
   final Track track;
   final int number;
   final bool chosen, cursor, now, playing, liked, saved, dim;
+  final String? note;
   final _Shape shape;
   final int? added;
   final List<Track> Function() dragging;
@@ -627,7 +659,8 @@ class _RowState extends State<_Row> {
                       Flexible(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: ink))),
                       // With no room for the artist's own column.
                       if (c.artist == 0 && w.shape.artist) Flexible(child: Text('   ${t.artistDisplay}', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: quiet))),
-                      if (w.saved && !t.isLocal) ...[SizedBox(width: px(8)), Tooltip(message: 'Downloaded', child: SereneIcon(SereneIcons.downloadedArrow, size: px(12), color: PcColors.quiet))],
+                      if (w.note != null) ...[SizedBox(width: px(8)), Text(w.note!, maxLines: 1, style: PcType.meta)],
+                      if (!t.isLocal) _SavedMark(t.id, w.saved),
                     ],
                   ),
                 ),

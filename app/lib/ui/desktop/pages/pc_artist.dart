@@ -10,9 +10,11 @@ import '../../mobile/browse/actions.dart';
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/pages/artist/artist_lookup.dart';
 import '../../mobile/browse/providers.dart';
+import '../../mobile/extras/block/block.dart';
 import '../../mobile/extras/edit/edit_sheet.dart' show showEditArtist;
 import '../../mobile/extras/share/share.dart';
 import '../pc_items.dart';
+import '../pc_pins.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../pc_songs.dart';
 import '../pc_tiles.dart';
@@ -56,6 +58,9 @@ class _PcArtistState extends ConsumerState<PcArtist> {
         final a = p.artist;
         final items = PcItems(context, ref);
         final following = _following ?? p.following;
+        final blocked = a.id.isNotEmpty && (ref.watch(artistBlockedProvider(a.id)).value ?? false);
+        final played = a.id.isEmpty ? 0 : ref.watch(artistPlaysProvider(a.id)).value ?? 0;
+        final plays = p.topTracks.isEmpty ? const <String, int>{} : ref.watch(trackPlaysProvider(p.topTracks.map((t) => t.id).join(','))).value ?? const <String, int>{};
         final ctx = PlayContext(contextType: ContextType.artist, contextId: a.id, title: a.name);
         void play({Track? start, bool shuffle = false}) => playCollection(context, ref, tracks: p.topTracks, ctx: ctx, start: start, shuffle: shuffle);
         final songs = _all ? p.topTracks : p.topTracks.take(5).toList();
@@ -79,6 +84,10 @@ class _PcArtistState extends ConsumerState<PcArtist> {
                               SizedBox(height: px(3)),
                               Semantics(header: true, child: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.hero)),
                               if (a.genres.isNotEmpty) ...[SizedBox(height: px(6)), Text(a.genres.take(3).join(', '), style: PcType.meta)],
+                              if (blocked)
+                                Padding(padding: EdgeInsets.only(top: px(6)), child: Text('Blocked. Serene won’t play their songs.', style: PcType.meta))
+                              else if (played > 0)
+                                Padding(padding: EdgeInsets.only(top: px(6)), child: Text('You’ve played ${played == 1 ? 'one song' : '$played songs'} by them', style: PcType.meta)),
                             ],
                           ),
                         ),
@@ -97,6 +106,10 @@ class _PcArtistState extends ConsumerState<PcArtist> {
                             builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(c, [
                               PcMenuItem(SereneIcons.edit, 'Edit artist info', () => showEditArtist(context, ref, a)),
                               PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.artist(a))),
+                              null,
+                              ...pinItems(context, ref, PinKind.artist, a.id, a.name),
+                              null,
+                              PcMenuItem(SereneIcons.eyeOff, blocked ? 'Unblock artist' : 'Block artist', () => setArtistBlocked(context, ref, id: a.id, name: a.name, block: !blocked)),
                             ])),
                           ),
                       ],
@@ -109,7 +122,7 @@ class _PcArtistState extends ConsumerState<PcArtist> {
               SliverToBoxAdapter(
                 child: PcSection('Top songs', trailing: p.topTracks.length <= 5 ? null : PcButton(quiet: true, _all ? 'Show less' : 'Show all', onTap: () => setState(() => _all = !_all))),
               ),
-              PcSongs(tracks: songs, onPlay: (t) => play(start: t)),
+              PcSongs(tracks: songs, onPlay: (t) => play(start: t), notes: {for (final t in songs) if ((plays[t.id] ?? 0) > 0) t.id: plays[t.id] == 1 ? '1 play' : '${plays[t.id]} plays'}),
             ],
             if (p.albums.isNotEmpty) ...[
               const SliverToBoxAdapter(child: PcSection('Albums')),

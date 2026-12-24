@@ -8,10 +8,14 @@ import '../../../core/bridge/bridge.dart';
 import '../../../design/design.dart';
 import '../../mobile/browse/actions.dart';
 import '../../mobile/browse/async_view.dart';
-import '../../mobile/browse/features/home_extras.dart' show smartRulesProvider, smartTracksProvider;
+import '../../mobile/browse/features/home_extras.dart' show homeExtrasBackendProvider, smartRulesProvider, smartTracksProvider;
+import '../../mobile/browse/features/genre_chips.dart' show commonGenres;
+import '../../mobile/browse/features/mood_mix.dart' show playGeneratedMix;
 import '../../mobile/browse/features/smart_playlist_page.dart' show openEditSmartPlaylist;
+import '../../mobile/browse/feature_providers.dart' show playlistOriginProvider;
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/nav.dart';
+import '../../mobile/browse/origin_line.dart' show relativeTime, sourceName;
 import '../../mobile/browse/pages/collection_page.dart' show askMoveToFolder;
 import '../../mobile/browse/pages/edit_playlist_page.dart';
 import '../../mobile/browse/pages/playlist/cover_picker.dart';
@@ -19,11 +23,13 @@ import '../../mobile/browse/playlist_cover.dart';
 import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/edit/edit_sheet.dart' show showEditAlbum;
 import '../../mobile/extras/share/share.dart';
+import '../../mobile/moments/common.dart' show saveAsPlaylist;
 import '../pc_data.dart';
 import '../pc_dialogs.dart';
 import '../pc_icons.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../pc_nav.dart';
+import '../pc_pins.dart';
 import '../pc_song_extras.dart';
 import '../pc_songs.dart';
 import 'pc_library.dart';
@@ -322,7 +328,7 @@ class _PcAlbumState extends ConsumerState<PcAlbum> {
         cover: (s) => CoverArt(image: imageForSize(context, a.artworkUrl, s * 2.7), gradient: coverFor(a.artworkUrl, a.id), size: s),
         actions: [
           PcButton(saved ? 'In your library' : 'Save', icon: saved ? PcIcons.liked : SereneIcons.heart, quiet: true, onTap: () => _save(a, !saved)),
-          PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m))),
+          _Download(p.tracks, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
         ],
         menu: [
           PcMenuItem(SereneIcons.queueNext, 'Play next', () => ref.read(browseDataProvider).playNext([for (final t in p.tracks) t.id])),
@@ -330,6 +336,8 @@ class _PcAlbumState extends ConsumerState<PcAlbum> {
           PcMenuItem(SereneIcons.plus, 'Add to playlist', () => showAddToPlaylist(context, ref, [for (final t in p.tracks) t.id])),
           PcMenuItem(SereneIcons.edit, 'Edit album info', () => showEditAlbum(context, ref, a)),
           PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.album(a))),
+          null,
+          ...pinItems(context, ref, PinKind.album, a.id, a.title),
         ],
       );
     },
@@ -376,6 +384,7 @@ class PcPlaylist extends ConsumerWidget {
     final t = ref.watch(playlistTracksProvider(id));
     final rules = ref.watch(smartRulesProvider(id)).value;
     final smart = rules != null;
+    final origin = ref.watch(playlistOriginProvider(id)).value;
     final added = {for (final i in ref.watch(playlistItemsProvider(id)).value ?? const <PlaylistItem>[]) i.track.id: i.addedAt.toInt()};
     final AsyncValue<(Playlist?, List<Track>)> both = p.hasError
         ? AsyncError(p.error!, StackTrace.empty)
@@ -398,6 +407,7 @@ class PcPlaylist extends ConsumerWidget {
           kind: smart ? 'Smart playlist' : 'Playlist',
           title: pl.name,
           description: pl.description,
+          detail: origin == null ? null : 'From ${sourceName(origin.url, origin.pluginId)}, updated ${relativeTime(DateTime.now(), origin.lastUpdatedMs.toInt())}',
           tracks: tracks,
           ctx: PlayContext(contextType: ContextType.playlist, contextId: pl.id, title: pl.name),
           cover: (s) => PlaylistCover(id: pl.id, coverUrl: pl.coverUrl, size: s),
@@ -406,10 +416,10 @@ class PcPlaylist extends ConsumerWidget {
           actions: [
             if (smart) PcButton('Change rules', icon: PcIcons.filter, quiet: true, onTap: () => openEditSmartPlaylist(context, pl.id)),
             if (!smart) PcButton('Add songs', icon: SereneIcons.plus, quiet: true, onTap: () => _add(context, ref, pl)),
-            PcButton('Rename', icon: SereneIcons.edit, quiet: true, onTap: () => renamePlaylist(context, ref, pl)),
+            _Download(tracks, (m) => ref.read(browseDataProvider).downloadPlaylist(pl.id, m)),
           ],
           menu: [
-            PcMenuItem(SereneIcons.download, 'Download', tracks.isEmpty ? null : () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadPlaylist(pl.id, m))),
+            PcMenuItem(SereneIcons.edit, 'Rename', () => renamePlaylist(context, ref, pl)),
             ...playlistMenu(context, ref, pl, leave: true),
           ],
           empty: PcEmpty('No songs yet', smart ? 'No song in your library fits its rules yet.' : 'Drag songs here from any list, or right-click a song and choose Add to playlist.', action: 'Find songs', onAction: () => ref.read(pcNavProvider).open(const PcSearch())),
@@ -442,12 +452,24 @@ List<PcMenuItem?> playlistMenu(BuildContext context, WidgetRef ref, Playlist pl,
   PcMenuItem(SereneIcons.folder, 'Move to folder', () => askMoveToFolder(context, ref, pl)),
   PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.playlist(pl))),
   null,
+  ...pinItems(context, ref, PinKind.playlist, pl.id, pl.name),
+  null,
   PcMenuItem(SereneIcons.trash, 'Delete', () => confirmDeletePlaylist(context, ref, pl, onDeleted: leave ? () => Navigator.of(context).maybePop() : null)),
 ];
 
 class PcMix extends ConsumerWidget {
   const PcMix(this.id, {super.key});
   final String id;
+
+  Future<void> _genre(BuildContext context, WidgetRef ref, String genre) async {
+    try {
+      final list = await ref.read(homeExtrasBackendProvider).genreMix(genre);
+      if (context.mounted) await playGeneratedMix(context, ref, list, '$genre mix', emptyText: 'Not enough $genre songs yet.');
+    } catch (_) {
+      if (context.mounted) showSereneMessage(context, "Couldn't make that mix.");
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) => PcAsync<Mix?>(
     value: ref.watch(mixProvider(id)),
@@ -462,9 +484,82 @@ class PcMix extends ConsumerWidget {
             tracks: m.tracks,
             ctx: PlayContext(contextType: ContextType.mix, contextId: m.id, title: m.title),
             cover: (s) => CoverArt(image: imageForSize(context, m.artworkUrls.firstOrNull, s * 2.7), gradient: coverFor(m.artworkUrls.firstOrNull, m.id), size: s),
-            actions: [PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: () => runDownload(context, ref, (x) => ref.read(browseDataProvider).downloadTracks([for (final t in m.tracks) t.id], x)))],
+            actions: [
+              PcButton('Save as playlist', icon: SereneIcons.plus, quiet: true, onTap: m.tracks.isEmpty ? null : () => saveAsPlaylist(context, ref, m.tracks, m.title)),
+              _Download(m.tracks, (x) => ref.read(browseDataProvider).downloadTracks([for (final t in m.tracks) t.id], x)),
+            ],
+            after: [
+              if (commonGenres(m.tracks) case final genres when genres.isNotEmpty) ...[
+                const SliverToBoxAdapter(child: PcSection('Mix from one genre')),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
+                    child: Wrap(spacing: px(8), runSpacing: px(8), children: [for (final g in genres) PcButton(g, onTap: () => _genre(context, ref, g))]),
+                  ),
+                ),
+              ],
+            ],
           ),
   );
+}
+
+/// A playlist found on a source, not in your library yet.
+class PcRemote extends ConsumerStatefulWidget {
+  const PcRemote(this.playlist, {super.key});
+  final RemotePlaylist playlist;
+  @override
+  ConsumerState<PcRemote> createState() => _PcRemoteState();
+}
+
+class _PcRemoteState extends ConsumerState<PcRemote> {
+  bool _saved = false;
+
+  Future<void> _save() async {
+    setState(() => _saved = true);
+    try {
+      await ref.read(browseDataProvider).saveRemotePlaylist(widget.playlist);
+      refreshBrowse(ref);
+      if (mounted) showSereneMessage(context, 'Saved ${widget.playlist.title} to your library');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saved = false);
+      showSereneMessage(context, "Couldn't save ${widget.playlist.title}.");
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.playlist;
+    return PcCollection(
+      kind: 'Playlist',
+      title: p.title,
+      by: p.owner,
+      description: p.description,
+      tracks: p.tracks,
+      ctx: PlayContext(contextType: ContextType.search, title: p.title),
+      cover: (s) => CoverArt(image: imageForSize(context, p.artworkUrl, s * 2.7), gradient: coverFor(p.artworkUrl, p.providerRef), size: s),
+      actions: [
+        PcButton(_saved ? 'In your library' : 'Save to library', icon: _saved ? SereneIcons.check : SereneIcons.plus, quiet: true, onTap: _saved ? null : _save),
+        _Download(p.tracks, (m) => ref.read(browseDataProvider).downloadTracks([for (final t in p.tracks) t.id], m)),
+      ],
+    );
+  }
+}
+
+/// Saves a whole list on this PC, and says so once all of it is here.
+class _Download extends ConsumerWidget {
+  const _Download(this.tracks, this.run);
+  final List<Track> tracks;
+  final Future<DownloadRequestOutcome> Function(bool allowMobile) run;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(downloadedIdsProvider).value ?? const <String>{};
+    final all = tracks.isNotEmpty && tracks.every((t) => t.isLocal || saved.contains(t.id));
+    return all
+        ? const PcButton('Downloaded', icon: SereneIcons.check, quiet: true, onTap: null)
+        : PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: tracks.isEmpty ? null : () => runDownload(context, ref, run));
+  }
 }
 
 class PcLiked extends ConsumerWidget {
@@ -482,7 +577,7 @@ class PcLiked extends ConsumerWidget {
       ctx: const PlayContext(contextType: ContextType.liked, title: 'Liked Songs'),
       cover: (s) => CoverArt(gradient: SereneCovers.liked, icon: PcIcons.liked, iconSize: s * 0.32, size: s),
       removeText: 'Remove from Liked Songs',
-      actions: [PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: tracks.isEmpty ? null : () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadTracks([for (final t in tracks) t.id], m)))],
+      actions: [_Download(tracks, (m) => ref.read(browseDataProvider).downloadTracks([for (final t in tracks) t.id], m))],
       empty: PcEmpty('No liked songs yet', 'Click the heart beside a song, or press Ctrl+L while it plays, to keep it here.', action: 'Find songs', onAction: () => ref.read(pcNavProvider).open(const PcSearch())),
     ),
   );

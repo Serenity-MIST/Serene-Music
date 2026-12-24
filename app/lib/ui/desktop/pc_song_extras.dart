@@ -21,6 +21,7 @@ import '../mobile/browse/helpers.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/extras/credits/credits_sheet.dart';
 import '../mobile/extras/edit/edit_sheet.dart';
+import '../mobile/extras/extras_data.dart' show extrasDataProvider;
 import '../mobile/moments/aux_page.dart';
 import '../mobile/playing/bookmarks.dart';
 import '../mobile/playing/lyrics_prefs.dart';
@@ -58,16 +59,22 @@ Future<void> _try(BuildContext context, Future<void> Function() f, String done) 
 List<PcMenuItem?> songExtras(BuildContext context, WidgetRef ref, Track t, {String? playlistId}) {
   final pinned = isPinned(ref, PinKind.song, t.id);
   final snoozed = (ref.read(snoozedTracksProvider).value ?? const []).any((s) => s.track.id == t.id);
+  final hidden = ref.read(hiddenTrackIdsProvider).value?.contains(t.id) ?? false;
   final skipped = playlistId != null && isSkippedIn(ref, playlistId, t.id);
   return [
     PcMenuItem(SereneIcons.star, 'Rate', () => showRatingDialog(context, ref, t)),
     PcMenuItem(pinned ? SereneIcons.pinFilled : SereneIcons.pin, pinned ? 'Unpin from Home' : 'Pin to Home', () => togglePin(context, ref, PinKind.song, t.id)),
     PcMenuItem(SereneIcons.alarm, snoozed ? 'Unsnooze' : 'Snooze for 30 days', () => snoozed ? unsnoozeSong(context, ref, t.id) : snoozeSong(context, ref, t.id)),
     if (playlistId != null) PcMenuItem(SereneIcons.skipNext, skipped ? "Don't skip" : 'Skip in this playlist', () => setSkipInPlaylist(context, ref, playlistId, t.id, !skipped)),
-    PcMenuItem(SereneIcons.eyeOff, 'Hide song', () => _try(context, () async {
-      await ref.read(browseDataProvider).hideTrack(t.id);
+    PcMenuItem(SereneIcons.eyeOff, hidden ? 'Unhide song' : 'Hide song', () => _try(context, () async {
+      if (hidden) {
+        await ref.read(extrasDataProvider).unhide(EntityType.track, t.id);
+      } else {
+        await ref.read(browseDataProvider).hideTrack(t.id);
+      }
+      ref.invalidate(hiddenTrackIdsProvider);
       refreshBrowse(ref);
-    }, 'Song hidden')),
+    }, hidden ? 'Song unhidden' : 'Song hidden')),
     null,
     PcMenuItem(SereneIcons.edit, 'Edit song info', () => showEditTrack(context, ref, t)),
     PcMenuItem(SereneIcons.info, 'Credits', () => showCreditsSheet(context, t)),

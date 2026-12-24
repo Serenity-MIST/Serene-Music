@@ -22,6 +22,7 @@ import 'pages/pc_library.dart';
 import 'pc_icons.dart';
 import '../../design/desktop/pc_kit.dart';
 import 'pc_dialogs.dart' show newPlaylist;
+import 'pc_folders.dart';
 import 'pc_nav.dart';
 import 'pc_song_extras.dart';
 import 'pc_songs.dart';
@@ -234,16 +235,16 @@ class PcSideItem extends StatelessWidget {
   );
 }
 
-class _FolderRow extends StatefulWidget {
+class _FolderRow extends ConsumerStatefulWidget {
   const _FolderRow({super.key, required this.folder, required this.compact, required this.selected, required this.children});
   final Folder folder;
   final bool compact, selected;
   final List<Widget> children;
   @override
-  State<_FolderRow> createState() => _FolderRowState();
+  ConsumerState<_FolderRow> createState() => _FolderRowState();
 }
 
-class _FolderRowState extends State<_FolderRow> {
+class _FolderRowState extends ConsumerState<_FolderRow> {
   bool _open = false;
   @override
   Widget build(BuildContext context) => Column(
@@ -255,7 +256,7 @@ class _FolderRowState extends State<_FolderRow> {
         selected: widget.selected,
         leading: SereneIcon(SereneIcons.folder, size: px(16), color: SereneColors.ink),
         onTap: () => widget.compact ? openFolder(context, widget.folder) : setState(() => _open = !_open),
-        onMenu: (at) => showPcMenu(context, at, [PcMenuItem(SereneIcons.folder, 'Open folder', () => openFolder(context, widget.folder))]),
+        onMenu: (at) => showPcMenu(context, at, folderMenu(context, ref, widget.folder)),
         trailing: RotatedBox(quarterTurns: _open ? 1 : 0, child: SereneIcon(SereneIcons.chevronRight, size: px(13), color: SereneColors.ink2)),
       ),
       if (_open) ...widget.children,

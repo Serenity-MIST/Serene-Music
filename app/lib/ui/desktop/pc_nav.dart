@@ -50,6 +50,7 @@ PcRoute pcRouteFor(Widget page, [Widget? from]) => switch (page) {
   AlbumPageView(:final id) => PcRoute(PcAlbum(id), PcPlace.album, id),
   ArtistPageView(:final id, :final name) => PcRoute(PcArtist(id, name: name), PcPlace.artist, id),
   PlaylistPageView(:final id) => PcRoute(PcPlaylist(id), PcPlace.playlist, id),
+  RemotePlaylistPageView(:final playlist) => PcRoute(PcRemote(playlist), PcPlace.playlist, playlist.providerRef),
   MixPageView(:final id) => PcRoute(PcMix(id), PcPlace.other, id),
   PcLiked() || LikedSongsPage() => PcRoute(const PcLiked(), PcPlace.liked, null),
   PcDownloads() || DownloadedSongsPage() => PcRoute(const PcDownloads(), PcPlace.downloads, null),
