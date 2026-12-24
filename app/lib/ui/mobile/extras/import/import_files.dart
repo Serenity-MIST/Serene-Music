@@ -16,8 +16,9 @@ import '../../browse/widgets.dart';
 import 'history_import_progress_page.dart';
 import 'history_import_text.dart';
 import 'import_page.dart' show ImportPlaylistPage, isPlaylistTable;
+import 'import_zip_page.dart';
 
-enum ImportFileKind { playlistFile, historyFile, historyFolder }
+enum ImportFileKind { playlistFile, playlistZip, historyFile, historyFolder }
 
 /// Asks the phone for a playlist file's path; null when cancelled. Tests swap it.
 final importFilePickerProvider = Provider<Future<String?> Function(ImportFileKind kind)>((ref) => (kind) async {
@@ -84,7 +85,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
   _State _state = const _Idle();
 
   Future<void> _run(ImportFileKind kind) async {
-    if (kind == ImportFileKind.playlistFile) return _runPlaylist();
+    if (kind == ImportFileKind.playlistFile || kind == ImportFileKind.playlistZip) return _runPlaylist(kind);
     final List<String> paths;
     try {
       paths = await ref.read(importHistoryPickerProvider)(kind);
@@ -107,15 +108,25 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
     }
   }
 
-  Future<void> _runPlaylist() async {
+  Future<void> _runPlaylist(ImportFileKind kind) async {
     final String? path;
     try {
-      path = await ref.read(importFilePickerProvider)(ImportFileKind.playlistFile);
+      path = await ref.read(importFilePickerProvider)(kind);
     } catch (_) {
       if (mounted) showSereneMessage(context, "Couldn't open the file picker.");
       return;
     }
     if (path == null || !mounted) return;
+    // A zip picked on either row opens the list of its playlists.
+    if (path.toLowerCase().endsWith('.zip')) {
+      final zip = path;
+      await Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportZipPage'), builder: (_) => ImportZipPage(path: zip)));
+      return;
+    }
+    if (kind == ImportFileKind.playlistZip) {
+      showSereneMessage(context, 'Choose the .zip with your playlists.');
+      return;
+    }
     if (isPlaylistTable(path)) {
       final file = path;
       await Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportPlaylistPage'), builder: (_) => ImportPlaylistPage(file: file)));
@@ -160,6 +171,13 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                           title: 'Playlist file',
                           subtitle: 'A .csv (from Exportify), .m3u or .m3u8',
                           onTap: () => _run(ImportFileKind.playlistFile),
+                        ),
+                        NavRow(
+                          grouped: true,
+                          icon: SereneIcons.library,
+                          title: 'All playlists at once',
+                          subtitle: 'The .zip with your Spotify playlists',
+                          onTap: () => _run(ImportFileKind.playlistZip),
                         ),
                         NavRow(
                           grouped: true,

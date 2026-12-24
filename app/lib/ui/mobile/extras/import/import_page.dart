@@ -348,7 +348,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
           Padding(
             padding: EdgeInsets.only(top: dp(36)),
             child: Text(
-              'Still importing "${r.title}": ${r.done} of ${r.total}${r.waiting ? ', waiting for the internet' : ''}',
+              'Still importing "${r.title}": ${r.done} of ${r.total}${r.waiting ? ', waiting for the internet' : ''}${r.queued ? ', waiting its turn' : ''}',
               style: SereneType.meta,
             ),
           ),
