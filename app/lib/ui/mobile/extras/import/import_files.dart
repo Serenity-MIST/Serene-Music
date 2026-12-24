@@ -118,7 +118,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
     if (path == null || !mounted) return;
     if (isPlaylistTable(path)) {
       final file = path;
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ImportPlaylistPage(file: file)));
+      await Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportPlaylistPage'), builder: (_) => ImportPlaylistPage(file: file)));
       return;
     }
     setState(() => _state = const _Running('Making your playlist…'));
@@ -197,6 +197,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                 onAction: () {
                   if (history) {
                     Navigator.of(context).push(MaterialPageRoute<void>(
+                      settings: const RouteSettings(name: 'HistoryImportProgressPage'),
                       builder: (_) => HistoryImportProgressPage(read: ref.read(importHistoryProgressFnProvider)),
                     ));
                   } else if (playlist == null) {

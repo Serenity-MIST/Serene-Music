@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/design.dart';
 import '../../diagnostics/app_log.dart';
+import '../../diagnostics/slow_watch.dart';
 import 'device_links.dart';
 
 /// The app-wide wrapper for `MaterialApp.builder`: fit to the phone, the launch gate,
@@ -18,13 +19,20 @@ Widget wrapSignInLinkApp({
   bool? gateEnabled,
 }) => SereneLiteMotion(
   onSlow: () => AppLog.line('app', 'this device draws slowly: animations are off until the app restarts'),
-  child: SereneFit(
-    child: SereneLaunchGate(
-      enabled: gateEnabled,
-      child: SignInLinkMessenger(
-        onSignedIn: onSignedIn,
-        results: results,
-        child: child,
+  onTimings: SlowWatch.instance.frames,
+  child: NotificationListener<ScrollUpdateNotification>(
+    onNotification: (_) {
+      SlowWatch.instance.scrolling();
+      return false;
+    },
+    child: SereneFit(
+      child: SereneLaunchGate(
+        enabled: gateEnabled,
+        child: SignInLinkMessenger(
+          onSignedIn: onSignedIn,
+          results: results,
+          child: child,
+        ),
       ),
     ),
   ),

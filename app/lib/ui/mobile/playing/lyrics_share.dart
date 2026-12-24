@@ -44,6 +44,7 @@ Future<void> openLyricsShare(BuildContext context, WidgetRef ref, Track track, L
   final container = ProviderScope.containerOf(context);
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
+      settings: const RouteSettings(name: 'LyricsSharePage'),
       fullscreenDialog: true,
       builder: (_) => UncontrolledProviderScope(
         container: container,

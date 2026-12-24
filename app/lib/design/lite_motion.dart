@@ -31,9 +31,12 @@ class SlowFrames {
 /// Switches the app's animations off, like Android's "Remove animations", for
 /// the rest of the run on a device too slow for them.
 class SereneLiteMotion extends StatefulWidget {
-  const SereneLiteMotion({super.key, required this.child, this.onSlow});
+  const SereneLiteMotion({super.key, required this.child, this.onSlow, this.onTimings});
   final Widget child;
   final VoidCallback? onSlow;
+
+  /// Also gets every frame's times, so the engine is asked for them once.
+  final TimingsCallback? onTimings;
 
   @override
   State<SereneLiteMotion> createState() => _SereneLiteMotionState();
@@ -56,10 +59,11 @@ class _SereneLiteMotionState extends State<SereneLiteMotion> {
   }
 
   void _onTimings(List<FrameTiming> timings) {
+    widget.onTimings?.call(timings);
+    if (_slow) return;
     // The two run side by side, so the longer one sets the pace.
     final spans = timings.map((t) => t.rasterDuration > t.buildDuration ? t.rasterDuration : t.buildDuration);
-    if (_slow || !_frames.add(spans)) return;
-    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+    if (!_frames.add(spans)) return;
     widget.onSlow?.call();
     setState(() => _slow = true);
   }

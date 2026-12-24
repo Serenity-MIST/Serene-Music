@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
+import '../../diagnostics/slow_watch.dart';
+
 /// Cache settings for covers (the defaults, 30 days / 200 files, evict too soon).
 const String coverCacheKey = 'sereneCovers';
 const Duration coverCacheLifetime = Duration(days: 365);
@@ -116,7 +118,10 @@ class _CachedCover extends ImageProvider<_CachedCover> {
     );
   }
 
-  Future<ui.Codec> _load(_CachedCover key, ImageDecoderCallback decode) async {
+  Future<ui.Codec> _load(_CachedCover key, ImageDecoderCallback decode) =>
+      _fetch(key, decode).whenComplete(SlowWatch.instance.picture());
+
+  Future<ui.Codec> _fetch(_CachedCover key, ImageDecoderCallback decode) async {
     final m = coverCacheManager;
     // Disk first (even when stale, so it works offline), network only if missing.
     var file = await m.getFileFromCache(key.url).then((i) => i?.file);

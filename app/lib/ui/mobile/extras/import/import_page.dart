@@ -201,6 +201,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
         _sub?.cancel();
         Navigator.of(context).pushReplacement(
           PageRouteBuilder<void>(
+            settings: const RouteSettings(name: 'ImportReportPage'),
             pageBuilder: (_, _, _) => ImportReportPage(report: report),
             transitionDuration: SereneMotion.arriveShort,
             transitionsBuilder: (_, a, _, child) =>

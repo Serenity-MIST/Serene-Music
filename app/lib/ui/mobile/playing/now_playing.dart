@@ -108,6 +108,7 @@ class _RectClip extends CustomClipper<RRect> {
 /// Pushes a quiet full-screen page (car, alarm) with a fade.
 Future<void> pushFade(BuildContext context, Widget page) =>
     Navigator.of(context).push<void>(PageRouteBuilder<void>(
+      settings: RouteSettings(name: '${page.runtimeType}'),
       pageBuilder: (_, _, _) => Material(type: MaterialType.transparency, child: page),
       transitionDuration: SereneMotion.arriveShort,
       reverseTransitionDuration: SereneMotion.exit,
@@ -1482,6 +1483,7 @@ class _LyricsArea extends ConsumerWidget {
     if (t == null) return Opacity(opacity: reveal, child: message('Nothing playing'));
     final async = ref.watch(lyricsProvider(t.id));
     final Widget child = async.when(
+      skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
       loading: () => message('Finding lyrics'),
       error: (_, _) => message('Couldn\'t load lyrics'),
       data: (l) => _lyricsBody(ref, l),

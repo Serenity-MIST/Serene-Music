@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart' show SmartRule;
 import '../../../../design/design.dart';
 import '../actions.dart';
@@ -168,7 +169,7 @@ class _SmartPlaylistPageState extends ConsumerState<SmartPlaylistPage> {
         PageHeader(title: _isNew ? 'New smart playlist' : 'Smart rules', onBack: () => Navigator.of(context).maybePop()),
         Expanded(
           child: _loading
-              ? const LoadingSkeleton()
+              ? const PageLoading()
               : ListView(
                   padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(24), SereneSpace.gutter, dp(40)),
                   children: [

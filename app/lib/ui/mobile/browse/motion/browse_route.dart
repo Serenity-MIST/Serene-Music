@@ -16,8 +16,9 @@ import 'package:flutter/material.dart';
 import '../../../../design/design.dart';
 
 class SereneBrowseRoute<T> extends PageRouteBuilder<T> {
-  SereneBrowseRoute(Widget page, {this.origin, super.settings})
+  SereneBrowseRoute(Widget page, {this.origin, RouteSettings? settings})
       : super(
+          settings: settings ?? RouteSettings(name: '${page.runtimeType}'), // for the log
           pageBuilder: (_, _, _) => page,
           transitionDuration: origin == null ? SereneMotion.long : SereneMotion.medium,
           reverseTransitionDuration: SereneMotion.leaveFor(origin == null ? SereneMotion.long : SereneMotion.medium),

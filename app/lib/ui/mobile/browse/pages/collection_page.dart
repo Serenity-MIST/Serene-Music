@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../../../core/player/player_providers.dart'
@@ -844,7 +845,7 @@ class PlaylistPageView extends ConsumerWidget {
       );
     }
     if (!p.hasValue || !t.hasValue) {
-      return const PageShell(child: LoadingSkeleton());
+      return const PageShell(child: PageLoading());
     }
     final pl = p.value;
     if (pl == null) {
@@ -969,7 +970,7 @@ class MixPageView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final m = ref.watch(mixProvider(id));
     return m.ui(
-      loading: () => const PageShell(child: LoadingSkeleton()),
+      loading: () => const PageShell(child: PageLoading()),
       error: (_, _) => PageShell(
         child: ErrorState(
           title: "Couldn't load this mix",

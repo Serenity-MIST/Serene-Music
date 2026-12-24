@@ -38,6 +38,7 @@ const logCategories = <String>[
   'Downloads',
   'Import',
   'App screens',
+  'Slow moments',
   'Other',
 ];
 
@@ -52,6 +53,7 @@ String categoryOf(String source, String text) {
   if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked'])) {
     return 'Crashes and app closes';
   }
+  if (source.contains('slow')) return 'Slow moments';
   if (has(['[bluetooth]', 'bluetooth', 'media-button', 'headset', '[audio]', '[focus]', 'unplugged', 'becoming noisy'])) {
     return 'Bluetooth and car';
   }

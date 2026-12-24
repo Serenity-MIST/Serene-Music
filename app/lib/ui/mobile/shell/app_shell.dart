@@ -19,6 +19,8 @@ import 'scroll_top.dart';
 import 'shell_frame.dart';
 import '../you/settings_registry_page.dart' show applyYouPrefs;
 import '../you/you.dart';
+import '../../../diagnostics/app_log.dart';
+import '../../../diagnostics/slow_watch.dart';
 
 /// True when the player has a song, so the mini player slot shows.
 /// Tests override this.
@@ -45,6 +47,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   final _heroes = List.generate(4, (_) => HeroController());
   // One per tab: the shell scrolls the tab root to the top when its tab is tapped again.
   final _scrolls = List.generate(4, (_) => ScrollController());
+  final _logs = List.generate(4, (i) => [AppLogRouteObserver(skipFirst: true), ScreenWatch(tab: i)]);
   late final _watches = List.generate(4, (_) => _StackWatch(_stackChanged));
 
   @override
@@ -139,6 +142,10 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (ScreenNow.tab != _index) {
+      ScreenNow.tab = _index;
+      AppLog.line('nav', 'tab ${ScreenNow.tabs[_index]}');
+    }
     final hasTrack = ref.watch(shellHasTrackProvider);
     return OnboardingGate(
       child: ScrollConfiguration(
@@ -158,7 +165,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   Navigator(
                     key: _keys[i],
                     // Nested navigators need their own controller for covers to fly (CoverHero).
-                    observers: [_heroes[i], _watches[i]],
+                    observers: [_heroes[i], _watches[i], ..._logs[i]],
                     onGenerateRoute: (_) => MaterialPageRoute<void>(
                       builder: (_) => TabScroll(controller: _scrolls[i], child: _roots[i]),
                     ),
