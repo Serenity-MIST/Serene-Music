@@ -91,6 +91,8 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
+          # The parts only a real Windows can check, such as its voice.
+          flutter test test/core/desktop
           flutter build windows --release --dart-define-from-file=defines.json --build-name "$VERSION" --build-number "$BUILD"
       - name: Remove the defines
         if: always()
