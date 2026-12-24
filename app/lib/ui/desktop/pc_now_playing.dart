@@ -16,6 +16,8 @@ import '../mobile/browse/nav.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/playing/calm_mode.dart';
 import '../mobile/playing/bookmarks.dart' show bookmarksProvider;
+import '../mobile/playing/covers.dart';
+import '../mobile/playing/lyrics_prefs.dart' show coverSpinProvider, movingBackgroundProvider;
 import '../mobile/playing/playing_backend.dart';
 import '../mobile/playing/source_sheet.dart';
 import '../../design/desktop/pc_kit.dart';
@@ -47,7 +49,7 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
     ref.watch(bookmarksProvider(t.id));
     final has = words.isLoading || (words.value != null && (words.value!.synced.isNotEmpty || (words.value!.plain?.trim().isNotEmpty ?? false)));
     final tab = _picked ?? (has ? _Tab.lyrics : _Tab.next);
-    return LayoutBuilder(
+    final page = LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth > px(900);
         final size = math.min(box.maxHeight - px(140), wide ? box.maxWidth * 0.36 : box.maxWidth * 0.6).clamp(px(180), px(620));
@@ -56,7 +58,7 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
           children: [
             PcRing(
               size: size,
-              child: CoverArt(image: imageForSize(context, t.artworkUrl, size * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: size - px(28)),
+              child: _Spin(child: CoverArt(image: imageForSize(context, t.artworkUrl, size * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: size - px(28))),
             ),
             SizedBox(height: px(24)),
             ConstrainedBox(
@@ -86,7 +88,8 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
                   ),
                   SizedBox(width: px(18)),
                   PcIcon(liked ? PcIcons.liked : SereneIcons.heart, name: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', keys: 'Ctrl+L', glyph: 18, on: liked, color: SereneColors.ink, onTap: () => toggleLike(ref, t, !liked)),
-                  SizedBox(width: px(8)),
+                  if (!t.isLocal) PcIcon(SereneIcons.swap, name: 'Wrong song or bad sound? Use another source', color: SereneColors.ink, onTap: () => showSereneSheet<void>(context, builder: (_) => SourceSheet(track: t))),
+                  PcIcon(SereneIcons.calmWave, name: 'Calm mode', color: SereneColors.ink, onTap: () => openCalm(context)),
                   Builder(
                     builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () {
                       final box = c.findRenderObject()! as RenderBox;
@@ -131,6 +134,44 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
         );
       },
     );
+    if (!ref.watch(movingBackgroundProvider)) return page;
+    return Stack(children: [Positioned.fill(child: RepaintBoundary(child: _Colours(t))), Positioned.fill(child: page)]);
+  }
+}
+
+/// The cover's colours moving behind the page (off unless you ask for it).
+class _Colours extends ConsumerWidget {
+  const _Colours(this.t);
+  final Track t;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      SereneAmbience(colors: coverColorsFor(ref, t), playing: ref.watch(isPlayingProvider), moving: !MediaQuery.disableAnimationsOf(context), bpm: t.bpm);
+}
+
+/// Turns the cover like a record while music plays (off unless you ask for it).
+class _Spin extends ConsumerStatefulWidget {
+  const _Spin({required this.child});
+  final Widget child;
+  @override
+  ConsumerState<_Spin> createState() => _SpinState();
+}
+
+class _SpinState extends ConsumerState<_Spin> with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(vsync: this, duration: const Duration(seconds: 24));
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ref.watch(coverSpinProvider)) return widget.child;
+    final go = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
+    if (go && !_turn.isAnimating) _turn.repeat();
+    if (!go && _turn.isAnimating) _turn.stop();
+    return RotationTransition(turns: _turn, child: RepaintBoundary(child: widget.child));
   }
 }
 
@@ -141,6 +182,7 @@ class _About extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final credits = ref.watch(creditsProvider(t.id)).value ?? t.credits;
+    final saved = ref.watch(downloadedIdsProvider).value?.contains(t.id) ?? false;
     final by = <String, List<String>>{};
     for (final c in credits) {
       final names = by.putIfAbsent(c.role, () => []);
@@ -153,7 +195,7 @@ class _About extends ConsumerWidget {
       if (t.genres.isNotEmpty) ('Genre', t.genres.take(3).join(', ')),
       if (t.durationMs != null) ('Length', formatDuration(t.durationMs)),
       if (t.bpm != null) ('Tempo', '${t.bpm} beats a minute'),
-      ('Plays from', t.isLocal ? 'This PC' : 'Your sources'),
+      ('Plays from', t.isLocal ? 'A file on this PC' : saved ? 'This PC, downloaded' : 'Your sources'),
       for (final e in by.entries) (e.key.isEmpty ? 'Credit' : e.key[0].toUpperCase() + e.key.substring(1), e.value.join(', ')),
     ];
     return PcScroll(builder: (context, scroll) => ListView(controller: scroll, 
@@ -170,15 +212,6 @@ class _About extends ConsumerWidget {
               ],
             ),
           ),
-        SizedBox(height: px(16)),
-        Wrap(
-          spacing: px(8),
-          runSpacing: px(8),
-          children: [
-            if (!t.isLocal) PcButton('Use another source', icon: SereneIcons.swap, onTap: () => showSereneSheet<void>(context, builder: (_) => SourceSheet(track: t))),
-            PcButton('Calm mode', icon: SereneIcons.calmWave, onTap: () => openCalm(context)),
-          ],
-        ),
       ],
     ));
   }
@@ -239,7 +272,21 @@ class _PcRingState extends ConsumerState<PcRing> {
             if (_drag != null) setState(() => _drag = ringPlace(d.localPosition, widget.size));
           },
           onPanEnd: (_) => _seek(total),
-          child: SizedBox.square(dimension: widget.size, child: CustomPaint(painter: _Ring(v, px(4)), child: Center(child: widget.child))),
+          child: SizedBox.square(dimension: widget.size, child: CustomPaint(painter: _Ring(v, px(4)), child: Center(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                widget.child,
+                // Where letting go would put you.
+                if (_drag case final d?)
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: px(14), vertical: px(8)),
+                    decoration: BoxDecoration(color: PcColors.flyout, borderRadius: PcRadius.group),
+                    child: Text(formatClock(Duration(milliseconds: (total * d).round())), style: PcType.page.tabular),
+                  ),
+              ],
+            ),
+          ))),
         ),
       ),
     );

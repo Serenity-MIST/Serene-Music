@@ -12,6 +12,8 @@ import '../mobile/browse/helpers.dart';
 import '../mobile/browse/nav.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/playing/covers.dart';
+import '../mobile/playing/lyrics_prefs.dart' show npTimeLeftProvider;
+import '../mobile/playing/now_playing.dart' show plainPlaybackError;
 import '../mobile/playing/playing_backend.dart';
 import 'pc_icons.dart';
 import '../../design/desktop/pc_kit.dart';
@@ -36,6 +38,11 @@ class PcPlayerBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final track = ref.watch(playerSnapshotProvider.select((s) => s.value?.track));
     final waiting = ref.watch(waitingForNetworkProvider);
+    // Only while it keeps the song from playing: a hiccup that is over is no news.
+    final wrong = ref.watch(playerSnapshotProvider.select((s) => switch (s.value) {
+      final v? when v.lastError != null && (v.buffering || !v.playing) => plainPlaybackError(v.lastError!),
+      _ => null,
+    }));
     final nav = ref.watch(pcNavProvider);
     ref.watch(coverLookReadyProvider);
     final fly = ref.watch(_sleepOpen);
@@ -57,7 +64,10 @@ class PcPlayerBar extends ConsumerWidget {
                     _Controls(on: track != null),
                     ValueListenableBuilder<bool>(
                       valueListenable: waiting,
-                      builder: (_, w, _) => w ? SizedBox(height: px(24), child: Center(child: Text('Waiting for the internet', style: PcType.meta.copyWith(color: SereneColors.ink80)))) : const _Line(),
+                      builder: (_, w, _) => switch (w ? 'Waiting for the internet' : wrong) {
+                        final String say => SizedBox(height: px(24), child: Center(child: Semantics(liveRegion: true, child: Text(say, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta.copyWith(color: SereneColors.ink80))))),
+                        null => const _Line(),
+                      },
                     ),
                   ],
                 ),
@@ -220,6 +230,7 @@ class _LineState extends ConsumerState<_Line> {
     final v = _drag ?? (total == 0 ? 0.0 : (at * 1000 / total).clamp(0.0, 1.0));
     Duration of(double x) => Duration(milliseconds: (total * x).round());
     final style = PcType.meta.copyWith(color: SereneColors.ink80).tabular;
+    final timeLeft = ref.watch(npTimeLeftProvider);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: px(520)),
       child: Row(
@@ -245,7 +256,16 @@ class _LineState extends ConsumerState<_Line> {
             ),
           ),
           SizedBox(width: px(10)),
-          SizedBox(width: px(44), child: Text(total == 0 ? '' : formatClock(length), style: style)),
+          SizedBox(
+            width: px(44),
+            child: PcTap(
+              onTap: total == 0 ? null : () => ref.read(npTimeLeftProvider.notifier).set(!timeLeft),
+              hover: SereneColors.transparent,
+              label: timeLeft ? '${formatClock(length - of(v))} left. Show the length' : '${formatClock(length)} long. Show the time left',
+              tooltip: timeLeft ? 'Show the length' : 'Show the time left',
+              child: Text(total == 0 ? '' : timeLeft ? '-${formatClock(length - of(v))}' : formatClock(length), style: style),
+            ),
+          ),
         ],
       ),
     );

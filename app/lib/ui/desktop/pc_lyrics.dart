@@ -106,6 +106,7 @@ class _SyncedState extends ConsumerState<_Synced> {
   Widget build(BuildContext context) {
     final offset = ref.watch(lyricsOffsetProvider(widget.trackId));
     final backend = ref.read(playingBackendProvider);
+    final strong = ref.watch(lyricsHighContrastProvider);
     final now = ref.watch(pcLyricLineProvider(widget.trackId)).value;
     if (now != null && now != _shown && now < _keys.length) {
       final first = _shown == null;
@@ -133,7 +134,7 @@ class _SyncedState extends ConsumerState<_Synced> {
                   padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(widget.big ? 8 : 5)),
                   child: Text(
                     line.text.trim().isEmpty ? ' ' : line.text,
-                    style: style.copyWith(color: i == now ? SereneColors.amber : (now != null && i < now) ? SereneColors.ink52 : SereneColors.ink80),
+                    style: style.copyWith(color: i == now ? SereneColors.amber : (now != null && i < now) ? (strong ? SereneColors.ink80 : SereneColors.ink52) : (strong ? SereneColors.ink : SereneColors.ink80)),
                   ),
                 ),
               ),
