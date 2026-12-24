@@ -199,3 +199,20 @@ async fn a_weak_link_still_searches() {
     assert_eq!(s.source_ref, "src-t0");
     assert!(b.runtime.call_count(TEST_SOURCE) - before >= 2);
 }
+
+#[tokio::test]
+async fn a_song_whose_artist_is_misspelt_is_found_by_its_title() {
+    let (_b, m) = setup();
+    let mut t = data::sample_tracks().remove(0);
+    let right = m.candidates(&t).await.unwrap()[0].source_ref.clone();
+    t.id = "misspelt".into();
+    // One letter pair swapped in every artist, as a playlist import brings them.
+    for a in &mut t.artists {
+        let mut c: Vec<char> = a.name.chars().collect();
+        let n = c.len();
+        c.swap(n - 2, n - 3);
+        a.name = c.into_iter().collect();
+    }
+    let found = m.candidates(&t).await.unwrap();
+    assert!(found.iter().any(|c| c.source_ref == right), "{found:?}");
+}
