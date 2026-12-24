@@ -26,7 +26,7 @@ void main() {
       expect(titleInBar(), findsNothing); // the big title is on the page, the bar's copy not built yet
       expect(washAlpha(tester), 0);
       for (var i = 0; i < 5; i++) {
-        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -500));
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pump(const Duration(milliseconds: 300));
@@ -39,7 +39,7 @@ void main() {
       expect(find.byType(CollapsingBar), findsOneWidget);
       expect(washAlpha(tester), 0);
       for (var i = 0; i < 5; i++) {
-        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -500));
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pump(const Duration(milliseconds: 300));

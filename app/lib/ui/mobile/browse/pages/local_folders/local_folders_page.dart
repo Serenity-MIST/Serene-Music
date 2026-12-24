@@ -11,7 +11,7 @@ import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
 import '../../actions.dart';
 import '../../async_view.dart';
-import '../../helpers.dart' show browseCacheExtent;
+import '../../row_list.dart';
 import '../../rise_once.dart';
 import '../../swipe_row.dart';
 import '../../widgets.dart';
@@ -172,11 +172,10 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
     final ctx = PlayContext(contextType: ContextType.local, title: title);
     var n = 0; // the row number, for the stagger
     final count = subfolders.length + tracks.length;
-    final list = ListView(
-      scrollCacheExtent: browseCacheExtent(context),
+    final list = RowListView(
       controller: _scroll,
       padding: EdgeInsets.only(bottom: dp(40)),
-      children: [
+      head: [
         for (final f in subfolders)
           _rise.item(
             n++,
@@ -196,9 +195,11 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
               ),
             ),
           ),
-        for (var i = 0; i < tracks.length; i++)
-          _rise.item(
-            n++,
+      ],
+      count: tracks.length,
+      prototype: RowListView.songPrototype(compact: false),
+      row: (context, i) => _rise.item(
+            subfolders.length + i,
             SwipeSongRow(
               track: playable[i],
               child: BrowseTrackRow(
@@ -216,7 +217,6 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
               ),
             ),
           ),
-      ],
     );
     if (count <= 20) return list;
     return SereneFastScroll(
