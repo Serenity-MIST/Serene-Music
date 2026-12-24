@@ -1,5 +1,5 @@
 # One-step release. Changing `version: x.y.z+N` in app/pubspec.yaml on main builds
-# the Android APKs and publishes the GitHub release v<x.y.z> in this same run (tags
+# the Android APKs and the Windows installer, and publishes the GitHub release v<x.y.z> in this same run (tags
 # made with GITHUB_TOKEN do not start other workflows, so the publish job creates the tag).
 # The app checks these releases for updates.
 #
@@ -15,8 +15,9 @@
 # - app/ is a Flutter project. `flutter build` does NOT compile the Rust core, so the
 #   Android job builds it first with cargo-ndk into app/android/app/src/main/jniLibs
 #   (same as scripts/build-android-core.ps1) and checks every APK holds libserene_api.so.
-# - app/windows/installer.iss is an Inno Setup script that packages
-#   app/build/windows/x64/runner/Release into dist/SereneMusic-Setup.exe.
+# - The Windows installer (SereneMusic-<version>-windows-setup.exe) comes from
+#   windows-build.yml, which also installs and opens it. The release waits for both.
+#   It is not signed: a certificate costs money, so Windows shows a warning the first time.
 # - Repository secrets for APK signing:
 #     ANDROID_KEYSTORE_BASE64   base64 of the .jks keystore
 #     ANDROID_KEYSTORE_PASSWORD
@@ -79,44 +80,18 @@ jobs:
           echo "ref=${EVENT_TAG:-$SHA}" >> "$GITHUB_OUTPUT"
 
   windows:
-    name: Windows installer
+    name: Windows
     needs: version
-    if: false # comes back when the PC app is built (there is no app/windows folder yet)
-    runs-on: windows-latest
-    env:
-      TAG: ${{ needs.version.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.version.outputs.ref }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: core
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: Version from tag
-        shell: bash
-        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
-      - name: Build
-        working-directory: app
-        run: |
-          flutter pub get
-          flutter build windows --release --build-name ${{ env.VERSION }} --build-number ${{ needs.version.outputs.build }}
-      - name: Installer (Inno Setup, preinstalled on GitHub's Windows runners)
-        shell: pwsh
-        run: |
-          if (-not (Test-Path app/windows/installer.iss)) { throw "app/windows/installer.iss is missing (plan step B5)" }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" app/windows/installer.iss
-          Get-FileHash dist/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii dist/SereneMusic-Windows-SHA256.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: dist/*
-          if-no-files-found: error
+    if: needs.version.outputs.should_release == 'true'
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      ref: ${{ needs.version.outputs.ref }}
+      version: ${{ needs.version.outputs.name }}
+      build: ${{ needs.version.outputs.build }}
+      release: true
+    secrets:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
 
   android:
     name: Android APK
@@ -257,7 +232,7 @@ jobs:
 
   publish:
     name: GitHub release
-    needs: [version, android]
+    needs: [version, android, windows]
     if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -276,6 +251,14 @@ jobs:
         with:
           name: checksums
           path: checksums
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-checksums
+          path: windows-checksums
       - name: Release notes
         run: |
           rm -f dist/*.idsig
@@ -295,7 +278,7 @@ jobs:
             echo "<summary>Checksums (SHA-256)</summary>"
             echo
             echo '```'
-            sed -E 's/^([0-9a-f]{64})  /sha256: \1  /' checksums/sha256.txt
+            sed -E 's/^([0-9a-f]{64})  /sha256: \1  /' checksums/sha256.txt windows-checksums/sha256.txt
             echo '```'
             echo "</details>"
           } >> notes.md
@@ -309,4 +292,6 @@ jobs:
           body_path: notes.md
           # Tags like v0.2.0-beta.1 are marked as pre-releases.
           prerelease: ${{ contains(env.TAG, '-') }}
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            dist/*.exe
