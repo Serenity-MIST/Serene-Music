@@ -1,23 +1,31 @@
-/// Everything saved: playlists, albums, artists and folders, as one grid.
+/// Everything saved, as a list with details or as covers, with what is chosen
+/// open beside it.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart';
 import '../../../design/design.dart';
-import '../../mobile/browse/actions.dart';
+import '../../../design/desktop/pc_kit.dart';
+import '../../mobile/browse/actions.dart' show playCollection;
 import '../../mobile/browse/data.dart';
+import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/nav.dart';
 import '../../mobile/browse/pages/library/library_item.dart';
-import '../../mobile/browse/pages/local_folders/local_folders_page.dart';
 import '../../mobile/browse/pages/library/library_parts.dart' show FolderCover;
+import '../../mobile/browse/pages/local_folders/local_folders_data.dart' show localTracksProvider;
 import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/import/import_files.dart';
 import '../../mobile/extras/import/import_page.dart';
+import '../../mobile/you/music_folders.dart';
+import '../pc_data.dart';
+import '../pc_dialogs.dart';
 import '../pc_items.dart';
-import '../pc_kit.dart';
 import '../pc_nav.dart';
+import '../pc_songs.dart';
 import '../pc_tiles.dart';
 import 'pc_collection.dart' show PcAsync;
 import 'pc_page.dart';
@@ -32,28 +40,48 @@ class PcLibrary extends ConsumerStatefulWidget {
   ConsumerState<PcLibrary> createState() => _PcLibraryState();
 }
 
-/// Asks for a name and makes a playlist, in [folder] when given.
-Future<void> newPlaylist(BuildContext context, WidgetRef ref, {Folder? folder}) async {
-  final name = await promptName(context, title: 'New playlist');
-  if (name == null || name.isEmpty) return;
-  try {
-    final data = ref.read(browseDataProvider);
-    final p = await data.createPlaylist(name);
-    if (folder != null) await data.movePlaylistToFolder(p.id, folder.id);
-    refreshBrowse(ref);
-    if (context.mounted) openPlaylist(context, p.id);
-  } catch (_) {
-    if (context.mounted) showSereneMessage(context, "Couldn't make the playlist.");
-  }
+/// Covers in place of the list. Kept while Serene is open.
+class _Covers extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool v) => state = v;
+}
+
+final _coversProvider = NotifierProvider<_Covers, bool>(_Covers.new);
+
+enum _Tab { all, playlists, albums, artists, files }
+
+enum _By { recent, name, artist, songs, played }
+
+/// One thing in the library, whatever it is.
+class _Thing {
+  const _Thing({required this.key, required this.tile, required this.artist, required this.songs, required this.played, required this.entry});
+  final String key;
+  final PcTileData tile;
+  final String artist;
+  final int? songs, played;
+  final LibraryEntry entry;
 }
 
 class _PcLibraryState extends ConsumerState<PcLibrary> {
-  LibraryFilter _filter = LibraryFilter.all;
-  LibrarySort _sort = LibrarySort.recent;
+  _Tab _tab = _Tab.all;
+  _By _by = _By.recent;
+  bool _down = false;
+  String? _chosen;
+  final _focus = FocusNode(debugLabel: 'library');
+  final _scroll = ScrollController();
+  List<_Thing> _shown = const [];
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
 
   Future<void> _newFolder() async {
-    final name = await promptName(context, title: 'New folder');
-    if (name == null || name.isEmpty) return;
+    final name = await askName(context, title: 'New folder');
+    if (name == null) return;
     try {
       await ref.read(browseDataProvider).createFolder(name);
       ref.invalidate(foldersProvider);
@@ -63,22 +91,102 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
     }
   }
 
-  void _add(BuildContext at) {
-    final box = at.findRenderObject()! as RenderBox;
-    showPcMenu(context, box.localToGlobal(Offset(0, box.size.height + px(4))), [
-      PcMenuItem(SereneIcons.plus, 'New playlist', () => newPlaylist(context, ref, folder: widget.folder)),
-      if (widget.folder == null) PcMenuItem(SereneIcons.folderPlus, 'New folder', _newFolder),
-      null,
-      PcMenuItem(SereneIcons.link, 'Import from a link', () => pushBrowse<void>(context, const ImportPlaylistPage())),
-      PcMenuItem(SereneIcons.importTray, 'Import from files', () => pushBrowse<void>(context, const ImportFilesPage())),
-    ]);
+  void _sort(_By by) => setState(() {
+    if (_by != by) {
+      _by = by;
+      // The newest play is the one looked for.
+      _down = by == _By.played || by == _By.songs;
+    } else if (_down == (by == _By.played || by == _By.songs)) {
+      _down = !_down;
+    } else {
+      _by = _By.recent;
+    }
+  });
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (e is KeyUpEvent || _shown.isEmpty) return KeyEventResult.ignored;
+    final at = _shown.indexWhere((t) => t.key == _chosen);
+    int to;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        to = (at + 1).clamp(0, _shown.length - 1);
+      case LogicalKeyboardKey.arrowUp:
+        to = (at - 1).clamp(0, _shown.length - 1);
+      case LogicalKeyboardKey.home:
+        to = 0;
+      case LogicalKeyboardKey.end:
+        to = _shown.length - 1;
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when at >= 0:
+        _shown[at].tile.onOpen();
+        return KeyEventResult.handled;
+      default:
+        return KeyEventResult.ignored;
+    }
+    setState(() => _chosen = _shown[to].key);
+    final top = to * px(52);
+    final p = _scroll.position;
+    if (top < p.pixels) p.jumpTo(top);
+    if (top + px(52) > p.pixels + p.viewportDimension) p.jumpTo((top + px(52) - p.viewportDimension).clamp(0, p.maxScrollExtent));
+    return KeyEventResult.handled;
+  }
+
+  _Thing _thing(LibraryEntry e, PcItems items, Map<String, int> played) {
+    final lists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
+    final i = LibraryItem(e, offline: ref.watch(isOfflineProvider), ready: ref.watch(offlineReadyPlaylistsProvider).value ?? const {});
+    final tile = switch (e.kind) {
+      LibraryEntryKind.playlist when e.playlist != null => items.playlist(e.playlist!),
+      LibraryEntryKind.album when e.album != null => items.album(e.album!),
+      LibraryEntryKind.artist when e.artist != null => items.artist(e.artist!),
+      LibraryEntryKind.folder => () {
+        final inside = [for (final p in lists) if (p.folderId == e.folder?.id && p.folderId != null) p];
+        return PcTileData(title: i.title, subtitle: e.count == 1 ? '1 playlist' : '${e.count} playlists', cover: (s) => FolderCover(inside.take(2).toList(), size: s), onOpen: () => i.open(context));
+      }(),
+      _ => items.liked(e.count),
+    };
+    return _Thing(
+      key: i.key,
+      tile: tile,
+      artist: switch (e.kind) {
+        LibraryEntryKind.album => e.album?.artistDisplay ?? '',
+        LibraryEntryKind.artist => 'Artist',
+        LibraryEntryKind.folder => 'Folder',
+        _ => 'Playlist',
+      },
+      songs: switch (e.kind) {
+        LibraryEntryKind.album => e.album?.trackCount,
+        LibraryEntryKind.playlist => e.playlist?.trackCount ?? e.count,
+        LibraryEntryKind.liked => e.count,
+        _ => null,
+      },
+      played: played[e.kind == LibraryEntryKind.liked ? 'liked' : i.id],
+      entry: e,
+    );
+  }
+
+  List<_Thing> _arranged(List<_Thing> all) {
+    if (_by == _By.recent) return all;
+    int by(_Thing a, _Thing b) => switch (_by) {
+      _By.artist => a.artist.toLowerCase().compareTo(b.artist.toLowerCase()),
+      _By.songs => (a.songs ?? 0).compareTo(b.songs ?? 0),
+      _By.played => (a.played ?? 0).compareTo(b.played ?? 0),
+      _ => a.tile.title.toLowerCase().compareTo(b.tile.title.toLowerCase()),
+    };
+    return [...all]..sort((a, b) => _down ? by(b, a) : by(a, b));
   }
 
   @override
   Widget build(BuildContext context) {
     final items = PcItems(context, ref);
-    final add = Builder(builder: (c) => PcButton('Add', icon: SereneIcons.plus, onTap: () => _add(c)));
     final folder = widget.folder;
+    final covers = ref.watch(_coversProvider);
+    final add = Builder(
+      builder: (c) => PcButton(
+        'New playlist',
+        icon: SereneIcons.plus,
+        quiet: true,
+        onTap: () => newPlaylist(context, ref, folder: folder),
+      ),
+    );
     if (folder != null) {
       return PcAsync<List<Playlist>>(
         value: ref.watch(playlistsProvider),
@@ -96,95 +204,351 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
         },
       );
     }
-    final q = LibraryQuery(_sort, _filter);
-    final offline = ref.watch(isOfflineProvider);
-    final ready = ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
-    final lists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
 
-    PcTileData tile(LibraryEntry e) => switch (e.kind) {
-      LibraryEntryKind.playlist when e.playlist != null => items.playlist(e.playlist!),
-      LibraryEntryKind.album when e.album != null => items.album(e.album!),
-      LibraryEntryKind.artist when e.artist != null => items.artist(e.artist!),
-      _ => () {
-        final i = LibraryItem(e, offline: offline, ready: ready);
-        final inside = [for (final p in lists) if (p.folderId == e.folder?.id && p.folderId != null) p];
-        return PcTileData(
-          title: i.title,
-          subtitle: i.subtitle,
-          cover: (s) => i.isFolder ? FolderCover(inside.take(2).toList(), size: s) : CoverArt(gradient: i.gradient, icon: SereneIcons.heartFilled, iconSize: s * 0.32, size: s),
-          playing: i.isPlayingFrom(ref.watch(playingContextProvider)),
-          onOpen: () => i.open(context),
-        );
-      }(),
+    return ColoredBox(
+      color: PcColors.content,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: px(22)),
+          PcTitle('Library', bottom: 8, trailing: [
+            add,
+            PcButton('Add folder', icon: SereneIcons.folderPlus, quiet: true, onTap: () => pushBrowse<void>(context, const MusicFoldersPage())),
+            Builder(
+              builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(c, [
+                PcMenuItem(SereneIcons.folder, 'New playlist folder', _newFolder),
+                null,
+                PcMenuItem(SereneIcons.link, 'Import from a link', () => pushBrowse<void>(context, const ImportPlaylistPage())),
+                PcMenuItem(SereneIcons.importTray, 'Import from files', () => pushBrowse<void>(context, const ImportFilesPage())),
+              ])),
+            ),
+            if (_tab != _Tab.files) PcIcon(covers ? SereneIcons.viewList : SereneIcons.viewGrid, name: covers ? 'Show as a list' : 'Show covers', color: SereneColors.ink, onTap: () => ref.read(_coversProvider.notifier).set(!covers)),
+          ]),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(10)),
+            child: PcTabs<_Tab>(
+              tabs: const [(_Tab.all, 'Everything'), (_Tab.playlists, 'Playlists'), (_Tab.albums, 'Albums'), (_Tab.artists, 'Artists'), (_Tab.files, 'Files on this PC')],
+              selected: _tab,
+              onChanged: (t) => setState(() {
+                _tab = t;
+                _chosen = null;
+              }),
+            ),
+          ),
+          Expanded(child: _tab == _Tab.files ? const _Files() : _entries(items, covers)),
+        ],
+      ),
+    );
+  }
+
+  Widget _entries(PcItems items, bool covers) {
+    final played = ref.watch(pcLastPlayedProvider).value ?? const <String, int>{};
+    final filter = switch (_tab) {
+      _Tab.playlists => LibraryFilter.playlists,
+      _Tab.albums => LibraryFilter.albums,
+      _Tab.artists => LibraryFilter.artists,
+      _ => LibraryFilter.all,
     };
-
-    return PcPage(
-      slivers: [
-        SliverToBoxAdapter(child: PcTitle('Library', trailing: [add])),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(12)),
-            child: Row(
+    return ref.watch(libraryProvider(LibraryQuery(LibrarySort.recent, filter))).when(
+      skipLoadingOnReload: true,
+      skipLoadingOnRefresh: true,
+      loading: () => Padding(padding: EdgeInsets.all(PcSize.gutter), child: const LoadingSkeleton(caption: 'Loading your library', rows: 5)),
+      error: (_, _) => PcEmpty('Couldn’t load your library', 'Your music is safe. This is only the list.', action: 'Try again', onAction: () => ref.invalidate(libraryProvider)),
+      data: (v) {
+        _shown = _arranged([for (final e in [...v.pinned, ...v.items]) _thing(e, items, played)]);
+        if (_shown.isEmpty) {
+          return switch (_tab) {
+            _Tab.playlists => PcEmpty('No playlists yet', 'Make one, or import one from a link or a file.', action: 'New playlist', onAction: () => newPlaylist(context, ref)),
+            _ => PcEmpty('Nothing saved yet', 'Songs you like and albums you save are kept here.', action: 'Search for music', onAction: () => ref.read(pcNavProvider).open(const PcSearch())),
+          };
+        }
+        if (covers) {
+          return CustomScrollView(slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: px(12))),
+            PcGrid([for (final t in _shown) t.tile]),
+            SliverToBoxAdapter(child: SizedBox(height: px(40))),
+          ]);
+        }
+        return LayoutBuilder(
+          builder: (context, box) {
+            final beside = box.maxWidth >= px(860);
+            final chosen = _shown.where((t) => t.key == _chosen).firstOrNull ?? _shown.first;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: px(8),
-                    runSpacing: px(8),
-                    children: [
-                      for (final (f, name) in const [
-                        (LibraryFilter.all, 'All'),
-                        (LibraryFilter.playlists, 'Playlists'),
-                        (LibraryFilter.albums, 'Albums'),
-                        (LibraryFilter.artists, 'Artists'),
-                        (LibraryFilter.downloaded, 'Downloaded'),
-                      ])
-                        PcChip(name, selected: _filter == f, onTap: () => setState(() => _filter = f)),
-                      PcChip('Files', selected: false, onTap: () => pushBrowse<void>(context, const LocalFoldersPage())),
-                    ],
-                  ),
-                ),
-                PcTap(
-                  onTap: () => setState(() => _sort = _sort == LibrarySort.recent ? LibrarySort.alphabetical : LibrarySort.recent),
-                  tooltip: 'Change the order',
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(7)),
-                    child: Row(
-                      children: [
-                        SereneIcon(SereneIcons.sort, size: px(14), color: SereneColors.ink2),
-                        SizedBox(width: px(8)),
-                        Text(_sort == LibrarySort.recent ? 'Newest first' : 'A to Z', style: PcType.row.copyWith(fontSize: px(13), color: SereneColors.ink2)),
-                      ],
-                    ),
-                  ),
-                ),
+                Expanded(child: _list(beside ? chosen.key : _chosen)),
+                if (beside) _Preview(key: ValueKey(chosen.key), thing: chosen),
               ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _list(String? chosen) => Column(
+    children: [
+      _Names(by: _by, down: _down, onSort: _sort),
+      Expanded(
+        child: Focus(
+          focusNode: _focus,
+          onKeyEvent: _key,
+          child: Scrollbar(
+            controller: _scroll,
+            child: ListView.builder(
+              controller: _scroll,
+              itemCount: _shown.length,
+              itemExtent: px(52),
+              itemBuilder: (context, i) {
+                final t = _shown[i];
+                return _Line(
+                  thing: t,
+                  chosen: t.key == chosen,
+                  onChoose: () {
+                    _focus.requestFocus();
+                    setState(() => _chosen = t.key);
+                  },
+                );
+              },
             ),
           ),
         ),
-        ref.watch(libraryProvider(q)).when(
-          skipLoadingOnReload: true,
-          skipLoadingOnRefresh: true,
-          loading: () => SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(PcSize.gutter), child: const PageLoadingRows())),
-          error: (_, _) => SliverToBoxAdapter(child: PcEmpty('Couldn’t load your library', 'Your music is safe. This is only the list.', action: 'Try again', onAction: () => ref.invalidate(libraryProvider))),
-          data: (v) {
-            final all = [...v.pinned, ...v.items];
-            if (all.isNotEmpty) return PcGrid([for (final e in all) tile(e)]);
-            return SliverToBoxAdapter(
-              child: switch (_filter) {
-                LibraryFilter.playlists => PcEmpty('No playlists yet', 'Make one, or import one from a link or a file.', action: 'New playlist', onAction: () => newPlaylist(context, ref)),
-                LibraryFilter.downloaded => const PcEmpty('Nothing downloaded', 'Use the arrow on an album or playlist to keep it on this PC.'),
-                _ => PcEmpty('Nothing saved yet', 'Songs you like and albums you save are kept here.', action: 'Search for music', onAction: () => ref.read(pcNavProvider).open(const PcSearch())),
-              },
-            );
-          },
-        ),
+      ),
+    ],
+  );
+}
+
+/// The columns' widths, the same for the names and the rows.
+class _Cells extends StatelessWidget {
+  const _Cells(this.cells);
+
+  /// Name, artist, songs, length, played.
+  final List<Widget> cells;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => Row(
+      children: [
+        Expanded(flex: 24, child: cells[0]),
+        if (box.maxWidth > px(460)) Expanded(flex: 14, child: cells[1]),
+        SizedBox(width: px(56), child: cells[2]),
+        SizedBox(width: px(84), child: cells[3]),
       ],
+    ),
+  );
+}
+
+class _Names extends StatelessWidget {
+  const _Names({required this.by, required this.down, required this.onSort});
+  final _By by;
+  final bool down;
+  final ValueChanged<_By> onSort;
+  @override
+  Widget build(BuildContext context) {
+    Widget name(String text, _By b) => PcTap(
+      onTap: () => onSort(b),
+      hover: SereneColors.transparent,
+      label: by == b ? '$text, sorted' : 'Sort by $text',
+      child: SizedBox(
+        height: px(32),
+        child: Row(
+          children: [
+            Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta.copyWith(color: by == b ? SereneColors.ink : null))),
+            if (by == b) ...[SizedBox(width: px(4)), RotatedBox(quarterTurns: down ? 0 : 2, child: SereneIcon(SereneIcons.arrowDown, size: px(11), color: SereneColors.ink))],
+          ],
+        ),
+      ),
+    );
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(12)),
+      padding: EdgeInsets.symmetric(horizontal: px(12)),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: PcColors.line, width: px(1)))),
+      child: _Cells([name('Name', _By.name), name('Artist', _By.artist), name('Songs', _By.songs), name('Played', _By.played)]),
     );
   }
 }
 
-class PageLoadingRows extends StatelessWidget {
-  const PageLoadingRows({super.key});
+class _Line extends StatefulWidget {
+  const _Line({required this.thing, required this.chosen, required this.onChoose});
+  final _Thing thing;
+  final bool chosen;
+  final VoidCallback onChoose;
   @override
-  Widget build(BuildContext context) => const LoadingSkeleton(caption: 'Loading your library', rows: 5);
+  State<_Line> createState() => _LineState();
+}
+
+class _LineState extends State<_Line> {
+  Duration _last = Duration.zero;
+
+  /// One click chooses it, two open it, as in File Explorer.
+  void _down(PointerDownEvent e) {
+    if (e.buttons == kSecondaryButton) return widget.onChoose();
+    if (e.buttons != kPrimaryButton) return;
+    final twice = e.timeStamp - _last < const Duration(milliseconds: 400);
+    _last = twice ? Duration.zero : e.timeStamp;
+    widget.onChoose();
+    if (twice) widget.thing.tile.onOpen();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.thing;
+    Widget cell(String s) => Padding(padding: EdgeInsets.only(right: px(12)), child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: PcColors.quiet)));
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(12), vertical: px(1)),
+      child: Listener(
+        onPointerDown: _down,
+        child: ExcludeFocus(
+          child: PcTap(
+            onTap: () {},
+            onMenu: t.tile.onMenu,
+            selected: widget.chosen,
+            label: '${t.tile.title}, ${t.artist}',
+            color: widget.chosen ? PcColors.selected : SereneColors.transparent,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: px(12)),
+              child: _Cells([
+                Row(
+                  children: [
+                    t.tile.cover(px(40)),
+                    SizedBox(width: px(12)),
+                    Expanded(child: Text(t.tile.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: t.tile.playing ? SereneColors.amber : null))),
+                    SizedBox(width: px(12)),
+                  ],
+                ),
+                cell(t.artist),
+                cell(t.songs == null ? '' : '${t.songs}'),
+                cell(t.played == null ? '' : dayWords(t.played!)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What is chosen in the list, with its songs.
+class _Preview extends ConsumerWidget {
+  const _Preview({super.key, required this.thing});
+  final _Thing thing;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final e = thing.entry;
+    final tile = thing.tile;
+    final AsyncValue<List<Track>> tracks = switch (e.kind) {
+      LibraryEntryKind.album when e.album != null => ref.watch(albumPageProvider(e.album!.id)).whenData((p) => p?.tracks ?? const []),
+      LibraryEntryKind.playlist when e.playlist != null => ref.watch(playlistTracksProvider(e.playlist!.id)),
+      LibraryEntryKind.liked => ref.watch(likedTracksProvider),
+      LibraryEntryKind.artist when e.artist != null => ref.watch(artistPageProvider(e.artist!.id)).whenData((p) => p?.topTracks ?? const []),
+      _ => const AsyncData([]),
+    };
+    final ctx = switch (e.kind) {
+      LibraryEntryKind.album => PlayContext(contextType: ContextType.album, contextId: e.album?.id, title: tile.title),
+      LibraryEntryKind.playlist => PlayContext(contextType: ContextType.playlist, contextId: e.playlist?.id, title: tile.title),
+      LibraryEntryKind.artist => PlayContext(contextType: ContextType.artist, contextId: e.artist?.id, title: tile.title),
+      _ => PlayContext(contextType: ContextType.liked, title: tile.title),
+    };
+    final songs = tracks.value ?? const <Track>[];
+    final now = ref.watch(nowPlayingIdProvider);
+    void play({Track? start, bool shuffle = false}) => playCollection(context, ref, tracks: songs, ctx: ctx, start: start, shuffle: shuffle);
+    final year = (e.album?.releaseDate?.length ?? 0) >= 4 ? e.album!.releaseDate!.substring(0, 4) : null;
+    return Container(
+      width: px(336),
+      margin: EdgeInsets.only(top: px(12)),
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: PcColors.line, width: px(1)))),
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(px(20), px(12), px(20), px(24)),
+        children: [
+          Center(child: tile.cover(px(196))),
+          SizedBox(height: px(18)),
+          Text(tile.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.page.copyWith(fontSize: px(20))),
+          SizedBox(height: px(3)),
+          Text(e.kind == LibraryEntryKind.album ? [thing.artist, ?year].join(', ') : tile.subtitle, style: PcType.meta),
+          SizedBox(height: px(14)),
+          Row(
+            children: [
+              if (e.kind == LibraryEntryKind.folder)
+                PcButton('Open', strong: true, onTap: tile.onOpen)
+              else ...[
+                PcButton('Play', icon: SereneIcons.play, strong: true, onTap: songs.isEmpty ? null : play),
+                SizedBox(width: px(4)),
+                PcButton('Shuffle', icon: SereneIcons.shuffle, quiet: true, onTap: songs.isEmpty ? null : () => play(shuffle: true)),
+                PcButton('Open', quiet: true, onTap: tile.onOpen),
+              ],
+              if (tile.onMenu != null)
+                Builder(
+                  builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () {
+                    final box = c.findRenderObject()! as RenderBox;
+                    tile.onMenu!(box.localToGlobal(Offset(0, box.size.height + px(4))));
+                  }),
+                ),
+            ],
+          ),
+          SizedBox(height: px(12)),
+          if (tracks.hasError) Text('Couldn’t load the songs.', style: PcType.meta),
+          for (final (i, t) in songs.take(30).indexed)
+            PcTap(
+              onTap: () => play(start: t),
+              onMenu: (at) => showSongMenu(context, ref, at, [t], onPlay: () => play(start: t)),
+              label: 'Play ${t.title}',
+              child: SizedBox(
+                height: px(32),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: px(8)),
+                  child: Row(
+                    children: [
+                      SizedBox(width: px(24), child: Text('${i + 1}', style: PcType.meta.tabular)),
+                      Expanded(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: t.id == now ? SereneColors.amber : null))),
+                      SizedBox(width: px(8)),
+                      Text(formatDuration(t.durationMs), style: PcType.meta.tabular),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (songs.length > 30) Align(alignment: Alignment.centerLeft, child: PcButton('Show all ${songs.length}', quiet: true, onTap: tile.onOpen)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The songs in the folders you chose, as one table.
+class _Files extends ConsumerStatefulWidget {
+  const _Files();
+  @override
+  ConsumerState<_Files> createState() => _FilesState();
+}
+
+class _FilesState extends ConsumerState<_Files> {
+  PcSort _sort = PcSort.none;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) => ref.watch(localTracksProvider(null)).when(
+    skipLoadingOnReload: true,
+    skipLoadingOnRefresh: true,
+    loading: () => Padding(padding: EdgeInsets.all(PcSize.gutter), child: const LoadingSkeleton(caption: 'Reading your folders', rows: 5)),
+    error: (_, _) => PcEmpty('Couldn’t load your files', 'The files themselves are untouched.', action: 'Try again', onAction: () => ref.invalidate(localTracksProvider)),
+    data: (all) {
+      if (all.isEmpty) return PcEmpty('No music files yet', 'Choose a folder and Serene plays what is in it.', action: 'Add folder', onAction: () => pushBrowse<void>(context, const MusicFoldersPage()));
+      final songs = arrangeSongs([for (final f in all) f.track], sort: _sort, down: _down);
+      return CustomScrollView(
+        slivers: [
+          PcSongs(
+            tracks: songs,
+            sort: _sort,
+            sortDown: _down,
+            onSort: (s) => setState(() {
+              _down = _sort == s && !_down;
+              _sort = s;
+            }),
+            onPlay: (t) => playCollection(context, ref, tracks: songs, ctx: const PlayContext(contextType: ContextType.other, title: 'Files on this PC'), start: t),
+          ),
+          SliverToBoxAdapter(child: SizedBox(height: px(40))),
+        ],
+      );
+    },
+  );
 }
