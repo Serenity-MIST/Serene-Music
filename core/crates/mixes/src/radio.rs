@@ -161,6 +161,10 @@ impl MixService {
         // 4. History (non-private) and likes sharing a genre.
         let hist = self.load_history(TimeRange::all()).await?;
         let snoozed = self.snoozed_now().await;
+        let less = soft(
+            "songs to suggest less",
+            crate::less::read_less(self.library.as_ref()).await,
+        );
         let mut played = hist.played(self.now(), |_| true);
         played.retain(|p| !snoozed.contains(&p.track.id));
         if !genres.is_empty() {
@@ -190,7 +194,10 @@ impl MixService {
             let Some((t, s)) = pool.items.remove(id) else {
                 continue;
             };
-            ranked.push((s + rng.random::<f64>() * 0.9, t));
+            // "Less like this" pushes the song below everything else, and its
+            // artist's other songs down a little.
+            let down = less.weight(&t) * 8.0 + if less.has(&t) { 12.0 } else { 0.0 };
+            ranked.push((s - down + rng.random::<f64>() * 0.9, t));
         }
         ranked.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
@@ -199,7 +206,8 @@ impl MixService {
         });
         let mut cands: Vec<Track> = ranked.into_iter().map(|x| x.1).collect();
         let mut have: HashSet<SereneId> = cands.iter().map(|t| t.id.clone()).collect();
-        // Top up from the most played history.
+        // Top up from the most played history, "less like this" songs last.
+        played.sort_by_key(|p| less.has(&p.track));
         for p in &played {
             if have.insert(p.track.id.clone()) {
                 cands.push(p.track.clone());

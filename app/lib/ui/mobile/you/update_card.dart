@@ -119,7 +119,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
         progress(st.fraction),
         SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
         Text(
-          st.fraction == null ? megabytesLine(st.received, st.total) : '${(st.fraction! * 100).floor()}% · ${megabytesLine(st.received, st.total)}',
+          st.note ?? (st.fraction == null ? megabytesLine(st.received, st.total) : '${(st.fraction! * 100).floor()}% · ${megabytesLine(st.received, st.total)}'),
           key: const Key('updateProgress'),
           style: SereneType.meta,
           maxLines: 1,

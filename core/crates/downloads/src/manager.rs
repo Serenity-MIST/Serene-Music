@@ -361,6 +361,14 @@ pub(crate) fn new_item(
     }
 }
 
+/// A queued smart download that is treated like a recently played song: it
+/// goes after 14 days without a play, it is the first to make room, and it
+/// becomes a lasting download when it is played often. Used by the night work
+/// for songs that are likely tomorrow.
+pub fn kept_for_a_while(id: &SereneId) -> DownloadItem {
+    new_item(id, DownloadOrigin::Smart, Some(REASON_CACHE.into()))
+}
+
 fn size_of(d: &DownloadItem) -> u64 {
     d.bytes_total.unwrap_or(d.bytes_done)
 }

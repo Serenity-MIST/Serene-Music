@@ -253,6 +253,33 @@ fn mood_score(t: &Track, mood: Mood) -> i32 {
     s
 }
 
+/// A guess at how lively a song is (0 calm to 1 party) from its genre tags
+/// and tempo, for songs whose sound was not worked out. None without either.
+pub fn energy_from_tags(t: &Track) -> Option<f64> {
+    let hit = |m: Mood| {
+        t.genres
+            .iter()
+            .any(|g| m.hints().0.iter().any(|w| genre_matches(g, w)))
+    };
+    let calm = hit(Mood::Calm) || hit(Mood::Sad);
+    let lively = hit(Mood::Energy) || hit(Mood::Party);
+    let tag = match (calm, lively) {
+        (true, false) => Some(0.25),
+        (false, true) => Some(0.75),
+        (true, true) => Some(0.5),
+        (false, false) => None,
+    };
+    // 60 beats a minute is as calm as it gets, 160 as lively.
+    let pace = t
+        .bpm
+        .filter(|b| *b > 0)
+        .map(|b| ((f64::from(b) - 60.0) / 100.0).clamp(0.0, 1.0));
+    match (tag, pace) {
+        (Some(a), Some(b)) => Some((a + b) / 2.0),
+        (a, b) => a.or(b),
+    }
+}
+
 /// Songs from the pool for a mood, using genre tags and tempo when known.
 /// `limit` 0 means 30.
 pub fn mood_mix_from(pool: &[PoolTrack], mood: Mood, limit: u32) -> Vec<Track> {
@@ -345,5 +372,16 @@ mod tests {
         assert_eq!(Mood::parse(" Calm "), Some(Mood::Calm));
         assert_eq!(Mood::parse("party"), Some(Mood::Party));
         assert_eq!(Mood::parse("angry"), None);
+    }
+
+    #[test]
+    fn energy_is_guessed_from_tags_and_tempo() {
+        let e = |g: &[&str], bpm| energy_from_tags(&p("x", g, bpm, false, 0).track);
+        assert_eq!(e(&["Ambient"], None), Some(0.25));
+        assert_eq!(e(&["Techno"], None), Some(0.75));
+        assert_eq!(e(&[], Some(160)), Some(1.0));
+        assert!(e(&["Ambient"], Some(70)).unwrap() < 0.2);
+        assert_eq!(e(&[], None), None);
+        assert_eq!(e(&["Zydeco"], Some(0)), None);
     }
 }

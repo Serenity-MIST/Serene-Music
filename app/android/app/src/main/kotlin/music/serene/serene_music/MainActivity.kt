@@ -18,10 +18,12 @@ import android.os.StatFs
 import androidx.core.content.FileProvider
 import java.io.File
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 
 class MainActivity : AudioServiceActivity() {
     private var alarmLaunch = false
@@ -70,7 +72,44 @@ class MainActivity : AudioServiceActivity() {
         deviceChannel = MethodChannel(messenger, "music.serene/device").also {
             it.setMethodCallHandler(::onDeviceCall)
         }
+        NativeBridge.attach(this, flutterEngine)
+        NativeBridge.screen = WeakReference(this)
         registerNetworkDropHook()
+    }
+
+    // --- voice typing: the phone's own voice window, so no microphone permission here ---
+    private var pendingListen: MethodChannel.Result? = null
+
+    /** Answers with what was said, or null when nothing was heard or it can't be opened. */
+    fun listenOnce(result: MethodChannel.Result) {
+        pendingListen?.success(null)
+        pendingListen = result
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, 7305)
+        } catch (_: Exception) {
+            pendingListen = null
+            result.success(null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 7305) {
+            val said = if (resultCode == Activity.RESULT_OK) {
+                data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            } else {
+                null
+            }
+            pendingListen?.success(said)
+            pendingListen = null
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     // --- debug-only test hook: pretend the network drops for N seconds -----
@@ -108,6 +147,9 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         networkDropReceiver = null
+        pendingListen?.success(null)
+        pendingListen = null
+        if (NativeBridge.screen?.get() === this) NativeBridge.screen = null
         super.onDestroy()
     }
 

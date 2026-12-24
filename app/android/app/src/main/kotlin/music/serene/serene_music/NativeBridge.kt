@@ -1,0 +1,121 @@
+package music.serene.serene_music
+
+import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
+
+/**
+ * The channel for everything that must also work with no screen (a car or the
+ * night job started Serene). It hangs off the engine that plays music, not off
+ * MainActivity. Only voice typing needs the screen.
+ */
+object NativeBridge {
+    private const val CHANNEL = "music.serene/native"
+    private val main = Handler(Looper.getMainLooper())
+    private var engine: WeakReference<FlutterEngine>? = null
+    private var channel: MethodChannel? = null
+
+    /** The open screen, for voice typing. */
+    var screen: WeakReference<MainActivity>? = null
+
+    /** Safe to call again for the same engine. Main thread only. */
+    fun attach(context: Context, to: FlutterEngine) {
+        if (engine?.get() === to && channel != null) return
+        val app = context.applicationContext
+        engine = WeakReference(to)
+        channel = MethodChannel(to.dartExecutor.binaryMessenger, CHANNEL).also {
+            it.setMethodCallHandler { call, result -> onCall(app, call, result) }
+        }
+    }
+
+    /** The engine that plays music, if it runs. */
+    fun attachToRunning(context: Context) {
+        val e = FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId()) ?: return
+        attach(context, e)
+    }
+
+    fun toDart(method: String, args: Any?, result: MethodChannel.Result?) {
+        val c = channel
+        if (c == null) result?.notImplemented() else c.invokeMethod(method, args, result)
+    }
+
+    /** Runs slow work off the main thread and answers on it (a Result must be used there). */
+    fun background(result: MethodChannel.Result, work: () -> Any?) {
+        Thread {
+            try {
+                val v = work()
+                main.post { result.success(v) }
+            } catch (e: Exception) {
+                // Only the kind of error: a message could hold a path or a link.
+                main.post { result.error("failed", e.javaClass.simpleName, null) }
+            }
+        }.start()
+    }
+
+    private fun onCall(app: Context, call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "updateStart" -> background(result) {
+                    UpdateDownload.start(app, call.argument<String>("url")!!, call.argument<String>("name")!!, call.argument<String>("title") ?: "Serene update")
+                }
+                "updateStatus" -> background(result) { UpdateDownload.status(app) }
+                "updateFinish" -> background(result) { UpdateDownload.finish(app, call.argument<String>("dest")!!) }
+                "updateCancel" -> background(result) { UpdateDownload.cancel(app); null }
+                "songSavingShow" -> result.success(SongDownloadService.show(app, call.argument<Int>("left") ?: 0))
+                "songSavingStop" -> {
+                    SongDownloadService.stop(app)
+                    result.success(null)
+                }
+                "aiDeviceKey" -> background(result) { DeviceKey.get(app) }
+                "speak" -> Speaker.speak(app, call.argument<String>("text") ?: "", result)
+                "stopSpeaking" -> {
+                    Speaker.stop()
+                    result.success(null)
+                }
+                "listenOnce" -> {
+                    val s = screen?.get()
+                    if (s == null) result.success(null) else s.listenOnce(result)
+                }
+                "eqSession" -> result.success(SereneEqualizer.session(app))
+                "eqInfo" -> result.success(SereneEqualizer.info(app))
+                "eqApply" -> result.success(
+                    SereneEqualizer.apply(app, call.argument<Boolean>("enabled") ?: false, call.argument<List<Double>>("gains") ?: emptyList())
+                )
+                "nightSchedule" -> {
+                    NightJob.schedule(app, call.argument<Boolean>("on") ?: false)
+                    result.success(null)
+                }
+                "nightReady" -> {
+                    result.success(null)
+                    NightJob.dartReady()
+                }
+                "nightWorking" -> {
+                    NightJob.dartWorking()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        } catch (e: Exception) {
+            result.error("failed", e.javaClass.simpleName, null)
+        }
+    }
+}
+
+/**
+ * Dart pokes this (through the home_widget plugin, which can reach any receiver
+ * of the app) when the channel has no Android side yet: a start with no screen.
+ */
+class NativeBridgeStarter : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) NativeBridge.attachToRunning(context)
+    }
+}

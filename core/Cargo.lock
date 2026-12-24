@@ -2271,10 +2271,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
+ "chacha20poly1305",
  "chrono",
  "flutter_rust_bridge",
  "futures",
  "parking_lot",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "serene-catalog",
@@ -2293,6 +2296,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]

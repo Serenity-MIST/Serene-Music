@@ -103,7 +103,17 @@ pub(crate) fn status_error(status: reqwest::StatusCode, body: &str) -> SereneErr
 }
 
 pub(crate) fn net_error(e: reqwest::Error) -> SereneError {
-    SereneError::Network(e.without_url().to_string())
+    // The innermost cause says what really happened ("no address found",
+    // "network is unreachable"); the outer text alone is the same for all.
+    let e = e.without_url();
+    let mut cause: Option<&dyn std::error::Error> = std::error::Error::source(&e);
+    while let Some(deeper) = cause.and_then(|c| c.source()) {
+        cause = Some(deeper);
+    }
+    SereneError::Network(match cause {
+        Some(c) => format!("{e} ({c})"),
+        None => e.to_string(),
+    })
 }
 
 /// Pull the tokens out of a magic link (`#fragment` or `?query`).

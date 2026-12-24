@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
+import '../../moments/backend.dart' show currentMomentProvider, justPlayProvider;
+import '../../moments/home_card.dart';
 import '../../extras/import/import.dart';
 import '../../you/music_folders.dart' show MusicFoldersPage;
 import '../../you/sources_page.dart';
@@ -80,6 +82,8 @@ class _HeaderThen extends ConsumerWidget {
 }
 
 void _refresh(WidgetRef ref) {
+  ref.invalidate(justPlayProvider);
+  ref.invalidate(currentMomentProvider);
   ref.invalidate(recentProvider);
   ref.invalidate(playedAlbumsProvider);
   ref.invalidate(playedArtistsProvider);
@@ -285,6 +289,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
             ),
           );
         }
+        body.add(const HomeKeepAlive(key: ValueKey('home-moments'), child: HomeMoments()));
         final prefs = ref.watch(homeShelvesProvider);
         final shown = [for (final p in prefs) if (!p.hidden && shelves.containsKey(p.id)) p.id];
         var n = 0;

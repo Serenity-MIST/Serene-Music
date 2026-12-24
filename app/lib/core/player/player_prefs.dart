@@ -13,6 +13,9 @@
 /// - `fade_ms` (default 0; 0/150/300/500): volume ramp on play and pause.
 /// - `notif_like_button` (default true): heart in the media notification.
 /// - `lockscreen_cover_blur` (default false): blurred cover on the lock screen.
+/// - `good_part_start` (default false): songs start at their good part.
+/// - `dj_mix` (default 0 = off, else 4 to 12): seconds two songs blend.
+/// - `dj_voice` (default false): a short spoken line between songs.
 library;
 
 import 'dart:convert';
@@ -29,6 +32,9 @@ class PlayerPrefs {
     this.fadeMs = 0,
     this.notifLikeButton = true,
     this.lockscreenCoverBlur = false,
+    this.goodPartStart = false,
+    this.djMixSeconds = 0,
+    this.djVoice = false,
   });
 
   final bool resumeOnConnect;
@@ -39,6 +45,9 @@ class PlayerPrefs {
   final int fadeMs;
   final bool notifLikeButton;
   final bool lockscreenCoverBlur;
+  final bool goodPartStart;
+  final int djMixSeconds;
+  final bool djVoice;
 
   @override
   bool operator ==(Object other) =>
@@ -50,10 +59,13 @@ class PlayerPrefs {
       other.skipSilence == skipSilence &&
       other.fadeMs == fadeMs &&
       other.notifLikeButton == notifLikeButton &&
-      other.lockscreenCoverBlur == lockscreenCoverBlur;
+      other.lockscreenCoverBlur == lockscreenCoverBlur &&
+      other.goodPartStart == goodPartStart &&
+      other.djMixSeconds == djMixSeconds &&
+      other.djVoice == djVoice;
 
   @override
-  int get hashCode => Object.hash(resumeOnConnect, pauseOnCall, pauseOnVolumeZero, duckOnNotification, skipSilence, fadeMs, notifLikeButton, lockscreenCoverBlur);
+  int get hashCode => Object.hash(resumeOnConnect, pauseOnCall, pauseOnVolumeZero, duckOnNotification, skipSilence, fadeMs, notifLikeButton, lockscreenCoverBlur, goodPartStart, djMixSeconds, djVoice);
 
   /// Builds the prefs from raw setting values (JSON text or null).
   factory PlayerPrefs.fromRaw(String? Function(String key) raw) {
@@ -67,6 +79,9 @@ class PlayerPrefs {
       fadeMs: parseFadeMs(raw('fade_ms')),
       notifLikeButton: b('notif_like_button', true),
       lockscreenCoverBlur: b('lockscreen_cover_blur', false),
+      goodPartStart: b('good_part_start', false),
+      djMixSeconds: parseDjMix(raw('dj_mix')),
+      djVoice: b('dj_voice', false),
     );
   }
 
@@ -79,10 +94,13 @@ class PlayerPrefs {
     'fade_ms',
     'notif_like_button',
     'lockscreen_cover_blur',
+    'good_part_start',
+    'dj_mix',
+    'dj_voice',
   ];
 
   /// Reads every switch from the core. Never throws: a failure gives defaults.
-  /// The eight reads run at the same time. [read] is for tests.
+  /// The reads run at the same time. [read] is for tests.
   static Future<PlayerPrefs> load({
     Future<String?> Function(String key)? read,
   }) async {
@@ -141,6 +159,19 @@ int parseFadeMs(String? raw) {
   if (n == null || n <= 0) return 0;
   const allowed = [0, 150, 300, 500];
   return allowed.reduce((a, b) => (a - n).abs() <= (b - n).abs() ? a : b);
+}
+
+/// Seconds for the `dj_mix` setting: 0 (off, also when unset) or 4 to 12.
+int parseDjMix(String? raw) {
+  if (raw == null) return 0;
+  Object? v;
+  try {
+    v = jsonDecode(raw);
+  } catch (_) {
+    v = raw;
+  }
+  final n = v is num && v.isFinite ? v.round() : int.tryParse('$v'.trim());
+  return n == null || n <= 0 ? 0 : n.clamp(4, 12);
 }
 
 /// Should a device change start playback again? Only when switched on, we

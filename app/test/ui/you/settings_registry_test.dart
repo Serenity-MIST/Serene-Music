@@ -537,6 +537,12 @@ void main() {
       'play_count_rule': (SettingStore.device, 'play_count_rule'),
       // app/lib/ui/mobile/browse/pages/home/home_shelves.dart homeShelvesKey (api.getSetting, the synced store)
       'home.shelves': (SettingStore.account, 'home.shelves'),
+      // app/lib/core/player (api.getDeviceSetting)
+      'good_part_start': (SettingStore.device, 'good_part_start'),
+      'dj_mix': (SettingStore.device, 'dj_mix'),
+      'dj_voice': (SettingStore.device, 'dj_voice'),
+      'car_autoplay': (SettingStore.device, 'car_autoplay'),
+      'nightly_enabled': (SettingStore.device, 'nightly_enabled'),
       // app/lib/ui/mobile/you/settings_registry_page.dart applyYouPrefs (getDeviceSetting)
       'haptics_enabled': (SettingStore.device, 'haptics_enabled'),
     };

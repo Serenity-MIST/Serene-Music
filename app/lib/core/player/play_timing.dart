@@ -56,6 +56,12 @@ class PlayTimeline {
     return d == null || f == null ? null : f.difference(d).inMilliseconds;
   }
 
+  /// Milliseconds from the core's event to the first sound, or null.
+  int? get eventToSoundMs {
+    final e = _event, f = _firstSound;
+    return e == null || f == null ? null : f.difference(e).inMilliseconds;
+  }
+
   /// One line for the log, or null when no song open is being measured. The
   /// marks are relative to the moment the core's event arrived. Printing
   /// ends the measurement.

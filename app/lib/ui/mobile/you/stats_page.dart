@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'history_page.dart';
+import '../ask/story_page.dart';
 import 'recap_page.dart';
 import 'stats_motion.dart';
 import 'stats_widgets.dart';
@@ -181,6 +182,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             title: 'Listening history',
             subtitle: 'Recent plays. Remove one, or pause history',
             onTap: () => pushYou<void>(context, const HistoryPage(), inTab: true),
+          ),
+          NavRow(
+            key: const Key('musicStoryRow'),
+            grouped: true,
+            icon: SereneIcons.sparkles,
+            title: 'Your music story',
+            subtitle: 'The last 7 days, or this year, in words',
+            onTap: () => pushYou<void>(context, const StoryPage(), inTab: true),
           ),
           NavRow(
             key: const Key('allTimeWrappedRow'),

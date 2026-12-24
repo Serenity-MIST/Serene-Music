@@ -179,7 +179,10 @@ pub fn similarity(a: &str, b: &str) -> f32 {
     let inter = ta.iter().filter(|w| tb.contains(w)).count() as f32;
     let union = (ta.len() + tb.len()) as f32 - inter;
     let jac = if union > 0.0 { inter / union } else { 0.0 };
-    lev.max(jac)
+    // The same words written together or apart ("Leliwashi", "Leli Washi").
+    let joined = |s: &str| s.replace(' ', "");
+    let together = if joined(a) == joined(b) { 0.98 } else { 0.0 };
+    lev.max(jac).max(together)
 }
 
 /// true if every word of `small` appears in `big` (both normalised).
@@ -210,6 +213,12 @@ mod tests {
         assert_eq!(clean_title("Neon Tides ft. Someone"), "neon tides");
         assert_eq!(clean_title("Neon Tides (Live)"), "neon tides");
         assert_eq!(clean_title("Neon Tides (Pt. 2)"), "neon tides pt 2");
+    }
+
+    #[test]
+    fn words_together_or_apart_are_the_same() {
+        assert!(similarity("leliwashi", "leli washi") > 0.95);
+        assert!(similarity("leliwashi", "leli bhantshi") < 0.7);
     }
 
     #[test]

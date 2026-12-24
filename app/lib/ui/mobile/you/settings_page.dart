@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/audio_settings_provider.dart';
 import '../../../design/design.dart';
+import '../ask/ai_settings_page.dart';
 import 'about_section.dart' show AboutPage;
 import 'downloads_page.dart';
 import 'smart_downloads_data.dart' show sizeText, storageUsedMb;
@@ -58,6 +59,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     'about' => AboutPage(highlight: highlight),
     alarmPageId => const AlarmPage(),
     downloadsPageId => const DownloadsPage(),
+    aiPageId => const AiSettingsPage(),
     _ => RegistryPage(pageId: id, highlight: highlight),
   }, highlight);
 
@@ -114,6 +116,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       for (final p in settingPages.where((p) => p.id != 'playback' && p.id != 'about'))
         if (_show('${p.title} ${p.blurb}'.toLowerCase()))
           _Category(icon: _pageIcons[p.id]!, title: p.title, subtitle: p.blurb, onTap: () => _openPage(p.id)),
+      if (_show('ai keys gemini chatgpt claude ask serene artificial intelligence'))
+        _Category(icon: SereneIcons.sparkles, title: 'AI', subtitle: 'Your own keys for Ask Serene', onTap: () => _open(const AiSettingsPage())),
       if (_show('your data sync restore backup private session passphrase hidden blocked account'))
         _Category(icon: SereneIcons.sync, title: 'Your data', line: dataLine(), onTap: () => _open(const YourDataPage())),
     ];

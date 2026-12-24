@@ -36,6 +36,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 chrono.workspace = true
 parking_lot.workspace = true
+# The AI features: calls with the person's own keys, and those keys encrypted.
+reqwest.workspace = true
+chacha20poly1305.workspace = true
+base64.workspace = true
 
 [lints.rust]
 # flutter_rust_bridge's macros use this cfg.
@@ -43,3 +47,4 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [dev-dependencies]
 async-trait.workspace = true
+wiremock.workspace = true

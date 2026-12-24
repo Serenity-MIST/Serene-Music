@@ -120,6 +120,10 @@ pub(crate) const LAST_GOOD_TTL_MS: i64 = 30 * 60 * 1000;
 /// A candidate at least this good is "the same song": among these the
 /// user's source order decides, not the score.
 pub(crate) const GOOD_MATCH: f32 = 0.75;
+/// Longest wait for each wider search (see `search_wider`).
+const WIDER_SEARCH_MAX: Duration = Duration::from_secs(6);
+/// Finds of a wider search below this are other songs, not worth listing.
+const WIDER_KEEP: f32 = 0.35;
 
 /// A saved link to a source at least this sure is tried straight away,
 /// before searching every source (saves a search on every start).
@@ -460,6 +464,7 @@ impl StreamMatcher {
             .sources
             .search_all(&cx.q, Some(cx.order.clone()))
             .await?;
+        let results = self.search_wider(track, &cx, results, GOOD_MATCH).await;
         self.build_candidates(track, &cx, results).await
     }
 
@@ -471,6 +476,7 @@ impl StreamMatcher {
         &self,
         track: &Track,
         cooled: &[String],
+        exclude: &[(String, String)],
     ) -> Result<(Vec<StreamCandidate>, Vec<String>)> {
         let cx = self.search_ctx(track).await?;
         let tasks: Vec<_> = cx
@@ -490,15 +496,76 @@ impl StreamMatcher {
                 })
             })
             .collect();
-        let g = gather_searches(tasks, cooled, SEARCH_GRACE, |_, got| {
-            got.iter().any(|(_, r)| {
-                r.as_ref()
-                    .is_ok_and(|r| r.tracks.iter().any(|pt| score(track, pt) >= GOOD_MATCH))
-            })
+        let g = gather_searches(tasks, cooled, SEARCH_GRACE, |id, got| {
+            // A source whose link was just refused does not end the wait: the
+            // point is to hear from another one.
+            !exclude.iter().any(|(p, _)| p == id)
+                && got.iter().any(|(_, r)| {
+                    r.as_ref()
+                        .is_ok_and(|r| r.tracks.iter().any(|pt| score(track, pt) >= GOOD_MATCH))
+                })
         })
         .await;
-        let cands = self.build_candidates(track, &cx, g.results).await?;
+        let results = self
+            .search_wider(track, &cx, g.results, MIN_AUTO_SCORE)
+            .await;
+        let cands = self.build_candidates(track, &cx, results).await?;
         Ok((cands, g.gave_up_on))
+    }
+
+    /// When nothing found reaches `enough`, search again in other words: the
+    /// title alone, then the artist alone. Small artists are often uploaded
+    /// under another spelling, or with the name only in the channel, and the
+    /// "artist title" search then finds nothing.
+    async fn search_wider(
+        &self,
+        track: &Track,
+        cx: &SearchCtx,
+        mut results: SearchResults,
+        enough: f32,
+    ) -> SearchResults {
+        let found = |results: &SearchResults| {
+            results
+                .iter()
+                .filter_map(|(_, r)| r.as_ref().ok())
+                .flat_map(|r| &r.tracks)
+                .any(|pt| score(track, pt) >= enough)
+        };
+        // No source answered at all: there is no signal, not a wrong word.
+        if found(&results) || !results.iter().any(|(_, r)| r.is_ok()) {
+            return results;
+        }
+        let artist = cx.q.artist.clone().unwrap_or_default();
+        for text in [track.title.trim(), artist.trim()] {
+            if text.is_empty() {
+                continue;
+            }
+            let q = ProviderSearchQuery {
+                text: Some(text.to_string()),
+                title: None,
+                artist: None,
+                album: None,
+                duration_ms: None,
+                isrc: None,
+                limit: Some(25),
+                ..cx.q.clone()
+            };
+            let search = self.sources.search_all(&q, Some(cx.order.clone()));
+            let Ok(Ok(more)) = tokio::time::timeout(WIDER_SEARCH_MAX, search).await else {
+                continue;
+            };
+            // Only what could be the song: a title search brings many others.
+            results.extend(more.into_iter().filter_map(|(id, r)| {
+                let mut r = r.ok()?;
+                r.tracks.retain(|pt| score(track, pt) >= WIDER_KEEP);
+                (!r.tracks.is_empty()).then_some((id, Ok(r)))
+            }));
+            if found(&results) {
+                info!(title = %track.title, "found with a wider search");
+                break;
+            }
+        }
+        results
     }
 
     /// Score and order what the sources' searches gave (plus the song's
@@ -932,7 +999,7 @@ impl StreamMatcher {
         // good match is in (see `gather_searches`), then race the best two
         // candidates from different sources.
         let search_started = std::time::Instant::now();
-        let (cands, gave_up_on) = self.search_for_resolve(track, &cooled).await?;
+        let (cands, gave_up_on) = self.search_for_resolve(track, &cooled, exclude).await?;
         info!(
             "start timing: matcher stream candidates searched ms={} n={} gave_up_on={gave_up_on:?} (no direct link or it failed)",
             search_started.elapsed().as_millis(),

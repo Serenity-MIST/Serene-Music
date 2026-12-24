@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/core/state/sleep_timer_provider.dart';
 import 'package:serene_music/design/design.dart';
 
+import '../ask/explain_page.dart';
 import '../browse/actions.dart' show showAddToPlaylist;
 import '../extras/share/share.dart';
+import '../moments/aux_page.dart';
+import '../you/you_common.dart' show pushYou;
 import 'alarm_page.dart';
 import 'bookmarks.dart';
 import 'car_mode.dart';
@@ -18,6 +21,7 @@ import 'parts.dart';
 import 'playing_backend.dart';
 import 'sleep_sheet.dart';
 import 'source_sheet.dart';
+import 'tune_sheet.dart';
 
 /// The Now Playing menu: Sleep timer, Alarm, Switch source, Car mode, Share, Share lyrics,
 /// High-contrast lyrics, Start radio, Add to playlist.
@@ -116,6 +120,12 @@ class _MenuSheet extends ConsumerWidget {
     return PxSheet(
       scrollable: true,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _MenuRow(
+          icon: SereneIcons.sparkles,
+          label: "Change what's next",
+          onTap: t == null ? null : () => onPick((c) => showSereneSheet<void>(c, builder: (_) => TuneSheet(track: t, page: c))),
+        ),
+        SizedBox(height: dp(18)),
         _MenuRow(icon: PIcons.moon, label: 'Sleep timer', note: sleepNote, onTap: () => onPick((c) => showSereneSheet<void>(c, builder: (_) => const SleepSheet()))),
         SizedBox(height: dp(18)),
         _MenuRow(icon: PIcons.alarm, label: 'Alarm', onTap: () => onPick(openAlarm)),
@@ -159,6 +169,14 @@ class _MenuSheet extends ConsumerWidget {
         ),
         SizedBox(height: dp(18)),
         _MenuRow(icon: PIcons.queue, label: 'Add to playlist', onTap: t == null ? null : () => onAddToPlaylist(t.id)),
+        SizedBox(height: dp(18)),
+        _MenuRow(
+          icon: PIcons.lyrics,
+          label: 'Explain lyrics',
+          onTap: lyrics == null || lyrics.instrumental ? null : () => onPick((c) => pushYou<void>(c, ExplainLyricsPage(track: t!))),
+        ),
+        SizedBox(height: dp(18)),
+        _MenuRow(icon: PIcons.queue, label: 'Pass the aux', onTap: () => onPick((c) => pushYou<void>(c, const AuxPage()))),
       ]),
     );
   }

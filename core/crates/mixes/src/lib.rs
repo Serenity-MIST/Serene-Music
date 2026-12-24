@@ -8,12 +8,14 @@ mod common;
 mod daily;
 mod genre;
 mod history;
+pub mod less;
 mod lists;
 mod radio;
 pub mod snooze;
 
 pub use genre::{
-    Mood, PoolTrack, genre_mix, genre_mix_from, library_pool, mood_mix, mood_mix_from,
+    Mood, PoolTrack, energy_from_tags, genre_mix, genre_mix_from, library_pool, mood_mix,
+    mood_mix_from,
 };
 
 use async_trait::async_trait;

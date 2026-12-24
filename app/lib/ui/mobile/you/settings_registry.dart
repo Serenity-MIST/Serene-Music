@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import 'about_section.dart' show AboutPage, shareLogsEntryId;
+import '../moments/score_page.dart' show ScorePage;
+import '../moments/sound_pages.dart' show CarDevicesPage, EqualiserPage;
 import 'music_folders.dart' show MusicFoldersPage;
 
 enum SettingKind { switchRow, choice, segmented, action, link, note }
@@ -108,6 +110,14 @@ const _fadeChoices = [
   SettingChoice('Long (500 ms)', 500, short: '500 ms'),
 ];
 
+const _djChoices = [
+  SettingChoice('Off', 0),
+  SettingChoice('4 seconds', 4, short: '4 s'),
+  SettingChoice('6 seconds', 6, short: '6 s'),
+  SettingChoice('8 seconds', 8, short: '8 s'),
+  SettingChoice('12 seconds', 12, short: '12 s'),
+];
+
 const _sleepFadeChoices = [
   SettingChoice('No fade', 0, short: 'Off'),
   SettingChoice('10 seconds', 10),
@@ -178,6 +188,34 @@ final settingEntries = <SettingEntry>[
     page: 'playback', section: 'Now Playing', key: 'np_time_left', title: 'Show time left',
     subtitle: 'You can also tap the time on Now Playing.', def: false, enc: SettingEnc.json, coreReads: true,
   ),
+  const SettingEntry(
+    page: 'playback', section: 'Songs', key: 'good_part_start', title: 'Start at the good part',
+    subtitle: 'Skips long intros, and learns from where you skip to. New: tell us if it misbehaves.', def: false, enc: SettingEnc.json, coreReads: true,
+    keywords: 'intro skip hook chorus',
+  ),
+  const SettingEntry(
+    page: 'playback', section: 'Songs', key: 'dj_mix', kind: SettingKind.choice, title: 'DJ mix',
+    subtitle: 'Blends the end of a song into the next. New: tell us if it misbehaves.', choices: _djChoices, def: 0, enc: SettingEnc.json, coreReads: true,
+    keywords: 'crossfade transition blend',
+  ),
+  const SettingEntry(
+    page: 'playback', section: 'Songs', key: 'dj_voice', title: 'DJ voice',
+    subtitle: 'A short spoken line between songs. Needs an AI key, and never uses one that can cost money.', def: false, enc: SettingEnc.json, coreReads: true,
+    keywords: 'ai talk speak radio host',
+  ),
+  SettingEntry(
+    page: 'playback', section: 'Songs', kind: SettingKind.link, title: 'Equaliser', subtitle: 'Bass, voice and treble. New: tell us if it misbehaves.', coreReads: true,
+    keywords: 'eq bass treble sound', link: () => const EqualiserPage(),
+  ),
+  const SettingEntry(
+    page: 'playback', section: 'Car', key: 'car_autoplay', title: 'Start music in the car',
+    subtitle: "When the car's Bluetooth connects. Choose your car below.", def: false, enc: SettingEnc.json, coreReads: true,
+    keywords: 'bluetooth driving autoplay',
+  ),
+  SettingEntry(
+    page: 'playback', section: 'Car', kind: SettingKind.link, title: 'My car', subtitle: "Which Bluetooth names are your car's", coreReads: true,
+    keywords: 'bluetooth driving', link: () => const CarDevicesPage(),
+  ),
   // Lyrics
   const SettingEntry(
     page: 'lyrics', section: 'On the Now Playing screen', key: 'lyrics_blur_cover', kind: SettingKind.segmented, title: 'Lyrics background',
@@ -197,6 +235,11 @@ final settingEntries = <SettingEntry>[
     actionId: 'reset_offsets', actionLabel: 'Reset', status: _songsAdjusted,
   ),
   // Library and files
+  const SettingEntry(
+    page: 'library', section: 'At night', key: 'nightly_enabled', title: 'Look after my music at night',
+    subtitle: 'On Wi-Fi while charging: saves songs for the next day and fixes ones that stopped working.', def: true, enc: SettingEnc.json, coreReads: true,
+    keywords: 'overnight repair broken dead links save',
+  ),
   const SettingEntry(
     page: 'library', section: 'Search', key: 'search.tapPlays', kind: SettingKind.choice, title: 'When you tap a search result',
     choices: _searchTapChoices, def: 'song', coreReads: true,
@@ -222,6 +265,10 @@ final settingEntries = <SettingEntry>[
   const SettingEntry(
     page: 'history', section: 'History', kind: SettingKind.action, title: 'Import listening history',
     subtitle: 'Bring in a Spotify or Google Takeout JSON file.', actionId: 'import_history', actionLabel: 'Choose file', coreReads: true,
+  ),
+  SettingEntry(
+    page: 'history', section: 'Playback', kind: SettingKind.link, title: 'Playback score', subtitle: 'How fast songs start and how often music stops', coreReads: true,
+    keywords: 'speed quality stops nightly', link: () => const ScorePage(),
   ),
   const SettingEntry(page: 'history', section: 'History', kind: SettingKind.note, title: 'Backups include your play counts.'),
   // Notifications

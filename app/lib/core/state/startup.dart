@@ -6,11 +6,18 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../alarm/alarm.dart';
 import '../bridge/bridge.dart' as api;
+import '../car/car_services.dart';
+import '../device/device_info.dart';
+import '../device/device_key.dart';
+import '../device/download_keeper.dart';
+import '../device/native_bridge.dart';
+import '../device/resume_watch.dart';
 import '../player/player_providers.dart';
 import '../player/serene_player.dart';
 import 'audio_settings_provider.dart';
@@ -27,10 +34,28 @@ Future<T?> _guard<T>(String what, Future<T> Function() f) async {
 
 /// Starts the conditions reporter (its first report kicks the download
 /// queue). Deferred until after the first frame by main.dart.
-Future<void> startConditions(ProviderContainer container) => _guard(
-  'conditions',
-  () => container.read(conditionsReporterProvider).start(),
-);
+///
+/// Also starts what depends on it: song downloads that keep going while the
+/// app is hidden, and the look at the network (and a sync) on coming back.
+Future<void> startConditions(ProviderContainer container) async {
+  final conditions = container.read(conditionsReporterProvider);
+  await _guard('conditions', conditions.start);
+  await _guard('keep going', () async {
+    final keeper = SereneNative.onAndroid ? (DownloadKeeper.real()..start()) : null;
+    ResumeWatch(checkNetwork: () => _reportFreshNetwork(conditions.device), onResumed: keeper?.look).start();
+  });
+}
+
+/// Android may not say that the network changed while the app was hidden, so
+/// the reporter's last known one can be old: ask afresh.
+Future<void> _reportFreshNetwork(SereneDevice device) async {
+  final network = networkKindFrom(await Connectivity().checkConnectivity());
+  final charging = await _guard('charging', device.isCharging) ?? false;
+  final free = await _guard('free space', device.freeBytes);
+  await api.setDeviceConditions(
+    conditions: api.DeviceConditions(network: network, charging: charging, freeBytes: free),
+  );
+}
 
 /// Repo lists live in memory only: fetch them again so added sources show
 /// updates and "available" plugins. Network. Deferred by main.dart.
@@ -53,6 +78,9 @@ Future<void> runStartup(
     await player.applyAudioSettings(s);
   });
 
+  // The key for saved AI keys: beside the rest, nothing waits for it.
+  if (SereneNative.onAndroid) unawaited(giveCoreItsKey());
+
   final alarm = container.read(sereneAlarmProvider);
   // The alarm can also fire while the app is already open.
   alarm.onAlarmFired(() async {
@@ -69,6 +97,7 @@ Future<void> runStartup(
     if (firstFrame != null) await firstFrame;
     await _guard('resume', () => api.resumePlayback(autoplay: false));
   }
+  await _guard('car and night', () => startCarAndNight(player));
 }
 
 /// What the alarm plays: a song ([AlarmTargetKind.track]), an album / playlist

@@ -17,8 +17,13 @@ import 'package:media_kit/media_kit.dart' as mk;
 import '../bridge/bridge.dart' as core;
 import '../bridge/bridge.dart' hide Playlist;
 import '../device/device_links.dart' show appLog, networkDropRequests, publishAppMessage;
+import '../device/native_bridge.dart';
 import 'audio_filter_guard.dart';
+import 'dj_mix.dart';
+import 'dj_voice.dart';
+import 'eq_controller.dart' show EqOutput, isAudioOutputError;
 import 'log_safe.dart';
+import 'moments_calls.dart';
 import 'mpv_options.dart';
 import 'network_wait.dart';
 import 'open_target.dart';
@@ -31,7 +36,7 @@ import 'skip_preview.dart';
 import 'stale_event_gate.dart';
 import 'track_preparer.dart' show TapClock;
 
-class SerenePlayer {
+class SerenePlayer implements EqOutput, MixHost {
   SerenePlayer._(this._player) {
     _recovery = PlaybackRecovery(
       hasTrack: () => _book.currentId != null,
@@ -138,6 +143,34 @@ class SerenePlayer {
   bool _ducked = false;
   Timer? _fadeInTimer;
 
+  // --- extras: all of these do nothing while their setting is off ----------
+  /// The core's good starts, scores and DJ lines. Faked in tests.
+  MomentsCalls moments = const MomentsCalls();
+
+  /// The blend's part of the volume, and the music lowered under the DJ's
+  /// voice. Both are exactly 1.0 when nothing of the kind is going on.
+  double _mixFade = 1.0;
+  double _voiceDuck = 1.0;
+
+  /// Made the first time the setting is on.
+  DjMixer? _dj;
+  DjVoice? _djVoice;
+
+  /// The entry preloaded in the playlist, for the blend's own player.
+  mk.Media? _preloadedMedia;
+
+  /// Tempo of the song playing and the next one, asked for when it preloads.
+  final Map<String, double?> _bpm = {};
+
+  /// The song opened at its good part (so its start is not "corrected").
+  String? _goodStartFor;
+
+  /// The audio session the equaliser is on; null = the normal way out.
+  int? _eqSession;
+
+  /// A stop was counted and the music has not come back yet.
+  bool _stopNoted = false;
+
   // --- next / previous show at once ---------------------------------------
   final TrackCache _trackCache = TrackCache();
 
@@ -149,7 +182,11 @@ class SerenePlayer {
     cache: _trackCache,
     preloadedTrack: () => _preloaded?.track,
     silence: (on) {
-      if (on) _gate.bump(); // a skip started: the old song's events are stale
+      if (on) {
+        _gate.bump(); // a skip started: the old song's events are stale
+        _dj?.abort('skipped', keepPlace: false);
+        _djVoice?.stop();
+      }
       _silenced = on;
       _applyVolume();
     },
@@ -261,6 +298,7 @@ class SerenePlayer {
         _lastPosition = p;
         if (p > _watchFrom + const Duration(milliseconds: 500)) {
           _awaitingFirstSound = false;
+          _stopNoted = false;
           if (_openedForRetry && _snap.playing) {
             _openedForRetry = false;
             _recovery.recovered();
@@ -275,7 +313,11 @@ class SerenePlayer {
           final tap = id == null ? null : tapClock?.sound(id);
           if (tap != null) appLog(TapClock.line(tap));
           final line = _timeline.line(tapMs: tap?.ms, prepared: tap?.prepared);
-          if (line != null) _timing(line);
+          if (line != null) {
+            _timing(line);
+            final took = tap?.ms ?? _timeline.eventToSoundMs;
+            if (took != null) unawaited(moments.noteSongStart(took));
+          }
         }
         // Recovery counts sound from 500 ms on (a reset to 0 is not sound).
         if (_openedAt != null && p > _watchFrom + const Duration(milliseconds: 500)) {
@@ -283,6 +325,7 @@ class SerenePlayer {
           _stuckTimer?.cancel();
         }
         _emit(_snap.copyWith(position: p));
+        if (prefs.djMixSeconds > 0 || _dj != null) _feedMixer(p);
       }),
     );
     _subs.add(
@@ -351,6 +394,11 @@ class SerenePlayer {
 
   void _onPlaying(bool playing) {
     _emit(_snap.copyWith(playing: playing));
+    if (!playing) {
+      // Paused by anything (a person, a call, a voice note, the sleep timer).
+      _dj?.abort('paused');
+      _djVoice?.stop();
+    }
     if (!playing && _quietPause) {
       _quietPause = false;
       _reportTimer?.cancel();
@@ -484,6 +532,7 @@ class SerenePlayer {
 
   void _onWaitingChanged() {
     if (_recovery.isWaiting) {
+      _noteStop('waiting for the network');
       // Stop the half-dead stream (and any preloaded song it jumped to).
       _stuckTimer?.cancel();
       _reportTimer?.cancel();
@@ -508,6 +557,7 @@ class SerenePlayer {
       if (_disposed || _book.currentId != id || _recovery.isWaiting) return;
       if (!_snap.buffering || !_wantPlay) return;
       if (_lastPosition > from + const Duration(milliseconds: 300)) return;
+      _noteStop('stalled');
       _onStreamFailed(
         'stalled ${_stallAfter.inSeconds} s while buffering',
         message: 'stream stalled: timed out',
@@ -544,6 +594,8 @@ class SerenePlayer {
     final adv = _book.onIndexChanged(index);
     if (adv == null) return;
     if (early && oldId != null && !_failureReported) {
+      _dj?.abort('the stream broke', keepPlace: false);
+      _djVoice?.stop();
       // The stream broke part-way (often while paused) and media_kit jumped
       // to the preloaded song. That is not the end of the song: get a new
       // stream for it and reload it where it stopped.
@@ -568,6 +620,7 @@ class SerenePlayer {
     _preloaded = null;
     _openedUrl = _preloadedOpenedUrl;
     _preloadedOpenedUrl = null;
+    _preloadedMedia = null;
     _currentLufs = next == null ? null : _lufsOf(next.track, next.stream);
     _logNormalise(_currentLufs);
     _lastPosition = Duration.zero;
@@ -580,6 +633,8 @@ class SerenePlayer {
         preloadedTrackId: () => null,
       ),
     );
+    _dj?.onAdvanced();
+    unawaited(_djVoice?.onAdvanced(adv.newTrackId) ?? Future<void>.value());
     _applyVolume();
   }
 
@@ -635,6 +690,11 @@ class SerenePlayer {
 
   void _onPlayerError(String message) {
     if (message.isEmpty) return;
+    if (_eqSession != null && isAudioOutputError(message)) {
+      // The equaliser's way out failed: back to the normal one, same song.
+      unawaited(_leaveEqOutput());
+      return;
+    }
     if (isAudioFilterError(message)) {
       // Never the song's fault: drop the filter, play on. No failure, no skip.
       unawaited(_onAudioFilterRefused());
@@ -799,12 +859,13 @@ class SerenePlayer {
     _skip.confirm();
     // A pause pressed while the skip waited wins over the core's autoplay.
     final autoplay = _skip.autoplayFor(u.autoplay);
-    final pos = u.positionMs == null
+    var pos = u.positionMs == null
         ? null
         : Duration(milliseconds: u.positionMs!);
 
     // Echo of a gapless advance: already playing, don't reload.
     if (_book.consumeAdvanceEcho(track.id)) {
+      final atGoodPart = _goodStartFor == track.id || (_dj?.active ?? false);
       _skip.settle();
       _currentLufs = _lufsOf(track, stream);
       _logNormalise(_currentLufs);
@@ -816,6 +877,7 @@ class SerenePlayer {
         ),
       );
       if (pos != null &&
+          !atGoodPart &&
           (pos - _snap.position).abs() > const Duration(seconds: 3)) {
         await _player.seek(pos);
       }
@@ -834,8 +896,26 @@ class SerenePlayer {
       if (!isRetry) _recovery.cancel('another song was started');
     }
     _expectRetry = false;
+    _dj?.abort('another song', keepPlace: false);
+    _djVoice?.stop();
+    _goodStartFor = null;
 
-    final media = await _mediaFor(stream, start: pos);
+    // A song from 0:00 may start at its good part. Asked while its address is
+    // found, so it costs no time (0.15 s at the very most).
+    _GoodStart? good;
+    if (prefs.goodPartStart && autoplay && !isRetry && (pos ?? Duration.zero) == Duration.zero) {
+      good = _GoodStart(moments.goodPartStart(track.id));
+    }
+    var media = await _mediaFor(stream, start: pos);
+    if (good != null) {
+      final at = _sensibleStart(await good.soon(), track);
+      if (at != null) {
+        pos = at;
+        media = mk.Media(media.uri, httpHeaders: media.httpHeaders, start: at);
+        _goodStartFor = track.id;
+        appLog('[player] starting at the good part (${at.inSeconds} s)');
+      }
+    }
     _book.reset(track.id);
     _filterReopen.reset();
     _currentStream = stream;
@@ -874,6 +954,7 @@ class SerenePlayer {
     _gate.opened(gen);
     // The new song is loaded: the old one's mute and the skip's guards end.
     _skip.settle();
+    if (good != null && _goodStartFor == null) unawaited(_lateGoodStart(good, track));
     if (autoplay) {
       _watchForStuck(from: pos ?? Duration.zero);
     } else {
@@ -900,6 +981,8 @@ class SerenePlayer {
     }
     _preloaded = null;
     _preloadedOpenedUrl = null;
+    _dj?.onNextChanged();
+    _preloadedMedia = null;
     _emit(_snap.copyWith(preloadedTrackId: () => null));
   }
 
@@ -932,9 +1015,14 @@ class SerenePlayer {
     final token = ++_preloadToken;
     final current = _book.currentId;
     unawaited(() async {
-      final mk.Media media;
+      mk.Media media;
+      Duration? goodStart;
       try {
         media = await _mediaFor(stream);
+        if (prefs.goodPartStart && track.id != current) {
+          goodStart = _sensibleStart(await _GoodStart(moments.goodPartStart(track.id)).within(const Duration(seconds: 1)), track);
+          if (goodStart != null) media = mk.Media(media.uri, httpHeaders: media.httpHeaders, start: goodStart);
+        }
       } catch (e) {
         appLog('[player] next song not ready: ${logSafe('$e')}');
         return;
@@ -942,6 +1030,9 @@ class SerenePlayer {
       _eventChain = _eventChain.then((_) async {
         if (_disposed || token != _preloadToken || _book.currentId != current) return;
         await _applyPreload(track, stream, media, force: force);
+        if (goodStart != null) _goodStartFor = track.id;
+        if (prefs.djMixSeconds > 0) unawaited(_askTempos(current, track.id));
+        if (prefs.djVoice) _voice().onNext(current, track.id);
       }).catchError((Object e) => _emit(_snap.copyWith(lastError: () => '$e')));
     }());
   }
@@ -958,9 +1049,11 @@ class SerenePlayer {
     }
     _trackCache.put(track);
     if (plan.add) {
+      _dj?.onNextChanged();
       await _prepareOpen(media.uri);
       await _player.add(media);
       _preloadedOpenedUrl = media.uri;
+      _preloadedMedia = media;
       _preloaded = (track: track, stream: stream);
       _emit(_snap.copyWith(preloadedTrackId: () => track.id));
     }
@@ -987,6 +1080,7 @@ class SerenePlayer {
         : _snap.position;
     final play = failover ? u.autoplay : _snap.playing;
     final keep = isRecovery ? null : _preloaded;
+    _dj?.abort('a new link', keepPlace: false);
     final media = await _mediaFor(stream, start: pos);
     _book.reset(stream.trackId);
     _currentStream = stream;
@@ -1040,6 +1134,8 @@ class SerenePlayer {
 
   Future<void> _stopInternal() async {
     _skip.settle();
+    _dj?.abort('stopped', keepPlace: false);
+    _djVoice?.stop();
     _book.clear();
     _preloaded = null;
     _endedReported = true;
@@ -1130,6 +1226,12 @@ class SerenePlayer {
 
   Future<void> seek(Duration position) async {
     _awaitingFirstSound = false;
+    _dj?.abort('moved in the song', keepPlace: false);
+    // Moving forward early in a song teaches where its good part is.
+    final id = _book.currentId;
+    if (id != null && _lastPosition < const Duration(seconds: 20) && position > _lastPosition + const Duration(seconds: 2)) {
+      unawaited(moments.noteSeek(id, _lastPosition, position));
+    }
     await _player.seek(position);
     _lastPosition = position;
     _emit(_snap.copyWith(position: position));
@@ -1138,6 +1240,9 @@ class SerenePlayer {
       position: position,
     );
   }
+
+  /// "Play the full song": back to 0:00 after a start at the good part.
+  Future<void> playFullSong() => seek(Duration.zero);
 
   List<String> _queueIds(QueueState q) => [for (final i in q.items) i.trackId];
 
@@ -1290,11 +1395,158 @@ class SerenePlayer {
     final v = computeVolume(
       userVolume: _userVolume,
       normGain: gain,
-      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0),
+      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0) * _mixFade * _voiceDuck,
     );
     _emit(_snap.copyWith(volume: v));
     // media_kit uses 0..100; an old song waiting for a skip is muted.
     if (!_disposed) _player.setVolume(_silenced ? 0 : v * 100);
+  }
+
+  // ===========================================================================
+  // Good starts, scores
+  // ===========================================================================
+
+  /// Only a start that leaves most of the song to hear.
+  static Duration? _sensibleStart(Duration? at, Track t) {
+    if (at == null || at <= Duration.zero) return null;
+    final ms = t.durationMs;
+    if (ms != null && at.inMilliseconds > ms ~/ 2) return null;
+    return at;
+  }
+
+  /// The answer came after the song was opened: still go there when it has
+  /// only just begun, else leave the song alone.
+  Future<void> _lateGoodStart(_GoodStart good, Track track) async {
+    final at = _sensibleStart(await good.within(const Duration(milliseconds: 1500)), track);
+    if (at == null || _disposed || _book.currentId != track.id || _skip.pending) return;
+    if (!_wantPlay || _recovery.isWaiting || _lastPosition > const Duration(milliseconds: 1500)) return;
+    _goodStartFor = track.id;
+    appLog('[player] moving to the good part (${at.inSeconds} s)');
+    await _player.seek(at);
+  }
+
+  /// Counts one stop per silence (a stall often turns into waiting).
+  void _noteStop(String why) {
+    if (_stopNoted || !_wantPlay) return;
+    _stopNoted = true;
+    unawaited(moments.noteMusicStop(why));
+  }
+
+  // ===========================================================================
+  // DJ: blend and voice
+  // ===========================================================================
+
+  DjVoice _voice() => _djVoice ??= DjVoice(
+    line: moments.djLine,
+    speak: (t) async => await const SereneNative().call<bool>('speak', {'text': t}) ?? false,
+    stopSpeaking: () => const SereneNative().call<void>('stopSpeaking'),
+    duck: (on) {
+      _voiceDuck = on ? 0.3 : 1.0;
+      _applyVolume();
+    },
+    log: appLog,
+  );
+
+  Future<void> _askTempos(String? current, String next) async {
+    if (current == null) return;
+    _bpm.removeWhere((id, _) => id != current && id != next);
+    for (final id in [current, next]) {
+      if (!_bpm.containsKey(id)) _bpm[id] = (await moments.songSound(id))?.bpm;
+    }
+  }
+
+  void _feedMixer(Duration p) {
+    final dj = _dj ??= DjMixer(host: this, newDeck: _newDeck, log: appLog);
+    final q = _snap.queue;
+    final next = _preloaded;
+    final nextMs = next?.track.durationMs;
+    dj.onPosition(
+      p,
+      _snap.playing && !_recovery.isWaiting
+          ? planMix(
+              seconds: prefs.djMixSeconds,
+              currentId: _book.currentId,
+              nextId: next?.track.id,
+              duration: _snap.duration,
+              nextDuration: _msToDuration(nextMs),
+              repeatOne: q?.repeat == RepeatMode.one,
+              stopsAfterThis: _snap.sleepEndOfTrack || _snap.sleepFading,
+              bpm: _bpm[_book.currentId],
+              nextBpm: _bpm[next?.track.id],
+            )
+          : null,
+    );
+  }
+
+  MixDeck? _newDeck() {
+    final m = _preloadedMedia;
+    return m == null ? null : _PlayerDeck(m, _eqSession);
+  }
+
+  @override
+  Duration get position => _lastPosition;
+
+  @override
+  bool get buffering => _snap.buffering;
+
+  @override
+  void setMixFade(double f) {
+    if (f == _mixFade) return;
+    _mixFade = f;
+    _applyVolume();
+  }
+
+  @override
+  double get deckVolume {
+    // Before the change `_preloaded` is the deck's song, after it the current one.
+    final next = (_dj?.advanced ?? false) ? null : _preloaded;
+    return computeVolume(
+      userVolume: _userVolume,
+      normGain: normalisationGain(
+        lufs: next == null ? _currentLufs : _lufsOf(next.track, next.stream),
+        enabled: _audio?.normalisation ?? false,
+      ),
+      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0) * _voiceDuck,
+    );
+  }
+
+  @override
+  Future<void> moveTo(Duration position) => _player.seek(position);
+
+  // ===========================================================================
+  // Equaliser: the way out that has an audio session
+  // ===========================================================================
+
+  @override
+  Future<bool> useSession(int session) async {
+    if (_eqSession == session) return true;
+    final platform = _player.platform;
+    if (platform is! mk.NativePlayer) return false;
+    await _setOutput(platform, session);
+    _eqSession = session;
+    // Something is loaded already: open the way out again now.
+    if (_book.currentId != null) await platform.command(['ao-reload']);
+    appLog('[eq] the player now uses the audio session of the equaliser');
+    return true;
+  }
+
+  static Future<void> _setOutput(mk.NativePlayer p, int session) async {
+    await p.setProperty('audiotrack-session-id', '$session');
+    // mpv takes the second by itself when the first can't be opened.
+    await p.setProperty('ao', 'audiotrack,opensles');
+  }
+
+  Future<void> _leaveEqOutput() async {
+    _eqSession = null;
+    appLog('[eq] this way out failed, back to the normal one without the equaliser');
+    final platform = _player.platform;
+    if (platform is! mk.NativePlayer) return;
+    try {
+      await platform.setProperty('ao', 'opensles');
+      await platform.command(['ao-reload']);
+    } catch (e) {
+      appLog('[eq] ${logSafe('$e')}');
+    }
   }
 
   // ===========================================================================
@@ -1350,6 +1602,8 @@ class SerenePlayer {
 
   Future<void> dispose() async {
     _disposed = true;
+    _dj?.abort('closing', keepPlace: false);
+    _djVoice?.stop();
     _dropTimer?.cancel();
     _stallTimer?.cancel();
     _recovery.dispose();
@@ -1382,4 +1636,66 @@ class SerenePlayer {
 
   static Duration? _msToDuration(int? ms) =>
       ms == null ? null : Duration(milliseconds: ms);
+}
+
+/// The core's answer about a good start, with a limit on how long it is waited
+/// for, counted from when it was asked.
+class _GoodStart {
+  _GoodStart(this._answer);
+  final Future<Duration?> _answer;
+  final Stopwatch _since = Stopwatch()..start();
+
+  /// Within 0.15 s of asking.
+  Future<Duration?> soon() => within(const Duration(milliseconds: 150));
+
+  Future<Duration?> within(Duration limit) {
+    final left = limit - _since.elapsed;
+    return _answer.timeout(left > Duration.zero ? left : Duration.zero, onTimeout: () => null);
+  }
+}
+
+/// The blend's own small player: made for one change of song, then thrown away.
+class _PlayerDeck implements MixDeck {
+  _PlayerDeck(this._media, this._eqSession);
+
+  final mk.Media _media;
+  final int? _eqSession;
+  final mk.Player _p = mk.Player();
+
+  @override
+  Future<void> prepare() async {
+    final platform = _p.platform;
+    if (platform is mk.NativePlayer) {
+      // The same care as the main player: no pictures, no side files, little memory.
+      for (final e in const {
+        'vid': 'no',
+        'sub-auto': 'no',
+        'audio-file-auto': 'no',
+        'cover-art-auto': 'no',
+        'demuxer-max-bytes': '4MiB',
+        'demuxer-max-back-bytes': '1MiB',
+      }.entries) {
+        await platform.setProperty(e.key, e.value);
+      }
+      for (final e in openOptionsFor(openKindOf(_media.uri)).entries) {
+        await platform.setProperty(e.key, e.value);
+      }
+      if (_eqSession != null) await SerenePlayer._setOutput(platform, _eqSession!);
+    }
+    final ready = _p.stream.duration.firstWhere((d) => d > Duration.zero);
+    ready.ignore(); // closed before it loaded: not an error to report
+    await _p.open(_media, play: false);
+    await ready.timeout(const Duration(seconds: 6));
+  }
+
+  @override
+  Future<void> play() => _p.play();
+  @override
+  Future<void> setVolume(double v) => _p.setVolume(v * 100);
+  @override
+  Future<void> setRate(double r) => _p.setRate(r);
+  @override
+  Duration get position => _p.state.position;
+  @override
+  Future<void> dispose() => _p.dispose();
 }

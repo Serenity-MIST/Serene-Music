@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'core/car/car_services.dart';
 import 'core/alarm/alarm.dart';
 import 'core/boot/boot_timing.dart';
 import 'core/boot/deferred.dart';
@@ -92,7 +93,7 @@ Future<Widget> _boot() async {
     final player = await startPlayerCore(coreReady: core);
     bootTiming.mark(BootStep.playerReady);
     final container = ProviderContainer(
-      overrides: [serenePlayerProvider.overrideWithValue(player)],
+      overrides: [serenePlayerProvider.overrideWithValue(player), ...coreHookOverrides(player)],
     );
     // Once the app is up (not before it can show).
     unawaited(Future<void>(() => _afterBoot(container)));
