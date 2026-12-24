@@ -29,7 +29,7 @@
 
 use crate::core_api::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -14853,6 +14853,7 @@ impl SseDecode for crate::models::PlaybackUpdateKind {
             7 => crate::models::PlaybackUpdateKind::Error,
             8 => crate::models::PlaybackUpdateKind::TrackUpdated,
             9 => crate::models::PlaybackUpdateKind::TrackChanging,
+            10 => crate::models::PlaybackUpdateKind::Choices,
             _ => unreachable!("Invalid variant for PlaybackUpdateKind: {}", inner),
         };
     }
@@ -18896,6 +18897,7 @@ impl flutter_rust_bridge::IntoDart for crate::models::PlaybackUpdateKind {
             Self::Error => 7.into_dart(),
             Self::TrackUpdated => 8.into_dart(),
             Self::TrackChanging => 9.into_dart(),
+            Self::Choices => 10.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -23195,6 +23197,7 @@ impl SseEncode for crate::models::PlaybackUpdateKind {
                 crate::models::PlaybackUpdateKind::Error => 7,
                 crate::models::PlaybackUpdateKind::TrackUpdated => 8,
                 crate::models::PlaybackUpdateKind::TrackChanging => 9,
+                crate::models::PlaybackUpdateKind::Choices => 10,
                 _ => {
                     unimplemented!("");
                 }
@@ -24338,7 +24341,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

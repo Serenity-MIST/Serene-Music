@@ -5,7 +5,9 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/bridge/bridge.dart' show Track;
 import '../../../core/player/player_providers.dart';
+import '../../../core/player/serene_player.dart' show openSongChoices;
 import '../../../design/design.dart';
 import '../browse/browse.dart';
 import '../browse/widgets.dart' show PageFrame;
@@ -13,6 +15,7 @@ import '../playing/playing.dart';
 import '../browse/motion/fade_through.dart';
 import '../browse/motion/scroll_stretch.dart';
 import '../playing/calm_mode.dart' show openCalm;
+import '../playing/source_sheet.dart' show SourceSheet;
 import 'onboarding_page.dart';
 import 'quick_shortcuts.dart';
 import 'scroll_top.dart';
@@ -62,10 +65,34 @@ class _AppShellState extends ConsumerState<AppShell> {
       } catch (_) {/* keep the defaults */}
     });
     installQuickShortcuts(_onShortcut);
+    openSongChoices = _chooseUpload;
+  }
+
+  /// No source was sure of [t]: its uploads to choose from. The chosen one plays
+  /// next (at once when nothing else plays).
+  void _chooseUpload(Track t) {
+    if (!mounted) return;
+    showSereneSheet<void>(
+      context,
+      builder: (_) => SourceSheet(
+        track: t,
+        title: 'Which one is it?',
+        onPicked: () {
+          if (!mounted || ref.read(playerSnapshotProvider).value?.track?.id == t.id) return;
+          ref.read(browseDataProvider).playNext([t.id]).then(
+            (_) {
+              if (mounted) showSereneMessage(context, 'Playing next');
+            },
+            onError: (Object _) {},
+          );
+        },
+      ),
+    );
   }
 
   @override
   void dispose() {
+    if (openSongChoices == _chooseUpload) openSongChoices = null;
     for (final c in _scrolls) {
       c.dispose();
     }

@@ -75,6 +75,8 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
   Timer? _removeTimer;
   String? _waiting; // delivered, not yet on screen (the bloom is still up)
   String? _text; // the pill that is built
+  ({String label, void Function() run})? _waitingAction;
+  ({String label, void Function() run})? _action; // the pill's button
   bool _visible = false; // fade target
   bool _polling = false;
 
@@ -90,6 +92,7 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
     if (!mounted) return;
     final r = takeSignInLinkResult();
     if (r == null) return;
+    _waitingAction = takeAppMessageAction();
     appLog('sign-in link message shown: $r');
     if (r == 'signedIn') {
       AppLog.line('auth', 'signed in, sync starting');
@@ -123,6 +126,7 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
     _hideTimer?.cancel();
     _removeTimer?.cancel();
     setState(() {
+      _action = _waitingAction;
       _text = sereneMessageText(text);
       _visible = false;
     });
@@ -130,7 +134,7 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _text != null) setState(() => _visible = true);
     });
-    _hideTimer = Timer(kSereneMessageShort, _hide);
+    _hideTimer = Timer(_action == null ? kSereneMessageShort : kSereneMessageLong, _hide);
   }
 
   void _hide() {
@@ -228,15 +232,42 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
                               dp(44),
                               dp(16),
                             ),
-                            child: Text(
-                              text,
-                              key: const Key('sign-in-message'),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: SereneType.row.copyWith(
-                                color: SereneColors.ink,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    text,
+                                    key: const Key('sign-in-message'),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: _action == null ? TextAlign.center : TextAlign.start,
+                                    style: SereneType.row.copyWith(color: SereneColors.ink),
+                                  ),
+                                ),
+                                if (_action case final action?)
+                                  Semantics(
+                                    button: true,
+                                    child: GestureDetector(
+                                      key: const Key('app-message-action'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        _hide();
+                                        action.run();
+                                      },
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(minHeight: SereneFit.minTapOf(context)),
+                                        child: Padding(
+                                          padding: EdgeInsets.only(left: dp(40)),
+                                          child: Center(
+                                            widthFactor: 1,
+                                            child: Text(action.label, style: SereneType.row.copyWith(color: SereneColors.amber)),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),

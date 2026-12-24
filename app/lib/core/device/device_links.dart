@@ -55,9 +55,19 @@ Stream<int> get networkDropRequests => _networkDrops.stream;
 /// Shows one plain message through the always-mounted [SignInLinkMessenger]
 /// (it calls `showSereneMessage`), for code with no BuildContext, such as
 /// the player.
-void publishAppMessage(String text) {
+void publishAppMessage(String text, {({String label, void Function() run})? action}) {
   _pending = text;
+  _pendingAction = action;
   _results.add(text);
+}
+
+({String label, void Function() run})? _pendingAction;
+
+/// The button that goes with the message just taken, if it has one (clears it).
+({String label, void Function() run})? takeAppMessageAction() {
+  final a = _pendingAction;
+  _pendingAction = null;
+  return a;
 }
 
 /// Handles serene://auth links: the one that launched the app, and any that

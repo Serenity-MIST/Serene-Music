@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api show HealthStatus;
-import 'package:serene_music/core/bridge/bridge.dart' show StreamCandidate;
+import 'package:serene_music/core/bridge/bridge.dart' show StreamCandidate, Track;
 import 'package:serene_music/design/design.dart';
 
 import 'car_mode.dart' show PxSheet;
@@ -15,24 +15,33 @@ final _sourceInfoProvider = FutureProvider.autoDispose<Map<String, SourceInfo>>(
   (ref) => ref.watch(playingBackendProvider).sourceInfo(),
 );
 
-/// "This doesn't sound right?": other versions of the song from the sources.
+/// "This doesn't sound right?": other versions of a song from the sources: of
+/// [track], or of the song playing now.
 class SourceSheet extends ConsumerWidget {
-  const SourceSheet({super.key});
+  const SourceSheet({super.key, this.track, this.title = 'This doesn\'t sound right?', this.onPicked});
+
+  final Track? track;
+  final String title;
+
+  /// Runs once a version is chosen, and closes the sheet.
+  final VoidCallback? onPicked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = snapshotOf(ref).track;
-    final list = ref.watch(candidatesProvider);
+    final t = track ?? snapshotOf(ref).track;
+    final list = t == null ? const AsyncData(<StreamCandidate>[]) : ref.watch(candidatesProvider(t.id));
     final infos = ref.watch(_sourceInfoProvider).value ?? const <String, SourceInfo>{};
     final backend = ref.read(playingBackendProvider);
     final raw = list.value;
     // The version playing now first, the rest in core order.
     final items = raw == null ? null : [...raw.where((c) => c.playing), ...raw.where((c) => !c.playing)];
 
-    Future<void> done() async => ref.invalidate(candidatesProvider);
+    Future<void> done() async {
+      if (t != null) ref.invalidate(candidatesProvider(t.id));
+    }
 
     return PxSheet(
-      title: 'This doesn\'t sound right?',
+      title: title,
       subtitle: t == null ? null : 'Other versions of ${t.title} · ${t.artistDisplay}',
       scrollable: true,
       child: Padding(
@@ -59,6 +68,10 @@ class SourceSheet extends ConsumerWidget {
                             await backend.clearStreamPick(items[i].trackId);
                           } else {
                             await backend.pickStream(items[i].trackId, items[i].pluginId, items[i].sourceRef);
+                            if (onPicked case final picked?) {
+                              if (context.mounted) Navigator.of(context).pop();
+                              return picked();
+                            }
                           }
                           await done();
                         },

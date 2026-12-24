@@ -36,6 +36,10 @@ import 'skip_preview.dart';
 import 'stale_event_gate.dart';
 import 'track_preparer.dart' show TapClock;
 
+/// Shows the uploads that may be a song no source had a sure match for. The app
+/// shell sets it.
+void Function(Track track)? openSongChoices;
+
 class SerenePlayer implements EqOutput, MixHost {
   SerenePlayer._(this._player) {
     _recovery = PlaybackRecovery(
@@ -785,6 +789,15 @@ class SerenePlayer implements EqOutput, MixHost {
             position:
                 _recovering?.position ??
                 (_endedReported ? Duration.zero : _lastPosition),
+          );
+        }
+      case PlaybackUpdateKind.choices:
+        final unsure = u.track;
+        final choose = openSongChoices;
+        if (unsure != null && choose != null) {
+          publishAppMessage(
+            'Found uploads that may be ${unsure.title}',
+            action: (label: 'Choose', run: () => choose(unsure)),
           );
         }
       case PlaybackUpdateKind.trackChanging:

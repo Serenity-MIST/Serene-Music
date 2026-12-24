@@ -293,6 +293,32 @@ void main() {
     expect(f.calls, ['pick kestrel r-kestrel', 'clearPick']);
   });
 
+  semTest('the uploads of another song can be chosen from too', (t) async {
+    useMockupView(t);
+    final f = FakeBackend()..cands = candidateFixtures();
+    var picked = 0;
+    final other = mkTrack('other', 'Ukufa', 'uMgqashiyo Ndlovu', 'mist', 290000);
+    await t.pumpWidget(app(
+      Builder(
+        builder: (c) => TextButton(
+          onPressed: () => showSereneSheet<void>(c, builder: (_) => SourceSheet(track: other, title: 'Which one is it?', onPicked: () => picked++)),
+          child: const Text('open'),
+        ),
+      ),
+      f,
+      playing(),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.text('Which one is it?'), findsOneWidget);
+    expect(find.textContaining('Ukufa'), findsOneWidget);
+    await t.tap(find.textContaining('Kestrel'));
+    await t.pumpAndSettle();
+    expect(f.calls, ['pick kestrel r-kestrel']);
+    expect(picked, 1);
+    expect(find.text('Which one is it?'), findsNothing);
+  });
+
   semTest('calm mode shows the lyric line and offers to leave', (t) async {
     useMockupView(t);
     final f = FakeBackend()..lyricsResult = calmLyrics();

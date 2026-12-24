@@ -2092,10 +2092,10 @@ fn help_with_match(core: &Arc<Core>, track: &st::Track, e: &st::SereneError, aut
         }
         match ask_for_match(&core, &track).await {
             Ok(true) => {}
-            Ok(false) => return,
+            Ok(false) => return offer_choices(&core, &track).await,
             Err(e) => {
                 tracing::debug!(track = %track.id, error = %e, "asking the AI for a match failed");
-                return;
+                return offer_choices(&core, &track).await;
             }
         }
         tracing::info!(track = %track.id, "a match was chosen for a song no source could play");
@@ -2115,6 +2115,33 @@ fn help_with_match(core: &Arc<Core>, track: &st::Track, e: &st::SereneError, aut
         }
     });
 }
+
+/// Nothing was sure enough to play: when some uploads may still be the song,
+/// tell the app, so the person can choose.
+async fn offer_choices(core: &Core, track: &st::Track) {
+    let s = &core.services;
+    // Their own choice did not play: they know the list already.
+    if !matches!(s.library.stream_pick(&track.id).await, Ok(None)) {
+        return;
+    }
+    let found = match s.matcher.candidates(track).await {
+        Ok(list) => list.iter().any(|c| c.score >= CHOICE_MIN),
+        Err(e) => {
+            tracing::debug!(track = %track.id, error = %e, "looking for choices failed");
+            false
+        }
+    };
+    if found {
+        tracing::info!(track = %track.id, "uploads that may be the song are offered");
+        core.emit(PlaybackUpdate {
+            track: Some(track.clone().into()),
+            ..update(PlaybackUpdateKind::Choices)
+        });
+    }
+}
+
+/// An upload scoring less is another song: not worth offering.
+const CHOICE_MIN: f32 = 0.35;
 
 /// Play these songs right after the current one (after earlier "play next"
 /// songs). If nothing is playing, starts playing them. Used by: song menu "Play next".
@@ -2323,7 +2350,7 @@ pub async fn clear_stream_pick(track_id: String) -> anyhow::Result<()> {
     switch_if_current(&core, &track).await
 }
 
-async fn switch_if_current(core: &Core, track: &st::Track) -> anyhow::Result<()> {
+async fn switch_if_current(core: &Arc<Core>, track: &st::Track) -> anyhow::Result<()> {
     let _guard = core.player_lock.lock().await;
     if core
         .services
@@ -2331,6 +2358,10 @@ async fn switch_if_current(core: &Core, track: &st::Track) -> anyhow::Result<()>
         .current()
         .is_some_and(|c| c.track_id == track.id)
     {
+        // It had not played at all: start it.
+        if core.player.lock().current_stream.is_none() {
+            return begin_current(core, None, true).await;
+        }
         let stream = core
             .services
             .matcher

@@ -229,12 +229,10 @@ final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, String>(
   (ref, id) => ref.watch(playingBackendProvider).lyrics(id),
 );
 
-final candidatesProvider =
-    FutureProvider.autoDispose<List<StreamCandidate>>((ref) async {
-  final id = ref.watch(playerSnapshotProvider).value?.track?.id;
-  if (id == null) return const [];
-  return ref.watch(playingBackendProvider).candidates(id);
-});
+/// The versions of one song the sources have.
+final candidatesProvider = FutureProvider.autoDispose.family<List<StreamCandidate>, String>(
+  (ref, trackId) => ref.watch(playingBackendProvider).candidates(trackId),
+);
 
 /// Queue with song details; re-read when the snapshot's queue changes.
 final queueViewProvider = FutureProvider.autoDispose<QueueView>((ref) {

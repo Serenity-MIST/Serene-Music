@@ -65,6 +65,30 @@ void main() {
     await c.close();
   });
 
+  testWidgets('a message with a button runs it, and the next message has none', (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(_app(signInLinkResults));
+    publishAppMessage(
+      'Found uploads that may be Ukufa',
+      action: (label: 'Choose', run: () => taps++),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Found uploads that may be Ukufa'), findsOneWidget);
+    await tester.tap(find.text('Choose'));
+    expect(taps, 1);
+    await tester.pumpAndSettle();
+    expect(find.text('Found uploads that may be Ukufa'), findsNothing);
+    publishAppMessage('Plain');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Plain'), findsOneWidget);
+    expect(find.text('Choose'), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
   testWidgets('a result that finished before the app was up still shows', (
     tester,
   ) async {

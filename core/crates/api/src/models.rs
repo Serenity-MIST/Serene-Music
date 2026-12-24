@@ -659,6 +659,9 @@ pub enum PlaybackUpdateKind {
     /// The current song is changing: `track` is set and the time is 0. Show it
     /// now; `NowPlaying` with the stream follows.
     TrackChanging,
+    /// No source had a sure match for `track`, but some uploads may be it: let
+    /// the person choose.
+    Choices,
 }
 
 /// Playback updates the core streams to the app. Fields not used by `kind` are None.
