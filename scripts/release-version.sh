@@ -15,8 +15,8 @@
 set -euo pipefail
 pubspec="${1:?pubspec path}"; event="${2:?event name}"; given_tag="${3:-}"
 
-line=$(grep -m1 -E '^version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+)?[[:space:]]*$' "$pubspec" || true)
-if [ -z "$line" ]; then echo "::error::no 'version: x.y.z+N' line found in $pubspec" >&2; exit 1; fi
+line=$(grep -m1 -E '^version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?(\+[0-9]+)?[[:space:]]*$' "$pubspec" || true)
+if [ -z "$line" ]; then echo "::error::no 'version: x.y.z+N' or 'x.y.z-beta.1+N' line found in $pubspec" >&2; exit 1; fi
 full=$(echo "$line" | sed -E 's/^version:[[:space:]]*//; s/[[:space:]]+$//')
 name="${full%%+*}"
 build="${full#*+}"
