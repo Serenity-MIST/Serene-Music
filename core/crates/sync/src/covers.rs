@@ -390,6 +390,7 @@ impl SupabaseSync {
                 for chunk in group.chunks(500) {
                     let ignore = table == "play_events";
                     let verdicts = api.post_rows_isolating(&table, chunk, ignore).await?;
+                    self.note_progress();
                     for (row, v) in chunk.iter().zip(verdicts) {
                         match v {
                             None => sent += 1,

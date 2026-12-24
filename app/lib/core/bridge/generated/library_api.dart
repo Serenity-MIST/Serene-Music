@@ -112,6 +112,8 @@ Future<void> deletePlaylist({required String playlistId}) =>
     RustLib.instance.api.crateLibraryApiDeletePlaylist(playlistId: playlistId);
 
 /// One playlist (without items). None if unknown. Used by: Playlist screen header.
+/// While a large library is still coming in, opening a playlist fetches its
+/// songs ahead of the rest.
 Future<Playlist?> getPlaylist({required String playlistId}) =>
     RustLib.instance.api.crateLibraryApiGetPlaylist(playlistId: playlistId);
 

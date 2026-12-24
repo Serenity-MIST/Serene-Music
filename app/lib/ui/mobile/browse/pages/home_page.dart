@@ -29,7 +29,6 @@ import '../features/pins.dart';
 import '../widgets.dart';
 import 'home/card_colors.dart';
 import 'home/home_polish.dart';
-import 'home/other_device_card.dart';
 import 'home/played_merge.dart';
 import 'search/grid.dart';
 import 'home/home_shelves.dart';
@@ -409,7 +408,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
               ChipRow(labels: _homeChips, selected: _chip, onSelected: (i) => setState(() => _chip = i)),
             ]),
           )),
-          const OtherDevices(),
           const PinsWidgetSyncer(), // zero size: tells the pins widget once
           ...body,
         ],

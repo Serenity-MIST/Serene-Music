@@ -7,14 +7,14 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clean`, `library_song`, `link_waiting`, `move_legacy_plays`, `name_artist_id`, `name_track_id`, `norm`, `read_history_file`, `save_plays`, `song_track`, `spawn_linker`, `tidy`, `to_entry`
+// These functions are ignored because they are not marked as `pub`: `clean`, `library_song`, `link_waiting`, `move_legacy_plays`, `name_artist_id`, `name_track_id`, `norm`, `read_history_file`, `read_history_zip`, `save_plays`, `song_track`, `spawn_linker`, `tidy`, `to_entry`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `EachEntry`, `Entry`, `RawEntry`, `RawSubtitle`, `ReadCounts`, `ReadPlay`, `Saved`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `deserialize`, `eq`, `eq`, `eq`, `eq`, `eq`, `expecting`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `visit_seq`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`, `default`, `default`
 
 /// Read listening-history files (Spotify `Streaming_History_Audio_*.json` or
 /// `StreamingHistory*.json`, Google Takeout `watch-history.json`; a path may
-/// also be a folder, searched with its subfolders) and add every play to your
+/// also be the zip they came in, or a folder, searched with its subfolders) and add every play to your
 /// history at once, file by file. Pick the files of both your accounts
 /// together: the same play logged by both counts once. Songs new to Serene
 /// are then looked up in the background; follow it with

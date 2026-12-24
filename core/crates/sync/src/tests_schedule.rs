@@ -296,3 +296,36 @@ async fn status_shows_when_the_round_ran_and_while_it_runs() {
     let at = e.status().last_synced_at.expect("set after a round");
     assert!(at >= before && at <= now_ms());
 }
+
+/// The emulator of 24 Dec 2026: its first download took for ever, and a
+/// "pause" from the phone was never heard.
+#[tokio::test]
+async fn a_device_that_is_still_syncing_hears_the_others() {
+    let w = world(true).await;
+    let e = w.engine().clone();
+    let mut notes = e.live_notes();
+    let send = |key: &str, at: i64| {
+        let row = json!({"key": key, "value_json": {"kind": "pause"}, "updated_at": at,
+            "updated_by": "phone", "user_id": "user-1", "deleted": false,
+            "server_updated_at": "2026-12-24T19:00:00+00:00"});
+        w.fake
+            .0
+            .lock()
+            .rows
+            .insert(("settings".into(), key.into()), row);
+    };
+    send("remote.command.dev-a.phone", now_ms());
+    send("remote.command.dev-a.old", now_ms() - 60_000);
+    // Every request takes long: the round is nowhere near its end.
+    w.delay_ms.store(700, SeqCst);
+    e.start().await.unwrap();
+    let n = tokio::time::timeout(Duration::from_secs(6), notes.next())
+        .await
+        .expect("not heard")
+        .unwrap();
+    assert_eq!(n.name, "command.dev-a.phone");
+    assert_eq!(rounds(&e), 0, "still in its first round");
+    let more = tokio::time::timeout(Duration::from_millis(900), notes.next()).await;
+    assert!(more.is_err(), "an old command must not act: {more:?}");
+    e.stop().await.unwrap();
+}

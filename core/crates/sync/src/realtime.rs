@@ -1,6 +1,6 @@
 //! Supabase Realtime (Phoenix channels over a websocket): `postgres_changes`.
 
-use crate::engine::{SupabaseSync, TICK};
+use crate::engine::SupabaseSync;
 use crate::*;
 use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -8,9 +8,12 @@ use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
 const TOPIC: &str = "realtime:serene";
+const CONNECT_LIMIT: Duration = Duration::from_secs(15);
 const HEARTBEAT: Duration = Duration::from_secs(25);
 /// No frame from the server for this long (three missed heartbeats): reconnect.
 const QUIET_LIMIT: Duration = Duration::from_secs(80);
+/// A connection that is asked whether it still lives answers within this.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 
 fn ws_error(e: tokio_tungstenite::tungstenite::Error) -> SereneError {
     // The URL carries the key, so never print the error's own text blindly.
@@ -53,8 +56,8 @@ fn join_message(token: &str) -> String {
 }
 
 impl SupabaseSync {
-    /// One live connection: join, then apply pushed rows and upload local
-    /// changes until the socket drops (returns `Err`) or is closed (`Ok`).
+    /// One live connection: join, then apply pushed rows until the socket drops
+    /// (returns `Err`) or is closed (`Ok`).
     pub(crate) async fn realtime_session(&self) -> Result<()> {
         let cfg = self
             .read_config()
@@ -64,8 +67,10 @@ impl SupabaseSync {
             .fresh_session()
             .await?
             .ok_or_else(|| SereneError::Auth("sign in first".into()))?;
-        let (ws, _) = tokio_tungstenite::connect_async(ws_url(&cfg))
+        let connecting = tokio_tungstenite::connect_async(ws_url(&cfg));
+        let (ws, _) = tokio::time::timeout(CONNECT_LIMIT, connecting)
             .await
+            .map_err(|_| SereneError::Network("live connection timed out".into()))?
             .map_err(ws_error)?;
         let (mut sink, mut stream) = ws.split();
         sink.send(Message::Text(join_message(&session.access_token).into()))
@@ -74,17 +79,13 @@ impl SupabaseSync {
         let mut sent_token = session.access_token.clone();
         let mut ref_n: u64 = 1;
         let mut hb = tokio::time::interval_at(tokio::time::Instant::now() + HEARTBEAT, HEARTBEAT);
-        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
-        let sched = self.schedule();
-        let mut periodic =
-            tokio::time::interval_at(tokio::time::Instant::now() + sched.period, sched.period);
-        // When the round for local changes is due (None = nothing waiting).
-        let mut due: Option<tokio::time::Instant> = None;
         let mut last_heard = tokio::time::Instant::now();
+        let mut answer_by: Option<tokio::time::Instant> = None;
         loop {
             tokio::select! {
                 msg = stream.next() => {
                     last_heard = tokio::time::Instant::now();
+                    answer_by = None;
                     match msg {
                         None => return Err(SereneError::Network("live connection closed".into())),
                         Some(Err(e)) => return Err(ws_error(e)),
@@ -120,24 +121,16 @@ impl SupabaseSync {
                         }
                     }
                 }
-                _ = self.wake.notified() => {
-                    // A local change (or the app resuming): one full round after
-                    // a short wait, so a burst of plays shares it.
-                    if self.resume_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        due = Some(tokio::time::Instant::now());
-                    } else if due.is_none() {
-                        due = Some(tokio::time::Instant::now() + self.schedule().debounce);
-                    }
+                _ = self.relisten.notified() => {
+                    // Back on screen: the phone may have slept through the end
+                    // of this connection. It must answer now, or a new one opens.
+                    ref_n += 1;
+                    let beat = json!({"topic": "phoenix", "event": "heartbeat", "payload": {}, "ref": ref_n.to_string()});
+                    sink.send(Message::Text(beat.to_string().into())).await.map_err(ws_error)?;
+                    answer_by = Some(tokio::time::Instant::now() + ANSWER_LIMIT);
                 }
-                _ = async { tokio::time::sleep_until(due.unwrap()).await }, if due.is_some() => {
-                    due = None;
-                    self.round().await?;
-                }
-                _ = periodic.tick() => {
-                    self.round().await?;
-                }
-                _ = tick.tick() => {
-                    self.upload_only().await?;
+                _ = async { tokio::time::sleep_until(answer_by.unwrap()).await }, if answer_by.is_some() => {
+                    return Err(SereneError::Network("live connection did not answer".into()));
                 }
             }
         }
@@ -171,7 +164,7 @@ impl SupabaseSync {
                 {
                     let pending = self.sync_store.outbox_len().await.unwrap_or(0);
                     self.update_status(|s| {
-                        if pending == 0 {
+                        if pending == 0 && !self.is_round_running() {
                             s.phase = SyncPhase::UpToDate;
                             s.last_error = None;
                         }
@@ -180,6 +173,9 @@ impl SupabaseSync {
                     // would be missed, so catch up once more in the background.
                     if let Some(me) = self.me.upgrade() {
                         tokio::spawn(async move {
+                            if let Err(e) = me.catch_up_live().await {
+                                tracing::info!(error = %e, "live notes not read");
+                            }
                             if let Err(e) = me.round().await {
                                 tracing::warn!(error = %e, "catch-up after join failed");
                             }

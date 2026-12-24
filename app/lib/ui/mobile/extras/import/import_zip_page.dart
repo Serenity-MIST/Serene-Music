@@ -1,6 +1,6 @@
 /// Import all playlists at once: the playlists inside a zip, tick the ones to
-/// keep, and Serene finds their songs in the background, one playlist after
-/// the other, also after the app was closed.
+/// keep. Every song shows at once; Serene finds them in the background, one
+/// playlist after the other, also after the app was closed.
 library;
 
 import 'package:flutter/material.dart';
@@ -42,8 +42,9 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
       if (!mounted) return;
       setState(() {
         _lists = lists;
-        // Everything but the songs of saved albums: that is no real playlist.
-        _picked.addAll([for (final l in lists) if (!l.title.startsWith('Saved Albums')) l.file]);
+        // Not the playlists that are here already, nor the songs of saved albums:
+        // that is no real playlist.
+        _picked.addAll([for (final l in lists) if (!l.have && !l.title.startsWith('Saved Albums')) l.file]);
       });
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e, "Couldn't read that zip."));
@@ -98,7 +99,7 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
       );
     }
     final all = _picked.length == lists.length;
-    final songs = lists.where((l) => _picked.contains(l.file)).fold(0, (n, l) => n + l.songs);
+    final songs = lists.where((l) => _picked.contains(l.file)).fold(0, (n, l) => n + l.missing);
     return Column(
       children: [
         Padding(
@@ -136,6 +137,12 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
     );
   }
 
+  static String _about(ZippedPlaylist l) => switch (l) {
+    ZippedPlaylist(have: false) => sereneCount(l.songs, 'song'),
+    ZippedPlaylist(missing: 0) => 'In your library',
+    _ => 'In your library, ${sereneCount(l.missing, 'song')} to add',
+  };
+
   Widget _row(ZippedPlaylist l) {
     final on = _picked.contains(l.file);
     return SerenePressable(
@@ -155,7 +162,7 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(l.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
-                  Text(sereneCount(l.songs, 'song'), style: SereneType.meta),
+                  Text(_about(l), style: SereneType.meta),
                 ],
               ),
             ),
@@ -173,7 +180,8 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
         Text('Importing ${sereneCount(_started!, 'playlist')}', style: SereneType.title),
         SizedBox(height: dp(20)),
         Text(
-          'They are in your library now and fill up as songs are found. You can leave this page. '
+          'They are in your library now, with every song. Tap any song to play it; '
+          'Serene looks up the rest in the background. You can leave this page. '
           'If you close Serene, it carries on the next time you open it.',
           style: SereneType.meta,
         ),

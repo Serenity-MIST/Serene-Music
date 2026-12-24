@@ -9,7 +9,8 @@ import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/extras/block/block.dart';
 import 'package:serene_music/ui/mobile/extras/extras_data.dart';
 import 'package:serene_music/ui/mobile/extras/import/import.dart';
-import 'package:serene_music/ui/mobile/extras/import/import_files.dart' show ImportFilesPage, importFilePickerProvider;
+import 'package:serene_music/ui/mobile/extras/import/import_files.dart';
+import 'package:serene_music/ui/mobile/extras/import/import_zip_page.dart';
 import 'package:serene_music/ui/mobile/extras/share/share.dart';
 import 'package:serene_music/ui/mobile/extras/share/share_card.dart';
 
@@ -43,9 +44,11 @@ class FakeExtras implements ExtrasData {
 
   @override
   Future<List<ZippedPlaylist>> zippedPlaylists(String path) async => const [
-    ZippedPlaylist(file: 'Liked_Songs.csv', title: 'Liked Songs (Spotify)', songs: 3),
-    ZippedPlaylist(file: 'Saved_Albums.csv', title: 'Saved Albums (Spotify)', songs: 90),
-    ZippedPlaylist(file: 'Gym.csv', title: 'Gym', songs: 40),
+    ZippedPlaylist(file: 'Liked_Songs.csv', title: 'Liked Songs (Spotify)', songs: 3, have: false, missing: 3),
+    ZippedPlaylist(file: 'Saved_Albums.csv', title: 'Saved Albums (Spotify)', songs: 90, have: false, missing: 90),
+    ZippedPlaylist(file: 'Gym.csv', title: 'Gym', songs: 40, have: false, missing: 40),
+    ZippedPlaylist(file: 'Drive.csv', title: 'Drive', songs: 9, have: true, missing: 2),
+    ZippedPlaylist(file: 'Zion.csv', title: 'Zion', songs: 5, have: true, missing: 0),
   ];
 
   List<String>? zipFiles;
@@ -98,6 +101,8 @@ Future<void> pump(
   required FakeExtras extras,
   FakeShare? share,
   String? picked,
+  ZipHolds? holds,
+  List<String>? history,
 }) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 2.7;
@@ -107,6 +112,15 @@ Future<void> pump(
       overrides: [
         extrasDataProvider.overrideWithValue(extras),
         importFilePickerProvider.overrideWithValue((_) async => picked),
+        importHistoryPickerProvider.overrideWithValue((_) async => [?picked]),
+        zipHoldsFnProvider.overrideWithValue((_) async => holds ?? (throw StateError('not a zip'))),
+        if (history != null) ...[
+          importHistoryFnProvider.overrideWithValue((p) async {
+            history.addAll(p);
+            return const HistoryImportStart(filesRead: 1, filesFailed: 0, playsSaved: 42, alreadyThere: 0, tooShort: 0, duplicates: 0, notMusic: 0, songsToLink: 0);
+          }),
+          importHistoryProgressFnProvider.overrideWithValue(() async => const HistoryImportProgress(running: false, songsWaiting: 0, files: [])),
+        ],
         if (share != null) shareActionsProvider.overrideWithValue(share),
       ],
       child: MaterialApp(
@@ -162,8 +176,11 @@ void main() {
     await t.tap(find.text('All playlists at once'));
     await settle(t);
     // Saved albums are not ticked from the start.
-    expect(find.text('2 of 3 playlists'), findsOneWidget);
+    expect(find.text('2 of 5 playlists'), findsOneWidget);
     expect(find.text('Import 43 songs'), findsOneWidget);
+    // Playlists that are here already are not either, and say so.
+    expect(find.text('In your library, 2 songs to add'), findsOneWidget);
+    expect(find.text('In your library'), findsOneWidget);
     await t.tap(find.text('Liked Songs (Spotify)'));
     await settle(t);
     await t.tap(find.text('Import 40 songs'));
@@ -171,6 +188,28 @@ void main() {
     expect(extras.zipFiles, ['Gym.csv']);
     expect(find.text('Importing 1 playlist'), findsOneWidget);
   });
+
+  for (final row in ['All playlists at once', 'Listening history']) {
+    testWidgets('a history zip is imported as history from "$row"', (t) async {
+      final history = <String>[];
+      await pump(t, const ImportFilesPage(), extras: FakeExtras(), picked: '/phone/my_spotify_data.zip', history: history, holds: const ZipHolds(playlists: false, history: true));
+      await t.tap(find.text(row));
+      await settle(t);
+      expect(history, ['/phone/my_spotify_data.zip']);
+      expect(find.byType(ImportZipPage), findsNothing);
+      expect(find.textContaining('42'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a playlists zip shows its playlists from "$row"', (t) async {
+      final history = <String>[];
+      await pump(t, const ImportFilesPage(), extras: FakeExtras(), picked: '/phone/lists.zip', history: history, holds: const ZipHolds(playlists: true, history: false));
+      await t.tap(find.text(row));
+      await settle(t);
+      expect(find.byType(ImportZipPage), findsOneWidget);
+      expect(history, isEmpty);
+    });
+  }
 
   testWidgets('all playlists at once: another kind of file is not taken', (t) async {
     final extras = FakeExtras();

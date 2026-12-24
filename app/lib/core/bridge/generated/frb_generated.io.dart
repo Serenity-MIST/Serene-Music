@@ -263,6 +263,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemoteAction dco_decode_box_autoadd_remote_action(dynamic raw);
 
   @protected
+  RemoteQueue dco_decode_box_autoadd_remote_queue(dynamic raw);
+
+  @protected
   RemoteState dco_decode_box_autoadd_remote_state(dynamic raw);
 
   @protected
@@ -857,6 +860,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemoteAction? dco_decode_opt_box_autoadd_remote_action(dynamic raw);
 
   @protected
+  RemoteQueue? dco_decode_opt_box_autoadd_remote_queue(dynamic raw);
+
+  @protected
   RemoteState? dco_decode_opt_box_autoadd_remote_state(dynamic raw);
 
   @protected
@@ -996,6 +1002,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RemotePlaylist dco_decode_remote_playlist(dynamic raw);
+
+  @protected
+  RemoteQueue dco_decode_remote_queue(dynamic raw);
 
   @protected
   RemoteState dco_decode_remote_state(dynamic raw);
@@ -1182,6 +1191,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YearRecap dco_decode_year_recap(dynamic raw);
+
+  @protected
+  ZipHolds dco_decode_zip_holds(dynamic raw);
 
   @protected
   ZippedPlaylist dco_decode_zipped_playlist(dynamic raw);
@@ -1416,6 +1428,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemoteAction sse_decode_box_autoadd_remote_action(
     SseDeserializer deserializer,
   );
+
+  @protected
+  RemoteQueue sse_decode_box_autoadd_remote_queue(SseDeserializer deserializer);
 
   @protected
   RemoteState sse_decode_box_autoadd_remote_state(SseDeserializer deserializer);
@@ -2130,6 +2145,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RemoteQueue? sse_decode_opt_box_autoadd_remote_queue(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RemoteState? sse_decode_opt_box_autoadd_remote_state(
     SseDeserializer deserializer,
   );
@@ -2297,6 +2317,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RemotePlaylist sse_decode_remote_playlist(SseDeserializer deserializer);
+
+  @protected
+  RemoteQueue sse_decode_remote_queue(SseDeserializer deserializer);
 
   @protected
   RemoteState sse_decode_remote_state(SseDeserializer deserializer);
@@ -2483,6 +2506,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YearRecap sse_decode_year_recap(SseDeserializer deserializer);
+
+  @protected
+  ZipHolds sse_decode_zip_holds(SseDeserializer deserializer);
 
   @protected
   ZippedPlaylist sse_decode_zipped_playlist(SseDeserializer deserializer);
@@ -2777,6 +2803,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_remote_action(
     RemoteAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_remote_queue(
+    RemoteQueue self,
     SseSerializer serializer,
   );
 
@@ -3708,6 +3740,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_remote_queue(
+    RemoteQueue? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_remote_state(
     RemoteState? self,
     SseSerializer serializer,
@@ -3910,6 +3948,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RemotePlaylist self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_remote_queue(RemoteQueue self, SseSerializer serializer);
 
   @protected
   void sse_encode_remote_state(RemoteState self, SseSerializer serializer);
@@ -4120,6 +4161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_year_recap(YearRecap self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_zip_holds(ZipHolds self, SseSerializer serializer);
 
   @protected
   void sse_encode_zipped_playlist(

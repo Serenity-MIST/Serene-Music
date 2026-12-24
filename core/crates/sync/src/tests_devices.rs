@@ -15,7 +15,7 @@ use std::sync::Arc;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 const KEY: &str = "sb_publishable_testkey";
-const USER: &str = "user-1";
+pub(crate) const USER: &str = "user-1";
 
 #[derive(Default)]
 pub(crate) struct Server {
@@ -29,7 +29,7 @@ pub(crate) struct Server {
 #[derive(Clone, Default)]
 pub(crate) struct FakeSupabase(pub(crate) Arc<Mutex<Server>>);
 
-fn stamp(n: i64) -> String {
+pub(crate) fn stamp(n: i64) -> String {
     DateTime::<Utc>::from_timestamp(1_700_000_000 + n, 0)
         .unwrap()
         .to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
@@ -105,21 +105,39 @@ impl Respond for FakeSupabase {
                     .and_then(|v| v.strip_prefix("gt."))
                     .and_then(|v| DateTime::parse_from_rfc3339(v).ok())
                     .map(|d| d.to_utc());
-                let mut out: Vec<Value> = s
-                    .rows
-                    .iter()
-                    .filter(|((t, _), _)| *t == table)
-                    .map(|(_, r)| r.clone())
-                    .filter(|r| {
-                        after.is_none_or(|a| {
-                            DateTime::parse_from_rfc3339(r["server_updated_at"].as_str().unwrap())
-                                .unwrap()
-                                .to_utc()
-                                > a
+                let ts = |r: &Value| r["server_updated_at"].as_str().unwrap_or("").to_string();
+                let first = (table.clone(), String::new());
+                let mut out: Vec<&Value> =
+                    s.rows
+                        .range(first..)
+                        .take_while(|((t, _), _)| *t == table)
+                        .map(|(_, r)| r)
+                        .filter(|r| {
+                            after.is_none_or(|a| {
+                                DateTime::parse_from_rfc3339(&ts(r)).unwrap().to_utc() > a
+                            })
                         })
-                    })
-                    .collect();
-                out.sort_by_key(|r| r["server_updated_at"].as_str().unwrap().to_string());
+                        .filter(|r| {
+                            query.iter().all(|(c, v)| match v.strip_prefix("eq.") {
+                                Some(v) => r[c.as_str()].as_str() == Some(v),
+                                None => match v.strip_prefix("in.(") {
+                                    Some(v) => v.trim_end_matches(')').split(',').any(|v| {
+                                        r[c.as_str()].as_str() == Some(v.trim_matches('"'))
+                                    }),
+                                    None => true,
+                                },
+                            })
+                        })
+                        .collect();
+                // By key they are sorted already.
+                match query.get("order").map(String::as_str) {
+                    Some("server_updated_at.desc") => {
+                        out.sort_by_key(|r| std::cmp::Reverse(ts(r)));
+                    }
+                    Some(o) if !o.starts_with("server_updated_at") => {}
+                    _ => out.sort_by_key(|r| ts(r)),
+                }
+                let total = out.len();
                 let off: usize = query
                     .get("offset")
                     .and_then(|v| v.parse().ok())
@@ -128,7 +146,20 @@ impl Respond for FakeSupabase {
                     .get("limit")
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(1000);
-                let page: Vec<Value> = out.into_iter().skip(off).take(lim).collect();
+                let page: Vec<&Value> = out.into_iter().skip(off).take(lim).collect();
+                let counted = req
+                    .headers
+                    .get("prefer")
+                    .is_some_and(|v| v.to_str().unwrap_or("").contains("count=exact"));
+                if counted {
+                    let range = match page.len() {
+                        0 => format!("*/{total}"),
+                        n => format!("{off}-{}/{total}", off + n - 1),
+                    };
+                    return ResponseTemplate::new(200)
+                        .insert_header("content-range", range.as_str())
+                        .set_body_json(page);
+                }
                 return ResponseTemplate::new(200).set_body_json(page);
             }
         }
