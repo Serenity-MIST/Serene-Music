@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../bridge/bridge.dart';
 import 'device_info.dart';
+import 'screen_up.dart';
 
 /// Result of asking for permission to read audio files.
 enum AudioPermission { granted, denied, permanentlyDenied }
@@ -77,8 +78,13 @@ void startSignInLinkListener() {
   });
   unawaited(() async {
     try {
-      final link = await SereneDevice.channel.invokeMethod<String>(
-        'initialLink',
+      final link = await askScreen(
+        'sign-in link at start',
+        () => SereneDevice.channel.invokeMethod<String>('initialLink'),
+        later: (link) async {
+          appLog(link == null ? 'no sign-in link' : 'sign-in link received (screen opened)');
+          if (link != null) await _handleLink(link);
+        },
       );
       appLog(
         link == null

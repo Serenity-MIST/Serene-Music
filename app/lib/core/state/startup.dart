@@ -18,6 +18,7 @@ import '../device/device_key.dart';
 import '../device/download_keeper.dart';
 import '../device/native_bridge.dart';
 import '../device/resume_watch.dart';
+import '../device/screen_up.dart';
 import '../player/player_providers.dart';
 import '../player/serene_player.dart';
 import 'audio_settings_provider.dart';
@@ -89,7 +90,17 @@ Future<void> runStartup(
     }
   });
   final fromAlarm =
-      await _guard('alarm launch check', alarm.consumeAlarmLaunch) ?? false;
+      await _guard(
+        'alarm launch check',
+        () => askScreen(
+          'alarm launch',
+          alarm.consumeAlarmLaunch,
+          later: (fired) async {
+            if (fired) await _alarmPlayback(player);
+          },
+        ),
+      ) ??
+      false;
 
   if (fromAlarm) {
     await _alarmPlayback(player);

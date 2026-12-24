@@ -8,6 +8,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../device/screen_up.dart';
 import '../bridge/bridge.dart' as api;
 import '../bridge/bridge.dart' show DeviceConditions, NetworkKind;
 import '../device/device_info.dart';
@@ -67,7 +68,7 @@ class ConditionsReporter {
       bool charging = false;
       int? free;
       try {
-        charging = await device.isCharging();
+        charging = await askScreen('battery and storage', device.isCharging, later: (_) => report()) ?? false;
       } catch (e) {
         debugPrint('isCharging failed: $e');
       }
