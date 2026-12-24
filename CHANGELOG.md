@@ -2,6 +2,13 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [Unreleased]
+
+### Changed
+- **A new device fills up much faster.** After signing in, your playlists come first, then their songs, and your play history last, many pages at once. Everything shows as it comes in, and a playlist you open jumps the queue.
+- **A first sync that breaks off** carries on where it stopped, and is no longer given up on after two minutes while it is getting somewhere.
+- **The Library says how far it is** while your data is coming in.
+
 ## [1.1.1-beta.1] (24 Dec 2026)
 
 ### Added
