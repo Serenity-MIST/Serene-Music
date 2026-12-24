@@ -1,6 +1,7 @@
 /// Import from a file on the phone (plan #68, #69): a playlist file (.m3u or .m3u8) becomes
 /// a playlist of the songs the core can match, and a listening-history export (Spotify's
-/// `StreamingHistory*.json`, Google Takeout's `watch-history.json`) adds past plays. Pick
+/// `StreamingHistory*.json` or the zip they come in, Google Takeout's
+/// `watch-history.json`) adds past plays. Pick
 /// the file, wait with a calm progress line, read a short result.
 library;
 
@@ -35,7 +36,7 @@ final importHistoryPickerProvider = Provider<Future<List<String>> Function(Impor
         ? 'Open the folder and select all its history files'
         : 'Choose one or more history files',
     type: FileType.custom,
-    allowedExtensions: const ['json'],
+    allowedExtensions: const ['json', 'zip'],
   );
   return [for (final f in r) ?f.path];
 });
@@ -47,6 +48,9 @@ final importHistoryFnProvider = Provider<Future<b.HistoryImportStart> Function(L
 final importHistoryProgressFnProvider = Provider<Future<b.HistoryImportProgress> Function()>(
   (ref) => b.historyImportProgress,
 );
+
+/// What a picked zip holds. Tests swap it.
+final zipHoldsFnProvider = Provider<Future<b.ZipHolds> Function(String path)>((ref) => (p) => b.zipHolds(path: p));
 
 /// How the background part of a history import is going, asked every second while shown.
 final importHistoryProgressProvider = StreamProvider.autoDispose<b.HistoryImportProgress>(
@@ -94,6 +98,31 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
       return;
     }
     if (paths.isEmpty || !mounted) return;
+    // The playlists zip picked on this row: show its playlists.
+    if (paths.length == 1 && _isZip(paths.single)) {
+      final holds = await _holds(paths.single);
+      if (!mounted) return;
+      if (holds != null && holds.playlists && !holds.history) return _openZip(paths.single);
+    }
+    await _runHistory(paths);
+  }
+
+  static bool _isZip(String path) => path.toLowerCase().endsWith('.zip');
+
+  /// Null when it can't be opened: the import itself says what is wrong.
+  Future<b.ZipHolds?> _holds(String zip) async {
+    try {
+      return await ref.read(zipHoldsFnProvider)(zip);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _openZip(String zip) =>
+      pushOnDesktop<void>(ImportZipPage(path: zip)) ??
+      Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportZipPage'), builder: (_) => ImportZipPage(path: zip)));
+
+  Future<void> _runHistory(List<String> paths) async {
     setState(() => _state = _Running(paths.length == 1 ? 'Reading your listening history…' : 'Reading ${paths.length} files…'));
     try {
       final r = await ref.read(importHistoryFnProvider)(paths);
@@ -118,11 +147,12 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
     }
     if (path == null || !mounted) return;
     // A zip picked on either row opens the list of its playlists.
-    if (path.toLowerCase().endsWith('.zip')) {
-      final zip = path;
-      await (pushOnDesktop<void>(ImportZipPage(path: zip)) ??
-          Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportZipPage'), builder: (_) => ImportZipPage(path: zip))));
-      return;
+    if (_isZip(path)) {
+      final holds = await _holds(path);
+      if (!mounted) return;
+      // Spotify sends the listening history as a zip too.
+      if (holds != null && holds.history && !holds.playlists) return _runHistory([path]);
+      return _openZip(path);
     }
     if (kind == ImportFileKind.playlistZip) {
       showSereneMessage(context, 'Choose the .zip with your playlists.');
@@ -185,7 +215,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                           grouped: true,
                           icon: SereneIcons.clock,
                           title: 'Listening history',
-                          subtitle: 'One or more Spotify or YouTube Music export files',
+                          subtitle: 'The .zip from Spotify, or its files, or YouTube Music\'s',
                           onTap: () => _run(ImportFileKind.historyFile),
                         ),
                         NavRow(

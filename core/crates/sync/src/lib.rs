@@ -9,6 +9,7 @@ mod backup;
 mod covers;
 mod engine;
 mod live;
+mod pull;
 mod realtime;
 mod rest;
 mod snapshot;
@@ -20,6 +21,8 @@ mod tests_bench;
 mod tests_devices;
 #[cfg(test)]
 mod tests_fixes;
+#[cfg(test)]
+mod tests_pull;
 #[cfg(test)]
 mod tests_schedule;
 

@@ -2,6 +2,31 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [Unreleased]
+
+## [1.1.1] (24 Dec 2026)
+
+All your playlists come over at once with every song showing, and your devices follow each other quickly. Includes everything from 1.1.1-beta.1.
+
+### Changed
+- **An imported playlist shows every song straight away.** Tap any of them to play it; Serene looks up the rest in the background and fills in the covers. A song found for one playlist is found for all.
+- **A new device fills up much faster.** After signing in, your playlists come first, then their songs, and your play history last, many pages at once. Everything shows as it comes in, and a playlist you open jumps the queue.
+- **A first sync that breaks off** carries on where it stopped, and is no longer given up on after two minutes while it is getting somewhere.
+- **The Library says how far it is** while your data is coming in.
+- **Importing a playlist you already have makes no copy.** Only the songs it is missing are added, and the zip's list says which playlists are in your library.
+- **Your other device is always in sight.** A line above the mini player says what it plays, on every tab, with a pause button. Tap it to move through the song, skip, shuffle, repeat and change the volume. It was hidden on Home before.
+- **Small playlists are imported first,** so a huge one no longer holds up the rest.
+
+### Added
+- **Import your listening history from its zip:** pick the zip Spotify sent you, no need to unpack it. Serene sees by itself whether a zip holds playlists or your history.
+- **Play here instead:** move the music from your other device to this one, with its queue and its place in the song. Opening Serene while the other device plays asks where to go on. You can also play something else here; the other device carries on.
+- **Delete a playlist from the Library:** hold it and choose Delete playlist.
+
+### Fixed
+- **"Saving songs" no longer stays for hours** when the songs only wait for the charger or Wi-Fi.
+- **Pausing your other device works while it is syncing.** It didn't listen until a whole sync was done, so a pause could go unheard for minutes. A device that doesn't answer is now named after 8 seconds, instead of looking paused.
+- **Importing all playlists from a zip:** one damaged file no longer stops the rest, and a playlist named only with signs is no longer left out.
+
 ## [1.1.1-beta.1] (24 Dec 2026)
 
 ### Added

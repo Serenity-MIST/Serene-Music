@@ -251,6 +251,59 @@ pub(crate) fn read_history_file(
     Ok(())
 }
 
+/// The history files inside a zip (Spotify's own download as it comes), read
+/// without unpacking it. Returns the files read and the damaged ones.
+pub(crate) fn read_history_zip(
+    path: &str,
+    names: &mut Vec<String>,
+    plays: &mut Vec<ReadPlay>,
+    counts: &mut ReadCounts,
+) -> anyhow::Result<(u32, u32)> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?).map_err(|e| {
+        tracing::warn!(error = %e, "history zip: it does not open");
+        anyhow::anyhow!("This is not a zip file, or it is damaged. Download it again.")
+    })?;
+    let mut inside: Vec<String> = zip
+        .file_names()
+        .filter(|n| crate::library_tools_api::is_history_name(n))
+        .map(Into::into)
+        .collect();
+    if inside.is_empty() {
+        anyhow::bail!("There is no listening history in this zip.");
+    }
+    inside.sort();
+    let (mut read, mut damaged) = (0, 0);
+    for name in inside {
+        // Kept apart, so a file that breaks off half-way adds nothing.
+        let (mut its_plays, mut its_counts) = (Vec::new(), ReadCounts::default());
+        let done = zip
+            .by_name(&name)
+            .map_err(anyhow::Error::from)
+            .and_then(|f| {
+                Ok(read_history_file(
+                    f,
+                    names.len(),
+                    &mut its_plays,
+                    &mut its_counts,
+                )?)
+            });
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "history zip: a file is damaged");
+            damaged += 1;
+            continue;
+        }
+        read += 1;
+        names.push(name.rsplit('/').next().unwrap_or(&name).to_string());
+        plays.append(&mut its_plays);
+        counts.not_music += its_counts.not_music;
+    }
+    tracing::info!(read, damaged, plays = plays.len(), "history zip read");
+    if read == 0 {
+        anyhow::bail!("The files in this zip are damaged. Download it again.");
+    }
+    Ok((read, damaged))
+}
+
 /// Leaves out plays under 30 seconds and the same play logged twice within a
 /// minute (the longer one is kept). Returns the plays left, oldest first.
 pub(crate) fn tidy(mut plays: Vec<ReadPlay>, counts: &mut ReadCounts) -> Vec<ReadPlay> {
@@ -291,7 +344,7 @@ pub(crate) fn tidy(mut plays: Vec<ReadPlay>, counts: &mut ReadCounts) -> Vec<Rea
 
 /// Read listening-history files (Spotify `Streaming_History_Audio_*.json` or
 /// `StreamingHistory*.json`, Google Takeout `watch-history.json`; a path may
-/// also be a folder, searched with its subfolders) and add every play to your
+/// also be the zip they came in, or a folder, searched with its subfolders) and add every play to your
 /// history at once, file by file. Pick the files of both your accounts
 /// together: the same play logged by both counts once. Songs new to Serene
 /// are then looked up in the background; follow it with
@@ -305,6 +358,19 @@ pub async fn start_history_import(paths: Vec<String>) -> anyhow::Result<HistoryI
     let mut names: Vec<String> = Vec::new();
     let mut last_error = None;
     for path in &paths {
+        if path.to_lowercase().ends_with(".zip") {
+            match read_history_zip(path, &mut names, &mut plays, &mut counts) {
+                Ok((read, damaged)) => {
+                    result.files_read += read;
+                    result.files_failed += damaged;
+                }
+                Err(e) => {
+                    result.files_failed += 1;
+                    last_error = Some(e);
+                }
+            }
+            continue;
+        }
         let files = match crate::library_tools_api::history_files(path) {
             Ok(f) if !f.is_empty() => f,
             Ok(_) => {
@@ -403,10 +469,11 @@ async fn library_song(lib: &dyn LibraryStore, title: &str, artist: &str) -> Opti
 
 /// The track a new song's plays point at: a song already in the library, or
 /// a new name-only track (with its artist).
-async fn song_track(
+pub(crate) async fn song_track(
     lib: &dyn LibraryStore,
     title: &str,
     artist: &str,
+    duration_ms: Option<u64>,
 ) -> st::Result<(st::SereneId, bool)> {
     if let Some(t) = library_song(lib, title, artist).await {
         return Ok((t.id, true));
@@ -443,6 +510,7 @@ async fn song_track(
                 featured: false,
             }],
             artist_display: artist.to_string(),
+            duration_ms,
             ..Default::default()
         })
         .await?;
@@ -489,7 +557,7 @@ async fn save_plays(core: &Core, name: &str, plays: Vec<ReadPlay>) -> anyhow::Re
             s.status = k.status;
             continue;
         }
-        let (id, in_library) = song_track(lib.as_ref(), &s.title, &s.artist).await?;
+        let (id, in_library) = song_track(lib.as_ref(), &s.title, &s.artist, None).await?;
         s.track_id = id;
         if in_library {
             s.status = st::ImportSongStatus::Found;

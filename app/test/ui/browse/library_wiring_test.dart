@@ -37,7 +37,13 @@ class Fx extends HomeExtrasBackend {
   Future<List<SmartRule>?> smartRules(String id) async => null;
 }
 
-FakeData data() => FakeData(
+class _Data extends FakeData {
+  _Data({super.library});
+  @override
+  Future<void> deletePlaylist(String id) async => calls.add('deletePlaylist:$id');
+}
+
+FakeData data() => _Data(
       library: LibraryView(
         pinned: const [],
         items: [
@@ -48,8 +54,8 @@ FakeData data() => FakeData(
       ),
     );
 
-Future<void> openLibrary(WidgetTester t, Fx fx) async {
-  await pumpBrowse(t, const LibraryPage(), data: data(), extra: [homeExtrasBackendProvider.overrideWithValue(fx), albumPlaysProvider.overrideWith((ref) async => {})]);
+Future<void> openLibrary(WidgetTester t, Fx fx, {FakeData? library}) async {
+  await pumpBrowse(t, const LibraryPage(), data: library ?? data(), extra: [homeExtrasBackendProvider.overrideWithValue(fx), albumPlaysProvider.overrideWith((ref) async => {})]);
   await t.pump(const Duration(seconds: 1));
 }
 
@@ -83,6 +89,21 @@ void main() {
   testWidgets('no Snoozed songs row when nothing is snoozed', (t) async {
     await openLibrary(t, Fx());
     expect(find.text('Snoozed songs'), findsNothing);
+  });
+
+  testWidgets('holding a playlist can delete it, after asking', (t) async {
+    final lib = data();
+    await openLibrary(t, Fx(), library: lib);
+    await t.longPress(find.text('Night drive'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Delete playlist'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(lib.calls, isEmpty);
+    expect(find.text("Delete 'Night drive'?"), findsOneWidget);
+    await t.tap(find.text('Delete'));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(lib.calls, ['deletePlaylist:p1']);
   });
 
   testWidgets('a playlist in Library can be pinned to Home, then unpinned', (t) async {

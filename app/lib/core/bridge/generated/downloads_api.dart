@@ -58,6 +58,11 @@ Future<void> resumeDownloads() =>
 Future<List<DownloadItem>> listDownloads({DownloadStatus? status}) =>
     RustLib.instance.api.crateDownloadsApiListDownloads(status: status);
 
+/// Songs being saved now or next in line, without the ones that wait for Wi-Fi
+/// or the charger. Used by: the "Saving songs" notification.
+Future<int> songsSaving() =>
+    RustLib.instance.api.crateDownloadsApiSongsSaving();
+
 /// true if the song has a finished download on this device. Used by: download badge on song rows.
 Future<bool> isDownloaded({required String trackId}) =>
     RustLib.instance.api.crateDownloadsApiIsDownloaded(trackId: trackId);

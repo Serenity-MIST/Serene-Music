@@ -11,7 +11,7 @@ use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use serene_types::traits::{DeviceStore, Downloads, LibraryStore, Matcher, PluginStore};
 use serene_types::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -321,6 +321,8 @@ pub struct DownloadManager {
     pub(crate) me: std::sync::Weak<DownloadManager>,
     st: Mutex<State>,
     worker: tokio::sync::Mutex<()>,
+    /// What the last pass said about songs that wait, so the log says it once.
+    said_waiting: Mutex<String>,
     /// One eviction at a time, so two finished downloads don't remove the same song twice.
     evicting: tokio::sync::Mutex<()>,
     /// Makes the one-time smart-downloads step run once.
@@ -462,6 +464,7 @@ impl DownloadManager {
                 refused: HashMap::new(),
             }),
             worker: tokio::sync::Mutex::new(()),
+            said_waiting: Mutex::new(String::new()),
             evicting: tokio::sync::Mutex::new(()),
             smart_on: tokio::sync::Mutex::new(false),
             repaired: std::sync::atomic::AtomicBool::new(false),
@@ -602,6 +605,22 @@ impl DownloadManager {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Why songs are not saved now, for the log; only when it changed.
+    fn say_waiting(&self, waiting: &BTreeMap<&'static str, u32>) {
+        let say: Vec<String> = waiting
+            .iter()
+            .map(|(why, n)| format!("{why}: {n}"))
+            .collect();
+        let say = say.join(", ");
+        let mut said = self.said_waiting.lock().unwrap_or_else(|e| e.into_inner());
+        if *said != say {
+            if !say.is_empty() {
+                tracing::info!("songs wait to be saved ({say})");
+            }
+            *said = say;
         }
     }
 
@@ -1766,6 +1785,25 @@ impl Downloads for DownloadManager {
         Ok(report)
     }
 
+    async fn saving_now(&self) -> Result<u32> {
+        // Held by whoever works through the queue: free means nobody does.
+        if self.worker.try_lock().is_ok() || self.lock().paused {
+            return Ok(0);
+        }
+        let rules = self.devices.download_rules().await?;
+        let cond = self.conditions();
+        let used = self.devices.mobile_usage(&current_month()).await?;
+        let all = self.devices.downloads(None).await?;
+        let moving = all.iter().filter(|d| match d.status {
+            DownloadStatus::Downloading => true,
+            DownloadStatus::Queued => {
+                blocked(&rules, &cond, used, d.origin, d.allow_mobile).is_none()
+            }
+            _ => false,
+        });
+        Ok(moving.count() as u32)
+    }
+
     async fn process_queue(&self) -> Result<()> {
         let Ok(_guard) = self.worker.try_lock() else {
             return Ok(());
@@ -1779,7 +1817,7 @@ impl Downloads for DownloadManager {
         };
         self.repair_extensions().await;
         let mut tried: HashSet<SereneId> = HashSet::new();
-        let mut waiting: HashSet<&'static str> = HashSet::new();
+        let mut waiting: BTreeMap<&'static str, u32> = BTreeMap::new();
         let mut running = FuturesUnordered::new();
         let mut in_flight: HashSet<SereneId> = HashSet::new();
         // Songs a source slowed down: tried again after the wait, a few times.
@@ -1818,7 +1856,9 @@ impl Downloads for DownloadManager {
                             item.status = b.status;
                             self.devices.upsert_download(&item).await?;
                         }
-                        if waiting.insert(b.reason) {
+                        let n = waiting.entry(b.reason).or_insert(0);
+                        *n += 1;
+                        if *n == 1 {
                             self.emit(DownloadEvent::Waiting {
                                 reason: b.reason.into(),
                             });
@@ -1877,6 +1917,15 @@ impl Downloads for DownloadManager {
                 }
             }
         }
+        let slowed = retry.len()
+            + throttled
+                .values()
+                .filter(|n| **n > MAX_THROTTLE_RETRIES)
+                .count();
+        if slowed > 0 {
+            waiting.insert("the source slowed them down", slowed as u32);
+        }
+        self.say_waiting(&waiting);
         self.emit_storage().await;
         match first_error {
             Some(e) => Err(e),

@@ -914,7 +914,12 @@ class PlaylistPageView extends ConsumerWidget {
       onChangeCover: () =>
           showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
       onMoveToFolder: () => askMoveToFolder(context, ref, pl),
-      onDelete: () => confirmDeletePlaylist(context, ref, pl),
+      onDelete: () => confirmDeletePlaylist(
+        context,
+        ref,
+        pl,
+        onDeleted: () => Navigator.of(context).maybePop(),
+      ),
       onDownload: (c, r) => runDownload(
         c,
         r,
@@ -923,40 +928,6 @@ class PlaylistPageView extends ConsumerWidget {
     );
   }
 }
-
-/// Asks first; then the playlist goes, here and on the other devices. [leave] closes
-/// the page it was asked from.
-Future<void> confirmDeletePlaylist(BuildContext context, WidgetRef ref, Playlist pl, {bool leave = true}) =>
-    showSereneSheet<void>(
-      context,
-      builder: (c) => SereneDialogScaffold(
-        title: "Delete '${pl.name}'?",
-        subtitle:
-            'It goes from your other devices too. The songs stay in Liked Songs, '
-            'your other playlists and your downloads.',
-        centered: false,
-        actions: [
-          SereneDialogAction('Delete', () async {
-            Navigator.pop(c);
-            try {
-              await ref.read(browseDataProvider).deletePlaylist(pl.id);
-              if (!context.mounted) return;
-              refreshBrowse(ref);
-              if (leave) Navigator.of(context).maybePop();
-            } catch (_) {
-              if (context.mounted) {
-                showSereneMessage(context, "Couldn't delete ${pl.name}.");
-              }
-            }
-          }),
-          SereneDialogAction(
-            'Cancel',
-            () => Navigator.pop(c),
-            kind: SereneDialogActionKind.secondary,
-          ),
-        ],
-      ),
-    );
 
 /// Move to folder: the folders plus "No folder". Browse refreshes after.
 Future<void> askMoveToFolder(

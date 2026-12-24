@@ -8,6 +8,7 @@ import '../../../../core/desktop/device_word.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../extras/import/import.dart';
+import '../../you/library_arriving.dart';
 import '../actions.dart';
 import '../async_view.dart';
 import '../data.dart';
@@ -239,6 +240,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   togglePin(context, ref, homeKind, e.id);
                 },
               ),
+            if (e.e.playlist case final pl?)
+              NavRow(
+                grouped: true,
+                icon: SereneIcons.trash,
+                title: 'Delete playlist',
+                chevron: false,
+                onTap: () {
+                  Navigator.pop(c);
+                  confirmDeletePlaylist(context, ref, pl);
+                },
+              ),
           ],
         ),
       ),
@@ -375,6 +387,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               final pick = await showQuickFilterDialog(context, _quick);
               if (pick != null && mounted) setState(() => _quick = pick.filter);
             },
+          ),
+          LibraryArrivingLine(
+            padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(16), SereneSpace.gutter, dp(8)),
           ),
           SizedBox(height: dp(8)),
           Expanded(

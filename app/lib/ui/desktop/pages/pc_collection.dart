@@ -11,7 +11,7 @@ import '../../mobile/browse/async_view.dart';
 import '../../mobile/browse/features/home_extras.dart' show smartRulesProvider, smartTracksProvider;
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/nav.dart';
-import '../../mobile/browse/pages/collection_page.dart' show askMoveToFolder, confirmDeletePlaylist;
+import '../../mobile/browse/pages/collection_page.dart' show askMoveToFolder;
 import '../../mobile/browse/pages/edit_playlist_page.dart';
 import '../../mobile/browse/pages/playlist/cover_picker.dart';
 import '../../mobile/browse/playlist_cover.dart';
@@ -441,7 +441,7 @@ List<PcMenuItem?> playlistMenu(BuildContext context, WidgetRef ref, Playlist pl,
   PcMenuItem(SereneIcons.folder, 'Move to folder', () => askMoveToFolder(context, ref, pl)),
   PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.playlist(pl))),
   null,
-  PcMenuItem(SereneIcons.trash, 'Delete', () => confirmDeletePlaylist(context, ref, pl, leave: leave)),
+  PcMenuItem(SereneIcons.trash, 'Delete', () => confirmDeletePlaylist(context, ref, pl, onDeleted: leave ? () => Navigator.of(context).maybePop() : null)),
 ];
 
 class PcMix extends ConsumerWidget {

@@ -560,3 +560,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: bring over every playlist from one zip (Exportify's, or Spotify's own data download) in the background, one after the other.
 - Who needs it: api, Import from a file.
 - Status: done (24 Dec 2026)
+
+### Songs being saved now
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `Downloads` gains `saving_now()`, with a default body (counts queued and downloading songs). The `api` outline gains `songs_saving()`, `zip_holds(path)`, and `remote_send_queue(device_id, queue)`.
+- Why: the "Saving songs" notification counted songs that only wait for the charger, so it stayed for hours. A listening history can be picked as the zip it comes in. The music can move between two devices.
+- Who needs it: downloads, api.
+- Status: done (24 Dec 2026)

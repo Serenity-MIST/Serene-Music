@@ -738,3 +738,38 @@ async fn a_file_that_cannot_be_decoded_is_skipped_and_the_download_stays_done() 
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(loudness_of(&env, T01).await, None);
 }
+
+/// The notification of 24 Dec 2026 said "Saving songs: 2 left" for hours.
+#[tokio::test]
+async fn songs_that_wait_for_the_charger_are_not_being_saved() {
+    let env = Env::new(None).await;
+    env.rules(|r| {
+        r.enabled = true;
+        r.only_while_charging = true;
+        r.include_liked = true;
+    })
+    .await;
+    env.wifi().await;
+    env.mgr.run_smart_pass().await.unwrap();
+    env.set_net(NetworkKind::Wifi, false).await; // unplugged
+    let queued = env.mgr.list(Some(DownloadStatus::Queued)).await.unwrap();
+    assert!(!queued.is_empty());
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.mgr.saving_now().await.unwrap(), 0);
+
+    // One the person asked for is saved meanwhile, and only that one counts.
+    env.serve(T02, pattern(3000)).await;
+    env.mgr.download_tracks(&ids(&[T02]), false).await.unwrap();
+    let mut events = env.mgr.events();
+    let mgr = env.mgr.clone();
+    let work = tokio::spawn(async move { mgr.process_queue().await });
+    let mut most = 0;
+    while !work.is_finished() {
+        most = most.max(env.mgr.saving_now().await.unwrap());
+        tokio::task::yield_now().await;
+    }
+    work.await.unwrap().unwrap();
+    assert!(events.next().await.is_some());
+    assert_eq!(most, 1);
+    assert_eq!(env.mgr.saving_now().await.unwrap(), 0);
+}

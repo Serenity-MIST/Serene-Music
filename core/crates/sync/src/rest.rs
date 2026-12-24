@@ -3,17 +3,15 @@
 use crate::auth::{net_error, status_error};
 use crate::engine::SupabaseSync;
 use crate::*;
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use chrono::{DateTime, Utc};
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Rows that failed this often stay in the outbox but are skipped.
 pub(crate) const MAX_ATTEMPTS: u32 = 10;
-const PAGE: usize = 1000;
 /// Cover pictures moved at the same time.
 pub(crate) const COVER_PARALLEL: usize = 4;
-const OVERLAP_SECS: i64 = 60;
 
 /// Primary-key columns (after `user_id`) per table, as in the Supabase schema.
 const KEY_COLS: &[(&str, &[&str])] = &[
@@ -174,12 +172,40 @@ impl Api {
             .request(Method::GET, &format!("/rest/v1/{table}"))
             .query(query);
         let (status, text) = Self::send(rb).await?;
-        if !status.is_success() {
-            return Err(status_error(status, &text));
-        }
-        serde_json::from_str::<Vec<Value>>(&text)
-            .map_err(|_| SereneError::Network("the server's rows were not JSON".into()))
+        rows_of(status, &text)
     }
+
+    /// [`Api::get_rows`], plus how many rows match in all (`None` when the
+    /// server doesn't say).
+    pub async fn get_rows_counted(
+        &self,
+        table: &str,
+        query: &[(&str, String)],
+    ) -> Result<(Vec<Value>, Option<usize>)> {
+        let resp = self
+            .request(Method::GET, &format!("/rest/v1/{table}"))
+            .query(query)
+            .header("Prefer", "count=exact")
+            .send()
+            .await
+            .map_err(net_error)?;
+        // `Content-Range: 0-999/34063`
+        let total = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok()?.rsplit('/').next()?.parse().ok());
+        let status = resp.status();
+        let text = resp.text().await.map_err(net_error)?;
+        Ok((rows_of(status, &text)?, total))
+    }
+}
+
+fn rows_of(status: StatusCode, text: &str) -> Result<Vec<Value>> {
+    if !status.is_success() {
+        return Err(status_error(status, text));
+    }
+    serde_json::from_str::<Vec<Value>>(text)
+        .map_err(|_| SereneError::Network("the server's rows were not JSON".into()))
 }
 
 /// Does this secret row carry something shaped like an `EncryptedBlob`?
@@ -234,12 +260,6 @@ pub(crate) struct TablePull {
     pub parked: u32,
 }
 
-struct Fetched {
-    table: String,
-    rows: Vec<Value>,
-    newest: Option<String>,
-}
-
 /// Most refused rows kept per table for a later retry.
 const PARK_CAP: usize = 200;
 /// A parked row that failed this many retries is given up on.
@@ -247,14 +267,14 @@ const PARK_TRIES: u64 = 5;
 const RETRY_PREFIX: &str = "pull.retry.";
 
 /// What applying a batch by halving did.
-struct Bisected {
-    applied: u32,
-    skipped: u32,
+pub(crate) struct Bisected {
+    pub applied: u32,
+    pub skipped: u32,
     /// Indexes (into the batch) of rows the store refused.
-    bad: Vec<usize>,
+    pub bad: Vec<usize>,
     first_err: Option<SereneError>,
     /// More than `PARK_CAP` rows were refused; the rest was not tried.
-    overflow: bool,
+    pub overflow: bool,
 }
 
 /// The primary key of a wire row as one string (for matching rows).
@@ -278,14 +298,14 @@ struct GroupKey {
     columns: Vec<String>,
 }
 
-fn strip_server_columns(row: &mut Value) {
+pub(crate) fn strip_server_columns(row: &mut Value) {
     if let Some(o) = row.as_object_mut() {
         o.remove("user_id");
         o.remove("server_updated_at");
     }
 }
 
-fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s).ok().map(|d| d.to_utc())
 }
 
@@ -397,6 +417,7 @@ impl SupabaseSync {
                 let verdicts = api
                     .post_rows_isolating(&gk.table, &rows, gk.ignore_duplicates)
                     .await?;
+                self.note_progress();
                 for (verdict, seqs) in verdicts.iter().zip(seqs_by_row.iter()) {
                     match verdict {
                         None => {
@@ -433,111 +454,7 @@ impl SupabaseSync {
         Ok(res)
     }
 
-    /// Download one table's changed rows (no local writes).
-    /// `ignore_cursor` re-reads everything (restore).
-    async fn fetch_table(&self, api: &Api, table: &str, ignore_cursor: bool) -> Result<Fetched> {
-        let state_key = format!("{PULL_CURSOR_PREFIX}{table}");
-        let cursor: Option<String> = if ignore_cursor {
-            None
-        } else {
-            self.sync_store
-                .sync_state(&state_key)
-                .await?
-                .and_then(|v| v.as_str().map(str::to_string))
-        };
-        let since = cursor.as_deref().and_then(parse_ts).map(|d| {
-            (d - Duration::seconds(OVERLAP_SECS)).to_rfc3339_opts(SecondsFormat::Micros, true)
-        });
-        let mut order = String::from("server_updated_at.asc");
-        for c in key_cols(table) {
-            order.push(',');
-            order.push_str(c);
-            order.push_str(".asc");
-        }
-        let mut newest: Option<(DateTime<Utc>, String)> = cursor
-            .as_deref()
-            .and_then(|c| parse_ts(c).map(|d| (d, c.to_string())));
-        let mut all = Vec::new();
-        let mut offset = 0usize;
-        loop {
-            let mut q: Vec<(&str, String)> = vec![
-                ("select", "*".into()),
-                ("order", order.clone()),
-                ("limit", PAGE.to_string()),
-                ("offset", offset.to_string()),
-            ];
-            if let Some(s) = &since {
-                q.push(("server_updated_at", format!("gt.{s}")));
-            }
-            let rows = api.get_rows(table, &q).await?;
-            let n = rows.len();
-            for mut r in rows {
-                if let Some(ts) = r.get("server_updated_at").and_then(Value::as_str) {
-                    if let Some(d) = parse_ts(ts) {
-                        if newest.as_ref().is_none_or(|(n, _)| d > *n) {
-                            newest = Some((d, ts.to_string()));
-                        }
-                    }
-                }
-                strip_server_columns(&mut r);
-                if !crate::live::is_live(table, &r) {
-                    all.push(r);
-                }
-            }
-            if n < PAGE {
-                break;
-            }
-            offset += n;
-        }
-        Ok(Fetched {
-            table: table.to_string(),
-            rows: all,
-            newest: newest.map(|(_, raw)| raw),
-        })
-    }
-
-    /// Apply downloaded rows and move the table's cursor. Rows the store
-    /// refuses are parked (see `park_rows`) and the cursor moves on anyway.
-    async fn apply_fetched(&self, f: Fetched) -> Result<TablePull> {
-        let mut out = TablePull {
-            fetched: f.rows.len() as u32,
-            ..Default::default()
-        };
-        // Rows parked by earlier rounds get another try first.
-        let (ra, rs) = self.retry_parked(&f.table).await?;
-        out.applied += ra;
-        out.skipped += rs;
-        let mut advance = true;
-        if !f.rows.is_empty() {
-            let rows = self.localise_if_playlists(&f.table, &f.rows).await;
-            let r = self.apply_bisect(&f.table, &rows).await;
-            // A parked row that just arrived again and went in is no longer parked.
-            self.unpark_saved(&f.table, &rows, &r.bad).await?;
-            out.applied += r.applied;
-            out.skipped += r.skipped;
-            if !r.bad.is_empty() {
-                out.parked = r.bad.len() as u32;
-                if r.overflow {
-                    // Too many to keep: leave the cursor so they come again.
-                    advance = false;
-                    tracing::warn!(table = %f.table, "many rows could not be saved; they will be fetched again");
-                } else {
-                    let bad: Vec<Value> = r.bad.iter().map(|i| rows[*i].clone()).collect();
-                    self.park_rows(&f.table, bad).await?;
-                }
-            }
-        }
-        if advance {
-            if let Some(raw) = f.newest {
-                self.sync_store
-                    .set_sync_state(&format!("{PULL_CURSOR_PREFIX}{}", f.table), &json!(raw))
-                    .await?;
-            }
-        }
-        Ok(out)
-    }
-
-    async fn localise_if_playlists(&self, table: &str, rows: &[Value]) -> Vec<Value> {
+    pub(crate) async fn localise_if_playlists(&self, table: &str, rows: &[Value]) -> Vec<Value> {
         if table == "playlists" {
             self.localise_pulled_covers(rows).await
         } else {
@@ -547,7 +464,7 @@ impl SupabaseSync {
 
     /// Apply a batch in one transaction; if it is refused, halve it until the
     /// bad rows are alone so the good ones go in with a few transactions.
-    async fn apply_bisect(&self, table: &str, rows: &[Value]) -> Bisected {
+    pub(crate) async fn apply_bisect(&self, table: &str, rows: &[Value]) -> Bisected {
         let mut r = Bisected {
             applied: 0,
             skipped: 0,
@@ -619,7 +536,12 @@ impl SupabaseSync {
     }
 
     /// Forget parked rows whose key is among `rows` and was saved this time.
-    async fn unpark_saved(&self, table: &str, rows: &[Value], bad: &[usize]) -> Result<()> {
+    pub(crate) async fn unpark_saved(
+        &self,
+        table: &str,
+        rows: &[Value],
+        bad: &[usize],
+    ) -> Result<()> {
         let parked = self.parked_rows(table).await?;
         if parked.is_empty() {
             return Ok(());
@@ -642,7 +564,7 @@ impl SupabaseSync {
     }
 
     /// Keep rows the store refused so they can be tried again next pull.
-    async fn park_rows(&self, table: &str, bad: Vec<Value>) -> Result<()> {
+    pub(crate) async fn park_rows(&self, table: &str, bad: Vec<Value>) -> Result<()> {
         let mut all = self.parked_rows(table).await?;
         for row in bad {
             let key = row_key_string(table, &row);
@@ -662,7 +584,7 @@ impl SupabaseSync {
     }
 
     /// Try the parked rows again. Rows that fail `PARK_TRIES` times are dropped.
-    async fn retry_parked(&self, table: &str) -> Result<(u32, u32)> {
+    pub(crate) async fn retry_parked(&self, table: &str) -> Result<(u32, u32)> {
         let parked = self.parked_rows(table).await?;
         if parked.is_empty() {
             return Ok((0, 0));
@@ -705,59 +627,6 @@ impl SupabaseSync {
             }
         }
         Ok((r.applied, r.skipped))
-    }
-
-    /// Pull every synced table. Downloads run a few at a time; rows are
-    /// applied in table order (foreign keys). Returns per-table counts.
-    pub(crate) async fn pull_all(
-        &self,
-        api: &Api,
-        ignore_cursor: bool,
-    ) -> Result<Vec<(String, TablePull)>> {
-        let tables = self.sync_store.synced_tables();
-        self.pull_tables(api, tables, ignore_cursor).await
-    }
-
-    /// Pull just these tables (in the order given).
-    pub(crate) async fn pull_tables(
-        &self,
-        api: &Api,
-        tables: Vec<String>,
-        ignore_cursor: bool,
-    ) -> Result<Vec<(String, TablePull)>> {
-        use futures::StreamExt;
-        let total = tables.len().max(1) as f32;
-        let mut fetched: Vec<Result<Fetched>> = futures::stream::iter(tables.iter().cloned())
-            .map(|t| async move { self.fetch_table(api, &t, ignore_cursor).await })
-            .buffered(6)
-            .collect()
-            .await;
-        let mut out = Vec::new();
-        let mut changed: Vec<String> = Vec::new();
-        let mut rows = 0;
-        for (i, f) in fetched.drain(..).enumerate() {
-            let f = f?;
-            let t = f.table.clone();
-            let p = self.apply_fetched(f).await?;
-            if p.applied > 0 {
-                changed.push(t.clone());
-                rows += p.applied;
-            }
-            if ignore_cursor {
-                self.emit(SyncEvent::Progress {
-                    label: format!("Downloading {t}"),
-                    fraction: (i + 1) as f32 / total,
-                });
-            }
-            out.push((t, p));
-        }
-        if rows > 0 {
-            self.emit(SyncEvent::RemoteChanges {
-                tables: changed,
-                rows,
-            });
-        }
-        Ok(out)
     }
 }
 

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use parking_lot::Mutex;
 use serde_json::Value;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use tokio::sync::{Notify, broadcast};
@@ -15,6 +15,8 @@ use tokio::task::JoinHandle;
 
 const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// Someone may be waiting for this device to answer.
+const LISTEN_BACKOFF_MAX: Duration = Duration::from_secs(15);
 pub(crate) const TICK: Duration = Duration::from_secs(30);
 
 /// A local change (a play, a like, ...) starts a round after this wait, so a
@@ -22,8 +24,9 @@ pub(crate) const TICK: Duration = Duration::from_secs(30);
 pub const DEBOUNCE: Duration = Duration::from_secs(8);
 /// A full round (upload and pull) at least this often while the app runs.
 pub const PERIOD: Duration = Duration::from_secs(300);
-/// A round that has not finished by then is given up on, so a hung request
-/// can never hold the round lock (and block every later round) forever.
+/// A round that got nothing done for this long is given up on, so a hung
+/// request can never hold the round lock (and block every later round)
+/// forever. A long download that keeps coming in may take as long as it needs.
 pub const ROUND_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// When sync rounds run. The defaults are the constants above; tests shorten them.
@@ -109,6 +112,16 @@ pub struct SupabaseSync {
     pub(crate) rounds_done: std::sync::atomic::AtomicU32,
     /// The app came back (resume): the live loop runs a round at once, no debounce.
     pub(crate) resume_pending: std::sync::atomic::AtomicBool,
+    /// The app is back on screen: is the live connection still alive?
+    pub(crate) relisten: Notify,
+    /// Live notes taken, by key: the newest `updated_at`.
+    pub(crate) live_seen: Mutex<HashMap<String, i64>>,
+    /// When a round last got something done (see [`SupabaseSync::round`]).
+    pub(crate) progress_at: Mutex<tokio::time::Instant>,
+    /// A large library is coming in and its playlists aren't full yet.
+    pub(crate) filling: std::sync::atomic::AtomicBool,
+    /// Playlists fetched ahead of the rest meanwhile.
+    pub(crate) hurried: Mutex<HashSet<String>>,
 }
 
 impl SupabaseSync {
@@ -152,6 +165,11 @@ impl SupabaseSync {
             round_running: std::sync::atomic::AtomicBool::new(false),
             rounds_done: std::sync::atomic::AtomicU32::new(0),
             resume_pending: std::sync::atomic::AtomicBool::new(false),
+            relisten: Notify::new(),
+            live_seen: Mutex::new(HashMap::new()),
+            progress_at: Mutex::new(tokio::time::Instant::now()),
+            filling: std::sync::atomic::AtomicBool::new(false),
+            hurried: Mutex::new(HashSet::new()),
         });
         crate::register_engine(&engine);
         engine
@@ -283,15 +301,34 @@ impl SupabaseSync {
         self.round_running.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Upload then pull. Serialised with other rounds and limited to the
-    /// round timeout (waiting for the lock counts), so a hung round frees the
+    /// Something was saved or sent: the round is not stuck.
+    pub(crate) fn note_progress(&self) {
+        *self.progress_at.lock() = tokio::time::Instant::now();
+    }
+
+    /// `None` once nothing got done for the round timeout.
+    async fn unless_stuck<T>(&self, work: impl std::future::Future<Output = T>) -> Option<T> {
+        let limit = self.schedule().round_timeout;
+        let began = tokio::time::Instant::now();
+        tokio::pin!(work);
+        loop {
+            let last = began.max(*self.progress_at.lock());
+            match tokio::time::timeout_at(last + limit, &mut work).await {
+                Ok(v) => return Some(v),
+                Err(_) if *self.progress_at.lock() > last => {}
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// Upload then pull. Serialised with other rounds and given up on when
+    /// stuck (waiting for a stuck round counts), so a hung round frees the
     /// lock instead of blocking every later round.
     pub(crate) async fn round(&self) -> Result<SyncReport> {
-        let limit = self.schedule().round_timeout;
         let started = std::time::Instant::now();
-        let r = match tokio::time::timeout(limit, self.round_locked()).await {
-            Ok(r) => r,
-            Err(_) => {
+        let r = match self.unless_stuck(self.round_locked()).await {
+            Some(r) => r,
+            None => {
                 let e = SereneError::Network("sync round timed out".into());
                 tracing::info!(
                     "sync round: first=false secs={:.1} pushed=0 uploaded=0 downloaded=0 covers_up=0 covers_down=0 parked=0 result=err:{}",
@@ -412,10 +449,9 @@ impl SupabaseSync {
 
     /// Upload only, outside a round (used by the realtime loop).
     pub(crate) async fn upload_only(&self) -> Result<()> {
-        let limit = self.schedule().round_timeout;
-        tokio::time::timeout(limit, self.upload_only_locked())
+        self.unless_stuck(self.upload_only_locked())
             .await
-            .map_err(|_| SereneError::Network("upload timed out".into()))?
+            .unwrap_or_else(|| Err(SereneError::Network("upload timed out".into())))
     }
 
     async fn upload_only_locked(&self) -> Result<()> {
@@ -441,15 +477,15 @@ impl SupabaseSync {
         Ok(())
     }
 
-    async fn idle(&self, d: Duration) {
-        tokio::select! {
-            _ = tokio::time::sleep(d) => {}
-            _ = self.wake.notified() => {}
-        }
+    /// The background task body. Listening never waits for a round: a long
+    /// first download, or one that keeps failing, must not make this device
+    /// deaf to a "pause" from another one.
+    async fn run(self: Arc<Self>) {
+        tokio::join!(self.keep_in_step(), self.keep_listening());
     }
 
-    /// The background task body.
-    async fn run(self: Arc<Self>) {
+    /// Rounds: at the start, after local changes and every so often.
+    async fn keep_in_step(&self) {
         let mut backoff = BACKOFF_START;
         loop {
             match self.round().await {
@@ -458,13 +494,9 @@ impl SupabaseSync {
                     if let Err(e) = self.snapshot_if_due().await {
                         tracing::warn!(error = %e, "weekly snapshot failed");
                     }
-                    match self.realtime_session().await {
-                        Ok(()) => {}
-                        Err(e) => {
-                            tracing::warn!(error = %e, "realtime stopped");
-                            self.note_error(&e);
-                        }
-                    }
+                    let Err(e) = self.rounds_when_due().await;
+                    tracing::warn!(error = %e, "sync round failed");
+                    self.note_error(&e);
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "sync round failed");
@@ -472,8 +504,64 @@ impl SupabaseSync {
                 }
             }
             // Wait (a local change wakes us early), then catch up again.
-            self.idle(backoff).await;
+            tokio::select! {
+                _ = tokio::time::sleep(backoff) => {}
+                _ = self.wake.notified() => {}
+            }
             backoff = (backoff * 2).min(BACKOFF_MAX);
+        }
+    }
+
+    /// Returns when a round fails.
+    async fn rounds_when_due(&self) -> Result<std::convert::Infallible> {
+        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
+        let period = self.schedule().period;
+        let mut periodic = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        // When the round for local changes is due (None = nothing waiting).
+        let mut due: Option<tokio::time::Instant> = None;
+        loop {
+            tokio::select! {
+                _ = self.wake.notified() => {
+                    // A local change (or the app resuming): one full round after
+                    // a short wait, so a burst of plays shares it.
+                    if self.resume_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        due = Some(tokio::time::Instant::now());
+                    } else if due.is_none() {
+                        due = Some(tokio::time::Instant::now() + self.schedule().debounce);
+                    }
+                }
+                _ = async { tokio::time::sleep_until(due.unwrap()).await }, if due.is_some() => {
+                    due = None;
+                    self.round().await?;
+                }
+                _ = periodic.tick() => {
+                    self.round().await?;
+                }
+                _ = tick.tick() => {
+                    self.upload_only().await?;
+                }
+            }
+        }
+    }
+
+    /// The live connection, opened again whenever it drops.
+    async fn keep_listening(&self) {
+        let mut backoff = BACKOFF_START;
+        loop {
+            let began = tokio::time::Instant::now();
+            if let Err(e) = self.realtime_session().await {
+                // The status is about the rounds, which go on without it.
+                tracing::warn!(error = %e, "realtime stopped");
+            }
+            // It worked for a while: the next try comes soon again.
+            if began.elapsed() > BACKOFF_MAX {
+                backoff = BACKOFF_START;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(backoff) => {}
+                _ = self.relisten.notified() => backoff = BACKOFF_START,
+            }
+            backoff = (backoff * 2).min(LISTEN_BACKOFF_MAX);
         }
     }
 }
@@ -598,6 +686,7 @@ impl SyncEngine for SupabaseSync {
             self.resume_pending
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             self.wake.notify_one();
+            self.relisten.notify_one();
             return Ok(());
         }
         let cfg = self.read_config().await?;

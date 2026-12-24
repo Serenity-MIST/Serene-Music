@@ -457,3 +457,42 @@ void _addedMessage(BuildContext context, int count, String name, String id) => s
   action: 'View',
   onAction: () => openPlaylist(context, id),
 );
+
+/// Asks first; then the playlist goes, here and on the other devices. [onDeleted]
+/// runs then: the playlist's own page closes itself.
+Future<void> confirmDeletePlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  Playlist pl, {
+  VoidCallback? onDeleted,
+}) =>
+    showSereneSheet<void>(
+      context,
+      builder: (c) => SereneDialogScaffold(
+        title: "Delete '${pl.name}'?",
+        subtitle:
+            'It goes from your other devices too. The songs stay in Liked Songs, '
+            'your other playlists and your downloads.',
+        centered: false,
+        actions: [
+          SereneDialogAction('Delete', () async {
+            Navigator.pop(c);
+            try {
+              await ref.read(browseDataProvider).deletePlaylist(pl.id);
+              if (!context.mounted) return;
+              refreshBrowse(ref);
+              onDeleted?.call();
+            } catch (_) {
+              if (context.mounted) {
+                showSereneMessage(context, "Couldn't delete ${pl.name}.");
+              }
+            }
+          }),
+          SereneDialogAction(
+            'Cancel',
+            () => Navigator.pop(c),
+            kind: SereneDialogActionKind.secondary,
+          ),
+        ],
+      ),
+    );

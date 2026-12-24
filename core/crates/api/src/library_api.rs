@@ -231,12 +231,19 @@ pub async fn delete_playlist(playlist_id: String) -> anyhow::Result<()> {
 }
 
 /// One playlist (without items). None if unknown. Used by: Playlist screen header.
+/// While a large library is still coming in, opening a playlist fetches its
+/// songs ahead of the rest.
 pub async fn get_playlist(playlist_id: String) -> anyhow::Result<Option<Playlist>> {
-    Ok(state::services()?
-        .library
-        .playlist(&id(&playlist_id))
-        .await?
-        .map(Into::into))
+    let s = state::services()?;
+    if let Some(sync) = serene_sync::engine_for_library(&s.library) {
+        let id = playlist_id.clone();
+        state::runtime().spawn(async move {
+            if let Err(e) = sync.hurry_playlist(&id).await {
+                tracing::info!(error = %e, "an opened playlist comes with the rest");
+            }
+        });
+    }
+    Ok(s.library.playlist(&id(&playlist_id)).await?.map(Into::into))
 }
 
 /// Every playlist in folder/position order. Used by: add-to-playlist sheet.

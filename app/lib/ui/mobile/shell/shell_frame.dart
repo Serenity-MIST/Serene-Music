@@ -12,7 +12,13 @@ import 'package:flutter/material.dart';
 import '../../../design/design.dart';
 
 class ShellFrame extends StatelessWidget {
-  const ShellFrame({super.key, required this.body, this.miniPlayer, this.nav});
+  const ShellFrame({super.key, required this.body, this.strip, this.miniPlayer, this.nav});
+
+  /// One line above the mini player (what another device plays).
+  final Widget? strip;
+
+  /// Its height in real dp: a full-size button fits.
+  static const stripHeight = 52.0;
   final Widget body;
   final Widget? miniPlayer;
   final Widget? nav;
@@ -21,7 +27,12 @@ class ShellFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final bottom = bottomInset > dp(50) ? bottomInset : dp(50);
+    final stripH = SereneFit.realDp(context, stripHeight);
     final chrome = [
+      if (strip != null) ...[
+        SizedBox(height: stripH, child: strip),
+        if (miniPlayer != null || nav != null) SizedBox(height: dp(24)),
+      ],
       if (miniPlayer != null) AnimatedSize(duration: SereneMotion.long, curve: SereneMotion.enter, child: miniPlayer),
       if (miniPlayer != null && nav != null) SizedBox(height: dp(40)),
       ?nav,
@@ -33,7 +44,7 @@ class ShellFrame extends StatelessWidget {
     // it would be lifted twice).
     final chromeHeight = chrome.isEmpty
         ? 0.0
-        : bottom + (nav != null ? SereneSpace.navH : 0) + (miniPlayer != null ? (nav != null ? dp(40) : 0) + SereneSpace.miniPlayerH : 0);
+        : bottom + (strip != null ? stripH + dp(24) : 0) + (nav != null ? SereneSpace.navH : 0) + (miniPlayer != null ? (nav != null ? dp(40) : 0) + SereneSpace.miniPlayerH : 0);
     final mq = MediaQuery.of(context);
     return Scaffold(
       backgroundColor: SereneColors.ground,

@@ -17,6 +17,7 @@ import '../browse/motion/scroll_stretch.dart';
 import '../playing/calm_mode.dart' show openCalm;
 import '../playing/source_sheet.dart' show SourceSheet;
 import 'onboarding_page.dart';
+import 'device_strip.dart';
 import 'quick_shortcuts.dart';
 import 'scroll_top.dart';
 import 'shell_frame.dart';
@@ -184,7 +185,8 @@ class _AppShellState extends ConsumerState<AppShell> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _onBack();
           },
-          child: ShellFrame(
+          child: DeviceWatch(builder: (context, strip) => ShellFrame(
+            strip: strip,
             body: FadeThroughIndexed(
               index: _index,
               children: [
@@ -202,7 +204,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             // The mini player and the nav are always on screen; scrolling never moves them.
             miniPlayer: hasTrack ? (widget.miniPlayer ?? const PlayingMiniPlayer()) : null,
             nav: SereneNavBar(index: _index, onChanged: _select),
-          ),
+          )),
         ),
       ),
     );

@@ -631,3 +631,80 @@ async fn bench_one_bad_row_on_the_server_150ms() {
         );
     }
 }
+
+/// A new device signs in to a large library: 3,756 songs and 34,000 plays,
+/// the numbers in the 24 Dec 2026 logs. When do the playlists show, when are
+/// they full, and when is everything in?
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn bench_new_device_large_library_200ms() {
+    let server = MockServer::start().await;
+    let fake = FakeSupabase::default();
+    let delay = Arc::new(AtomicU64::new(0));
+    Mock::given(wiremock::matchers::any())
+        .respond_with(Delayed {
+            inner: fake.clone(),
+            delay_ms: delay.clone(),
+        })
+        .mount(&server)
+        .await;
+    let a = phone(&server, "dev-a").await;
+    seed(
+        &a,
+        &Shape {
+            prefix: 1,
+            artists: 1800,
+            albums: 2500,
+            tracks: 3756,
+            local: false,
+            playlists: 150,
+            plays: 34_000,
+            likes: 1500,
+        },
+    )
+    .await;
+    a.engine.sign_in("me@example.com", "pw").await.unwrap();
+    a.engine.sync_now().await.unwrap();
+    let want = a.store.playlists().await.unwrap().len();
+    let full = |p: &Phone| {
+        let s = p.store.clone();
+        async move {
+            let d = s.export_all().await.unwrap();
+            let n = |t: &str| d.tables.get(t).map_or(0, Vec::len);
+            (
+                n("playlists"),
+                n("playlist_items"),
+                n("likes"),
+                n("play_events"),
+            )
+        }
+    };
+    let all = full(&a).await;
+
+    let b = phone(&server, "dev-b").await;
+    b.engine.sign_in("me@example.com", "pw").await.unwrap();
+    delay.store(200, Ordering::Relaxed);
+    let began = Instant::now();
+    let engine = b.engine.clone();
+    let round = tokio::spawn(async move { engine.sync_now().await });
+    let (mut names, mut songs) = (None, None);
+    while !round.is_finished() {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if names.is_none() && b.store.playlists().await.unwrap().len() == want {
+            names = Some(began.elapsed());
+        }
+        if names.is_some() && songs.is_none() {
+            let now = full(&b).await;
+            if (now.1, now.2) == (all.1, all.2) {
+                songs = Some(began.elapsed());
+            }
+        }
+    }
+    let r = round.await.unwrap();
+    eprintln!(
+        "NEW DEVICE: ok={} playlists show {names:.1?}, songs and likes {songs:.1?}, everything {:.1?}",
+        r.is_ok(),
+        began.elapsed()
+    );
+    assert_eq!(full(&b).await, all);
+}

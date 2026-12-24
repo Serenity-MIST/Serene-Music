@@ -7,6 +7,7 @@
 use crate::db::SqlResultExt;
 use rusqlite::{Connection, params};
 use serene_types::Result;
+use std::collections::HashSet;
 
 /// Video thumbnail URLs (YouTube-style sources) are never artist photos.
 const THUMBNAIL_TEST: &str = "(artwork_url LIKE '%ytimg.com/vi/%' \
@@ -38,6 +39,26 @@ pub(crate) fn clear_for_cover(conn: &Connection, cover: Option<&str>) -> Result<
             params![url],
         )
         .db()?;
+    }
+    Ok(())
+}
+
+/// [`clear_for_cover`] for many covers at once: one look at the artists
+/// instead of one per cover.
+pub(crate) fn clear_for_covers(conn: &Connection, covers: &HashSet<&str>) -> Result<()> {
+    if covers.is_empty() {
+        return Ok(());
+    }
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT artwork_url FROM artists WHERE artwork_url IS NOT NULL")
+        .db()?;
+    let pictures: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .db()?
+        .collect::<std::result::Result<_, _>>()
+        .db()?;
+    for url in pictures.iter().filter(|u| covers.contains(u.as_str())) {
+        clear_for_cover(conn, Some(url))?;
     }
     Ok(())
 }

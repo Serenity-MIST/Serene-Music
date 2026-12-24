@@ -9,6 +9,7 @@ import 'account_sheet.dart';
 import 'data_parts.dart';
 import 'sync_capsule.dart';
 import 'sync_restore_page.dart';
+import 'library_arriving.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
@@ -94,6 +95,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
         if (!sync) const SyncOffNote(),
         if (sync) SyncCapsule(status: status, line: _line(status, devices, thisDevice, signedIn: session != null), large: true, onTap: session == null ? () => _signInSheet(false) : _syncNow),
+        if (sync) LibraryArrivingLine(padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapInside))),
         if (sync && session != null && (status?.failedChanges ?? 0) > 0) _FailedLine(count: status!.failedChanges, onRetry: _syncNow),
         if (sync && session == null) ...[
           SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
