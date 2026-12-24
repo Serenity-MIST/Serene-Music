@@ -1,0 +1,96 @@
+/// Starts what belongs to the car and the night, and hands the screens the
+/// real voice, equaliser, car, guests and full-song classes.
+library;
+
+import 'dart:async';
+
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+
+import '../../ui/mobile/moments/core_hooks.dart';
+import '../bridge/bridge.dart' as api;
+import '../device/device_links.dart' show appLog;
+import '../device/native_bridge.dart';
+import '../guests/guest_server.dart';
+import '../player/audio_handler.dart' show otherMusicActive;
+import '../player/bootstrap.dart' show sereneEqualiser;
+import '../player/focus_policy.dart' show mayStartAutomatically;
+import '../player/serene_player.dart';
+import '../voice/voice.dart';
+import 'auto_browse.dart';
+import 'car_watch.dart';
+import 'nightly.dart';
+
+CarWatch? _car;
+bool _started = false;
+
+// ignore: experimental_member_use
+bool _isBluetooth(AudioDevice d) => d.isOutput && (d.type == AudioDeviceType.bluetoothA2dp || d.type == AudioDeviceType.bluetoothSco);
+
+/// Call once after start-up. Does nothing off Android and never throws.
+Future<void> startCarAndNight(SerenePlayer player) async {
+  if (_started || !SereneNative.onAndroid) return;
+  _started = true;
+  try {
+    final session = await AudioSession.instance;
+    final car = _car = CarWatch(CarHost(
+      connected: () async => {
+        for (final d in await session.getDevices(includeInputs: false))
+          if (_isBluetooth(d) && d.name.trim().isNotEmpty) d.name.trim(),
+      },
+      changes: session.devicesChangedEventStream,
+      read: (k) => api.getDeviceSetting(key: k),
+      write: (k, v) => api.setDeviceSetting(key: k, valueJson: v),
+      setInCar: (v) => api.setInCar(inCar: v),
+      playing: () => player.snapshot.playing,
+      hasSong: () => player.snapshot.track != null,
+      otherMusic: () async => !mayStartAutomatically(otherMusicActive: await otherMusicActive(player)),
+      resume: player.play,
+      playFresh: const AutoSource().playFresh,
+      log: appLog,
+    ));
+    var was = player.snapshot.playing;
+    player.snapshots.listen((s) {
+      if (was && !s.playing) unawaited(car.notePlayed());
+      was = s.playing;
+    });
+    await car.start();
+  } catch (e) {
+    appLog('[car] not watched: ${e.runtimeType}');
+  }
+  await Nightly(
+    read: (k) => api.getDeviceSetting(key: k),
+    run: () async {
+      final r = await api.runNightly();
+      return '${r.saved} saved, ${r.checked} checked, ${r.repaired} repaired, ${r.stillBroken.length} still broken';
+    },
+    log: appLog,
+  ).start();
+}
+
+class _FullSong implements FullSong {
+  const _FullSong(this._player);
+  final SerenePlayer _player;
+  @override
+  Future<void> playFullSong() => _player.playFullSong();
+}
+
+/// For `ProviderContainer(overrides: [..., ...coreHookOverrides(player)])`.
+List<Override> coreHookOverrides(SerenePlayer player) => [
+  voiceInputProvider.overrideWithValue(const PhoneVoiceInput()),
+  equaliserProvider.overrideWith((_) => sereneEqualiser ?? const NoEqualiser()),
+  guestServerProvider.overrideWithValue(phoneGuestServer),
+  // Asked each time: the watch starts a moment after the first screen.
+  carDevicesProvider.overrideWithValue(const _Car()),
+  fullSongProvider.overrideWithValue(_FullSong(player)),
+];
+
+class _Car implements CarDevices {
+  const _Car();
+  @override
+  bool get available => SereneNative.onAndroid;
+  @override
+  Future<List<String>> names() async => await _car?.names() ?? const [];
+  @override
+  Future<bool> inCar() async => await _car?.inCar() ?? false;
+}
