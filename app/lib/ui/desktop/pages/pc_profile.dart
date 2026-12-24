@@ -15,10 +15,13 @@ import '../../mobile/you/activity_page.dart';
 import '../../mobile/you/device_types.dart';
 import '../../mobile/you/edit_profile.dart';
 import '../../mobile/you/history_page.dart';
+import '../../mobile/you/library_arriving.dart' show libraryArrivingProvider;
 import '../../mobile/you/recap_page.dart';
 import '../../mobile/you/stats_page.dart';
+import '../../mobile/you/sync_capsule.dart' show syncCapsuleWords;
 import '../../mobile/you/update_card.dart';
 import '../../mobile/you/update_providers.dart' show updateOfferProvider;
+import '../../mobile/you/you_backend.dart' show youBackendProvider;
 import '../../mobile/you/you_common.dart';
 import '../../mobile/you/you_providers.dart';
 import '../pc_tiles.dart';
@@ -67,6 +70,7 @@ class PcProfile extends ConsumerWidget {
                           Semantics(header: true, child: Text(profile?.displayName ?? 'Your profile', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.hero)),
                           SizedBox(height: px(6)),
                           Text(account, style: PcType.meta),
+                          if (session != null) const _SyncLine(),
                           if (since != null) Text('Listening since ${_months[since.month - 1]} ${since.year}', style: PcType.meta),
                           if (ref.watch(privateSessionProvider).value ?? false) Text('Private session is on', style: PcType.meta.copyWith(color: SereneColors.amber)),
                         ],
@@ -83,7 +87,10 @@ class PcProfile extends ConsumerWidget {
                       PcButton('Sign in', strong: true, onTap: () => showAccountSheet(context, ref, session: null)),
                       PcButton('Create an account', onTap: () => showAccountSheet(context, ref, session: null, create: true)),
                     ] else
-                      PcButton('Account and sync', icon: SereneIcons.sync, onTap: () => showAccountSheet(context, ref, session: session)),
+                      ...[
+                        const _SyncNow(),
+                        PcButton('Account', icon: SereneIcons.profile, onTap: () => showAccountSheet(context, ref, session: session)),
+                      ],
                     PcButton('Edit profile', icon: SereneIcons.edit, quiet: session == null, onTap: () => showEditProfile(context)),
                   ],
                 ),
@@ -141,4 +148,41 @@ class PcProfile extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// How sync is doing, so it never just looks like nothing happens.
+class _SyncLine extends ConsumerWidget {
+  const _SyncLine();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final arriving = ref.watch(libraryArrivingProvider).value;
+    final status = ref.watch(syncStatusProvider);
+    final error = status.value?.lastError;
+    final (lead, tail, _) = syncCapsuleWords(status.value);
+    final words = arriving ?? (error != null ? 'Sync: ${plainError(error)}' : status.hasValue ? '$lead$tail' : null);
+    return words == null ? const SizedBox.shrink() : Text(words, key: const Key('syncLine'), style: PcType.meta);
+  }
+}
+
+class _SyncNow extends ConsumerStatefulWidget {
+  const _SyncNow();
+  @override
+  ConsumerState<_SyncNow> createState() => _SyncNowState();
+}
+
+class _SyncNowState extends ConsumerState<_SyncNow> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    await guarded(context, () async {
+      final r = await ref.read(youBackendProvider).syncNow();
+      if (mounted) showSereneMessage(context, r.uploaded == 0 && r.downloaded == 0 ? 'Up to date' : 'Sent ${r.uploaded}, received ${r.downloaded}');
+    });
+    ref.invalidate(syncStatusProvider);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => PcButton(_busy ? 'Syncing…' : 'Sync now', icon: SereneIcons.sync, onTap: _busy ? null : _run);
 }
