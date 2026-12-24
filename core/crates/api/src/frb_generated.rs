@@ -16620,10 +16620,14 @@ impl SseDecode for crate::playlist_import_api::ZippedPlaylist {
         let mut var_file = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_songs = <u32>::sse_decode(deserializer);
+        let mut var_have = <bool>::sse_decode(deserializer);
+        let mut var_missing = <u32>::sse_decode(deserializer);
         return crate::playlist_import_api::ZippedPlaylist {
             file: var_file,
             title: var_title,
             songs: var_songs,
+            have: var_have,
+            missing: var_missing,
         };
     }
 }
@@ -21037,6 +21041,8 @@ impl flutter_rust_bridge::IntoDart for crate::playlist_import_api::ZippedPlaylis
             self.file.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.songs.into_into_dart().into_dart(),
+            self.have.into_into_dart().into_dart(),
+            self.missing.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -24746,6 +24752,8 @@ impl SseEncode for crate::playlist_import_api::ZippedPlaylist {
         <String>::sse_encode(self.file, serializer);
         <String>::sse_encode(self.title, serializer);
         <u32>::sse_encode(self.songs, serializer);
+        <bool>::sse_encode(self.have, serializer);
+        <u32>::sse_encode(self.missing, serializer);
     }
 }
 

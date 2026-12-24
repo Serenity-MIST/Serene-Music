@@ -13,7 +13,7 @@ use futures::StreamExt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serene_types as st;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
@@ -34,6 +34,8 @@ const SOURCE_TRIES: u32 = 10;
 const LOG_SONGS: usize = 40;
 /// Below this a match is listed as "to check".
 const UNSURE_BELOW: f32 = serene_matcher::UNCERTAIN_BELOW;
+/// How an import ends for now when a smaller one is waiting.
+const STEPPED_ASIDE: &str = "stepped aside";
 /// Shown in place of a song title while the import waits.
 const WAITING: &str = "Waiting for the internet…";
 
@@ -68,6 +70,10 @@ pub struct ZippedPlaylist {
     pub file: String,
     pub title: String,
     pub songs: u32,
+    /// The library has this playlist: importing it adds only what is missing.
+    pub have: bool,
+    /// Songs that are not in the library's playlist (all of them when it has none).
+    pub missing: u32,
 }
 
 /// Imports going now, by playlist id.
@@ -108,17 +114,24 @@ pub async fn running_imports() -> anyhow::Result<Vec<RunningImport>> {
 /// Used by: Import all playlists.
 pub async fn zipped_playlists(path: String) -> anyhow::Result<Vec<ZippedPlaylist>> {
     let read = tokio::task::spawn_blocking(move || read_zip(&path, None)).await??;
-    Ok(read
-        .into_iter()
-        .map(|(file, p)| ZippedPlaylist {
+    let core = state::core()?;
+    let mut known = Known::read(&core).await?;
+    let mut out = Vec::new();
+    for (file, p) in read {
+        let same = known.take(&core, &p.title, &p.tracks).await?;
+        out.push(ZippedPlaylist {
             file,
             songs: p.tracks.len() as u32,
+            have: same.is_some(),
+            missing: same.map_or(p.tracks.len(), |s| s.missing.len()) as u32,
             title: p.title,
-        })
-        .collect())
+        });
+    }
+    Ok(out)
 }
 
-/// Import these playlists of the zip. The playlists are made at once and the
+/// Import these playlists of the zip. One that is in the library already gets
+/// the songs it misses, not a copy. New playlists are made at once and the
 /// zip is not needed afterwards; the songs are found in the background, one
 /// playlist after the other, also after a restart. Returns how many started.
 /// Used by: Import all playlists.
@@ -136,8 +149,14 @@ async fn start_zip(core: &Arc<Core>, path: String, files: Vec<String>) -> anyhow
         anyhow::bail!("Choose at least one playlist.");
     }
     let mut started = 0;
+    let mut known = Known::read(core).await?;
     for (_, p) in lists {
-        let (job, songs) = make(core, "file".into(), String::new(), p).await?;
+        let same = known.take(core, &p.title, &p.tracks).await?;
+        if same.as_ref().is_some_and(|s| s.importing) {
+            started += 1; // it is on its way already
+            continue;
+        }
+        let (job, songs) = make(core, "file".into(), String::new(), p, same).await?;
         // Unlike an import being watched, this one is only read back later.
         if load::<Job>(job_path(core, &job.playlist_id))
             .await
@@ -184,6 +203,8 @@ struct Job {
     /// Songs being added right now; on a restart the playlist's end says
     /// whether they made it.
     adding: Vec<st::SereneId>,
+    /// The playlist was there before: songs it has are not added again.
+    into_old: bool,
     spent_ms: u64,
     report: st::ImportReport,
 }
@@ -203,7 +224,7 @@ fn blank(kind: ImportEventKind) -> ImportEvent {
 pub(crate) async fn run(from: From, emit: impl Fn(ImportEvent) + Send + Sync + 'static) {
     let result = match state::core() {
         Ok(core) => match begin(&core, from).await {
-            Ok((job, songs)) => carry_on(&core, job, songs, &emit).await,
+            Ok((job, songs)) => carry_on(&core, job, songs, false, &emit).await,
             Err(e) => Err(e),
         },
         Err(e) => Err(e),
@@ -240,33 +261,159 @@ async fn begin(core: &Arc<Core>, from: From) -> anyhow::Result<(Job, Vec<st::Imp
             ("file".to_string(), String::new(), p)
         }
     };
-    make(core, read_by, asked, p).await
+    let same = Known::read(core)
+        .await?
+        .take(core, &p.title, &p.tracks)
+        .await?;
+    if same.as_ref().is_some_and(|s| s.importing) {
+        anyhow::bail!("This playlist is already being imported.");
+    }
+    make(core, read_by, asked, p, same).await
 }
 
-/// Make the playlist, and keep the songs that go into it.
+// --- no second copy of a playlist ----------------------------------------------
+
+#[flutter_rust_bridge::frb(ignore)]
+/// The library's playlist that an import would copy.
+struct Same {
+    id: st::SereneId,
+    missing: Vec<st::ImportedTrack>,
+    /// An import into it has not finished yet.
+    importing: bool,
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+/// The library's playlists as they were before an import. Each stands for one
+/// imported playlist only: two of the same name in a zip stay two.
+struct Known {
+    lists: Vec<st::Playlist>,
+    importing: Vec<String>,
+}
+
+/// A playlist name as Exportify can write it: a file name has none of these
+/// signs, and a line for each space.
+fn plain_name(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|c| !r#"/\:*?"<>|"#.contains(*c))
+        .map(|c| if c == '_' { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
+/// A song by its title and main artist, for comparing.
+fn song_key(title: &str, artist: Option<&str>) -> (String, String) {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    (plain(title), plain(artist.unwrap_or("")))
+}
+
+impl Known {
+    async fn read(core: &Core) -> anyhow::Result<Self> {
+        Ok(Self {
+            lists: core.services.library.playlists().await?,
+            importing: unfinished(core)
+                .await
+                .into_iter()
+                .map(|j| j.playlist_id)
+                .collect(),
+        })
+    }
+
+    /// The playlist that is the same as this one: the same name, and at least
+    /// one of its songs (a name alone, like "Gym", can be another playlist).
+    async fn take(
+        &mut self,
+        core: &Core,
+        title: &str,
+        songs: &[st::ImportedTrack],
+    ) -> anyhow::Result<Option<Same>> {
+        let name = plain_name(title);
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let mut best: Option<Same> = None;
+        for p in self.lists.iter().filter(|p| plain_name(&p.name) == name) {
+            let importing = self.importing.contains(&p.id.0);
+            let items = core.services.library.playlist_items(&p.id).await?;
+            let isrcs: HashSet<&str> = items
+                .iter()
+                .filter_map(|i| i.track.isrc.as_deref())
+                .collect();
+            let keys: HashSet<_> = items
+                .iter()
+                .map(|i| {
+                    let artist = i.track.artists.first().map(|a| a.name.as_str());
+                    song_key(&i.track.title, artist)
+                })
+                .collect();
+            let missing: Vec<_> = songs
+                .iter()
+                .filter(|t| {
+                    let artist = t.artists.first().map(String::as_str);
+                    !t.isrc.as_deref().is_some_and(|i| isrcs.contains(i))
+                        && !keys.contains(&song_key(&t.title, artist))
+                })
+                .cloned()
+                .collect();
+            let shares = missing.len() < songs.len();
+            if (shares || importing)
+                && best
+                    .as_ref()
+                    .is_none_or(|b| missing.len() < b.missing.len())
+            {
+                best = Some(Same {
+                    id: p.id.clone(),
+                    missing,
+                    importing,
+                });
+            }
+        }
+        if let Some(b) = &best {
+            self.lists.retain(|p| p.id != b.id);
+        }
+        Ok(best)
+    }
+}
+
+/// Make the playlist (or take the `same` one that is there), and keep the
+/// songs that go into it.
 async fn make(
     core: &Arc<Core>,
     read_by: String,
     asked: String,
     p: st::ImportedPlaylist,
+    same: Option<Same>,
 ) -> anyhow::Result<(Job, Vec<st::ImportedTrack>)> {
     let s = &core.services;
-    let mut songs = p.tracks;
+    let into_old = same.is_some();
+    let (old, mut songs) = match same {
+        Some(x) => (Some(x.id), x.missing),
+        None => (None, p.tracks),
+    };
     songs.sort_by_key(|t| t.position);
     let title = match p.title.trim() {
         "" => "Imported playlist",
         t => t,
     };
-    let playlist = s.library.create_playlist(title, None).await?;
-    if p.description.is_some() {
+    let id = match old {
+        Some(id) => id,
+        None => s.library.create_playlist(title, None).await?.id,
+    };
+    if !into_old && p.description.is_some() {
         let patch = st::PlaylistPatch {
             description: Some(p.description.clone()),
             ..Default::default()
         };
-        s.library.update_playlist(&playlist.id, &patch).await?;
+        s.library.update_playlist(&id, &patch).await?;
     }
     let report = st::ImportReport {
-        playlist_id: Some(playlist.id.clone()),
+        playlist_id: Some(id.clone()),
         source_url: if p.source_url.is_empty() {
             asked.clone()
         } else {
@@ -285,11 +432,13 @@ async fn make(
         read_by,
         songs = songs.len(),
         whole_playlist = report.complete,
-        playlist = %playlist.id,
+        playlist = %id,
+        into_old,
         "playlist import: songs read"
     );
     let job = Job {
-        playlist_id: playlist.id.0,
+        playlist_id: id.0,
+        into_old,
         read_by,
         report,
         ..Default::default()
@@ -312,11 +461,13 @@ impl Drop for OnList {
 
 type Found = st::Result<Option<(st::Track, f32)>>;
 
-/// Look the songs up from `job.done` on, saving them as they are found.
+/// Look the songs up from `job.done` on, saving them as they are found. With
+/// `in_turn` it stops between two batches when a smaller import is waiting.
 async fn carry_on(
     core: &Arc<Core>,
     mut job: Job,
     songs: Vec<st::ImportedTrack>,
+    in_turn: bool,
     emit: &(impl Fn(ImportEvent) + Send + Sync),
 ) -> anyhow::Result<st::ImportReport> {
     let id = job.playlist_id.clone();
@@ -355,6 +506,15 @@ async fn carry_on(
         });
     };
     while job.done < songs.len() {
+        let left = songs.len() - job.done;
+        if in_turn
+            && QUEUED
+                .lock()
+                .iter()
+                .any(|q| ((q.total - q.done) as usize) < left)
+        {
+            anyhow::bail!(STEPPED_ASIDE);
+        }
         if lib.playlist(&pid).await?.is_none() {
             forget(core, &id).await;
             anyhow::bail!("the playlist was deleted, so the import stopped");
@@ -396,6 +556,16 @@ async fn carry_on(
         job.added += ids.len();
         job.report.matched = job.added as u32;
         job.spent_ms += started.elapsed().as_millis() as u64;
+        if job.into_old {
+            // Found under another name than the file has: it may be there.
+            let mut have: HashSet<st::SereneId> = lib
+                .playlist_items(&pid)
+                .await?
+                .into_iter()
+                .map(|i| i.track.id)
+                .collect();
+            ids.retain(|i| have.insert(i.clone()));
+        }
         job.adding = ids;
         save(core, &job_path(core, &id), &job).await;
         if !job.adding.is_empty() {
@@ -406,7 +576,10 @@ async fn carry_on(
         save(core, &job_path(core, &id), &job).await;
         core.changed();
     }
-    lib.set_import_report(&pid, &job.report).await?;
+    // Nothing was missing: keep what the first import said.
+    if !songs.is_empty() {
+        lib.set_import_report(&pid, &job.report).await?;
+    }
     forget(core, &id).await;
     core.changed();
     log_summary(&job);
@@ -571,41 +744,55 @@ async fn unfinished(core: &Core) -> Vec<Job> {
     out
 }
 
-/// Carry on every unfinished import, one after the other. Called once the
-/// plugins are loaded, and when a zip of playlists is imported.
+/// Carry on every unfinished import, one after the other, the one with the
+/// fewest songs left first: a huge playlist must not hold up the small ones.
+/// Called once the plugins are loaded, and when a zip of playlists is imported.
 pub(crate) async fn resume_all(core: &Arc<Core>) {
     let _turn = IN_TURN.lock().await;
-    let mut jobs = unfinished(core).await;
-    // Ids grow with time: the order in which they were asked for.
-    jobs.sort_by(|a, b| a.playlist_id.cmp(&b.playlist_id));
-    jobs.retain(|j| !RUNNING.lock().contains_key(&j.playlist_id));
-    *QUEUED.lock() = jobs
-        .iter()
-        .map(|j| queued(j, j.report.total as usize))
-        .collect();
-    for job in jobs {
-        let id = job.playlist_id;
-        QUEUED.lock().retain(|q| q.playlist_id != id);
-        if RUNNING.lock().contains_key(&id) {
-            continue;
-        }
-        // Read again: it may have moved on while the ones before it ran.
-        let Some(mut job) = load::<Job>(job_path(core, &id)).await else {
-            continue;
+    let mut tried: HashSet<String> = HashSet::new();
+    loop {
+        // Read anew each time: more may have been asked for meanwhile.
+        let mut jobs = unfinished(core).await;
+        jobs.retain(|j| {
+            !tried.contains(&j.playlist_id) && !RUNNING.lock().contains_key(&j.playlist_id)
+        });
+        // Ids grow with time: of two the same size, the one asked for first.
+        jobs.sort_by_key(|j| (songs_left(j), j.playlist_id.clone()));
+        *QUEUED.lock() = jobs
+            .iter()
+            .skip(1)
+            .map(|j| queued(j, j.report.total as usize))
+            .collect();
+        let Some(mut job) = jobs.into_iter().next() else {
+            return;
         };
+        let id = job.playlist_id.clone();
         let Some(songs) = load::<Vec<st::ImportedTrack>>(songs_path(core, &id)).await else {
             forget(core, &id).await;
+            tried.insert(id);
             continue;
         };
         tracing::info!(playlist = %id, done = job.done, of = songs.len(), "playlist import: carrying on");
         let finished = async {
             finish_adding(core, &mut job).await?;
-            carry_on(core, job, songs, &|_| {}).await
+            carry_on(core, job, songs, true, &|_| {}).await
         };
-        if let Err(e) = finished.await {
-            tracing::warn!(playlist = %id, error = %e, "playlist import: could not carry on");
+        match finished.await {
+            Err(e) if e.to_string() == STEPPED_ASIDE => {
+                tracing::info!(playlist = %id, "playlist import: a smaller one goes first");
+                continue;
+            }
+            Err(e) => {
+                tracing::warn!(playlist = %id, error = %e, "playlist import: could not carry on")
+            }
+            Ok(_) => {}
         }
+        tried.insert(id);
     }
+}
+
+fn songs_left(job: &Job) -> usize {
+    (job.report.total as usize).saturating_sub(job.done)
 }
 
 /// The app was closed while songs were being added: add them now, unless the

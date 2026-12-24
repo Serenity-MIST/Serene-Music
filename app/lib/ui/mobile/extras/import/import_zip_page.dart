@@ -42,8 +42,9 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
       if (!mounted) return;
       setState(() {
         _lists = lists;
-        // Everything but the songs of saved albums: that is no real playlist.
-        _picked.addAll([for (final l in lists) if (!l.title.startsWith('Saved Albums')) l.file]);
+        // Not the playlists that are here already, nor the songs of saved albums:
+        // that is no real playlist.
+        _picked.addAll([for (final l in lists) if (!l.have && !l.title.startsWith('Saved Albums')) l.file]);
       });
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e, "Couldn't read that zip."));
@@ -98,7 +99,7 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
       );
     }
     final all = _picked.length == lists.length;
-    final songs = lists.where((l) => _picked.contains(l.file)).fold(0, (n, l) => n + l.songs);
+    final songs = lists.where((l) => _picked.contains(l.file)).fold(0, (n, l) => n + l.missing);
     return Column(
       children: [
         Padding(
@@ -136,6 +137,12 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
     );
   }
 
+  static String _about(ZippedPlaylist l) => switch (l) {
+    ZippedPlaylist(have: false) => sereneCount(l.songs, 'song'),
+    ZippedPlaylist(missing: 0) => 'In your library',
+    _ => 'In your library, ${sereneCount(l.missing, 'song')} to add',
+  };
+
   Widget _row(ZippedPlaylist l) {
     final on = _picked.contains(l.file);
     return SerenePressable(
@@ -155,7 +162,7 @@ class _ImportZipPageState extends ConsumerState<ImportZipPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(l.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
-                  Text(sereneCount(l.songs, 'song'), style: SereneType.meta),
+                  Text(_about(l), style: SereneType.meta),
                 ],
               ),
             ),

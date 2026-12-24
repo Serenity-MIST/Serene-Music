@@ -43,9 +43,11 @@ class FakeExtras implements ExtrasData {
 
   @override
   Future<List<ZippedPlaylist>> zippedPlaylists(String path) async => const [
-    ZippedPlaylist(file: 'Liked_Songs.csv', title: 'Liked Songs (Spotify)', songs: 3),
-    ZippedPlaylist(file: 'Saved_Albums.csv', title: 'Saved Albums (Spotify)', songs: 90),
-    ZippedPlaylist(file: 'Gym.csv', title: 'Gym', songs: 40),
+    ZippedPlaylist(file: 'Liked_Songs.csv', title: 'Liked Songs (Spotify)', songs: 3, have: false, missing: 3),
+    ZippedPlaylist(file: 'Saved_Albums.csv', title: 'Saved Albums (Spotify)', songs: 90, have: false, missing: 90),
+    ZippedPlaylist(file: 'Gym.csv', title: 'Gym', songs: 40, have: false, missing: 40),
+    ZippedPlaylist(file: 'Drive.csv', title: 'Drive', songs: 9, have: true, missing: 2),
+    ZippedPlaylist(file: 'Zion.csv', title: 'Zion', songs: 5, have: true, missing: 0),
   ];
 
   List<String>? zipFiles;
@@ -162,8 +164,11 @@ void main() {
     await t.tap(find.text('All playlists at once'));
     await settle(t);
     // Saved albums are not ticked from the start.
-    expect(find.text('2 of 3 playlists'), findsOneWidget);
+    expect(find.text('2 of 5 playlists'), findsOneWidget);
     expect(find.text('Import 43 songs'), findsOneWidget);
+    // Playlists that are here already are not either, and say so.
+    expect(find.text('In your library, 2 songs to add'), findsOneWidget);
+    expect(find.text('In your library'), findsOneWidget);
     await t.tap(find.text('Liked Songs (Spotify)'));
     await settle(t);
     await t.tap(find.text('Import 40 songs'));

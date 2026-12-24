@@ -14434,12 +14434,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ZippedPlaylist dco_decode_zipped_playlist(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ZippedPlaylist(
       file: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
       songs: dco_decode_u_32(arr[2]),
+      have: dco_decode_bool(arr[3]),
+      missing: dco_decode_u_32(arr[4]),
     );
   }
 
@@ -18915,7 +18917,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_file = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_songs = sse_decode_u_32(deserializer);
-    return ZippedPlaylist(file: var_file, title: var_title, songs: var_songs);
+    var var_have = sse_decode_bool(deserializer);
+    var var_missing = sse_decode_u_32(deserializer);
+    return ZippedPlaylist(
+      file: var_file,
+      title: var_title,
+      songs: var_songs,
+      have: var_have,
+      missing: var_missing,
+    );
   }
 
   @protected
@@ -22673,6 +22683,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.file, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_u_32(self.songs, serializer);
+    sse_encode_bool(self.have, serializer);
+    sse_encode_u_32(self.missing, serializer);
   }
 }
 

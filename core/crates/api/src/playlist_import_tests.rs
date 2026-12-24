@@ -93,7 +93,7 @@ async fn songs_are_saved_as_they_are_found_and_a_closed_app_carries_on() {
                     tell.notify_one();
                 }
             };
-            carry_on(&core, job, songs, &emit).await
+            carry_on(&core, job, songs, false, &emit).await
         }
     };
     tokio::select! {
@@ -326,4 +326,129 @@ fn one_damaged_file_or_an_odd_name_costs_no_other_playlist() {
     std::fs::remove_file(&dir).unwrap();
     let names: Vec<&str> = left.iter().map(|(f, _)| f.as_str()).collect();
     assert_eq!(names, ["gym.csv", ".csv"]);
+}
+
+#[tokio::test]
+async fn a_playlist_that_is_there_already_gets_no_copy() {
+    let _l = LOCK.lock().await;
+    let (core, dir) = core_with_folder("again");
+    let lib = core.services.library.clone();
+    let all = songs(&core, 5).await;
+    let gym = lib.create_playlist("Gym", None).await.unwrap(); // the person's own
+    let zip = |files: &[(&str, String)]| zip_of(&dir.join("all.zip"), files);
+    let count = || async { lib.playlists().await.unwrap().len() };
+
+    let before = count().await;
+    let path = zip(&[
+        ("Ngoma_yethu.csv", exportify(&all[..3])),
+        ("Gym.csv", exportify(&all[..2])),
+    ]);
+    let files = vec!["Ngoma_yethu.csv".to_string(), "Gym.csv".into()];
+    let seen = zipped_playlists(path.clone()).await.unwrap();
+    assert!(seen.iter().all(|p| !p.have && p.missing == p.songs));
+    assert_eq!(
+        start_zip(&core, path.clone(), files.clone()).await.unwrap(),
+        2
+    );
+    // Asked for again before the songs were found: still no copy.
+    assert!(zipped_playlists(path.clone()).await.unwrap()[0].have);
+    start_zip(&core, path.clone(), files.clone()).await.unwrap();
+    assert_eq!(count().await, before + 2);
+    resume_all(&core).await;
+    assert_eq!(in_playlist(lib.as_ref(), &gym.id.0).await, 0, "not touched");
+
+    // Later the playlist has grown by two songs.
+    let path = zip(&[
+        ("Ngoma_yethu.csv", exportify(&all)),
+        ("Gym.csv", exportify(&all[..2])),
+    ]);
+    let seen = zipped_playlists(path.clone()).await.unwrap();
+    let said: Vec<_> = seen.iter().map(|p| (p.have, p.missing)).collect();
+    assert_eq!(said, [(true, 2), (true, 0)]);
+    start_zip(&core, path, files).await.unwrap();
+    resume_all(&core).await;
+    assert_eq!(count().await, before + 2);
+    let lists = lib.playlists().await.unwrap();
+    let ngoma = lists.iter().find(|p| p.name == "Ngoma yethu").unwrap();
+    assert_eq!(in_playlist(lib.as_ref(), &ngoma.id.0).await, 5);
+
+    // The same playlist as a file by itself.
+    let file = dir.join("Ngoma_yethu.csv");
+    std::fs::write(&file, exportify(&all)).unwrap();
+    let from = From::File(file.to_string_lossy().into_owned());
+    let (job, left) = begin(&core, from).await.unwrap();
+    assert_eq!((job.playlist_id, left.len()), (ngoma.id.0.clone(), 0));
+    assert_eq!(count().await, before + 2);
+}
+
+#[test]
+fn names_are_compared_the_way_exportify_writes_them() {
+    assert_eq!(plain_name("Drive: Away?"), plain_name("Drive Away"));
+    assert_eq!(plain_name("Phonk "), plain_name("Phonk_"));
+    assert_ne!(plain_name("LO-FI"), plain_name("LOFI"));
+}
+
+#[tokio::test]
+async fn small_playlists_go_first_also_when_they_come_later() {
+    let _l = LOCK.lock().await;
+    let (core, dir) = core_with_folder("ladder");
+    let lib = core.services.library.clone();
+    let all = songs(&core, 200).await;
+    let path = zip_of(
+        &dir.join("all.zip"),
+        &[
+            ("Huge.csv", exportify(&all)),
+            ("Middle.csv", exportify(&all[..30])),
+            ("Small.csv", exportify(&all[..2])),
+            ("Later.csv", exportify(&all[..4])),
+        ],
+    );
+    let ask = |names: &[&str]| {
+        let files = names.iter().map(|n| format!("{n}.csv")).collect();
+        start_zip(&core, path.clone(), files)
+    };
+    ask(&["Huge", "Middle", "Small"]).await.unwrap();
+    let mut ids = BTreeMap::new();
+    for p in lib.playlists().await.unwrap() {
+        ids.insert(p.name.clone(), p.id.0.clone());
+    }
+    let have = |name: &'static str| {
+        let (lib, id) = (lib.clone(), ids[name].clone());
+        async move { in_playlist(lib.as_ref(), &id).await }
+    };
+
+    let mut work = Box::pin(resume_all(&core));
+    // Until the huge one has begun: the others are full by then.
+    let mut huge = 0;
+    while huge == 0 {
+        tokio::select! {
+            biased;
+            _ = &mut work => panic!("it was all done before the huge one was seen"),
+            _ = tokio::task::yield_now() => {}
+        }
+        huge = have("Huge").await;
+    }
+    assert_eq!((have("Small").await, have("Middle").await), (2, 30));
+
+    ask(&["Later"]).await.unwrap();
+    let lists = lib.playlists().await.unwrap();
+    let later = lists
+        .iter()
+        .find(|p| p.name == "Later")
+        .unwrap()
+        .id
+        .0
+        .clone();
+    while in_playlist(lib.as_ref(), &later).await < 4 {
+        tokio::select! {
+            biased;
+            _ = &mut work => break,
+            _ = tokio::task::yield_now() => {}
+        }
+    }
+    let then = have("Huge").await;
+    assert!(then < 200, "the huge one did not step aside");
+    work.await;
+    assert_eq!(have("Huge").await, 200, "and it finished after that");
+    assert!(unfinished(&core).await.is_empty());
 }

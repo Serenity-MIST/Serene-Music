@@ -7,8 +7,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `begin`, `blank`, `carry_on`, `csv_rows`, `finish_adding`, `folder`, `forget`, `is_spotify_data`, `job_path`, `load`, `log_summary`, `look_up`, `make`, `pause`, `queued`, `read_csv`, `read_spotify_data`, `read_zip`, `resume_all`, `run`, `save`, `songs_path`, `start_zip`, `unfinished`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`, `Job`, `OnList`
+// These functions are ignored because they are not marked as `pub`: `begin`, `blank`, `carry_on`, `csv_rows`, `finish_adding`, `folder`, `forget`, `is_spotify_data`, `job_path`, `load`, `log_summary`, `look_up`, `make`, `pause`, `plain_name`, `queued`, `read_csv`, `read_spotify_data`, `read_zip`, `read`, `resume_all`, `run`, `save`, `song_key`, `songs_path`, `start_zip`, `take`, `unfinished`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`, `Job`, `Known`, `OnList`, `Same`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
@@ -28,7 +28,8 @@ Future<List<RunningImport>> runningImports() =>
 Future<List<ZippedPlaylist>> zippedPlaylists({required String path}) =>
     RustLib.instance.api.cratePlaylistImportApiZippedPlaylists(path: path);
 
-/// Import these playlists of the zip. The playlists are made at once and the
+/// Import these playlists of the zip. One that is in the library already gets
+/// the songs it misses, not a copy. New playlists are made at once and the
 /// zip is not needed afterwards; the songs are found in the background, one
 /// playlist after the other, also after a restart. Returns how many started.
 /// Used by: Import all playlists.
@@ -127,17 +128,30 @@ class ZippedPlaylist {
   final String title;
   final int songs;
 
+  /// The library has this playlist: importing it adds only what is missing.
+  final bool have;
+
+  /// Songs that are not in the library's playlist (all of them when it has none).
+  final int missing;
+
   const ZippedPlaylist({
     required this.file,
     required this.title,
     required this.songs,
+    required this.have,
+    required this.missing,
   });
 
   static Future<ZippedPlaylist> default_() =>
       RustLib.instance.api.cratePlaylistImportApiZippedPlaylistDefault();
 
   @override
-  int get hashCode => file.hashCode ^ title.hashCode ^ songs.hashCode;
+  int get hashCode =>
+      file.hashCode ^
+      title.hashCode ^
+      songs.hashCode ^
+      have.hashCode ^
+      missing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -146,5 +160,7 @@ class ZippedPlaylist {
           runtimeType == other.runtimeType &&
           file == other.file &&
           title == other.title &&
-          songs == other.songs;
+          songs == other.songs &&
+          have == other.have &&
+          missing == other.missing;
 }
