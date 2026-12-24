@@ -302,11 +302,11 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
         SettingAnchor(id: 'playback.mono', child: MkToggle(title: 'Mono audio', value: a.mono, onChanged: n.setMono)),
       ]),
       ...registrySections('playback', highlight: highlight),
-      if (!isDesktop) SizedBox(height: gap()),
-      if (!isDesktop) MkGroup(children: [
+      if (isDesktop) const MkLabel('Waking up and falling asleep', bold: true) else SizedBox(height: gap()),
+      MkGroup(children: [
         SettingAnchor(id: 'playback.alarm', child: MkNav(icon: SereneIcons.moon, title: 'Alarm', subtitle: 'Wake-up alarm and sleep timer fade', onTap: () => pushYou(context, const AlarmPage()))),
         // TODO(you): the Playing chat's CarModePage reads the player snapshot, so it only works inside the full app.
-        SettingAnchor(id: 'playback.carmode', child: MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage()))),
+        if (!isDesktop) SettingAnchor(id: 'playback.carmode', child: MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage()))),
       ]),
     ];
 
