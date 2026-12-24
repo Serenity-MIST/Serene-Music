@@ -738,6 +738,19 @@ pub(crate) fn import_event_id(at: i64, title: &str, artist: &str) -> String {
     )
 }
 
+/// A Spotify or YouTube Music history file, by its name (in whatever folder).
+pub(crate) fn is_history_name(path: &str) -> bool {
+    let n = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_lowercase();
+    n.ends_with(".json")
+        && (n.starts_with("streaminghistory")
+            || n.starts_with("streaming_history_audio")
+            || n == "watch-history.json")
+}
+
 pub(crate) fn history_files(path: &str) -> anyhow::Result<Vec<std::path::PathBuf>> {
     let p = std::path::Path::new(path);
     if p.is_file() {
@@ -759,15 +772,7 @@ pub(crate) fn history_files(path: &str) -> anyhow::Result<Vec<std::path::PathBuf
                 }
                 continue;
             }
-            let n = f
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            if n.ends_with(".json")
-                && (n.starts_with("streaminghistory")
-                    || n.starts_with("streaming_history_audio")
-                    || n == "watch-history.json")
-            {
+            if is_history_name(&f.to_string_lossy()) {
                 out.push(f);
             }
         }

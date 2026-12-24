@@ -38,7 +38,8 @@ fn core_with_folder(name: &str) -> (Arc<Core>, PathBuf) {
     (state::core().unwrap(), dir)
 }
 
-/// `n` songs: the fake library's, over and over.
+/// `n` songs: the fake library's, over and over, each under a name of its own
+/// (the ISRC finds it).
 async fn songs(core: &Core, n: usize) -> Vec<st::ImportedTrack> {
     let mut out = Vec::new();
     for i in 0..n {
@@ -46,7 +47,7 @@ async fn songs(core: &Core, n: usize) -> Vec<st::ImportedTrack> {
         let t = core.services.library.track(&id).await.unwrap().unwrap();
         out.push(st::ImportedTrack {
             position: i as u32,
-            title: t.title,
+            title: format!("{} (take {i})", t.title),
             artists: t.artists.into_iter().map(|a| a.name).collect(),
             isrc: t.isrc,
             ..Default::default()
@@ -61,7 +62,7 @@ async fn in_playlist(lib: &dyn LibraryStore, id: &str) -> usize {
 }
 
 #[tokio::test]
-async fn songs_are_saved_as_they_are_found_and_a_closed_app_carries_on() {
+async fn all_songs_show_at_once_and_a_closed_app_carries_on() {
     let _l = LOCK.lock().await;
     let (core, dir) = core_with_folder("resume");
     let lib = core.services.library.clone();
@@ -101,13 +102,29 @@ async fn songs_are_saved_as_they_are_found_and_a_closed_app_carries_on() {
         _ = seen.notified() => {}
         r = half => { r.unwrap(); }
     }
-    let then = in_playlist(lib.as_ref(), &id).await;
-    assert!(then >= BATCH, "saved so far: {then}");
-    assert!(then < 60, "the import was not cut short");
+    let pid = st::SereneId(id.clone());
+    let show = || async {
+        let items = lib.playlist_items(&pid).await.unwrap();
+        let titles: Vec<String> = items.into_iter().map(|i| i.track.title).collect();
+        titles
+    };
+    let then = show().await;
+    assert_eq!(then.len(), 60, "every song shows, found or not");
+    let named = then.iter().filter(|t| t.contains("(take")).count();
+    assert!((1..=60 - BATCH).contains(&named), "still to find: {named}");
+    assert_eq!(then[59], all[59].title, "in the order of the file");
     assert!(running_imports().await.unwrap().is_empty());
 
     resume_all(&core).await;
-    assert_eq!(in_playlist(lib.as_ref(), &id).await, 60);
+    let real = show().await;
+    assert_eq!(real.len(), 60);
+    for (i, t) in real.iter().enumerate() {
+        assert_eq!(
+            format!("{t} (take {i})"),
+            all[i].title,
+            "found, in its place"
+        );
+    }
     let p = lib
         .playlist(&st::SereneId(id.clone()))
         .await
@@ -397,10 +414,11 @@ async fn small_playlists_go_first_also_when_they_come_later() {
     let path = zip_of(
         &dir.join("all.zip"),
         &[
-            ("Huge.csv", exportify(&all)),
+            // Songs of their own: a song found for one is found for all.
+            ("Huge.csv", exportify(&all[36..])),
             ("Middle.csv", exportify(&all[..30])),
-            ("Small.csv", exportify(&all[..2])),
-            ("Later.csv", exportify(&all[..4])),
+            ("Small.csv", exportify(&all[30..32])),
+            ("Later.csv", exportify(&all[32..36])),
         ],
     );
     let ask = |names: &[&str]| {
@@ -412,10 +430,15 @@ async fn small_playlists_go_first_also_when_they_come_later() {
     for p in lib.playlists().await.unwrap() {
         ids.insert(p.name.clone(), p.id.0.clone());
     }
-    let have = |name: &'static str| {
-        let (lib, id) = (lib.clone(), ids[name].clone());
-        async move { in_playlist(lib.as_ref(), &id).await }
+    let found = |id: String| {
+        let lib = lib.clone();
+        async move {
+            let items = lib.playlist_items(&st::SereneId(id)).await.unwrap();
+            let real = |i: &&st::PlaylistItem| !i.track.title.contains("(take");
+            items.iter().filter(real).count()
+        }
     };
+    let have = |name: &'static str| found(ids[name].clone());
 
     let mut work = Box::pin(resume_all(&core));
     // Until the huge one has begun: the others are full by then.
@@ -439,7 +462,7 @@ async fn small_playlists_go_first_also_when_they_come_later() {
         .id
         .0
         .clone();
-    while in_playlist(lib.as_ref(), &later).await < 4 {
+    while found(later.clone()).await < 4 {
         tokio::select! {
             biased;
             _ = &mut work => break,
@@ -447,8 +470,172 @@ async fn small_playlists_go_first_also_when_they_come_later() {
         }
     }
     let then = have("Huge").await;
-    assert!(then < 200, "the huge one did not step aside");
+    assert!(then < 164, "the huge one did not step aside");
     work.await;
-    assert_eq!(have("Huge").await, 200, "and it finished after that");
+    assert_eq!(have("Huge").await, 164, "and it finished after that");
     assert!(unfinished(&core).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_listening_history_is_read_straight_from_its_zip() {
+    use crate::history_import_api::{ReadCounts, read_history_zip};
+    let dir = std::env::temp_dir().join(format!("serene-history-zip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let play = |t: &str| {
+        format!(
+            r#"{{"ts":"2026-05-01T12:30:00Z","master_metadata_track_name":"{t}","master_metadata_album_artist_name":"A","ms_played":200000}}"#
+        )
+    };
+    let folder = "Spotify Extended Streaming History";
+    let zip = zip_of(
+        &dir.join("my_spotify_data.zip"),
+        &[
+            (
+                &format!("{folder}/Streaming_History_Audio_2025_1.json"),
+                format!("[{},{}]", play("One"), play("Two")),
+            ),
+            (
+                &format!("{folder}/Streaming_History_Audio_2026_2.json"),
+                format!("[{},", play("Cut off")),
+            ),
+            (
+                &format!("{folder}/Streaming_History_Video_2026.json"),
+                "[]".into(),
+            ),
+            (&format!("{folder}/ReadMeFirst.pdf"), "x".into()),
+        ],
+    );
+    let (mut names, mut plays, mut counts) = (Vec::new(), Vec::new(), ReadCounts::default());
+    let done = read_history_zip(&zip, &mut names, &mut plays, &mut counts).unwrap();
+    assert_eq!(done, (1, 1), "one read, one damaged");
+    assert_eq!(names, ["Streaming_History_Audio_2025_1.json"]);
+    let titles: Vec<&str> = plays.iter().map(|p| p.title.as_str()).collect();
+    assert_eq!(titles, ["One", "Two"], "nothing of the damaged file");
+
+    let holds = zip_holds(zip).await.unwrap();
+    assert_eq!((holds.playlists, holds.history), (false, true));
+    let lists = zip_of(&dir.join("lists.zip"), &[("Gym.csv", "x".into())]);
+    let holds = zip_holds(lists.clone()).await.unwrap();
+    assert_eq!((holds.playlists, holds.history), (true, false));
+    let e = read_history_zip(&lists, &mut names, &mut plays, &mut counts).unwrap_err();
+    assert_eq!(e.to_string(), "There is no listening history in this zip.");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The real library, not the fake one.
+fn core_with_library(name: &str) -> (Arc<Core>, PathBuf) {
+    let (core, dir) = core_with_folder(name);
+    let mut services = serene_types::fakes::services();
+    let db = serene_library::SqliteStore::open_in_memory().unwrap();
+    services.library = Arc::new(db);
+    state::install_for_tests(services, core.config.clone());
+    (state::core().unwrap(), dir)
+}
+
+fn from_file(n: usize) -> Vec<st::ImportedTrack> {
+    (0..n)
+        .map(|i| st::ImportedTrack {
+            position: i as u32,
+            title: format!("Song {i}"),
+            artists: vec![format!("Artist {}", i % 700), "Guest".into()],
+            duration_ms: Some(180_000 + i as u64),
+            ..Default::default()
+        })
+        .collect()
+}
+
+async fn import_of(
+    core: &Arc<Core>,
+    tracks: Vec<st::ImportedTrack>,
+) -> (Job, Vec<st::ImportedTrack>) {
+    let p = st::ImportedPlaylist {
+        title: "Mine".into(),
+        tracks,
+        complete: true,
+        ..Default::default()
+    };
+    make(core, "file".into(), String::new(), p, None)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_long_playlist_is_whole_within_seconds() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_library("long");
+    let lib = core.services.library.clone();
+    let (job, songs) = import_of(&core, from_file(3_000)).await;
+    let started = std::time::Instant::now();
+    let (job, rows) = name_songs(&core, job, &songs).await.unwrap();
+    let took = started.elapsed();
+    eprintln!("3,000 songs in {took:?}");
+    assert!(took < Duration::from_secs(40), "took {took:?}");
+    assert_eq!((job.named, rows.len()), (3_000, 3_000));
+    let pid = st::SereneId(job.playlist_id.clone());
+    let items = lib.playlist_items(&pid).await.unwrap();
+    assert_eq!(items.len(), 3_000);
+    let (first, last) = (&items[0].track, &items[2_999].track);
+    assert_eq!(
+        (first.title.as_str(), last.title.as_str()),
+        ("Song 0", "Song 2999")
+    );
+    assert_eq!(first.duration_ms, Some(180_000));
+
+    // Asked again: nothing is added twice.
+    let (_, again) = name_songs(&core, job, &songs).await.unwrap();
+    assert_eq!(again, rows);
+    assert_eq!(lib.playlist_items(&pid).await.unwrap().len(), 3_000);
+}
+
+#[tokio::test]
+async fn a_name_is_swapped_everywhere_and_known_songs_are_not_looked_up() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_library("swap");
+    let lib = core.services.library.clone();
+    let (job, songs) = import_of(&core, from_file(3)).await;
+    let pid = st::SereneId(job.playlist_id.clone());
+    let (_, rows) = name_songs(&core, job, &songs).await.unwrap();
+    let name = st::SereneId(rows[1].id.clone());
+    lib.like_track(&name).await.unwrap();
+
+    let real = st::Track {
+        id: st::SereneId::new(),
+        title: "Song 1 (Official)".into(),
+        ..Default::default()
+    };
+    lib.upsert_track(&real).await.unwrap();
+    swap(&core, &name, &real.id).await.unwrap();
+    let items = lib.playlist_items(&pid).await.unwrap();
+    let titles: Vec<&str> = items.iter().map(|i| i.track.title.as_str()).collect();
+    assert_eq!(titles, ["Song 0", "Song 1 (Official)", "Song 2"]);
+    assert!(lib.is_liked(&real.id).await.unwrap());
+
+    // The next playlist with that song has the real one from the start.
+    let (job, songs) = import_of(&core, from_file(2)).await;
+    let (_, rows) = name_songs(&core, job, &songs).await.unwrap();
+    assert_eq!(
+        rows[1],
+        Row {
+            id: real.id.0,
+            found: true
+        }
+    );
+    assert!(!rows[0].found);
+}
+
+/// Begun by 1.1.1, which added songs only once they were found.
+#[tokio::test]
+async fn an_import_begun_by_the_version_before_goes_on() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_library("older");
+    let lib = core.services.library.clone();
+    let (mut job, songs) = import_of(&core, from_file(5)).await;
+    let pid = st::SereneId(job.playlist_id.clone());
+    job.done = 2;
+    save(&core, &job_path(&core, &pid.0), &job).await;
+    let (_, rows) = name_songs(&core, job, &songs).await.unwrap();
+    assert_eq!(rows[1], Row::default());
+    let items = lib.playlist_items(&pid).await.unwrap();
+    let titles: Vec<&str> = items.iter().map(|i| i.track.title.as_str()).collect();
+    assert_eq!(titles, ["Song 2", "Song 3", "Song 4"]);
 }
