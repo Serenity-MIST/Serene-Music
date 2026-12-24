@@ -260,6 +260,34 @@ class FakeBackend implements PlayingBackend {
   Future<void> pickStream(String t, String p, String s) async => calls.add('pick $p $s');
   @override
   Future<void> clearStreamPick(String t) async => calls.add('clearPick');
+
+  /// What "Wrong song" answers: another upload is there or not.
+  bool wrongHasNext = true;
+  int wrongMarks = 0;
+  @override
+  Future<WrongSong> wrongSong(String t) async {
+    calls.add('wrong $t');
+    wrongMarks++;
+    return WrongSong(
+      trackId: t,
+      pluginId: 'kestrel',
+      sourceRef: 'r-kestrel',
+      hasNext: wrongHasNext,
+      wasPick: false,
+      removedDownload: false,
+      wasDownload: false,
+    );
+  }
+
+  @override
+  Future<void> undoWrongSong(WrongSong done) async => calls.add('undoWrong ${done.sourceRef}');
+  @override
+  Future<int> wrongSongCount(String t) async => wrongMarks;
+  @override
+  Future<void> forgetWrongSongs(String t) async {
+    calls.add('forgetWrong');
+    wrongMarks = 0;
+  }
   @override
   Future<void> sleepStart(int m) async => calls.add('sleep $m');
   @override

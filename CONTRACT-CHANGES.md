@@ -546,3 +546,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: when no source has a good match, sources are asked once more to look through what other people uploaded.
 - Who needs it: matcher, Serene DLP 0.3.3.
 - Status: done (24 Dec 2026)
+
+### Uploads marked as wrong
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `types` gains `WRONG_UPLOADS_PREFIX`: a synced setting per song with the uploads never to use for it. The matcher leaves them out, and merging two songs merges their lists. No database change.
+- Why: the "Wrong song" button.
+- Who needs it: matcher, library, api.
+- Status: done (24 Dec 2026)

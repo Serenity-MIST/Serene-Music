@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/bridge/bridge.dart'
-    show Lyrics, QueueState, QueueView, RepeatMode, StreamCandidate, Track;
+    show Lyrics, QueueState, QueueView, RepeatMode, StreamCandidate, Track, WrongSong;
 import 'package:serene_music/core/alarm/alarm.dart';
 import 'package:serene_music/core/player/player_providers.dart';
 import 'package:serene_music/core/state/queue_providers.dart';
@@ -50,6 +50,14 @@ abstract class PlayingBackend {
   Future<List<StreamCandidate>> candidates(String trackId);
   Future<void> pickStream(String trackId, String pluginId, String sourceRef);
   Future<void> clearStreamPick(String trackId);
+
+  /// "Wrong song": never use the upload this song plays from again.
+  Future<WrongSong> wrongSong(String trackId);
+  Future<void> undoWrongSong(WrongSong done);
+
+  /// How many uploads are marked as wrong for a song, and forgetting them all.
+  Future<int> wrongSongCount(String trackId);
+  Future<void> forgetWrongSongs(String trackId);
   Future<void> sleepStart(int minutes);
   Future<void> sleepEndOfTrack();
   Future<void> sleepCancel();
@@ -152,6 +160,14 @@ class CorePlayingBackend implements PlayingBackend {
   Future<void> clearStreamPick(String trackId) =>
       api.clearStreamPick(trackId: trackId);
   @override
+  Future<WrongSong> wrongSong(String trackId) => api.wrongSong(trackId: trackId);
+  @override
+  Future<void> undoWrongSong(WrongSong done) => api.undoWrongSong(done: done);
+  @override
+  Future<int> wrongSongCount(String trackId) => api.wrongSongCount(trackId: trackId);
+  @override
+  Future<void> forgetWrongSongs(String trackId) => api.forgetWrongSongs(trackId: trackId);
+  @override
   Future<void> sleepStart(int minutes) async {
     // Fade length comes from Settings › Playback (device setting
     // `sleep_fade_seconds`, written by the you/ screens); 30 s if unset.
@@ -232,6 +248,11 @@ final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, String>(
 /// The versions of one song the sources have.
 final candidatesProvider = FutureProvider.autoDispose.family<List<StreamCandidate>, String>(
   (ref, trackId) => ref.watch(playingBackendProvider).candidates(trackId),
+);
+
+/// How many uploads are marked as wrong for one song.
+final wrongSongCountProvider = FutureProvider.autoDispose.family<int, String>(
+  (ref, trackId) => ref.watch(playingBackendProvider).wrongSongCount(trackId),
 );
 
 /// Queue with song details; re-read when the snapshot's queue changes.

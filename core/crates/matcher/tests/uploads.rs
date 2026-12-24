@@ -99,3 +99,45 @@ async fn a_song_the_normal_search_finds_is_not_searched_wider() {
     let list = m.candidates(&t).await.unwrap();
     assert!(list.iter().all(|c| c.source_ref != "extra"), "{list:?}");
 }
+
+#[tokio::test]
+async fn an_upload_marked_wrong_is_never_used_for_that_song_again() {
+    let (b, m) = setup();
+    let t = data::sample_tracks().remove(0);
+    let first = m.resolve(&t, StreamQuality::Normal).await.unwrap();
+    m.pick(&m.candidates(&t).await.unwrap()[0]).await.unwrap();
+    let wrong = [(first.plugin_id.clone(), first.source_ref.clone())];
+    serene_matcher::set_wrong_uploads(&*b.store, &t.id, &wrong)
+        .await
+        .unwrap();
+    // Not as a choice, not as the saved pick or a link, not from a search.
+    let list = m.candidates(&t).await.unwrap();
+    assert!(!list.is_empty());
+    assert!(list.iter().all(|c| c.source_ref != first.source_ref));
+    if let Ok(s) = m.resolve(&t, StreamQuality::Normal).await {
+        assert_ne!(s.source_ref, first.source_ref);
+    }
+    // Another song may still use it, and it comes back when forgiven.
+    serene_matcher::set_wrong_uploads(&*b.store, &t.id, &[])
+        .await
+        .unwrap();
+    let again = m.resolve(&t, StreamQuality::Normal).await.unwrap();
+    assert_eq!(again.source_ref, first.source_ref);
+}
+
+#[tokio::test]
+async fn the_next_best_upload_of_the_same_source_takes_over() {
+    let (b, m) = setup();
+    let t = ukufa(&b).await;
+    for (id, secs) in [("one", 290), ("two", 296)] {
+        let u = upload(id, "uMgqashiyo Ndlovu - Ukufa", "x", secs);
+        b.runtime.add_upload(SOURCE, u);
+    }
+    let first = m.resolve(&t, StreamQuality::Normal).await.unwrap();
+    assert_eq!(first.source_ref, "one");
+    serene_matcher::set_wrong_uploads(&*b.store, &t.id, &[(SOURCE.into(), "one".into())])
+        .await
+        .unwrap();
+    let next = m.resolve(&t, StreamQuality::Normal).await.unwrap();
+    assert_eq!(next.source_ref, "two");
+}

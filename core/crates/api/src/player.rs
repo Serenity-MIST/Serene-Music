@@ -2372,6 +2372,34 @@ async fn switch_if_current(core: &Arc<Core>, track: &st::Track) -> anyhow::Resul
     Ok(())
 }
 
+/// The uploads `track` may use changed: is there one to play? If it is the
+/// current song, it starts again from that one; with none it is left as it is.
+pub(crate) async fn use_other_upload(core: &Arc<Core>, track: &st::Track) -> anyhow::Result<bool> {
+    core.prepared.lock().remove(&track.id);
+    let _guard = core.player_lock.lock().await;
+    let found = core
+        .services
+        .matcher
+        .resolve(track, core.stream_quality())
+        .await;
+    match found {
+        Ok(_) => {}
+        Err(st::SereneError::NoStream(_)) => return Ok(false),
+        Err(e) => return Err(e.into()),
+    }
+    let current = core.services.queue.current();
+    if current.is_some_and(|c| c.track_id == track.id) {
+        let playing = {
+            let mut p = core.player.lock();
+            // What was heard was not this song.
+            p.listen = None;
+            p.playing
+        };
+        begin_current(core, None, playing).await?;
+    }
+    Ok(true)
+}
+
 // ===========================================================================
 // Private session and sleep timer
 // ===========================================================================

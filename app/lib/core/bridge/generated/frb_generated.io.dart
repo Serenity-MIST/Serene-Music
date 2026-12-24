@@ -43,6 +43,7 @@ import 'sources_api.dart';
 import 'stats_api.dart';
 import 'sync_api.dart';
 import 'versions_api.dart';
+import 'wrong_song_api.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -296,6 +297,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_8(dynamic raw);
+
+  @protected
+  WrongSong dco_decode_box_autoadd_wrong_song(dynamic raw);
 
   @protected
   ContextType dco_decode_context_type(dynamic raw);
@@ -1171,6 +1175,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VersionKind dco_decode_version_kind(dynamic raw);
 
   @protected
+  WrongSong dco_decode_wrong_song(dynamic raw);
+
+  @protected
   YearRecap dco_decode_year_recap(dynamic raw);
 
   @protected
@@ -1449,6 +1456,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
+  WrongSong sse_decode_box_autoadd_wrong_song(SseDeserializer deserializer);
 
   @protected
   ContextType sse_decode_context_type(SseDeserializer deserializer);
@@ -2458,6 +2468,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VersionKind sse_decode_version_kind(SseDeserializer deserializer);
 
   @protected
+  WrongSong sse_decode_wrong_song(SseDeserializer deserializer);
+
+  @protected
   YearRecap sse_decode_year_recap(SseDeserializer deserializer);
 
   @protected
@@ -2815,6 +2828,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_wrong_song(
+    WrongSong self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_context_type(ContextType self, SseSerializer serializer);
@@ -4075,6 +4094,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_version_kind(VersionKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_wrong_song(WrongSong self, SseSerializer serializer);
 
   @protected
   void sse_encode_year_recap(YearRecap self, SseSerializer serializer);

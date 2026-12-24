@@ -10,6 +10,7 @@ import '../../../design/design.dart';
 import '../extras/credits/credits_sheet.dart';
 import '../extras/edit/edit_sheet.dart';
 import '../extras/share/share.dart';
+import '../playing/wrong_song.dart' show markWrongSong;
 import 'add_to_playlist_checks.dart';
 import 'feature_providers.dart';
 import 'features/track_rows.dart';
@@ -313,6 +314,18 @@ Future<void> showTrackMore(
               onTap: () {
                 Navigator.pop(c);
                 runDownload(outer, ref, (m) => data.downloadTracks([t.id], m));
+              },
+            ),
+          if (!t.isLocal && !offline)
+            NavRow(
+              grouped: true,
+              chevron: false,
+              icon: SereneIcons.close,
+              title: 'Wrong song',
+              subtitle: 'Never use this upload for it again',
+              onTap: () {
+                Navigator.pop(c);
+                markWrongSong(outer, t);
               },
             ),
           NavRow(

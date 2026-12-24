@@ -51,6 +51,7 @@ pub mod sources_api;
 pub mod stats_api;
 pub mod sync_api;
 pub mod versions_api;
+pub mod wrong_song_api;
 
 mod convert;
 mod logging;

@@ -39,6 +39,7 @@ export 'generated/sources_api.dart';
 export 'generated/stats_api.dart';
 export 'generated/sync_api.dart';
 export 'generated/versions_api.dart';
+export 'generated/wrong_song_api.dart';
 export 'generated/simple.dart';
 
 /// Loads `libserene_api.so` (generated default stem `serene_api`) and runs the

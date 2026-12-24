@@ -7,10 +7,12 @@ mod normalise;
 mod resolve;
 mod score;
 mod uploads;
+mod wrong;
 
 pub use import::importer_accepts;
 pub use resolve::file_url;
 pub use score::{MIN_AUTO_SCORE, UNCERTAIN_BELOW, score};
+pub use wrong::{set_wrong_uploads, wrong_uploads};
 
 use async_trait::async_trait;
 use serene_types::traits::{Catalog, DeviceStore, LibraryStore, Matcher, SourceManager};
