@@ -1,0 +1,309 @@
+use super::client::{TEST_BASE, json_in};
+use super::keys;
+use crate::ai_api::*;
+use crate::tests::{LOCK, fresh};
+use crate::{logging, secrets_api, state};
+use serde_json::json;
+use serene_types::fakes::data;
+use wiremock::matchers::{header, method, path_regex};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const PHONE_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+fn new_key(provider: AiProvider, key: &str) -> NewAiKey {
+    NewAiKey {
+        provider,
+        key: key.into(),
+        model: None,
+        base_url: None,
+        paid: false,
+        daily_limit: 0,
+        online: false,
+    }
+}
+
+async fn setup() -> (std::sync::Arc<state::Core>, MockServer) {
+    let core = fresh();
+    ai_set_device_key(PHONE_KEY.into()).await.unwrap();
+    let server = MockServer::start().await;
+    *TEST_BASE.write() = Some(server.uri());
+    (core, server)
+}
+
+fn gemini_says(text: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "candidates": [{ "content": { "parts": [{ "text": text }] } }]
+    }))
+}
+
+async fn gemini(server: &MockServer, key: &str, answer: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path_regex("generateContent$"))
+        .and(header("x-goog-api-key", key))
+        .respond_with(answer)
+        .mount(server)
+        .await;
+}
+
+async fn claude(server: &MockServer, text: &str) {
+    Mock::given(method("POST"))
+        .and(path_regex("/v1/messages$"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "content": [{ "type": "text", "text": text }] })),
+        )
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn keys_are_encrypted_ordered_and_at_most_three() {
+    let _l = LOCK.lock().await;
+    let (core, _server) = setup().await;
+    let a = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    let b = ai_add_key(new_key(AiProvider::Claude, "claude-secret-2222"))
+        .await
+        .unwrap();
+    assert_eq!(a.hint, "…1111");
+    assert!(
+        ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+            .await
+            .is_err()
+    );
+    let mut other = new_key(AiProvider::Other, "other-secret-3333");
+    other.model = Some("some-model".into());
+    other.base_url = Some("http://plain.example".into());
+    assert!(ai_add_key(other.clone()).await.is_err(), "http is refused");
+    other.base_url = Some("https://ai.example/v1/".into());
+    let c = ai_add_key(other).await.unwrap();
+    assert_eq!(c.label, "ai.example");
+    assert!(
+        ai_add_key(new_key(AiProvider::OpenAi, "openai-secret-4444"))
+            .await
+            .is_err()
+    );
+
+    ai_reorder_keys(vec![c.id.clone(), a.id.clone(), b.id.clone()])
+        .await
+        .unwrap();
+    let ids: Vec<String> = ai_keys().await.unwrap().into_iter().map(|k| k.id).collect();
+    assert_eq!(ids, [c.id, a.id.clone(), b.id]);
+
+    let lib = &core.services.library;
+    let kept = lib.device_setting("ai.keys.device").await.unwrap().unwrap();
+    assert!(!kept.to_string().contains("secret"), "never in plain text");
+    assert!(
+        lib.setting(keys::ONLINE).await.unwrap().is_none(),
+        "never synced"
+    );
+    assert!(!logging::redact("oops gemini-secret-1111").contains("secret"));
+
+    ai_remove_key(a.id).await.unwrap();
+    assert_eq!(ai_keys().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_key_on_the_account_needs_the_passphrase_once_per_phone() {
+    let _l = LOCK.lock().await;
+    let (core, _server) = setup().await;
+    let mut k = new_key(AiProvider::Gemini, "gemini-secret-1111");
+    k.online = true;
+    assert!(ai_add_key(k.clone()).await.is_err(), "no passphrase yet");
+    secrets_api::set_up_secrets("correct horse".into())
+        .await
+        .unwrap();
+    let k = ai_add_key(k).await.unwrap();
+    let lib = core.services.library.clone();
+    let synced = lib.setting(keys::ONLINE).await.unwrap().unwrap();
+    assert!(!synced.to_string().contains("gemini-secret"));
+
+    // After a restart the phone's own copy is enough.
+    core.services.secrets.lock();
+    assert!(!ai_keys().await.unwrap()[0].locked);
+    // Another phone has no copy: locked until the passphrase is typed.
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    assert!(ai_keys().await.unwrap()[0].locked);
+    secrets_api::unlock_secrets("correct horse".into())
+        .await
+        .unwrap();
+    core.services.secrets.lock();
+    assert!(!ai_keys().await.unwrap()[0].locked);
+
+    // A new passphrase must still open it.
+    secrets_api::unlock_secrets("correct horse".into())
+        .await
+        .unwrap();
+    secrets_api::change_passphrase("correct horse".into(), "battery staple".into())
+        .await
+        .unwrap();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    assert!(!ai_keys().await.unwrap()[0].locked);
+
+    ai_set_online(k.id.clone(), false).await.unwrap();
+    assert_eq!(lib.setting(keys::ONLINE).await.unwrap().unwrap(), json!([]));
+    assert!(!ai_keys().await.unwrap()[0].online);
+    ai_set_online(k.id.clone(), true).await.unwrap();
+    ai_remove_key(k.id).await.unwrap();
+    assert_eq!(lib.setting(keys::ONLINE).await.unwrap().unwrap(), json!([]));
+    assert!(ai_keys().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
+    let _l = LOCK.lock().await;
+    let (_core, server) = setup().await;
+    let real = data::sample_tracks().remove(0);
+    let answer = json!({
+        "action": "playlist", "title": "Mix", "message": "Here you go.",
+        "songs": [
+            { "title": real.title, "artist": real.artist_display },
+            { "title": "A Song Nobody Made", "artist": "No Such Person" },
+        ],
+    })
+    .to_string();
+    gemini(&server, "gemini-secret-1111", ResponseTemplate::new(429)).await;
+    gemini(&server, "gemini-secret-5555", gemini_says(&answer)).await;
+    claude(&server, &format!("Sure!\n```json\n{answer}\n```")).await;
+
+    let err = ask_serene("anything".into(), false).await.unwrap_err();
+    assert!(err.to_string().contains("Add an AI key"), "{err}");
+
+    let first = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    let mut paid = new_key(AiProvider::Claude, "claude-secret-2222");
+    paid.paid = true;
+    let paid = ai_add_key(paid).await.unwrap();
+
+    let r = ask_serene("amapiano for a drive".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(r.kind, AskKind::NeedsPaidOk);
+    let r = ask_serene("amapiano for a drive".into(), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.kind, r.answered_by.as_str()),
+        (AskKind::Playlist, "Claude")
+    );
+    assert_eq!(r.tracks.len(), 1, "the invented song is left out");
+    assert_eq!(r.tracks[0].title, real.title);
+    assert_eq!(r.not_found, 1);
+
+    // Paid first in the person's own order: used without asking.
+    ai_reorder_keys(vec![paid.id.clone(), first.id.clone()])
+        .await
+        .unwrap();
+    let r = ask_serene("again".into(), false).await.unwrap();
+    assert_eq!(r.answered_by, "Claude");
+
+    // A second free key takes over by itself.
+    let free = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-5555"))
+        .await
+        .unwrap();
+    ai_reorder_keys(vec![first.id.clone(), free.id, paid.id.clone()])
+        .await
+        .unwrap();
+    let r = ask_serene("again".into(), false).await.unwrap();
+    assert_eq!(r.answered_by, "Gemini");
+
+    // The daily limit the person set is kept.
+    let used = ai_keys().await.unwrap()[0].used_today;
+    assert!(used >= 3, "{used}");
+    ai_update_key(first.id, false, used).await.unwrap();
+    ask_serene("again".into(), false).await.unwrap();
+    assert_eq!(ai_keys().await.unwrap()[0].used_today, used);
+}
+
+#[tokio::test]
+async fn testing_a_key_says_what_is_wrong() {
+    let _l = LOCK.lock().await;
+    let (_core, server) = setup().await;
+    gemini(&server, "gemini-good-1111", gemini_says("OK")).await;
+    gemini(
+        &server,
+        "gemini-bad-2222",
+        ResponseTemplate::new(400).set_body_string("API key not valid. gemini-bad-2222"),
+    )
+    .await;
+    let good = ai_add_key(new_key(AiProvider::Gemini, "gemini-good-1111"))
+        .await
+        .unwrap();
+    let bad = ai_add_key(new_key(AiProvider::Gemini, "gemini-bad-2222"))
+        .await
+        .unwrap();
+    assert_eq!(ai_test_key(good.id).await.unwrap(), "Gemini works.");
+    let err = ai_test_key(bad.id).await.unwrap_err().to_string();
+    assert!(err.contains("doesn't accept this key"), "{err}");
+    assert!(!err.contains("2222"));
+}
+
+#[tokio::test]
+async fn the_dj_is_silent_unless_turned_on_and_never_uses_a_paid_key() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    let next = data::sample_tracks().remove(0).id.to_string();
+    claude(&server, "\"Here comes a good one.\"").await;
+    let mut paid = new_key(AiProvider::Claude, "claude-secret-2222");
+    paid.paid = true;
+    let k = ai_add_key(paid).await.unwrap();
+    assert_eq!(dj_line(None, next.clone()).await.unwrap(), None);
+    core.services
+        .library
+        .set_device_setting("dj_voice", &json!(true))
+        .await
+        .unwrap();
+    assert_eq!(dj_line(None, next.clone()).await.unwrap(), None);
+    ai_update_key(k.id, false, 0).await.unwrap();
+    assert_eq!(
+        dj_line(None, next).await.unwrap().as_deref(),
+        Some("Here comes a good one.")
+    );
+}
+
+#[tokio::test]
+async fn an_unsure_match_is_chosen_once_and_remembered() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    gemini(
+        &server,
+        "gemini-secret-1111",
+        gemini_says("{\"n\":0,\"sure\":true}"),
+    )
+    .await;
+    ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    let t = data::sample_tracks().remove(0);
+    let s = &core.services;
+    s.library.clear_stream_pick(&t.id).await.unwrap();
+    assert!(super::ask::choose_match(s, &t).await.unwrap());
+    assert!(s.library.stream_pick(&t.id).await.unwrap().is_some());
+    assert!(!super::ask::choose_match(s, &t).await.unwrap());
+}
+
+#[tokio::test]
+async fn the_story_works_without_an_ai() {
+    let _l = LOCK.lock().await;
+    let (_core, _server) = setup().await;
+    match music_story(None, false).await {
+        Ok(r) => {
+            assert!(r.message.contains("You listened for"), "{}", r.message);
+            assert!(r.answered_by.is_empty());
+        }
+        Err(e) => assert!(e.to_string().contains("nothing to tell"), "{e}"),
+    }
+}
+
+#[test]
+fn json_is_found_in_a_wordy_answer() {
+    assert_eq!(json_in("Here: ```json\n{\"a\":1}\n``` ok").unwrap()["a"], 1);
+    assert!(json_in("no").is_none());
+    assert!(json_in("} {").is_none());
+}

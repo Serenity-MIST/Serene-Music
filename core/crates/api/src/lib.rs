@@ -21,6 +21,8 @@ pub mod simple;
 
 pub mod models;
 
+mod ai;
+pub mod ai_api;
 pub mod bookmarks_api;
 pub mod catalog_api;
 pub mod changes_api;
@@ -35,6 +37,7 @@ pub mod library_api;
 pub mod library_tools_api;
 pub mod lyrics_api;
 pub mod mixes_api;
+pub mod moments_api;
 pub mod player;
 pub mod playlist_tools_api;
 pub mod profile_api;
@@ -49,6 +52,7 @@ pub mod versions_api;
 
 mod convert;
 mod logging;
+mod moments;
 mod state;
 pub mod wiring;
 
