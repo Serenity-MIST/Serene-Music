@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/design/design.dart';
 
@@ -37,6 +40,36 @@ Future<double> _period(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('the gradients are drawn at the size of the screen, without stripes', (t) async {
+    t.view.physicalSize = const Size(1080, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final key = GlobalKey();
+    const green = SereneCoverColors(tint: Color(0xFF1E4A24), accent: Color(0xFF3F9A48), accent2: Color(0xFF2E6E36));
+    await t.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: RepaintBoundary(
+        key: key,
+        child: const ColoredBox(color: SereneColors.ground, child: SereneAmbience(colors: green, playing: false)),
+      ),
+    ));
+    final data = await t.runAsync(() async {
+      final img = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+      return img.toByteData(format: ui.ImageByteFormat.rawRgba);
+    });
+    // Dithering changes nearly every pixel. A small picture stretched over the screen
+    // makes blocks of equal pixels instead (about one change in five), seen as stripes.
+    var changes = 0, all = 0;
+    for (var y = 1000; y < 1500; y += 7) {
+      for (var x = 1; x < 1080; x++) {
+        final i = (y * 1080 + x) * 4;
+        if (data!.getUint32(i) != data.getUint32(i - 4)) changes++;
+        all++;
+      }
+    }
+    expect(changes / all, greaterThan(0.5));
+  });
+
   for (final style in SereneAmbienceStyle.values) {
     testWidgets('builds and paints in $style', (t) async {
       await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback, style: style, child: const Text('hi'))));

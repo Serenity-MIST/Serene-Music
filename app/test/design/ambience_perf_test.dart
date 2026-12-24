@@ -29,7 +29,7 @@ void main() {
     await t.pumpAndSettle();
     expect(t.binding.hasScheduledFrame, isFalse);
     expect(_state(t).ticking, isFalse);
-    expect(_state(t).bakeCount, 1);
+    expect(_state(t).gradientCount, 1);
   });
 
   testWidgets('reduced motion: no ticker, no frames', (t) async {
@@ -64,7 +64,7 @@ void main() {
     expect(_state(t).ticking, isTrue);
   });
 
-  testWidgets('playing true: it advances, and the gradients are baked once', (t) async {
+  testWidgets('playing true: it advances, and the gradients are made once', (t) async {
     await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback, bpm: 60)));
     await t.pump(const Duration(milliseconds: 16));
     await t.pump(const Duration(seconds: 2));
@@ -76,20 +76,20 @@ void main() {
     }
     expect(seen.length, greaterThan(5));
     expect(t.binding.hasScheduledFrame, isTrue);
-    expect(_state(t).bakeCount, 1, reason: 'no re-bake while only animating');
+    expect(_state(t).gradientCount, 1, reason: 'not made again while only animating');
   });
 
-  testWidgets('new colours bake again; a stable frame does not', (t) async {
+  testWidgets('new colours make them again; a stable frame does not', (t) async {
     const other = SereneCoverColors(tint: Color(0xFF223344), accent: Color(0xFFAA5533), accent2: Color(0xFF55AA33));
     await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback, playing: false)));
     await t.pumpAndSettle();
-    expect(_state(t).bakeCount, 1);
+    expect(_state(t).gradientCount, 1);
     await t.pumpWidget(_host(const SereneAmbience(colors: other, playing: false)));
     await t.pumpAndSettle();
-    expect(_state(t).bakeCount, greaterThan(1));
-    final n = _state(t).bakeCount;
+    expect(_state(t).gradientCount, greaterThan(1));
+    final n = _state(t).gradientCount;
     await t.pump(const Duration(seconds: 1));
-    expect(_state(t).bakeCount, n);
+    expect(_state(t).gradientCount, n);
     expect(t.binding.hasScheduledFrame, isFalse);
   });
 

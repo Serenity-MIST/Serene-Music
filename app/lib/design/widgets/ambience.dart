@@ -29,9 +29,10 @@ enum SereneAmbienceStyle {
 /// over about 800 ms. With the system's "remove animations" switch on it stays still.
 /// It repaints from one ticker with no widget rebuilds, no saveLayer and no blur filter.
 ///
-/// Cost: each gradient is baked once into a small cached image (rebuilt only when the
-/// colours or style change, plus once per frame during a cover crossfade). The motion is
-/// all transform and opacity of those images, so it keeps full frame rate. The ticker is
+/// Cost: four gradient shaders, made again only when the colours or style change (plus
+/// once per frame during a cover crossfade); the motion is all transform and opacity.
+/// They are drawn at the screen's own size: a small picture of a gradient carries the
+/// renderer's dither pattern, and stretching it turned that into stripes. The ticker is
 /// stopped when paused, in reduced motion, or when the app is not resumed; a TickerMode
 /// that is off mutes it.
 class SereneAmbience extends StatefulWidget {
@@ -74,9 +75,6 @@ class SereneAmbience extends StatefulWidget {
 }
 
 class SereneAmbienceState extends State<SereneAmbience> with SingleTickerProviderStateMixin, WidgetsBindingObserver implements Listenable {
-  /// Side (px) of each cached gradient image. The gradients are smooth, so this is plenty.
-  static const bakeSide = 192.0;
-
   static const _settle = 1.2; // seconds to ease to still / back up
   static const _fade = 0.8; // seconds to crossfade a new cover
 
@@ -92,26 +90,26 @@ class SereneAmbienceState extends State<SereneAmbience> with SingleTickerProvide
   bool _wasMuted = false;
   bool _resumed = true; // app lifecycle: no ticker while not resumed
 
-  // The cached gradient images, rebuilt only when the colours or the style change.
-  _Baked? _cache;
+  // The cached gradients, made again only when the colours or the style change.
+  _Gradients? _cache;
 
-  /// How many times the gradients were baked. For tests.
+  /// How many times the gradients were made. For tests.
   @visibleForTesting
-  int bakeCount = 0;
+  int gradientCount = 0;
 
-  _Baked _baked(SereneAmbienceStyle style) {
+  _Gradients _gradients(SereneAmbienceStyle style) {
     final colors = _shown;
     final c = _cache;
     if (c != null && c.style == style && c.colors == colors) return c;
     c?.dispose();
-    bakeCount++;
+    gradientCount++;
     final bc = _AmbiencePainter.blobColors(style, colors);
     final ba = _AmbiencePainter.blobAlpha(style);
-    return _cache = _Baked(
+    return _cache = _Gradients(
       style,
       colors,
-      [for (var i = 0; i < 3; i++) _AmbiencePainter.bakeBlob(bc[i], ba[i])],
-      _AmbiencePainter.bakeGlow(colors, _AmbiencePainter.glowBase(style)),
+      [for (var i = 0; i < 3; i++) _AmbiencePainter.blobShader(bc[i], ba[i])],
+      _AmbiencePainter.glowShader(colors, _AmbiencePainter.glowBase(style)),
     );
   }
 
@@ -355,43 +353,36 @@ class _AmbiencePainter extends CustomPainter {
 
   static Color _a(Color c, double alpha) => c.withValues(alpha: alpha.clamp(0.0, 1.0));
 
-  /// Bakes one radial blob into a small square image (the gradient is smooth, so it is
-  /// drawn scaled up).
-  static ui.Image bakeBlob(Color color, double alpha) =>
-      _bake([_a(color, alpha), _a(color, alpha * 0.45), _a(color, 0)], const [0, 0.5, 1]);
+  static ui.Shader blobShader(Color color, double alpha) =>
+      _shader([_a(color, alpha), _a(color, alpha * 0.45), _a(color, 0)], const [0, 0.5, 1]);
 
-  static ui.Image bakeGlow(SereneCoverColors c, double alpha) =>
-      _bake([_a(c.accent, alpha), _a(Color.lerp(c.accent2, c.tint, 0.5)!, alpha * 0.45), _a(c.tint, 0)], const [0, 0.42, 1]);
+  static ui.Shader glowShader(SereneCoverColors c, double alpha) =>
+      _shader([_a(c.accent, alpha), _a(Color.lerp(c.accent2, c.tint, 0.5)!, alpha * 0.45), _a(c.tint, 0)], const [0, 0.42, 1]);
 
-  static ui.Image _bake(List<Color> colors, List<double> stops) {
-    const side = SereneAmbienceState.bakeSide;
-    const rect = Rect.fromLTWH(0, 0, side, side);
-    final rec = ui.PictureRecorder();
-    Canvas(rec).drawRect(rect, Paint()..shader = RadialGradient(colors: colors, stops: stops).createShader(rect));
-    final pic = rec.endRecording();
-    final img = pic.toImageSync(side.toInt(), side.toInt());
-    pic.dispose();
-    return img;
-  }
+  /// A gradient of radius 1 round the origin.
+  static const _unit = Rect.fromLTRB(-1, -1, 1, 1);
 
-  static final _opaque = Paint()..filterQuality = FilterQuality.low;
+  static ui.Shader _shader(List<Color> colors, List<double> stops) => RadialGradient(colors: colors, stops: stops).createShader(_unit);
 
-  /// Draws a baked [img] centred on [c] so its gradient has radius [r].
-  static void _stamp(Canvas canvas, ui.Image img, Offset c, double r, double opacity) {
-    const side = SereneAmbienceState.bakeSide;
-    final paint = opacity == 1
-        ? _opaque
-        : (Paint()
-          ..filterQuality = FilterQuality.low
-          ..color = Color.fromRGBO(255, 255, 255, opacity.clamp(0.0, 1.0)));
-    canvas.drawImageRect(img, const Rect.fromLTWH(0, 0, side, side), Rect.fromCircle(center: c, radius: r), paint);
+  /// Draws [shader] centred on [c] with radius [r].
+  static void _stamp(Canvas canvas, ui.Shader shader, Offset c, double r, double opacity) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.scale(r);
+    canvas.drawRect(
+      _unit,
+      Paint()
+        ..shader = shader
+        ..color = Color.fromRGBO(255, 255, 255, opacity.clamp(0.0, 1.0)),
+    );
+    canvas.restore();
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     canvas.clipRect(Offset.zero & size); // a plain clip, not a saveLayer
-    final baked = s._baked(style);
+    final gradients = s._gradients(style);
     final w = size.width, h = size.height;
     final calm = style == SereneAmbienceStyle.calm;
     final m = s.motion;
@@ -399,33 +390,33 @@ class _AmbiencePainter extends CustomPainter {
     final beat = (s._pulse * 2 - 1) * m * (calm ? 0.35 : 1.0);
     final drift = s._drift * (calm ? 0.6 : 1.0);
 
-    // Drifting blobs: the cached blobs, moved.
+    // Drifting blobs: the cached gradients, moved.
     final blobs = calm ? _blobsCalm : _blobsNp;
     final blobRadius = calm ? 0.75 : 0.62;
     for (var i = 0; i < 3; i++) {
       final b = blobs[i];
       final a = 2 * math.pi * drift / b.$5 + b.$6;
       final c = Offset(w * (b.$1 + b.$3 * math.sin(a)), h * (b.$2 + b.$4 * math.cos(a * 0.8)));
-      _stamp(canvas, baked.blobs[i], c, math.max(w, h * 0.5) * blobRadius, 1);
+      _stamp(canvas, gradients.blobs[i], c, math.max(w, h * 0.5) * blobRadius, 1);
     }
 
     // The glow behind the cover (upper middle on Now Playing, centre in Calm): the cached
     // glow, scaled by the beat, its opacity following the beat.
     final centre = Offset(w * 0.5, h * (calm ? 0.42 : 0.30));
     final r = w * (calm ? 0.8 : 0.72) * (1 + 0.03 * beat);
-    _stamp(canvas, baked.glow, centre, r, 1 + 0.10 * beat);
+    _stamp(canvas, gradients.glow, centre, r, 1 + 0.10 * beat);
   }
 
   @override
   bool shouldRepaint(_AmbiencePainter old) => old.s != s || old.style != style;
 }
 
-class _Baked {
-  _Baked(this.style, this.colors, this.blobs, this.glow);
+class _Gradients {
+  _Gradients(this.style, this.colors, this.blobs, this.glow);
   final SereneAmbienceStyle style;
   final SereneCoverColors colors;
-  final List<ui.Image> blobs;
-  final ui.Image glow;
+  final List<ui.Shader> blobs;
+  final ui.Shader glow;
 
   void dispose() {
     for (final b in blobs) {
