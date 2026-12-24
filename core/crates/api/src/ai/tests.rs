@@ -5,7 +5,7 @@ use crate::tests::{LOCK, fresh};
 use crate::{logging, secrets_api, state};
 use serde_json::json;
 use serene_types::fakes::data;
-use wiremock::matchers::{header, method, path_regex};
+use wiremock::matchers::{header, method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const PHONE_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -219,6 +219,54 @@ async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
     ai_update_key(first.id, false, used).await.unwrap();
     ask_serene("again".into(), false).await.unwrap();
     assert_eq!(ai_keys().await.unwrap()[0].used_today, used);
+}
+
+#[tokio::test]
+async fn an_overloaded_service_is_asked_again_then_its_lighter_model() {
+    let _l = LOCK.lock().await;
+    let (_core, server) = setup().await;
+    // Busy once, then fine.
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/gemini-flash-latest:generateContent"))
+        .and(header("x-goog-api-key", "gemini-secret-1111"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    gemini(&server, "gemini-secret-1111", gemini_says("OK")).await;
+    let k = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    assert_eq!(ai_test_key(k.id).await.unwrap(), "Gemini works.");
+
+    // The usual model stays busy: the lighter one answers.
+    gemini(&server, "gemini-secret-5555", ResponseTemplate::new(503)).await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/v1beta/models/gemini-flash-lite-latest:generateContent",
+        ))
+        .and(header("x-goog-api-key", "gemini-secret-5555"))
+        .respond_with(gemini_says("OK"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let k = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-5555"))
+        .await
+        .unwrap();
+    assert_eq!(ai_test_key(k.id).await.unwrap(), "Gemini works.");
+
+    // Busy all the way: the person is told whose fault it is.
+    Mock::given(method("POST"))
+        .and(path_regex("/v1/messages$"))
+        .respond_with(ResponseTemplate::new(529))
+        .mount(&server)
+        .await;
+    let k = ai_add_key(new_key(AiProvider::Claude, "claude-secret-2222"))
+        .await
+        .unwrap();
+    let err = ai_test_key(k.id).await.unwrap_err().to_string();
+    assert!(err.contains("overloaded"), "{err}");
 }
 
 #[tokio::test]

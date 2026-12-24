@@ -20,6 +20,19 @@ pub(crate) fn usual_model(p: AiProvider) -> Option<&'static str> {
     }
 }
 
+/// Asked when the usual model is too busy: a lighter one with more room.
+/// Only for the model Serene picked itself, never one the person chose.
+fn backup_model(provider: &str, model: &str) -> Option<&'static str> {
+    (provider == "gemini" && Some(model) == usual_model(AiProvider::Gemini))
+        .then_some("gemini-flash-lite-latest")
+}
+
+/// Waits before asking a busy service again.
+#[cfg(not(test))]
+const BUSY_WAITS: [Duration; 2] = [Duration::from_millis(1500), Duration::from_secs(4)];
+#[cfg(test)]
+const BUSY_WAITS: [Duration; 2] = [Duration::from_millis(5), Duration::from_millis(5)];
+
 #[cfg(test)]
 pub(crate) static TEST_BASE: parking_lot::RwLock<Option<String>> = parking_lot::RwLock::new(None);
 
@@ -54,6 +67,8 @@ pub(crate) enum Fail {
     BadKey,
     /// The model's name is unknown to the company.
     BadModel,
+    /// The company says it is overloaded or broken (HTTP 5xx).
+    Busy(u16),
     /// The company's side is down or slow.
     Down,
     /// No connection from here.
@@ -70,6 +85,9 @@ impl Fail {
             Fail::BadModel => {
                 format!("{who} doesn't know that model. Add the key again with another model.")
             }
+            Fail::Busy(_) => format!(
+                "{who} is overloaded right now. That's on their side, not your key. Try again in a few minutes."
+            ),
             Fail::Down => format!("{who} isn't answering right now. Try again in a while."),
             Fail::Offline => "There's no internet right now.".into(),
             Fail::Odd => format!("{who} gave an answer Serene couldn't read. Try again."),
@@ -88,7 +106,7 @@ fn fail_for(status: u16, body: &str) -> Fail {
         400 if b.contains("credit balance") => Fail::Limit,
         404 => Fail::BadModel,
         400 if b.contains("model") => Fail::BadModel,
-        500..=599 => Fail::Down,
+        500..=599 => Fail::Busy(status),
         _ => Fail::Odd,
     }
 }
@@ -107,10 +125,10 @@ async fn ask_one(
     user: &str,
     json_only: bool,
     timeout: Duration,
+    model: &str,
 ) -> Result<String, Fail> {
     let secret = k.secret.as_deref().ok_or(Fail::BadKey)?;
     let http = http().map_err(|_| Fail::Odd)?;
-    let model = k.rec.model.as_str();
     let req = match k.rec.provider.as_str() {
         "gemini" => {
             let model = model.strip_prefix("models/").unwrap_or(model);
@@ -202,6 +220,42 @@ async fn ask_one(
     Ok(text)
 }
 
+/// Ask one key, and again when the company is only overloaded: twice more
+/// after a short wait, then its lighter model. All within `timeout`.
+async fn ask_patiently(
+    k: &Usable,
+    system: &str,
+    user: &str,
+    json_only: bool,
+    timeout: Duration,
+) -> Result<String, Fail> {
+    let end = tokio::time::Instant::now() + timeout;
+    let usual = k.rec.model.as_str();
+    let mut tries: Vec<(Duration, &str)> = vec![(Duration::ZERO, usual)];
+    tries.extend(BUSY_WAITS.map(|w| (w, usual)));
+    if let Some(m) = backup_model(&k.rec.provider, usual) {
+        tries.push((Duration::ZERO, m));
+    }
+    let mut last = Fail::Down;
+    for (n, (wait, model)) in tries.into_iter().enumerate() {
+        let left = end.saturating_duration_since(tokio::time::Instant::now());
+        if n > 0 && left < wait + Duration::from_secs(3) {
+            break;
+        }
+        tokio::time::sleep(wait).await;
+        match ask_one(k, system, user, json_only, left.saturating_sub(wait), model).await {
+            Err(Fail::Busy(status)) => {
+                tracing::warn!(provider = %k.rec.provider, model, status, attempt = n + 1, "the AI service is overloaded");
+                last = Fail::Busy(status);
+            }
+            // The lighter model failing another way doesn't hide the real reason.
+            Err(_) if model != usual => break,
+            r => return r,
+        }
+    }
+    Err(last)
+}
+
 pub(crate) struct Answer {
     pub text: String,
     pub by: String,
@@ -267,7 +321,7 @@ pub(crate) async fn ask(
         }
         keys::count(s, &k.rec.id).await?;
         let began = std::time::Instant::now();
-        match ask_one(k, system, user, json_only, timeout).await {
+        match ask_patiently(k, system, user, json_only, timeout).await {
             Ok(text) => {
                 tracing::info!(provider = %k.rec.provider, ms = began.elapsed().as_millis() as u64, "AI answered");
                 return Ok(Asked::Got(Answer {
@@ -302,7 +356,7 @@ pub(crate) async fn test_key(s: &Services, id: &str) -> Result<String> {
         anyhow::bail!("This key is locked. Type your passphrase in Settings > Security.");
     }
     keys::count(s, id).await?;
-    match ask_one(
+    match ask_patiently(
         k,
         "Answer with one word.",
         "Say OK.",
