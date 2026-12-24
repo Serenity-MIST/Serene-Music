@@ -43,6 +43,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
       children: [
         const MkSubtitle('Songs and artists you chose not to hear.', top: 16),
         ...items.when(
+          skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
           data: (all) {
             final songs = all.where((h) => h.entityType == api.EntityType.track).toList();
             final artists = all.where((h) => h.entityType == api.EntityType.artist).toList();

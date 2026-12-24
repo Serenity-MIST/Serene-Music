@@ -65,7 +65,9 @@ Future<T?> pushYou<T>(BuildContext context, Widget page, {bool inTab = false}) =
 /// to 50 %; back, the page slides out right (about 200 ms, leave curve) and the old one
 /// returns. With "remove animations" the page only fades.
 class YouRoute<T> extends PageRoute<T> {
-  YouRoute(this.page, {super.settings});
+  /// Named after its page, so the log says which one.
+  YouRoute(this.page, {RouteSettings? settings})
+      : super(settings: settings ?? RouteSettings(name: '${page.runtimeType}'));
   final Widget page;
 
   @override
@@ -235,6 +237,7 @@ Widget asyncBody<T>(
   VoidCallback? onRetry,
   Widget? loading,
 }) => v.when(
+  skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
   data: data,
   // Inline rows, not the whole-page LoadingSkeleton (it is page-wide and overflows inside a list).
   loading: () => loading ?? const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]),

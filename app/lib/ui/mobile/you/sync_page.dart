@@ -109,6 +109,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         ]),
         const DataLabel('Backups'),
         snaps.when(
+          skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
           data: (list) => list.isEmpty
               ? _emptyBackups(session != null)
               : Column(children: [

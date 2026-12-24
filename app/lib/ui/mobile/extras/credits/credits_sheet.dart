@@ -64,6 +64,7 @@ class CreditsSheet extends ConsumerWidget {
       subtitle: '${track.title} · ${track.artistDisplay}',
       scrollable: true,
       child: details.when(
+        skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
         loading: () => Padding(
           padding: EdgeInsets.symmetric(vertical: dp(40)),
           child: Center(child: Text('Asking your sources…', style: SereneType.meta)),

@@ -300,6 +300,7 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
     final page = MkPage(
       title: 'Playback',
       children: audio.when(
+        skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
         data: body,
         loading: () => const [SkeletonRow(), SkeletonRow()],
         error: (e, _) => [ErrorState(title: 'Could not load this', message: plainError(e), onRetry: () => ref.invalidate(audioSettingsProvider))],

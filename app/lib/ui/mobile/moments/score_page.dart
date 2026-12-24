@@ -34,6 +34,7 @@ class ScorePage extends ConsumerWidget {
     return MomentPage(title: 'Playback score', children: [
       const Note('100 means every song started fast and the music never stopped by itself.', top: 0),
       scores.when(
+        skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
         loading: () => const SkeletonRow(),
         error: (e, _) => ErrorState(title: "Couldn't load the score", message: plainError(e), onRetry: () => ref.invalidate(playbackScoresProvider)),
         data: (list) => list.isEmpty
