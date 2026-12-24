@@ -240,6 +240,39 @@ impl Secrets for SecretBox {
         self.key.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
+    fn kept_key(&self) -> Option<String> {
+        self.with_key(|k| Ok(B64.encode(k))).ok()
+    }
+
+    async fn unlock_with_kept_key(&self, key: &str) -> Result<bool> {
+        let Some(params) = self.params().await? else {
+            return Ok(false);
+        };
+        let Some(key) = B64
+            .decode(key)
+            .ok()
+            .map(Zeroizing::new)
+            .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
+            .map(Zeroizing::new)
+        else {
+            return Ok(false);
+        };
+        if check_verifier(&key, &params).is_err() {
+            return Ok(false);
+        }
+        self.set_key(Some(key));
+        Ok(true)
+    }
+
+    async fn check_unlocked(&self) -> Result<bool> {
+        let params = self.params().await?;
+        let fits = self.with_key(|k| Ok(params.is_some_and(|p| check_verifier(k, &p).is_ok())));
+        if matches!(fits, Ok(false)) {
+            self.lock();
+        }
+        Ok(fits.unwrap_or(false))
+    }
+
     fn encrypt(&self, plaintext: &str) -> Result<EncryptedBlob> {
         self.with_key(|k| seal(k, plaintext))
     }

@@ -153,6 +153,26 @@ impl Secrets for FakeSecrets {
         self.current_key().is_some()
     }
 
+    fn kept_key(&self) -> Option<String> {
+        self.current_key()
+    }
+
+    async fn unlock_with_kept_key(&self, key: &str) -> Result<bool> {
+        self.set_key(Some(key.to_string()));
+        self.check_unlocked().await
+    }
+
+    async fn check_unlocked(&self) -> Result<bool> {
+        let (Some(key), Some(params)) = (self.current_key(), self.params().await?) else {
+            return Ok(false);
+        };
+        let fits = Self::open(&key, &params.verifier).ok().as_deref() == Some(VERIFIER);
+        if !fits {
+            self.lock();
+        }
+        Ok(fits)
+    }
+
     fn encrypt(&self, plaintext: &str) -> Result<EncryptedBlob> {
         let key = self.current_key().ok_or(SereneError::Locked)?;
         Ok(self.seal(&key, plaintext))

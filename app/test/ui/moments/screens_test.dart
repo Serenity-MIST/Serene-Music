@@ -213,6 +213,19 @@ void main() {
     expect(ai.reads, before + 1);
   });
 
+  testWidgets('three locked keys show one button, because one passphrase opens them all', (t) async {
+    final ai = _Ai()..list = [for (final id in ['k1', 'k2', 'k3']) _aiKey(id, locked: true)];
+    await _show(t, const AiSettingsPage(), [aiBackendProvider.overrideWithValue(ai)]);
+    expect(find.byKey(const Key('unlockKeys')), findsOneWidget);
+    expect(find.textContaining('assphrase', findRichText: true).evaluate().where((e) => find.ancestor(of: find.byWidget(e.widget), matching: find.byType(SecondaryButton)).evaluate().isNotEmpty), isEmpty);
+    expect(find.textContaining('· Locked'), findsNWidgets(3));
+    expect(find.byKey(const Key('test:k1')), findsNothing);
+    ai.list = [for (final id in ['k1', 'k2', 'k3']) _aiKey(id)];
+    ProviderScope.containerOf(t.element(find.byType(AiSettingsPage))).invalidate(aiKeysProvider);
+    await _settle(t);
+    expect(find.byKey(const Key('unlockKeys')), findsNothing);
+  });
+
   testWidgets('the story asks before a key that can cost money', (t) async {
     final ai = _Ai();
     await _show(t, const StoryPage(), [aiBackendProvider.overrideWithValue(ai)]);

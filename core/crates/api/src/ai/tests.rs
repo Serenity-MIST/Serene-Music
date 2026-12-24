@@ -155,6 +155,126 @@ async fn a_key_on_the_account_needs_the_passphrase_once_per_phone() {
 }
 
 #[tokio::test]
+async fn one_passphrase_opens_every_key_and_holds_until_lock_now() {
+    let _l = LOCK.lock().await;
+    let (core, _server) = setup().await;
+    let (s, lib) = (&core.services, core.services.library.clone());
+    secrets_api::set_up_secrets("correct horse".into())
+        .await
+        .unwrap();
+    for (p, secret) in [
+        (AiProvider::Gemini, "gemini-secret-1111"),
+        (AiProvider::OpenAi, "openai-secret-2222"),
+        (AiProvider::Claude, "claude-secret-3333"),
+    ] {
+        let mut k = new_key(p, secret);
+        k.online = true;
+        ai_add_key(k).await.unwrap();
+    }
+    let locked = || async { ai_keys().await.unwrap().iter().filter(|k| k.locked).count() };
+
+    // A second phone: the keys came with the sync, nothing typed yet.
+    secrets_api::lock_secrets().await.unwrap();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(locked().await, 3);
+    secrets_api::unlock_secrets("correct horse".into())
+        .await
+        .unwrap();
+    assert_eq!(locked().await, 0, "one passphrase, once");
+
+    // The app restarts: memory is gone, the kept key opens it again.
+    let kept = lib
+        .device_setting(secrets_api::KEPT)
+        .await
+        .unwrap()
+        .unwrap();
+    let raw = s.secrets.kept_key().unwrap();
+    assert!(!kept.to_string().contains(&raw), "encrypted on the phone");
+    assert!(!kept.to_string().contains("correct horse"));
+    assert!(!logging::redact(&format!("oops {raw}")).contains(&raw));
+    assert!(
+        lib.setting(secrets_api::KEPT).await.unwrap().is_none(),
+        "never synced"
+    );
+    s.secrets.lock();
+    ai_set_device_key(PHONE_KEY.into()).await.unwrap();
+    assert!(secrets_api::secrets_unlocked().await.unwrap());
+
+    // Lock now holds over restarts.
+    secrets_api::lock_secrets().await.unwrap();
+    ai_set_device_key(PHONE_KEY.into()).await.unwrap();
+    assert!(!secrets_api::secrets_unlocked().await.unwrap());
+
+    // Signing out forgets it as well.
+    secrets_api::unlock_secrets("correct horse".into())
+        .await
+        .unwrap();
+    crate::sync_api::sign_out().await.unwrap();
+    ai_set_device_key(PHONE_KEY.into()).await.unwrap();
+    assert!(!secrets_api::secrets_unlocked().await.unwrap());
+}
+
+#[tokio::test]
+async fn a_passphrase_changed_on_another_phone_is_asked_for_again() {
+    let _l = LOCK.lock().await;
+    let (core, _server) = setup().await;
+    let (s, lib) = (&core.services, core.services.library.clone());
+    secrets_api::set_up_secrets("correct horse".into())
+        .await
+        .unwrap();
+    let mut k = new_key(AiProvider::Gemini, "gemini-secret-1111");
+    k.online = true;
+    ai_add_key(k).await.unwrap();
+
+    // The other phone's new passphrase arrives with a sync, while this one runs.
+    let other = serene_types::fakes::FakeSecrets::new(lib.clone());
+    use serene_types::traits::Secrets;
+    other
+        .change_passphrase("correct horse", "battery staple")
+        .await
+        .unwrap();
+    assert!(!secrets_api::secrets_unlocked().await.unwrap());
+    assert!(
+        lib.device_setting(secrets_api::KEPT)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_null()
+    );
+
+    // The same found out at a start: dropped once, no loop.
+    secrets_api::unlock_secrets("battery staple".into())
+        .await
+        .unwrap();
+    other
+        .change_passphrase("battery staple", "purple lantern")
+        .await
+        .unwrap();
+    s.secrets.lock();
+    ai_set_device_key(PHONE_KEY.into()).await.unwrap();
+    assert!(!secrets_api::secrets_unlocked().await.unwrap());
+    assert!(
+        lib.device_setting(secrets_api::KEPT)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_null()
+    );
+
+    // The key was left under a passphrase nobody has now. This phone still has
+    // its copy and puts it under the one passphrase.
+    secrets_api::unlock_secrets("purple lantern".into())
+        .await
+        .unwrap();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    assert!(!ai_keys().await.unwrap()[0].locked);
+}
+
+#[tokio::test]
 async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
     let _l = LOCK.lock().await;
     let (_core, server) = setup().await;

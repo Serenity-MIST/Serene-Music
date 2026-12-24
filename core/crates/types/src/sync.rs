@@ -50,6 +50,16 @@ pub struct SyncStatus {
     pub signed_in_as: Option<String>,
 }
 
+/// A short-lived note between the person's signed-in devices ("this song is
+/// playing here", "pause"). It is never stored on the receiving device and an
+/// old one is never delivered later.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveNote {
+    pub name: String,
+    pub from: crate::DeviceId,
+    pub value: serde_json::Value,
+}
+
 /// Live sync events streamed to the UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
