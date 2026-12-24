@@ -20,7 +20,7 @@ void main() {
       'play',
       'skip_previous',
       'skip_next',
-      'heart_filled',
+      'heart_filled', 'pc_heart',
       'calm_wave',
       'pin_filled',
     });
