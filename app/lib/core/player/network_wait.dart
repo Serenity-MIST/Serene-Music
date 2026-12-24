@@ -147,6 +147,10 @@ final RegExp _skippedText = RegExp(r"^Couldn't play .+, skipped$");
 /// True for the core's skipped-song message.
 bool isSkippedMessage(String message) => _skippedText.hasMatch(message.trim());
 
+/// The core's words when the song can't be played and there is no next song to
+/// go to: `Couldn't play "<title>": <why>`.
+final RegExp _gaveUpText = RegExp(r'''^Couldn't play ".*": ''', dotAll: true);
+
 class PlaybackRecovery {
   PlaybackRecovery({
     required this.hasTrack,
@@ -276,6 +280,11 @@ class PlaybackRecovery {
       }
     } else if (isSkippedMessage(message)) {
       _showSkipped(message.trim());
+    } else if (isWaiting && _gaveUpText.hasMatch(message)) {
+      // The internet works after all and no source has the song. Without a
+      // next song to go to, waiting on would never end.
+      cancel('no source has the song');
+      showMessage(message.trim());
     }
   }
 

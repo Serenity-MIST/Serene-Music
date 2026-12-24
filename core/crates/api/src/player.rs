@@ -153,10 +153,10 @@ pub const WAITING_FOR_NETWORK: &str = "Waiting for connection";
 /// times out. Network-class: `Network`, plugin codes network / timeout /
 /// rate-limited, and errors whose text says timeout, DNS, refused / reset /
 /// aborted, no route / unreachable, TLS handshake cut, or an HTTP 5xx / 429.
-/// "No source could play it" only counts here when the app says there is no
-/// network at all; [`failure_is_network`] also probes for the internet.
+/// "No source could play it" never counts here, whatever the app says about
+/// the network: only [`failure_is_network`], which really tests it, can tell.
 /// A 404 / 410 or "not found" is always the song's own failure.
-pub(crate) fn is_network_failure(e: &st::SereneError, network: st::NetworkKind) -> bool {
+pub(crate) fn is_network_failure(e: &st::SereneError) -> bool {
     use st::PluginErrorCode as C;
     match e {
         st::SereneError::Network(_) => true,
@@ -165,7 +165,6 @@ pub(crate) fn is_network_failure(e: &st::SereneError, network: st::NetworkKind) 
             C::NotFound | C::Unsupported | C::Auth | C::BlockedDomain => false,
             C::BadResponse | C::Script => message_is_network(message),
         },
-        st::SereneError::NoStream(_) => network == st::NetworkKind::None,
         st::SereneError::Other(m) => message_is_network(m),
         _ => false,
     }
@@ -310,12 +309,25 @@ pub(crate) async fn internet_is_out(extra: &[String]) -> bool {
     !internet_reachable(extra).await
 }
 
-/// [`is_network_failure`], plus: a "no source could play it" while the phone
-/// says it is connected is still the connection's fault when the internet
-/// can't be reached (the matcher folds every source's timeout into it).
+/// [`is_network_failure`], plus: "no source could play it" is the
+/// connection's fault when the internet can't be reached (the matcher folds
+/// every source's timeout into it). `network` is the app's own word for the
+/// connection and is only logged: it can stay at "none" while the internet
+/// works, and then one song without a good match was waited for 16 minutes
+/// (24 Dec 2026 log).
 pub(crate) async fn failure_is_network(e: &st::SereneError, network: st::NetworkKind) -> bool {
-    is_network_failure(e, network)
-        || (matches!(e, st::SereneError::NoStream(_)) && internet_is_out(&[]).await)
+    if !matches!(e, st::SereneError::NoStream(_)) {
+        return is_network_failure(e);
+    }
+    let began = std::time::Instant::now();
+    let out = internet_is_out(&[]).await;
+    tracing::info!(
+        app_says = ?network,
+        probe = if out { "no answer" } else { "internet works" },
+        ms = began.elapsed().as_millis() as u64,
+        "no source had the song: tested the internet"
+    );
+    out
 }
 
 /// The text shown when a song is skipped because it can't be played.
@@ -870,7 +882,7 @@ pub async fn preview_stream(track_id: String) -> anyhow::Result<Option<ResolvedS
 /// Hidden songs are skipped.
 async fn begin_current(
     core: &Arc<Core>,
-    position_ms: Option<u64>,
+    mut position_ms: Option<u64>,
     autoplay: bool,
 ) -> anyhow::Result<()> {
     // Plugins load in the background after start-up; resolving needs them.
@@ -897,6 +909,7 @@ async fn begin_current(
                     .unwrap_or(false)
             {
                 skipped_hidden += 1;
+                position_ms = None;
                 if s.queue.skip_next().is_none() {
                     end_of_queue(core);
                     return Ok(());
@@ -934,7 +947,7 @@ async fn begin_current(
                 Err(e) => {
                     let network = *core.network.read();
                     if failure_is_network(&e, network).await {
-                        tracing::warn!(track = %track.id, error = %e, "no connection: waiting, not skipping");
+                        tracing::warn!(track = %track.id, error = %e, app_says = ?network, "no connection: waiting, not skipping");
                         core.player.lock().current_stream = None;
                         emit_error(core, WAITING_FOR_NETWORK.into());
                         return Ok(());
@@ -961,6 +974,8 @@ async fn begin_current(
             title.map_or_else(|| failure.to_string(), |t| skipped_message(&t)),
         );
         skipped_unplayable += 1;
+        // The place was the skipped song's, not the next one's.
+        position_ms = None;
         emit_queue(core);
     };
     tracing::info!(
@@ -1809,7 +1824,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     if failure_is_network(&err, network).await {
         // The connection dropped: keep the song and position; the app
         // waits and asks again (`resume_playback`) when it is back.
-        tracing::warn!(track = %track.id, error = %err, "no connection: waiting, not skipping");
+        tracing::warn!(track = %track.id, error = %err, app_says = ?network, "no connection: waiting, not skipping");
         emit_error(core, WAITING_FOR_NETWORK.into());
         return Ok(());
     }
@@ -1833,7 +1848,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
             Ok(())
         }
         Err(e) if failure_is_network(&e, network).await => {
-            tracing::warn!(track = %track.id, error = %e, "no connection: waiting, not skipping");
+            tracing::warn!(track = %track.id, error = %e, app_says = ?network, "no connection: waiting, not skipping");
             emit_error(core, WAITING_FOR_NETWORK.into());
             Ok(())
         }
@@ -2599,99 +2614,62 @@ mod switch_source_tests {
 
     #[test]
     fn network_errors_wait_and_definite_ones_skip() {
-        use st::{NetworkKind as N, PluginErrorCode as C, SereneError as E};
+        use st::{PluginErrorCode as C, SereneError as E};
         let plugin = |code| E::plugin("ytm", code, "x");
         // always the connection's fault
-        assert!(is_network_failure(&E::Network("reset".into()), N::Wifi));
-        assert!(is_network_failure(&plugin(C::Network), N::Wifi));
-        assert!(is_network_failure(&plugin(C::Timeout), N::Mobile));
-        // "no source" only counts when the app says there is no network
-        let none = E::NoStream("a".into());
-        assert!(is_network_failure(&none, N::None));
-        assert!(!is_network_failure(&none, N::Wifi));
-        assert!(!is_network_failure(&none, N::Mobile));
+        assert!(is_network_failure(&E::Network("reset".into())));
+        assert!(is_network_failure(&plugin(C::Network)));
+        assert!(is_network_failure(&plugin(C::Timeout)));
+        // "no source" says nothing by itself: the internet is tested for it
+        assert!(!is_network_failure(&E::NoStream("a".into())));
         // definite failures of the song or the source
-        assert!(!is_network_failure(&plugin(C::NotFound), N::None));
-        assert!(!is_network_failure(&plugin(C::BadResponse), N::Wifi));
-        assert!(!is_network_failure(&plugin(C::Auth), N::Wifi));
-        assert!(!is_network_failure(&E::NotFound("t".into()), N::None));
-        assert!(!is_network_failure(&E::Storage("disk".into()), N::None));
+        assert!(!is_network_failure(&plugin(C::NotFound)));
+        assert!(!is_network_failure(&plugin(C::BadResponse)));
+        assert!(!is_network_failure(&plugin(C::Auth)));
+        assert!(!is_network_failure(&E::NotFound("t".into())));
+        assert!(!is_network_failure(&E::Storage("disk".into())));
     }
 
     #[test]
     fn classification_table() {
-        use st::{NetworkKind as N, PluginErrorCode as C, SereneError as E};
+        use st::{PluginErrorCode as C, SereneError as E};
         let plug = |code, m: &str| E::plugin("ytm", code, m);
-        // (error, phone says, network-class?)
-        let table: Vec<(E, N, bool)> = vec![
-            (
-                E::Network("getting your sources failed".into()),
-                N::Wifi,
-                true,
-            ),
-            (plug(C::Timeout, "x"), N::Wifi, true),
-            (plug(C::Network, "x"), N::Wifi, true),
-            (plug(C::RateLimited, "x"), N::Wifi, true),
-            (
-                plug(C::Script, "request timed out after 15s"),
-                N::Wifi,
-                true,
-            ),
-            (
-                plug(C::Script, "dns error: failed to lookup address"),
-                N::Wifi,
-                true,
-            ),
-            (
-                plug(C::Script, "Connection refused (os error 111)"),
-                N::Wifi,
-                true,
-            ),
-            (plug(C::Script, "connection reset by peer"), N::Mobile, true),
-            (plug(C::Script, "connection aborted"), N::Wifi, true),
+        // (error, network-class?)
+        let table: Vec<(E, bool)> = vec![
+            (E::Network("getting your sources failed".into()), true),
+            (plug(C::Timeout, "x"), true),
+            (plug(C::Network, "x"), true),
+            (plug(C::RateLimited, "x"), true),
+            (plug(C::Script, "request timed out after 15s"), true),
+            (plug(C::Script, "dns error: failed to lookup address"), true),
+            (plug(C::Script, "Connection refused (os error 111)"), true),
+            (plug(C::Script, "connection reset by peer"), true),
+            (plug(C::Script, "connection aborted"), true),
             (
                 plug(C::Script, "Network is unreachable (os error 101)"),
-                N::Wifi,
                 true,
             ),
-            (plug(C::Script, "no route to host"), N::Wifi, true),
-            (plug(C::Script, "TLS handshake eof"), N::Wifi, true),
-            (
-                plug(C::BadResponse, "HTTP 503 Service Unavailable"),
-                N::Wifi,
-                true,
-            ),
-            (plug(C::BadResponse, "status: 502"), N::Wifi, true),
-            (plug(C::BadResponse, "http status 429"), N::Wifi, true),
-            (
-                E::Other("error sending request for url".into()),
-                N::Wifi,
-                true,
-            ),
-            (E::NoStream("Blue".into()), N::None, true),
+            (plug(C::Script, "no route to host"), true),
+            (plug(C::Script, "TLS handshake eof"), true),
+            (plug(C::BadResponse, "HTTP 503 Service Unavailable"), true),
+            (plug(C::BadResponse, "status: 502"), true),
+            (plug(C::BadResponse, "http status 429"), true),
+            (E::Other("error sending request for url".into()), true),
             // definite failures of the song or the source
-            (E::NoStream("Blue".into()), N::Wifi, false),
-            (plug(C::NotFound, "timed out looking"), N::Wifi, false),
-            (plug(C::Unsupported, "x"), N::Wifi, false),
-            (plug(C::Auth, "x"), N::Wifi, false),
-            (plug(C::BadResponse, "HTTP 404 Not Found"), N::Wifi, false),
-            (
-                plug(C::BadResponse, "http 410 gone, 503 not shown"),
-                N::Wifi,
-                false,
-            ),
-            (plug(C::BadResponse, "unexpected shape"), N::Wifi, false),
-            (
-                plug(C::Script, "resolveStream threw: bad format"),
-                N::Wifi,
-                false,
-            ),
-            (E::NotFound("t".into()), N::None, false),
-            (E::Storage("disk".into()), N::None, false),
-            (E::Other("track 503 is hidden".into()), N::Wifi, false),
+            (E::NoStream("Blue".into()), false),
+            (plug(C::NotFound, "timed out looking"), false),
+            (plug(C::Unsupported, "x"), false),
+            (plug(C::Auth, "x"), false),
+            (plug(C::BadResponse, "HTTP 404 Not Found"), false),
+            (plug(C::BadResponse, "http 410 gone, 503 not shown"), false),
+            (plug(C::BadResponse, "unexpected shape"), false),
+            (plug(C::Script, "resolveStream threw: bad format"), false),
+            (E::NotFound("t".into()), false),
+            (E::Storage("disk".into()), false),
+            (E::Other("track 503 is hidden".into()), false),
         ];
-        for (e, n, want) in table {
-            assert_eq!(is_network_failure(&e, n), want, "{e:?} / {n:?}");
+        for (e, want) in table {
+            assert_eq!(is_network_failure(&e), want, "{e:?}");
         }
     }
 

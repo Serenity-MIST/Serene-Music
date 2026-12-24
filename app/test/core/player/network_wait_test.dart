@@ -209,6 +209,19 @@ void main() {
       stuck.complete();
     });
 
+    test('no source has the last song: the waiting ends and says why', () async {
+      final h = _Harness()..blockBackoff = true;
+      h.r.onCoreMessage(waitingForNetworkMessage);
+      expect(h.r.isWaiting, isTrue);
+      const why = 'Couldn\'t play "Song": no source could play this song: Song';
+      h.r.onCoreMessage(why);
+      expect(h.r.isWaiting, isFalse);
+      expect(h.messages, [why]);
+      // Not waiting: whoever asked for the song shows it.
+      h.r.onCoreMessage(why);
+      expect(h.messages, hasLength(1));
+    });
+
     test('more errors while waiting only fail the current try', () async {
       final h = _Harness();
       h.onRetry = (n) async {
