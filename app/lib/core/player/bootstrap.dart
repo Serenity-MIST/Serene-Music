@@ -13,6 +13,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../device/device_links.dart' show appLog;
 import 'audio_handler.dart';
+import 'eq_controller.dart';
 import 'focus_policy.dart';
 import 'log_safe.dart';
 import 'player_prefs.dart';
@@ -27,6 +28,11 @@ const Duration audioServiceInitTimeout = Duration(seconds: 8);
 
 /// The media-session handler, once [startPlayerCore] has finished.
 SereneAudioHandler? get sereneAudioHandler => _handler;
+
+EqController? _eq;
+
+/// The equaliser, once [startPlayerCore] has finished.
+EqController? get sereneEqualiser => _eq;
 
 /// Safe to call more than once: later calls return the same player.
 ///
@@ -45,6 +51,9 @@ Future<SerenePlayer> _start(Future<void>? coreReady) async {
     final player = await SerenePlayer.create();
     final audioSession = await session;
     await player.reloadPrefs();
+    // Before the first song is opened. Does nothing while the equaliser is off.
+    final eq = _eq = EqController(player);
+    await eq.start().timeout(const Duration(seconds: 2), onTimeout: () {});
     _listenToSession(audioSession, player);
     watchAudioSession(audioSession);
     final handler = SereneAudioHandler(player);
