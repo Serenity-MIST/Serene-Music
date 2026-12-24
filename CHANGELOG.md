@@ -8,6 +8,8 @@ All notable changes to Serene Music. Newest first.
 - **A new device fills up much faster.** After signing in, your playlists come first, then their songs, and your play history last, many pages at once. Everything shows as it comes in, and a playlist you open jumps the queue.
 - **A first sync that breaks off** carries on where it stopped, and is no longer given up on after two minutes while it is getting somewhere.
 - **The Library says how far it is** while your data is coming in.
+- **Importing a playlist you already have makes no copy.** Only the songs it is missing are added, and the zip's list says which playlists are in your library.
+- **Small playlists are imported first,** so a huge one no longer holds up the rest.
 
 ### Added
 - **Delete a playlist from the Library:** hold it and choose Delete playlist.
