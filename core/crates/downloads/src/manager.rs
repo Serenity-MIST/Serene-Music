@@ -1917,6 +1917,10 @@ impl Downloads for DownloadManager {
         self.relay_url_impl(stream).await
     }
 
+    fn take_refused_link(&self, track_id: &SereneId) -> bool {
+        self.relay.refused().remove(track_id)
+    }
+
     fn relay_keep(&self, track_ids: &[SereneId]) {
         self.relay.keep(track_ids);
     }

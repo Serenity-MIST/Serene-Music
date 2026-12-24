@@ -511,3 +511,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: the history linker gives each waiting song to one source, round the sources, so they all search at once; a missed song tries the other sources on later rounds, MusicBrainz last. A source that cannot answer rests for a minute.
 - Who needs it: matcher, api.
 - Status: done (21 Dec 2026)
+
+### A refused link is reported to the caller
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `Downloads` gains `take_refused_link(track_id)`, with a default body (`false`), so other implementations need no change.
+- Why: `relay_url` answers with the plain link when the source refuses it (4xx), so the core could not tell and kept a dead link for a coming song. It now gets another one early.
+- Who needs it: downloads, api.
+- Status: done (24 Dec 2026)

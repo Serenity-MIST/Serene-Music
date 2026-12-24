@@ -1128,6 +1128,62 @@ pub(crate) fn relay_window(queue: &dyn st::traits::QueueEngine) -> Vec<st::Seren
 /// resolved here and sent as `Preload` (errors only log: the next
 /// `NowPlaying` resolves again); the one after it is resolved in the
 /// background, so it never delays the first.
+/// How many replacement links are tried for a song that is not playing yet.
+const MAX_AHEAD_RETRIES: usize = 2;
+
+/// Start saving a coming song's bytes now, while there is signal, so a tunnel
+/// or dead spot two songs later does not stop the music. The relay follows the
+/// user's Wi-Fi-only rule and skips songs already on the phone. A link the
+/// source refuses is replaced here, while other songs still play, not when
+/// the song's turn comes.
+pub(crate) async fn save_ahead(core: &Arc<Core>, track: &st::Track) {
+    let s = &core.services;
+    let mut refused: Vec<(String, String)> = Vec::new();
+    loop {
+        let stream = match prepared_stream(core, track).await {
+            Ok(stream) => stream,
+            Err(e) => {
+                tracing::debug!(error = %e, "preparing the second song failed");
+                return;
+            }
+        };
+        if let Err(e) = s.downloads.relay_url(&stream).await {
+            tracing::debug!(error = %e, "saving the second song ahead failed");
+            return;
+        }
+        if !s.downloads.take_refused_link(&track.id) {
+            tracing::info!(track = %track.id, "saving the second song ahead");
+            return;
+        }
+        // Never keep a refused link: at worst the song is looked up at its turn.
+        drop_cached_stream(s.plugin_store.as_ref(), &stream).await;
+        core.prepared.lock().remove(&track.id);
+        refused.push((stream.plugin_id.clone(), stream.source_ref.clone()));
+        if refused.len() > MAX_AHEAD_RETRIES {
+            tracing::warn!(track = %track.id, "every link tried ahead was refused");
+            return;
+        }
+        let quality = core.stream_quality();
+        let other = match s.matcher.resolve_excluding(track, quality, &refused).await {
+            Ok(stream) => Ok(stream),
+            // Only one source has it: ask that one for a new link.
+            Err(_) => s.matcher.resolve(track, quality).await,
+        };
+        match other {
+            Ok(new) => {
+                tracing::info!(track = %track.id, plugin = %new.plugin_id, "link refused ahead of time, got another");
+                let entry = Prepared::new(quality);
+                let _ = entry.cell.set(new);
+                core.prepared.lock().insert(track.id.clone(), entry);
+            }
+            Err(e) => {
+                tracing::warn!(track = %track.id, error = %e, "link refused ahead of time, no other found");
+                return;
+            }
+        }
+    }
+}
+
 async fn preload(core: &Arc<Core>) {
     let s = &core.services;
     let Some(next) = s.queue.peek_next() else {
@@ -1150,20 +1206,7 @@ async fn preload(core: &Arc<Core>) {
                 return;
             };
             let track = with_album_art(s, track).await;
-            match prepared_stream(&core, &track).await {
-                // Start saving its bytes now, while there is signal, so a
-                // tunnel or dead spot two songs later does not stop the music.
-                // The relay follows the user's Wi-Fi-only rule and skips songs
-                // already on the phone.
-                Ok(stream) => {
-                    if let Err(e) = s.downloads.relay_url(&stream).await {
-                        tracing::debug!(error = %e, "saving the second song ahead failed");
-                    } else {
-                        tracing::info!(track = %track.id, "saving the second song ahead");
-                    }
-                }
-                Err(e) => tracing::debug!(error = %e, "preparing the second song failed"),
-            }
+            save_ahead(&core, &track).await;
         });
     }
     let Ok(Some(track)) = s.catalog.track(&next.track_id).await else {
@@ -1879,7 +1922,16 @@ pub async fn skip_previous(position_ms: i64) -> anyhow::Result<QueueState> {
     finish_listen(&core, false).await;
     let index_before = core.services.queue.state().index;
     let moved = core.services.queue.previous(u(position_ms));
-    let changed_song = core.services.queue.state().index != index_before;
+    let after = core.services.queue.state();
+    let changed_song = after.index != index_before;
+    tracing::info!(
+        position_ms,
+        from = index_before,
+        to = after.index,
+        songs = after.items.len(),
+        repeat = ?after.repeat,
+        "previous"
+    );
     emit_queue(&core);
     if moved.is_some() {
         if changed_song {

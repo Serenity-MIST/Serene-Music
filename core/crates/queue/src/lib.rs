@@ -391,8 +391,20 @@ impl QueueEngine for Queue {
         if st.q.items.is_empty() {
             return None;
         }
-        if position_ms <= RESTART_THRESHOLD_MS && st.q.index > 0 {
-            st.q.index -= 1;
+        if position_ms <= RESTART_THRESHOLD_MS {
+            if st.q.index > 0 {
+                st.q.index -= 1;
+            } else if st.q.repeat == RepeatMode::All {
+                // Repeat all goes round from the last song to the first, so
+                // previous goes round the other way. A shuffled round has a
+                // new order: the song just heard is looked up by name.
+                let heard =
+                    st.q.history
+                        .last()
+                        .filter(|_| st.q.shuffle)
+                        .and_then(|h| st.q.items.iter().rposition(|i| i.track_id == *h));
+                st.q.index = heard.unwrap_or(st.q.items.len() - 1);
+            }
         }
         st.q.position_ms = 0;
         st.changed();

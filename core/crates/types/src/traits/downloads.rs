@@ -81,6 +81,12 @@ pub trait Downloads: Send + Sync {
     async fn relay_url(&self, stream: &ResolvedStream) -> Result<String> {
         Ok(stream.url.clone())
     }
+    /// True once if the source refused (4xx) this song's link the last time
+    /// `relay_url` tried it, so the caller can get another link early.
+    fn take_refused_link(&self, track_id: &SereneId) -> bool {
+        let _ = track_id;
+        false
+    }
     /// The songs the player may still open (current and next). Relay sessions
     /// of other songs stop and their part files are deleted.
     fn relay_keep(&self, track_ids: &[SereneId]) {
