@@ -13,11 +13,22 @@ import 'player_types.dart';
 
 /// Another device that is on, with what it plays.
 class OtherDevice {
-  const OtherDevice({required this.id, required this.name, required this.state, required this.heardAt});
+  const OtherDevice({required this.id, required this.name, required this.state, required this.heardAt, DateTime? placeAt}) : placeAt = placeAt ?? heardAt;
   final String id;
   final String name;
   final api.RemoteState state;
   final DateTime heardAt;
+
+  /// When [state]'s place in the song was right: later than [heardAt] once it
+  /// was changed from here.
+  final DateTime placeAt;
+
+  /// Where the song is by [now]; it plays on without telling.
+  Duration positionAt(DateTime now) {
+    final int ms = state.positionMs.toInt() + (state.playing ? math.max<int>(0, now.difference(placeAt).inMilliseconds) : 0);
+    final int end = state.durationMs.toInt();
+    return Duration(milliseconds: end > 0 && ms > end ? end : ms);
+  }
 }
 
 /// The other device did not answer: closed, asleep, offline or an older Serene.
@@ -40,6 +51,9 @@ class RemoteLinkHost {
     required this.previous,
     required this.volume,
     required this.setVolume,
+    required this.seek,
+    required this.setShuffle,
+    required this.setRepeat,
     required this.sendQueue,
     required this.take,
     required this.private,
@@ -59,6 +73,10 @@ class RemoteLinkHost {
   /// The phone's music volume, 0..1.
   final Future<double> Function() volume;
   final Future<void> Function(double v) setVolume;
+
+  final Future<void> Function(Duration to) seek;
+  final Future<void> Function(bool on) setShuffle;
+  final Future<void> Function(api.RepeatMode mode) setRepeat;
 
   /// Give this device's queue to another one, which asked for it.
   final Future<void> Function(String deviceId, api.RemoteQueue queue) sendQueue;
@@ -103,7 +121,11 @@ class RemoteLink {
 
   StreamSubscription<Object?>? _events, _snaps;
   Timer? _soon, _beat;
-  (String?, bool)? _told;
+  Object? _told;
+
+  /// The place last told, and when: a jump from there is news too.
+  (Duration, DateTime)? _toldPlace;
+  static const _jump = Duration(seconds: 3);
   bool _shared = false;
 
   Future<void> start() async {
@@ -111,7 +133,10 @@ class RemoteLink {
     _told = _keyOf(_h.now());
     _snaps = _h.snapshots.listen((s) {
       final key = _keyOf(s);
-      if (key == _told) return;
+      if (key == _told) {
+        if (_jumped(s) && !(_soon?.isActive ?? false)) _tellSoon();
+        return;
+      }
       _told = key;
       _tellSoon();
     });
@@ -134,7 +159,14 @@ class RemoteLink {
     others.dispose();
   }
 
-  (String?, bool) _keyOf(PlayerSnapshot s) => (s.track?.id, s.playing);
+  Object _keyOf(PlayerSnapshot s) => (s.track?.id, s.playing, s.queue?.shuffle, s.queue?.repeat);
+
+  bool _jumped(PlayerSnapshot s) {
+    final told = _toldPlace;
+    if (told == null || s.track == null) return false;
+    final expected = s.playing ? told.$1 + _h.clock().difference(told.$2) : told.$1;
+    return (s.position - expected).abs() > _jump;
+  }
 
   /// Ask the others what they play, and say what plays here. At start and when
   /// the app comes back to the screen.
@@ -146,14 +178,19 @@ class RemoteLink {
 
   /// Ask [d] to do something; its card changes at once and is put right by its answer.
   Future<void> send(OtherDevice d, api.RemoteAction action, {double value = 0}) async {
-    final s = d.state;
+    // Its place by now, so a paused song stays where it was heard last.
+    final now = _h.clock();
+    final s = _with(d.state, positionMs: d.positionAt(now).inMilliseconds);
     final guess = switch (action) {
       api.RemoteAction.play => _with(s, playing: true),
       api.RemoteAction.pause => _with(s, playing: false),
       api.RemoteAction.volume => _with(s, volume: value),
+      api.RemoteAction.seek => _with(s, positionMs: value.round()),
+      api.RemoteAction.shuffle => _with(s, shuffle: value > 0),
+      api.RemoteAction.repeat => _with(s, repeat: _repeat(value)),
       _ => s,
     };
-    _put(OtherDevice(id: d.id, name: d.name, state: guess, heardAt: d.heardAt));
+    _put(OtherDevice(id: d.id, name: d.name, state: guess, heardAt: d.heardAt, placeAt: now));
     try {
       await _h.command(d.id, action, value);
       _waiting.remove(d.id)?.cancel();
@@ -211,15 +248,23 @@ class RemoteLink {
     );
   }
 
-  static api.RemoteState _with(api.RemoteState s, {bool? playing, double? volume}) => api.RemoteState(
+  static api.RepeatMode _repeat(double value) => switch (value.round()) {
+    1 => api.RepeatMode.all,
+    2 => api.RepeatMode.one,
+    _ => api.RepeatMode.off,
+  };
+
+  static api.RemoteState _with(api.RemoteState s, {bool? playing, double? volume, int? positionMs, bool? shuffle, api.RepeatMode? repeat}) => api.RemoteState(
     trackId: s.trackId,
     title: s.title,
     artist: s.artist,
     coverUrl: s.coverUrl,
     playing: playing ?? s.playing,
-    positionMs: s.positionMs,
+    positionMs: positionMs ?? s.positionMs,
     durationMs: s.durationMs,
     volume: volume ?? s.volume,
+    shuffle: shuffle ?? s.shuffle,
+    repeat: repeat ?? s.repeat,
   );
 
   void _put(OtherDevice d) {
@@ -274,6 +319,9 @@ class RemoteLink {
       api.RemoteAction.next => _h.next(),
       api.RemoteAction.previous => _h.previous(),
       api.RemoteAction.volume => _h.setVolume(e.value),
+      api.RemoteAction.seek => _h.seek(Duration(milliseconds: e.value.round())),
+      api.RemoteAction.shuffle => _h.setShuffle(e.value > 0),
+      api.RemoteAction.repeat => _h.setRepeat(_repeat(e.value)),
       api.RemoteAction.handover => switch (_queue()) {
         final q? => _h.sendQueue(e.deviceId, q),
         null => Future<void>.value(),
@@ -300,6 +348,7 @@ class RemoteLink {
   Future<void> _tell() => _quiet('tell', () async {
     final s = _h.now();
     final t = s.track;
+    _toldPlace = (s.position, _h.clock());
     if (t == null || await _isPrivate()) {
       if (!_shared) return;
       _shared = false;
@@ -322,6 +371,8 @@ class RemoteLink {
         positionMs: s.position.inMilliseconds,
         durationMs: s.duration?.inMilliseconds ?? t.durationMs ?? 0,
         volume: volume,
+        shuffle: s.queue?.shuffle ?? false,
+        repeat: s.queue?.repeat ?? api.RepeatMode.off,
       ),
     );
   });

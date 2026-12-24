@@ -37,6 +37,9 @@ class _Device {
       previous: () async => set(snap.copyWith(track: () => track('t0', 'Before'))),
       volume: () async => volume,
       setVolume: (v) async => volume = v,
+      seek: (to) async => set(snap.copyWith(position: to)),
+      setShuffle: (on) async => set(snap.copyWith(queue: () => _mode(shuffle: on))),
+      setRepeat: (m) async => set(snap.copyWith(queue: () => _mode(repeat: m))),
       sendQueue: (to, q) async => net.firstWhere((d) => d.id == to).inbox.add(
         api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: id, deviceName: 'The $id', value: 0, queue: q),
       ),
@@ -59,6 +62,15 @@ class _Device {
   bool private = false, offline = false, deaf = false;
   api.RemoteQueue? taken;
   DateTime clock = DateTime(2026, 12, 24, 20);
+
+  api.QueueState _mode({bool? shuffle, api.RepeatMode? repeat}) => api.QueueState(
+    items: snap.queue?.items ?? const [],
+    index: snap.queue?.index ?? 0,
+    shuffle: shuffle ?? snap.queue?.shuffle ?? false,
+    repeat: repeat ?? snap.queue?.repeat ?? api.RepeatMode.off,
+    positionMs: 0,
+    updatedAt: 0,
+  );
 
   void set(PlayerSnapshot s) {
     snap = s;
@@ -160,6 +172,30 @@ void main() {
     expect(silent, ['The pc']);
   });
 
+  linkTest('seek, shuffle and repeat work, and a seek over there shows here', (t) async {
+    OtherDevice seen() => phone.link.others.value.single;
+    await phone.link.send(seen(), api.RemoteAction.seek, value: 90000);
+    expect(seen().positionAt(phone.clock), const Duration(seconds: 90), reason: 'at once under the finger');
+    await t.pump(wait);
+    expect(pc.snap.position, const Duration(seconds: 90));
+    await phone.link.send(seen(), api.RemoteAction.shuffle, value: 1);
+    await phone.link.send(seen(), api.RemoteAction.repeat, value: 2);
+    await t.pump(wait);
+    expect((seen().state.shuffle, seen().state.repeat), (true, api.RepeatMode.one));
+    expect((pc.snap.queue!.shuffle, pc.snap.queue!.repeat), (true, api.RepeatMode.one));
+
+    // The song plays on by itself, and only a jump is news.
+    phone.clock = pc.clock = pc.clock.add(const Duration(seconds: 10));
+    expect(seen().positionAt(phone.clock), const Duration(seconds: 100));
+    final told = pc.reports.length;
+    pc.set(pc.snap.copyWith(position: const Duration(seconds: 100)));
+    await t.pump(wait);
+    expect(pc.reports.length, told);
+    pc.set(pc.snap.copyWith(position: const Duration(seconds: 5)));
+    await t.pump(wait);
+    expect(seen().positionAt(phone.clock), const Duration(seconds: 5));
+  });
+
   linkTest('both play something else at the same time', (t) async {
     phone.set(PlayerSnapshot(track: track('p1', 'Mine'), playing: true));
     await t.pump(wait);
@@ -200,13 +236,17 @@ void main() {
   });
 
   Future<void> shell(WidgetTester t, {bool playsHere = false}) async {
+    // A narrow phone, so nothing may be too wide.
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
     await t.pumpWidget(ProviderScope(
       overrides: [
         remoteLinkProvider.overrideWithValue(() => phone.link),
         playsHereProvider.overrideWithValue(() => playsHere),
         shellHasTrackProvider.overrideWithValue(false),
       ],
-      child: MaterialApp(theme: sereneTheme(), home: const AppShell(pages: [Text('home'), Text('search'), Text('library'), Text('you')])),
+      child: MaterialApp(theme: sereneTheme(), builder: (_, child) => SereneFit(child: child!), home: const AppShell(pages: [Text('home'), Text('search'), Text('library'), Text('you')])),
     ));
     for (var i = 0; i < 4; i++) {
       await t.pump(const Duration(milliseconds: 300));
@@ -235,6 +275,13 @@ void main() {
     await t.pump(wait);
     await t.pump(wait);
     expect(find.bySemanticsLabel('Next song on The pc'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Shuffle on The pc'));
+    await t.pump(wait);
+    expect(pc.snap.queue!.shuffle, isTrue);
+    // The middle of the place bar is the middle of the song.
+    await t.tap(find.bySemanticsLabel('Place in the song on The pc'));
+    await t.pump(wait);
+    expect(pc.snap.position.inSeconds, closeTo(114, 4));
     await t.tap(find.text('Play here instead'));
     await t.pump(wait);
     expect(phone.taken?.trackIds, ['t1']);
