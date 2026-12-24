@@ -1081,13 +1081,14 @@ class SerenePlayer {
     _watchForStuck(from: _lastPosition);
   }
 
-  Future<void> pause() async {
+  /// [instant]: no fade out (another app needs the microphone now).
+  Future<void> pause({bool instant = false}) async {
     _skip.notePause();
     _wantPlay = false;
     _stuckTimer?.cancel();
     _openedAt = null;
     final soft = prefs.fadeMs;
-    if (soft > 0 && _snap.playing) {
+    if (!instant && soft > 0 && _snap.playing) {
       // Fade out first, then pause, then reset for the next play.
       await _softRamp(from: _fadeIn, to: 0.0, ms: soft);
       await _player.pause();
@@ -1154,19 +1155,23 @@ class SerenePlayer {
     });
   }
 
+  final PreviousPresses _previousPresses = PreviousPresses();
+
   Future<void> previous() {
     // The position before the screen moves to 0:00: the core decides on it.
-    final positionMs = _snap.position.inMilliseconds;
+    final position = _previousPresses.positionFor(_snap.track?.id, _snap.position, DateTime.now());
     final q = _snap.queue;
     final plan = q == null
         ? const SkipPlan.none()
         : planPrevious(
             ids: _queueIds(q),
             index: _skip.effectiveIndex(q.index),
-            position: _snap.position,
+            position: position,
+            repeatAll: q.repeat == RepeatMode.all,
+            shuffle: q.shuffle,
           );
     return _skip.run(plan, () async {
-      await core.skipPrevious(positionMs: positionMs);
+      await core.skipPrevious(positionMs: position.inMilliseconds);
     });
   }
 

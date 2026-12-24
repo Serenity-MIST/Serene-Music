@@ -183,3 +183,72 @@ bool isOtherMusic({
   }
   return true;
 }
+
+/// Some cars send one press of play twice, a few ms apart. No finger presses
+/// that fast, so the second one is the same press.
+class ClickEcho {
+  static const Duration window = Duration(milliseconds: 150);
+  DateTime? _last;
+
+  bool isEcho(DateTime now) {
+    final last = _last;
+    if (last != null && now.difference(last) < window) return true;
+    _last = now;
+    return false;
+  }
+}
+
+/// Pauses while another app records (a voice note). In a car the music holds
+/// the Bluetooth link the microphone needs, so the pause has no fade. When the
+/// recording ends the music carries on after [resumeAfter] (the car switches
+/// back to music), but only if the recording is what paused it.
+class RecordingPause {
+  RecordingPause({
+    required this.isPlaying,
+    required this.enabled,
+    required this.pause,
+    required this.resume,
+    this.resumeAfter = const Duration(seconds: 1),
+  });
+
+  final bool Function() isPlaying;
+  final bool Function() enabled;
+  final void Function() pause;
+  final void Function() resume;
+  final Duration resumeAfter;
+
+  bool _recording = false;
+  bool _paused = false;
+  Timer? _timer;
+
+  void onRecording(bool recording) {
+    if (recording == _recording) return;
+    _recording = recording;
+    _timer?.cancel();
+    if (recording) {
+      if (!enabled() || !isPlaying()) return; // still ours if paused just before
+      _paused = true;
+      pause();
+    } else if (_paused) {
+      _timer = Timer(resumeAfter, () {
+        if (!_paused) return;
+        _paused = false;
+        if (!isPlaying()) resume();
+      });
+    }
+  }
+
+  /// The other app gave the sound back while it still records: carry on when
+  /// the recording ends. False when nothing records.
+  bool holdResume() {
+    if (!_recording || !enabled()) return false;
+    _paused = true;
+    return true;
+  }
+
+  /// Playing again, or paused by something else: that wins.
+  void forget() {
+    _paused = false;
+    _timer?.cancel();
+  }
+}

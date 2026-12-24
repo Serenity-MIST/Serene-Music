@@ -66,10 +66,34 @@ SkipPlan planPrevious({
   required List<String> ids,
   required int index,
   required Duration position,
+  bool repeatAll = false,
+  bool shuffle = false,
 }) {
   if (ids.isEmpty || index < 0 || index >= ids.length) return const SkipPlan.none();
-  if (position > restartThreshold || index == 0) return const SkipPlan.restart();
+  if (position > restartThreshold) return const SkipPlan.restart();
+  if (index == 0) {
+    if (!repeatAll || ids.length == 1) return const SkipPlan.restart();
+    // Repeat all goes round: the last song (shuffled, only the core knows).
+    return shuffle ? const SkipPlan.none() : SkipPlan.to(ids.length - 1, ids.last);
+  }
   return SkipPlan.to(index - 1, ids[index - 1]);
+}
+
+/// Previous pressed again soon after it restarted the song means "go back a
+/// song", however far the song has played since.
+class PreviousPresses {
+  static const Duration window = Duration(seconds: 5);
+  String? _restartedId;
+  DateTime? _at;
+
+  /// The position to decide on for this press.
+  Duration positionFor(String? trackId, Duration position, DateTime now) {
+    final at = _at;
+    final again = trackId != null && trackId == _restartedId && at != null && now.difference(at) <= window;
+    _restartedId = !again && position > restartThreshold ? trackId : null;
+    _at = now;
+    return again ? Duration.zero : position;
+  }
 }
 
 /// Jump to [target] (the Queue screen). Outside the queue the core decides.

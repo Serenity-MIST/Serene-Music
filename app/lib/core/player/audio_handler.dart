@@ -335,6 +335,7 @@ class SereneAudioHandler extends BaseAudioHandler
 
   // --- headset button: 1 click = play/pause, 2 = next, 3 = previous ----------
 
+  final ClickEcho _echo = ClickEcho();
   int _clicks = 0;
   Timer? _clickTimer;
 
@@ -342,6 +343,10 @@ class SereneAudioHandler extends BaseAudioHandler
   Future<void> click([MediaButton button = MediaButton.media]) async {
     switch (button) {
       case MediaButton.media:
+        if (_echo.isEcho(DateTime.now())) {
+          _button('headset/car button click sent twice, counted once');
+          return;
+        }
         _button('headset/car button click');
         _clicks++;
         _clickTimer?.cancel();

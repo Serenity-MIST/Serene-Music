@@ -24,7 +24,7 @@ class LogEntry {
   /// Position in its file, to keep the order.
   final int index;
 
-  String get stamp => time.isEmpty ? '-' : (day.isEmpty ? time : '$day $time');
+  String get stamp => time.isEmpty ? '-' : (day.isEmpty ? '(no date) $time' : '$day $time');
 }
 
 /// The categories, in the order they are shown.
@@ -41,7 +41,7 @@ const logCategories = <String>[
   'Other',
 ];
 
-final _coreLine = RegExp(r'^(\d\d:\d\d:\d\d\.\d{3})\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+(\S+?):?\s(.*)$');
+final _coreLine = RegExp(r'^(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d\.\d{3})\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+(\S+?):?\s(.*)$');
 final _appLine = RegExp(r'^(\d\d:\d\d:\d\d\.\d{3}) \[([^\]]+)\] ?(.*)$');
 final _innerTags = RegExp(r'^(?:\[([^\]]+)\] ?)+');
 
@@ -92,10 +92,12 @@ List<LogEntry> parseLog(String text, String file) {
     final a = c == null ? _appLine.firstMatch(line) : null;
     if (c != null) {
       push();
-      final target = c.group(3)!;
-      final msg = c.group(4)!;
-      time = c.group(1);
-      level = c.group(2) == 'TRACE' || c.group(2) == 'DEBUG' ? 'INFO' : c.group(2);
+      // Lines from before 1.0.8 have no date: say so, never guess the day.
+      day = c.group(1) ?? '';
+      time = c.group(2);
+      final target = c.group(4)!;
+      final msg = c.group(5)!;
+      level = c.group(3) == 'TRACE' || c.group(3) == 'DEBUG' ? 'INFO' : c.group(3);
       cat = categoryOf(target, msg);
       body = '$target: $msg';
     } else if (a != null) {
