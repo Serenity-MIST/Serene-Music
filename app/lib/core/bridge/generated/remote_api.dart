@@ -4,10 +4,11 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
+import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `action_name`, `has_company`, `known_here`, `read_note`, `read_queue`, `read_state`, `state_json`
+// These functions are ignored because they are not marked as `pub`: `action_name`, `fit_value`, `has_company`, `known_here`, `read_note`, `read_queue`, `read_state`, `repeat_name`, `state_json`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// What the other devices do and ask, from now on. Subscribe once, at start.
@@ -22,7 +23,7 @@ Future<void> remoteReport({RemoteState? state}) =>
 /// Ask the other devices to say what they play.
 Future<void> remoteHello() => RustLib.instance.api.crateRemoteApiRemoteHello();
 
-/// Ask `device_id` to do something. `value` is the volume, 0.0..=1.0.
+/// Ask `device_id` to do something. What `value` means is said at the action.
 Future<void> remoteCommand({
   required String deviceId,
   required RemoteAction action,
@@ -48,6 +49,15 @@ enum RemoteAction {
   next,
   previous,
   volume,
+
+  /// To `value` milliseconds into the song.
+  seek,
+
+  /// `value` 1 = on, 0 = off.
+  shuffle,
+
+  /// `value` 0 = off, 1 = all, 2 = one.
+  repeat,
 
   /// Send me your queue: I want to play it here.
   handover,
@@ -101,7 +111,7 @@ enum RemoteEventKind {
   /// What it plays now; `state` is None when it stopped sharing or has nothing.
   changed,
 
-  /// It asks this device to do `action`; `value` is the volume.
+  /// It asks this device to do `action`; `value` is what the action says.
   command,
 
   /// It wants to know what plays here: report again.
@@ -149,6 +159,8 @@ class RemoteState {
 
   /// 0.0..=1.0, the person's own volume in Serene.
   final double volume;
+  final bool shuffle;
+  final RepeatMode repeat;
 
   const RemoteState({
     required this.trackId,
@@ -159,6 +171,8 @@ class RemoteState {
     required this.positionMs,
     required this.durationMs,
     required this.volume,
+    required this.shuffle,
+    required this.repeat,
   });
 
   @override
@@ -170,7 +184,9 @@ class RemoteState {
       playing.hashCode ^
       positionMs.hashCode ^
       durationMs.hashCode ^
-      volume.hashCode;
+      volume.hashCode ^
+      shuffle.hashCode ^
+      repeat.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -184,5 +200,7 @@ class RemoteState {
           playing == other.playing &&
           positionMs == other.positionMs &&
           durationMs == other.durationMs &&
-          volume == other.volume;
+          volume == other.volume &&
+          shuffle == other.shuffle &&
+          repeat == other.repeat;
 }

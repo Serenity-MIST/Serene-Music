@@ -1193,6 +1193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YearRecap dco_decode_year_recap(dynamic raw);
 
   @protected
+  ZipHolds dco_decode_zip_holds(dynamic raw);
+
+  @protected
   ZippedPlaylist dco_decode_zipped_playlist(dynamic raw);
 
   @protected
@@ -2503,6 +2506,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YearRecap sse_decode_year_recap(SseDeserializer deserializer);
+
+  @protected
+  ZipHolds sse_decode_zip_holds(SseDeserializer deserializer);
 
   @protected
   ZippedPlaylist sse_decode_zipped_playlist(SseDeserializer deserializer);
@@ -4155,6 +4161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_year_recap(YearRecap self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_zip_holds(ZipHolds self, SseSerializer serializer);
 
   @protected
   void sse_encode_zipped_playlist(

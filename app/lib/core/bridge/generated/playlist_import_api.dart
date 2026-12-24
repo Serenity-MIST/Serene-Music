@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `begin`, `blank`, `carry_on`, `csv_rows`, `finish_adding`, `folder`, `forget`, `is_spotify_data`, `job_path`, `load`, `log_summary`, `look_up`, `make`, `pause`, `plain_name`, `queued`, `read_csv`, `read_spotify_data`, `read_zip`, `read`, `resume_all`, `run`, `save`, `song_key`, `songs_left`, `songs_path`, `start_zip`, `take`, `unfinished`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`, `Job`, `Known`, `OnList`, `Same`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Read a link without importing it. Used by: Import playlist, to say
@@ -21,6 +21,11 @@ Future<ImportPreview> previewImport({required String url}) =>
 /// Used by: Import playlist ("Still importing").
 Future<List<RunningImport>> runningImports() =>
     RustLib.instance.api.cratePlaylistImportApiRunningImports();
+
+/// What a zip holds, by the names of its files. Used by: Import from a file,
+/// so that either kind of Spotify download works on either row.
+Future<ZipHolds> zipHolds({required String path}) =>
+    RustLib.instance.api.cratePlaylistImportApiZipHolds(path: path);
 
 /// The playlists in a zip: CSV files (Exportify's "Export All"), or Spotify's
 /// own "Download your data".
@@ -119,6 +124,28 @@ class RunningImport {
           total == other.total &&
           waiting == other.waiting &&
           queued == other.queued;
+}
+
+/// What is inside a zip.
+class ZipHolds {
+  final bool playlists;
+  final bool history;
+
+  const ZipHolds({required this.playlists, required this.history});
+
+  static Future<ZipHolds> default_() =>
+      RustLib.instance.api.cratePlaylistImportApiZipHoldsDefault();
+
+  @override
+  int get hashCode => playlists.hashCode ^ history.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ZipHolds &&
+          runtimeType == other.runtimeType &&
+          playlists == other.playlists &&
+          history == other.history;
 }
 
 /// One playlist inside a zip of playlist files.
