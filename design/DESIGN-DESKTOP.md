@@ -40,3 +40,18 @@ They live in `app/lib/design/desktop` (`pc_kit.dart`, `pc_menu.dart`). The share
 ## Words
 
 - "PC", never "phone": use `$deviceWord`. "Click", never "tap": use `$tapWord`.
+
+## The same features as the phone
+
+The PC has what the phone has. A new feature on one is built on the other in the same change, or named here with the reason. `isPhoneOnly` in `settings_registry.dart` holds the settings that are hidden on a PC.
+
+Phone only, because a PC has no such thing: vibration, home screen widgets and icon shortcuts, the lock screen and the notification, pausing for calls, mobile data limits, the car (Car mode, My car), the glow and the swipes of the mini player, voice typing in Ask Serene (Windows types speech in any box with Win+H).
+
+Done another way on a PC:
+
+- A long press is a right click. A swipe is a button or a menu row.
+- Home's shelves are moved and hidden from the menu of their name.
+- The equaliser is the player's own filters (`desktop_equaliser.dart`), as Windows has none to borrow.
+- The alarm rings only while the PC is awake and Serene is open (`desktop_alarm.dart`).
+- The work the phone does at night is done once a day while Serene is open and quiet, and is off until asked for (`desktop_nightly.dart`).
+- The DJ speaks with the voice Windows has (`desktop_voice.dart`).
