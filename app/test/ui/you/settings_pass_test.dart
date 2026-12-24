@@ -216,6 +216,8 @@ void main() {
       await t.pumpWidget(_hostWith(const PlaybackPage(), FakeBackend()));
       await settle(t);
       expect(find.text('Sleep timer fade'), findsNothing);
+      await t.scrollUntilVisible(find.text('Alarm'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Sleep timer fade'), findsNothing);
       expect(find.text('Alarm'), findsOneWidget);
       expect(find.textContaining('sleep timer'), findsOneWidget);
     });
