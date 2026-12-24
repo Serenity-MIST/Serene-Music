@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/physics.dart' show SpringSimulation;
@@ -338,7 +339,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
       Positioned.fill(
         child: Transform.translate(
           offset: Offset(shift, 0),
-          child: Transform.rotate(angle: _angle.value * 2 * math.pi, child: cover),
+          child: Flow(delegate: CoverTurn(_angle), clipBehavior: Clip.none, children: [cover]),
         ),
       ),
     ]);
@@ -669,7 +670,8 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
               // Only the ring follows each position update.
               final live = snapshotOf(ref);
               _settleSeek(live);
-              return SmoothRing(
+              // Its own layer: a moving ring must not paint the page again.
+              return RepaintBoundary(child: SmoothRing(
                 snapshot: live,
                 radius: ringBox.width * 412 / 844,
                 stroke: ringBox.width * 10 / 844,
@@ -677,15 +679,18 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                 knob: _seek != null && !_seekSent ? ringBox.width * 34 / 844 : 0,
                 seek: _seek,
                 drag: _ringDrag,
-              );
+              ));
             }),
           ),
         ),
         Positioned.fromRect(
           rect: coverRect,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_shift, _angle]),
-            builder: (context, _) => _movingCover(coverRect.width, t, playing, reduced),
+          // Its own layer; the turn is only a repaint of a kept picture (see CoverTurn).
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _shift,
+              builder: (context, _) => _movingCover(coverRect.width, t, playing, reduced),
+            ),
           ),
         ),
 
@@ -1756,4 +1761,25 @@ Widget _artistTap(BuildContext context, Track? t, Widget child) {
     label: 'Go to artist',
     child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => openTrackArtist(context, t, root: true), child: child),
   );
+}
+
+/// Turns the cover while painting. Rebuilding a widget each frame instead would lay
+/// out and paint the whole page: everything on it lives in one LayoutBuilder.
+class CoverTurn extends FlowDelegate {
+  CoverTurn(this.turns) : super(repaint: turns);
+  final ValueListenable<double> turns;
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final c = context.size.center(Offset.zero);
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(c.dx, c.dy, 0)
+        ..rotateZ(turns.value * 2 * math.pi)
+        ..translateByDouble(-c.dx, -c.dy, 0, 1),
+    );
+  }
+
+  @override
+  bool shouldRepaint(CoverTurn old) => old.turns != turns;
 }

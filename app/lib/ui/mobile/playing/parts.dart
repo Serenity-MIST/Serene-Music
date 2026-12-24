@@ -204,6 +204,7 @@ class SmoothRingState extends State<SmoothRing> with SingleTickerProviderStateMi
   double _thick = 0; // 0 resting .. 1 dragged (linear; eased when used)
   bool _reduced = false;
   double _progress = 0;
+  double _painted = 0; // the progress last painted
 
   /// The ring's progress now, 0..1. For tests.
   @visibleForTesting
@@ -229,6 +230,8 @@ class SmoothRingState extends State<SmoothRing> with SingleTickerProviderStateMi
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduced = SereneMotion.reduced(context);
+    if (!_busy) _ticker.stop();
+    if (_busy && !_ticker.isActive) _wake();
   }
 
   @override
@@ -269,7 +272,8 @@ class SmoothRingState extends State<SmoothRing> with SingleTickerProviderStateMi
     return (_position().inMicroseconds / total).clamp(0.0, 1.0);
   }
 
-  bool get _busy => widget.snapshot.playing || _dragging || (_dragging ? _thick < 1 : _thick > 0);
+  // With animations removed the ring moves with the player's own updates only.
+  bool get _busy => (widget.snapshot.playing && !_reduced) || _dragging || (_dragging ? _thick < 1 : _thick > 0);
 
   void _wake() {
     if (_reduced) _thick = _dragging ? 1 : 0;
@@ -284,6 +288,7 @@ class SmoothRingState extends State<SmoothRing> with SingleTickerProviderStateMi
     final dt = _last == null ? 0.0 : (elapsed - _last!).inMicroseconds / 1e6;
     _last = elapsed;
     _clock += dt;
+    final thick = _thick;
     if (_reduced) {
       _thick = _dragging ? 1 : 0;
     } else if (_dragging) {
@@ -292,7 +297,9 @@ class SmoothRingState extends State<SmoothRing> with SingleTickerProviderStateMi
       _thick = math.max(0, _thick - dt / (SereneMotion.leaveFor(SereneMotion.short).inMicroseconds / 1e6));
     }
     _progress = _compute();
-    _tick.poke();
+    // Under half a pixel looks the same: skip the paint.
+    final moved = (_progress - _painted).abs() * 2 * math.pi * widget.radius * MediaQuery.devicePixelRatioOf(context);
+    if (_thick != thick || moved >= 0.5) _tick.poke();
     if (!_busy) _ticker.stop();
   }
 
@@ -315,8 +322,10 @@ class _SmoothRingPainter extends CustomPainter {
   final double? seek;
 
   @override
-  void paint(Canvas canvas, Size size) =>
-      RingPainter.draw(canvas, size, progress: seek ?? state._progress, radius: radius, stroke: state._stroke, opacity: opacity, knob: knob);
+  void paint(Canvas canvas, Size size) {
+    state._painted = state._progress;
+    RingPainter.draw(canvas, size, progress: seek ?? state._progress, radius: radius, stroke: state._stroke, opacity: opacity, knob: knob);
+  }
 
   @override
   bool shouldRepaint(_SmoothRingPainter old) =>

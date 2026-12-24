@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' show QueueView, RepeatMode;
@@ -165,10 +167,6 @@ void main() {
 
 /// How far the cover is turned (the sine of its angle): 0 when it is still.
 double turnOf(WidgetTester t) {
-  var best = 0.0;
-  for (final e in find.ancestor(of: find.byType(FlightCover).first, matching: find.byType(Transform)).evaluate()) {
-    final m = (e.widget as Transform).transform;
-    best = best.abs() > m.storage[1].abs() ? best : m.storage[1];
-  }
-  return best;
+  final m = t.renderObject(find.byType(FlightCover).first).getTransformTo(null).storage;
+  return m[1] / math.sqrt(m[0] * m[0] + m[1] * m[1]);
 }

@@ -35,6 +35,37 @@ void main() {
     expect(key.currentState!.shownProgress, closeTo(0.10, 1e-6));
   });
 
+  testWidgets('the ring paints only when it moved, not on every frame', (t) async {
+    final snap = PlayerSnapshot(track: driftLine, position: const Duration(seconds: 10), duration: const Duration(minutes: 4), playing: true);
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.7;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(_host(SizedBox.square(dimension: 300, child: SmoothRing(snapshot: snap, radius: 140, stroke: 10))));
+    await t.pump();
+    final ring = t.renderObject(find.descendant(of: find.byType(SmoothRing), matching: find.byType(CustomPaint)));
+    var paints = 0;
+    for (var i = 0; i < 60; i++) {
+      await t.pump(const Duration(milliseconds: 16), EnginePhase.build);
+      if (ring.debugNeedsPaint) paints++;
+      await t.pump();
+    }
+    expect(paints, inInclusiveRange(5, 25));
+  });
+
+  testWidgets('with remove animations on, a playing song keeps no frames going', (t) async {
+    await t.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Column(children: [
+          SizedBox.square(dimension: 300, child: SmoothRing(snapshot: _snap(), radius: 140, stroke: 10)),
+          const NowPlayingBars(),
+        ]),
+      ),
+    ));
+    await t.pump(const Duration(seconds: 1));
+    expect(t.binding.hasScheduledFrame, isFalse);
+  });
+
   testWidgets('the ring thickens 10 to 18 while dragged and settles back', (t) async {
     final key = GlobalKey<SmoothRingState>();
     final drag = ValueNotifier(false);

@@ -309,18 +309,24 @@ class NowPlayingBars extends StatefulWidget {
 class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) _c.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
   }
 
   @override
   void didUpdateWidget(NowPlayingBars old) {
     super.didUpdateWidget(old);
-    if (widget.animate && !_c.isAnimating) {
-      _c.repeat();
-    } else if (!widget.animate) {
+    _sync();
+  }
+
+  bool get _moves => widget.animate && !SereneMotion.reduced(context);
+
+  void _sync() {
+    if (!_moves) {
       _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
     }
   }
 
@@ -333,9 +339,12 @@ class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProvid
   @override
   Widget build(BuildContext context) => SizedBox.square(
         dimension: widget.size,
-        child: AnimatedBuilder(
-          animation: _c,
-          builder: (_, _) => CustomPaint(painter: _BarsPainter(widget.animate ? _c.value : null, widget.color)),
+        // Its own layer: the page round it is not painted again each frame.
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) => CustomPaint(painter: _BarsPainter(_moves ? _c.value : null, widget.color)),
+          ),
         ),
       );
 }

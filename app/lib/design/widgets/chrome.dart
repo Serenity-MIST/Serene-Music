@@ -350,7 +350,21 @@ const double _glowEase = 1.2;
 class _GlowClock extends ChangeNotifier {
   double phase = 0;
   double level = 0;
-  void changed() => notifyListeners();
+
+  /// 0..1 breath: a sine, eased by the level so it fades to nothing.
+  double get breath => 0.5 + 0.5 * math.sin(phase * math.pi * 2);
+  double get alpha => ui.lerpDouble(0.10, 0.30, breath)! * Curves.easeInOut.transform(level.clamp(0.0, 1.0));
+
+  int _shown = -1;
+
+  /// Paints again only when the glow is a shade lighter or darker: the blur is the
+  /// dearest thing on Home, and most frames would draw the same one.
+  void changed() {
+    final shade = (alpha * 255).round();
+    if (shade == _shown) return;
+    _shown = shade;
+    notifyListeners();
+  }
 }
 
 class _MiniGlow extends StatefulWidget {
@@ -466,16 +480,11 @@ class _GlowPainter extends CustomPainter {
   final Color a, b;
   final double blur, spread;
 
-  /// 0..1 breath: a sine, eased by the level so it fades to nothing.
-  static double breath(double phase) => 0.5 + 0.5 * math.sin(phase * math.pi * 2);
-
   @override
   void paint(Canvas canvas, Size size) {
-    final level = Curves.easeInOut.transform(clock.level.clamp(0.0, 1.0));
-    if (level <= 0 || size.isEmpty) return;
-    final k = breath(clock.phase);
-    final colour = Color.lerp(a, b, k)!;
-    final alpha = ui.lerpDouble(0.10, 0.30, k)! * level;
+    final alpha = clock.alpha;
+    if (alpha <= 0 || size.isEmpty) return;
+    final colour = Color.lerp(a, b, clock.breath)!;
     final rrect = RRect.fromRectAndRadius((Offset.zero & size).inflate(spread), Radius.circular(size.height / 2 + spread));
     canvas.drawRRect(rrect, Paint()
       ..color = colour.withValues(alpha: alpha)
