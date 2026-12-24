@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'tokens.dart';
+
 /// Fits the whole app to the phone's real width: the mockups are 1080 px wide and
 /// every size in this design system is mockup px / 2.7 (see [dp]), i.e. laid out
 /// for a 400 dp wide screen. [SereneFit] lays the app out at exactly 400 dp wide and
@@ -8,6 +10,10 @@ import 'package:flutter/widgets.dart';
 /// nothing overflows or floats. Text stays sharp because the scale is applied when
 /// painting, not to a bitmap; taps, sheets, dialogs and the keyboard inset all go
 /// through the same scale.
+///
+/// A wide window (an emulator or tablet lying down, where Android may ignore the
+/// portrait lock) shows the app as an upright phone in the middle instead of
+/// blowing it up to the full width.
 ///
 /// Put it round the navigator once:
 /// `MaterialApp(builder: (context, child) => SereneFit(child: child!), ...)`.
@@ -38,9 +44,37 @@ class SereneFit extends StatelessWidget {
     return layout > m ? layout : m;
   }
 
+  /// Wide windows start here (dp); a split screen on a phone is narrower.
+  static const _wideFrom = 600.0;
+
+  /// The width the app takes in a window of [size].
+  static double appWidth(Size size) {
+    if (size.width < _wideFrom || size.width <= size.height * 0.75) return size.width;
+    return (size.height * 0.5).clamp(320.0, size.width);
+  }
+
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
+    final wide = appWidth(mq.size);
+    if (wide < mq.size.width) {
+      return ColoredBox(
+        color: SereneColors.ground,
+        child: Center(
+          child: SizedBox(
+            width: wide,
+            child: MediaQuery(
+              data: mq.copyWith(
+                size: Size(wide, mq.size.height),
+                padding: mq.padding.copyWith(left: 0, right: 0),
+                viewPadding: mq.viewPadding.copyWith(left: 0, right: 0),
+              ),
+              child: ClipRect(child: SereneFit(designWidth: designWidth, child: child)),
+            ),
+          ),
+        ),
+      );
+    }
     final width = mq.size.width;
     if (width <= 0 || (width - designWidth).abs() < 0.01) return _FitScale(scale: 1, child: child);
     final s = width / designWidth;

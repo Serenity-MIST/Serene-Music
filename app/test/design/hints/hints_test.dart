@@ -79,6 +79,9 @@ void main() {
   });
 
   testWidgets('tapping the dim, the spotlight or going Back all count as "Got it"', (t) async {
+    t.view.physicalSize = _big;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     await t.pumpWidget(_app(Center(child: _btn('a', key: const Key('real'), text: 'Tip A.'))));
     await _settle(t);
     await t.tapAt(t.getCenter(find.byKey(const Key('real')), warnIfMissed: false)); // the spotlight
