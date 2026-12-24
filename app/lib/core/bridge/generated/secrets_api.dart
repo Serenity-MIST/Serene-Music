@@ -7,6 +7,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `drop_kept`, `forget`, `keep`, `recall`, `reload_plugins_with_keys`, `unlocked`
+
 /// true if a passphrase has been set up (on any of your devices).
 /// Used by: Settings > Security, plugin settings (secret fields).
 Future<bool> secretsSetUp() =>
@@ -17,7 +19,8 @@ Future<bool> secretsSetUp() =>
 Future<void> setUpSecrets({required String passphrase}) =>
     RustLib.instance.api.crateSecretsApiSetUpSecrets(passphrase: passphrase);
 
-/// Unlock with the passphrase on this device ("could not decrypt" if wrong),
+/// Unlock with the passphrase on this device ("could not decrypt" if wrong)
+/// until [`lock_secrets`], also over restarts,
 /// then reload plugins so they get their API keys. Used by: unlock prompt.
 Future<void> unlockSecrets({required String passphrase}) =>
     RustLib.instance.api.crateSecretsApiUnlockSecrets(passphrase: passphrase);

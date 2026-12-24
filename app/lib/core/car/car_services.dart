@@ -5,8 +5,10 @@ library;
 import 'dart:async';
 
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../ui/mobile/browse/pages/home/other_device_card.dart' show remoteLinkProvider;
 import '../../ui/mobile/moments/core_hooks.dart';
 import '../bridge/bridge.dart' as api;
 import '../device/device_links.dart' show appLog;
@@ -15,6 +17,7 @@ import '../guests/guest_server.dart';
 import '../player/audio_handler.dart' show otherMusicActive;
 import '../player/bootstrap.dart' show sereneEqualiser;
 import '../player/focus_policy.dart' show mayStartAutomatically;
+import '../player/remote_link.dart';
 import '../player/serene_player.dart';
 import '../voice/voice.dart';
 import 'auto_browse.dart';
@@ -31,6 +34,14 @@ bool _isBluetooth(AudioDevice d) => d.isOutput && (d.type == AudioDeviceType.blu
 Future<void> startCarAndNight(SerenePlayer player) async {
   if (_started || !SereneNative.onAndroid) return;
   _started = true;
+  try {
+    final link = _remote ??= _makeRemoteLink(player);
+    // Back on screen: the connection may need a moment first.
+    _back ??= AppLifecycleListener(onResume: () => Timer(const Duration(seconds: 3), () => unawaited(link.ask())));
+    unawaited(link.start());
+  } catch (e) {
+    appLog('[devices] not started: ${e.runtimeType}');
+  }
   try {
     final session = await AudioSession.instance;
     final car = _car = CarWatch(CarHost(
@@ -68,6 +79,30 @@ Future<void> startCarAndNight(SerenePlayer player) async {
   ).start();
 }
 
+RemoteLink? _remote;
+AppLifecycleListener? _back;
+
+/// The other signed-in devices: see and control them, and be controlled.
+RemoteLink _makeRemoteLink(SerenePlayer player) {
+  const native = SereneNative();
+  return RemoteLink(RemoteLinkHost(
+    events: api.remoteEvents,
+    report: (s) => api.remoteReport(state: s),
+    hello: api.remoteHello,
+    command: (id, a, v) => api.remoteCommand(deviceId: id, action: a, value: v),
+    now: () => player.snapshot,
+    snapshots: player.snapshots,
+    play: player.play,
+    pause: player.pause,
+    next: player.next,
+    previous: player.previous,
+    volume: () async => await native.call<double>('mediaVolume') ?? 1,
+    setVolume: (v) => native.call<void>('setMediaVolume', {'volume': v}),
+    private: api.isPrivateSession,
+    log: appLog,
+  ));
+}
+
 class _FullSong implements FullSong {
   const _FullSong(this._player);
   final SerenePlayer _player;
@@ -83,6 +118,7 @@ List<Override> coreHookOverrides(SerenePlayer player) => [
   // Asked each time: the watch starts a moment after the first screen.
   carDevicesProvider.overrideWithValue(const _Car()),
   fullSongProvider.overrideWithValue(_FullSong(player)),
+  remoteLinkProvider.overrideWithValue(() => _remote ??= _makeRemoteLink(player)),
 ];
 
 class _Car implements CarDevices {

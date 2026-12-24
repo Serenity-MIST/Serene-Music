@@ -32,6 +32,7 @@ export 'generated/playlist_tools_api.dart';
 export 'generated/profile_api.dart';
 export 'generated/search.dart';
 export 'generated/secrets_api.dart';
+export 'generated/remote_api.dart';
 export 'generated/settings_api.dart';
 export 'generated/share_api.dart';
 export 'generated/sources_api.dart';

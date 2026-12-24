@@ -33,6 +33,7 @@ import 'player.dart';
 import 'playlist_import_api.dart';
 import 'playlist_tools_api.dart';
 import 'profile_api.dart';
+import 'remote_api.dart';
 import 'search.dart';
 import 'secrets_api.dart';
 import 'settings_api.dart';
@@ -95,6 +96,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<PlaybackUpdate> dco_decode_StreamSink_playback_update_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<RemoteEvent> dco_decode_StreamSink_remote_event_Sse(
     dynamic raw,
   );
 
@@ -251,6 +257,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QueueState dco_decode_box_autoadd_queue_state(dynamic raw);
+
+  @protected
+  RemoteAction dco_decode_box_autoadd_remote_action(dynamic raw);
+
+  @protected
+  RemoteState dco_decode_box_autoadd_remote_state(dynamic raw);
 
   @protected
   ResolvedStream dco_decode_box_autoadd_resolved_stream(dynamic raw);
@@ -835,6 +847,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QueueState? dco_decode_opt_box_autoadd_queue_state(dynamic raw);
 
   @protected
+  RemoteAction? dco_decode_opt_box_autoadd_remote_action(dynamic raw);
+
+  @protected
+  RemoteState? dco_decode_opt_box_autoadd_remote_state(dynamic raw);
+
+  @protected
   ResolvedStream? dco_decode_opt_box_autoadd_resolved_stream(dynamic raw);
 
   @protected
@@ -958,10 +976,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
+  RemoteAction dco_decode_remote_action(dynamic raw);
+
+  @protected
   RemoteEffects dco_decode_remote_effects(dynamic raw);
 
   @protected
+  RemoteEvent dco_decode_remote_event(dynamic raw);
+
+  @protected
+  RemoteEventKind dco_decode_remote_event_kind(dynamic raw);
+
+  @protected
   RemotePlaylist dco_decode_remote_playlist(dynamic raw);
+
+  @protected
+  RemoteState dco_decode_remote_state(dynamic raw);
 
   @protected
   RepeatMode dco_decode_repeat_mode(dynamic raw);
@@ -1189,6 +1219,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<RemoteEvent> sse_decode_StreamSink_remote_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<SearchUpdate> sse_decode_StreamSink_search_update_Sse(
     SseDeserializer deserializer,
   );
@@ -1363,6 +1398,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QueueState sse_decode_box_autoadd_queue_state(SseDeserializer deserializer);
+
+  @protected
+  RemoteAction sse_decode_box_autoadd_remote_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RemoteState sse_decode_box_autoadd_remote_state(SseDeserializer deserializer);
 
   @protected
   ResolvedStream sse_decode_box_autoadd_resolved_stream(
@@ -2061,6 +2104,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RemoteAction? sse_decode_opt_box_autoadd_remote_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RemoteState? sse_decode_opt_box_autoadd_remote_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ResolvedStream? sse_decode_opt_box_autoadd_resolved_stream(
     SseDeserializer deserializer,
   );
@@ -2210,10 +2263,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RemoteAction sse_decode_remote_action(SseDeserializer deserializer);
+
+  @protected
   RemoteEffects sse_decode_remote_effects(SseDeserializer deserializer);
 
   @protected
+  RemoteEvent sse_decode_remote_event(SseDeserializer deserializer);
+
+  @protected
+  RemoteEventKind sse_decode_remote_event_kind(SseDeserializer deserializer);
+
+  @protected
   RemotePlaylist sse_decode_remote_playlist(SseDeserializer deserializer);
+
+  @protected
+  RemoteState sse_decode_remote_state(SseDeserializer deserializer);
 
   @protected
   RepeatMode sse_decode_repeat_mode(SseDeserializer deserializer);
@@ -2452,6 +2517,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_remote_event_Sse(
+    RustStreamSink<RemoteEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_search_update_Sse(
     RustStreamSink<SearchUpdate> self,
     SseSerializer serializer,
@@ -2673,6 +2744,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_queue_state(
     QueueState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_remote_action(
+    RemoteAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_remote_state(
+    RemoteState self,
     SseSerializer serializer,
   );
 
@@ -3580,6 +3663,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_remote_action(
+    RemoteAction? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_remote_state(
+    RemoteState? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_resolved_stream(
     ResolvedStream? self,
     SseSerializer serializer,
@@ -3757,13 +3852,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_remote_action(RemoteAction self, SseSerializer serializer);
+
+  @protected
   void sse_encode_remote_effects(RemoteEffects self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_event(RemoteEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_event_kind(
+    RemoteEventKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_remote_playlist(
     RemotePlaylist self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_remote_state(RemoteState self, SseSerializer serializer);
 
   @protected
   void sse_encode_repeat_mode(RepeatMode self, SseSerializer serializer);

@@ -42,6 +42,7 @@ pub mod player;
 pub mod playlist_import_api;
 pub mod playlist_tools_api;
 pub mod profile_api;
+pub mod remote_api;
 pub mod search;
 pub mod secrets_api;
 pub mod settings_api;

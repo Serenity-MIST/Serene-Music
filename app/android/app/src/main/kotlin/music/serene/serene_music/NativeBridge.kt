@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import com.ryanheise.audioservice.AudioServicePlugin
@@ -90,6 +91,18 @@ object NativeBridge {
                 "eqApply" -> result.success(
                     SereneEqualizer.apply(app, call.argument<Boolean>("enabled") ?: false, call.argument<List<Double>>("gains") ?: emptyList())
                 )
+                "mediaVolume" -> {
+                    val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    result.success(am.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max)
+                }
+                "setMediaVolume" -> {
+                    val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val v = (call.argument<Double>("volume") ?: 0.0).coerceIn(0.0, 1.0)
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v * max).toInt(), 0)
+                    result.success(null)
+                }
                 "nightSchedule" -> {
                     NightJob.schedule(app, call.argument<Boolean>("on") ?: false)
                     result.success(null)
