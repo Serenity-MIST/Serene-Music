@@ -97,6 +97,18 @@ enum Failures {
     AllAreAnError,
 }
 
+/// Take one from the budget; false when nothing is left.
+fn take_one(left: &AtomicU32) -> bool {
+    let mut n = left.load(Ordering::Relaxed);
+    while n > 0 {
+        match left.compare_exchange_weak(n, n - 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(now) => n = now,
+        }
+    }
+    false
+}
+
 impl StreamMatcher {
     pub(crate) async fn do_match_imported(
         &self,
@@ -170,9 +182,7 @@ impl StreamMatcher {
             let slow = [MUSICBRAINZ_ID.to_string()];
             for q in &queries {
                 if let Some(left) = slow_left {
-                    let one = left
-                        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
-                    if one.is_err() {
+                    if !take_one(left) {
                         debug!(query = %q, "musicbrainz budget used up, skipping");
                         break;
                     }

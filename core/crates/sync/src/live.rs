@@ -24,10 +24,10 @@ impl SupabaseSync {
         let (api, session) = self.connect().await?;
         // The server drops a write that isn't newer than the last one.
         let now = now_ms();
-        let at = self
-            .live_clock
-            .fetch_update(SeqCst, SeqCst, |last| Some(now.max(last + 1)))
-            .map_or(now, |last| now.max(last + 1));
+        let at = match self.live_clock.fetch_max(now, SeqCst) {
+            last if last < now => now,
+            _ => self.live_clock.fetch_add(1, SeqCst) + 1,
+        };
         let row = json!({
             "user_id": session.user_id, "key": format!("{PREFIX}{name}"), "value_json": value,
             "updated_at": at, "updated_by": self.library.device_id().0, "deleted": false,

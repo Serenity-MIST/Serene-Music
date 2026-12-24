@@ -1078,83 +1078,6 @@ pub async fn watch_playlist_folder(path: Option<String>) -> anyhow::Result<Vec<P
     Ok(made)
 }
 
-#[cfg(test)]
-mod unit {
-    use super::*;
-
-    #[test]
-    fn spotify_and_takeout_rows() {
-        let mut skipped = 0;
-        let rows = parse_history(
-            r#"[{"endTime":"2023-05-01 12:30","artistName":"A","trackName":"T","msPlayed":200000},
-                {"endTime":"2023-05-01 12:31","artistName":"","trackName":"","msPlayed":1}]"#,
-            &mut skipped,
-        )
-        .unwrap();
-        assert_eq!((rows.len(), skipped), (1, 1));
-        let rows = parse_history(
-            r#"[{"ts":"2023-05-01T12:30:00Z","master_metadata_track_name":"T","master_metadata_album_artist_name":"A","ms_played":9},
-                {"ts":"2023-05-01T12:30:00Z","master_metadata_track_name":null,"ms_played":9}]"#,
-            &mut skipped,
-        )
-        .unwrap();
-        assert_eq!((rows.len(), skipped), (1, 2));
-        let rows = parse_history(
-            r#"[{"header":"YouTube Music","title":"Watched Song","subtitles":[{"name":"Band - Topic"}],"time":"2023-05-01T12:30:00.123Z"},
-                {"header":"YouTube","title":"Watched Cats","time":"2023-05-01T12:30:00Z"}]"#,
-            &mut skipped,
-        )
-        .unwrap();
-        assert_eq!((rows.len(), skipped), (1, 3));
-        assert_eq!(
-            (rows[0].title.as_str(), rows[0].artist.as_str()),
-            ("Song", "Band")
-        );
-        assert_eq!(
-            import_event_id(1, "A b", "C"),
-            import_event_id(1, "a  B", "c")
-        );
-        assert_ne!(import_event_id(1, "A", "C"), import_event_id(2, "A", "C"));
-    }
-
-    #[test]
-    fn history_files_look_in_subfolders() {
-        let root = std::env::temp_dir().join(format!("serene-hist-{}", std::process::id()));
-        let inner = root.join("Spotify Extended Streaming History");
-        std::fs::create_dir_all(&inner).unwrap();
-        for n in [
-            "Streaming_History_Audio_2020.json",
-            "Streaming_History_Audio_2026.json",
-            "Streaming_History_Video_2026.json",
-            "ReadMeFirst_ExtendedStreamingHistory.pdf",
-        ] {
-            std::fs::write(inner.join(n), "[]").unwrap();
-        }
-        let found: Vec<String> = history_files(root.to_str().unwrap())
-            .unwrap()
-            .iter()
-            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(
-            found,
-            [
-                "Streaming_History_Audio_2020.json",
-                "Streaming_History_Audio_2026.json"
-            ]
-        );
-    }
-
-    #[test]
-    fn m3u_lines() {
-        let e = parse_m3u("\u{feff}#EXTM3U\n#EXTINF:200,Band - Song\nmusic/a.mp3\nhttp://x/y\n");
-        assert_eq!(e.len(), 2);
-        assert_eq!(e[0].artist.as_deref(), Some("Band"));
-        assert_eq!(e[0].title.as_deref(), Some("Song"));
-        assert!(e[1].title.is_none());
-    }
-}
-
 // ===========================================================================
 // Browse local music by folder (#25)
 // ===========================================================================
@@ -1246,4 +1169,81 @@ pub async fn local_folders_tree() -> anyhow::Result<Vec<LocalFolderNode>> {
             track_count,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn spotify_and_takeout_rows() {
+        let mut skipped = 0;
+        let rows = parse_history(
+            r#"[{"endTime":"2023-05-01 12:30","artistName":"A","trackName":"T","msPlayed":200000},
+                {"endTime":"2023-05-01 12:31","artistName":"","trackName":"","msPlayed":1}]"#,
+            &mut skipped,
+        )
+        .unwrap();
+        assert_eq!((rows.len(), skipped), (1, 1));
+        let rows = parse_history(
+            r#"[{"ts":"2023-05-01T12:30:00Z","master_metadata_track_name":"T","master_metadata_album_artist_name":"A","ms_played":9},
+                {"ts":"2023-05-01T12:30:00Z","master_metadata_track_name":null,"ms_played":9}]"#,
+            &mut skipped,
+        )
+        .unwrap();
+        assert_eq!((rows.len(), skipped), (1, 2));
+        let rows = parse_history(
+            r#"[{"header":"YouTube Music","title":"Watched Song","subtitles":[{"name":"Band - Topic"}],"time":"2023-05-01T12:30:00.123Z"},
+                {"header":"YouTube","title":"Watched Cats","time":"2023-05-01T12:30:00Z"}]"#,
+            &mut skipped,
+        )
+        .unwrap();
+        assert_eq!((rows.len(), skipped), (1, 3));
+        assert_eq!(
+            (rows[0].title.as_str(), rows[0].artist.as_str()),
+            ("Song", "Band")
+        );
+        assert_eq!(
+            import_event_id(1, "A b", "C"),
+            import_event_id(1, "a  B", "c")
+        );
+        assert_ne!(import_event_id(1, "A", "C"), import_event_id(2, "A", "C"));
+    }
+
+    #[test]
+    fn history_files_look_in_subfolders() {
+        let root = std::env::temp_dir().join(format!("serene-hist-{}", std::process::id()));
+        let inner = root.join("Spotify Extended Streaming History");
+        std::fs::create_dir_all(&inner).unwrap();
+        for n in [
+            "Streaming_History_Audio_2020.json",
+            "Streaming_History_Audio_2026.json",
+            "Streaming_History_Video_2026.json",
+            "ReadMeFirst_ExtendedStreamingHistory.pdf",
+        ] {
+            std::fs::write(inner.join(n), "[]").unwrap();
+        }
+        let found: Vec<String> = history_files(root.to_str().unwrap())
+            .unwrap()
+            .iter()
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            found,
+            [
+                "Streaming_History_Audio_2020.json",
+                "Streaming_History_Audio_2026.json"
+            ]
+        );
+    }
+
+    #[test]
+    fn m3u_lines() {
+        let e = parse_m3u("\u{feff}#EXTM3U\n#EXTINF:200,Band - Song\nmusic/a.mp3\nhttp://x/y\n");
+        assert_eq!(e.len(), 2);
+        assert_eq!(e[0].artist.as_deref(), Some("Band"));
+        assert_eq!(e[0].title.as_deref(), Some("Song"));
+        assert!(e[1].title.is_none());
+    }
 }
