@@ -1,0 +1,149 @@
+/// Where the PC app is and has been: the page in the middle, with Back and
+/// Forward as in a browser, and the panel on the right.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/legacy.dart';
+
+import '../../diagnostics/app_log.dart';
+import '../mobile/browse/browse.dart';
+import '../mobile/browse/pages/album_page.dart';
+import '../mobile/browse/pages/artist_page.dart';
+import '../mobile/browse/pages/collection_page.dart';
+import '../mobile/browse/pages/library_lists.dart';
+import 'pages/pc_artist.dart';
+import 'pages/pc_collection.dart';
+import 'pages/pc_home.dart';
+import 'pages/pc_library.dart';
+import 'pages/pc_search.dart';
+import 'pages/pc_wrapped.dart';
+
+/// Which page is open, for the sidebar's highlight.
+enum PcPlace { home, search, library, liked, downloads, playlist, album, artist, settings, other }
+
+class PcRoute extends PageRouteBuilder<Object?> {
+  PcRoute(this.page, this.place, this.id)
+    : super(
+        settings: RouteSettings(name: '${page.runtimeType}'),
+        transitionDuration: const Duration(milliseconds: 120),
+        reverseTransitionDuration: const Duration(milliseconds: 80),
+        pageBuilder: (_, _, _) => page,
+        transitionsBuilder: (context, a, _, child) => MediaQuery.disableAnimationsOf(context) ? child : FadeTransition(opacity: a, child: child),
+      );
+  final Widget page;
+  final PcPlace place;
+  final String? id;
+}
+
+/// The PC page for a page the shared code opens. One with no PC page of its
+/// own is shown as it is, in a column in the middle.
+PcRoute pcRouteFor(Widget page) => switch (page) {
+  PcHome() || HomePage() => PcRoute(const PcHome(), PcPlace.home, null),
+  PcSearch() || SearchPage() => PcRoute(const PcSearch(), PcPlace.search, null),
+  PcLibrary() => PcRoute(page, PcPlace.library, null),
+  LibraryPage() => PcRoute(const PcLibrary(), PcPlace.library, null),
+  FolderPage(:final folder) => PcRoute(PcLibrary(folder: folder), PcPlace.library, folder.id),
+  AlbumPageView(:final id) => PcRoute(PcAlbum(id), PcPlace.album, id),
+  ArtistPageView(:final id, :final name) => PcRoute(PcArtist(id, name: name), PcPlace.artist, id),
+  PlaylistPageView(:final id) => PcRoute(PcPlaylist(id), PcPlace.playlist, id),
+  MixPageView(:final id) => PcRoute(PcMix(id), PcPlace.other, id),
+  PcLiked() || LikedSongsPage() => PcRoute(const PcLiked(), PcPlace.liked, null),
+  PcDownloads() || DownloadedSongsPage() => PcRoute(const PcDownloads(), PcPlace.downloads, null),
+  _ => PcRoute(PcWrapped(child: page), PcPlace.other, null),
+};
+
+enum PcPanel { none, queue, lyrics }
+
+class PcNav extends ChangeNotifier {
+  PcNav() {
+    observer = _Watch(this);
+  }
+
+  final key = GlobalKey<NavigatorState>();
+  late final NavigatorObserver observer;
+  final _routes = <PcRoute>[];
+  final _forward = <PcRoute>[];
+
+  /// More pages than this behind you are dropped, oldest first.
+  static const _most = 20;
+
+  PcRoute? get here => _routes.lastOrNull;
+  bool get canBack => nowPlaying || _routes.length > 1;
+  bool get canForward => _forward.isNotEmpty;
+
+  PcPanel panel = PcPanel.none;
+  bool nowPlaying = false;
+
+  void togglePanel(PcPanel p) {
+    panel = panel == p ? PcPanel.none : p;
+    notifyListeners();
+  }
+
+  void showNowPlaying(bool on) {
+    if (nowPlaying == on) return;
+    nowPlaying = on;
+    AppLog.line('nav', on ? 'now playing' : 'now playing closed');
+    notifyListeners();
+  }
+
+  Future<Object?> open(Widget page) {
+    final r = pcRouteFor(page);
+    nowPlaying = false;
+    // The page you are on already.
+    if (here != null && here!.place == r.place && here!.id == r.id && (r.place != PcPlace.other || _same(here!.page, r.page))) {
+      notifyListeners();
+      return Future.value();
+    }
+    _forward.clear();
+    return _push(r);
+  }
+
+  /// The same settings page again (Ctrl+comma twice).
+  static bool _same(Widget a, Widget b) => a is PcWrapped && b is PcWrapped && identical(a.child, b.child);
+
+  Future<Object?> _push(PcRoute r) {
+    if (_routes.length >= _most) key.currentState!.removeRoute(_routes[1]);
+    return key.currentState!.push<Object?>(r);
+  }
+
+  void back() {
+    if (nowPlaying) return showNowPlaying(false);
+    key.currentState?.maybePop();
+  }
+
+  void forward() {
+    if (_forward.isEmpty) return;
+    final r = _forward.removeLast();
+    _push(PcRoute(r.page, r.place, r.id));
+  }
+
+  void _changed() => WidgetsBinding.instance.addPostFrameCallback((_) => notifyListeners());
+}
+
+class _Watch extends NavigatorObserver {
+  _Watch(this.nav);
+  final PcNav nav;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is! PcRoute) return;
+    nav._routes.add(route);
+    AppLog.line('nav', 'open ${route.settings.name}');
+    nav._changed();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is! PcRoute) return;
+    nav._routes.remove(route);
+    nav._forward.add(route);
+    nav._changed();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    nav._routes.remove(route);
+    nav._changed();
+  }
+}
+
+final pcNavProvider = ChangeNotifierProvider<PcNav>((ref) => PcNav());
