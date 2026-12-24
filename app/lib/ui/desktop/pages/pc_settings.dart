@@ -22,11 +22,12 @@ import '../pc_icons.dart';
 import '../pc_nav.dart';
 
 enum PcPart {
-  playback('Playback', SereneIcons.playOutline, 'quality volume sound'),
+  playback('Playback', SereneIcons.playOutline, 'quality volume sound equaliser alarm'),
   downloads('Downloads', SereneIcons.download, 'offline storage space'),
   sources('Music sources', PcIcons.sources, 'plugins repos servers order'),
   pc('This PC', SereneIcons.desktop, 'window tray close keyboard shortcuts'),
-  lyrics('Lyrics', SereneIcons.lyrics, 'timing words'),
+  look('Look and feel', SereneIcons.sparkles, 'home layout moving background motion'),
+  lyrics('Lyrics', SereneIcons.lyrics, 'timing words contrast'),
   library('Library', SereneIcons.folder, 'folders files artists'),
   history('History and stats', PcIcons.history, 'plays import'),
   ai('AI', SereneIcons.sparkles, 'keys ask serene gemini chatgpt claude'),
@@ -45,7 +46,7 @@ enum PcPart {
     downloads => const DownloadsPage(),
     sources => const SourcesPage(),
     pc => const PcSettingsPage(),
-    lyrics || library || history => RegistryPage(pageId: name),
+    look || lyrics || library || history => RegistryPage(pageId: name),
     ai => const AiSettingsPage(),
     data => const YourDataPage(),
     about => const AboutPage(),

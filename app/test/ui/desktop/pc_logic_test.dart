@@ -23,6 +23,8 @@ import 'package:serene_music/ui/mobile/you/settings_registry_page.dart';
 import '../browse/fakes.dart';
 
 void main() {
+  desktopOverride = true;
+  tearDownAll(() => desktopOverride = null);
   test('the place in the song is news once a second, everything else at once', () async {
     const first = PlayerSnapshot(playing: true);
     PlayerSnapshot at(int ms, {bool playing = true}) => PlayerSnapshot(playing: playing, position: Duration(milliseconds: ms));
@@ -103,6 +105,9 @@ void main() {
       expect(findSettings('shortcuts').single.part, PcPart.pc);
       expect(findSettings('mono').first.id, 'playback.mono');
       expect(findSettings('vibration'), isEmpty);
+      for (final words in ['equaliser', 'dj voice', 'time left', 'contrast', 'playback score', 'home layout', 'record spin']) {
+        expect(findSettings(words), isNotEmpty, reason: words);
+      }
       expect(findSettings('  '), isEmpty);
     });
   });

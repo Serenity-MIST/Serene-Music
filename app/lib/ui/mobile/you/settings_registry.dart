@@ -95,7 +95,7 @@ class SettingEntry {
 
 const settingPages = <SettingPage>[
   SettingPage('playback', 'Playback', isPc ? 'Quality, volume, autoplay, fades' : 'Quality, autoplay, fades, calls'),
-  SettingPage('lyrics', 'Lyrics', isPc ? 'Timing' : 'Preview, contrast, timing'),
+  SettingPage('lyrics', 'Lyrics', isPc ? 'Contrast, timing' : 'Preview, contrast, timing'),
   SettingPage('library', 'Library', 'Files, folders, artist names'),
   SettingPage('history', 'History and stats', 'What counts as a play'),
   SettingPage('notifications', 'Notifications', 'Like button, lock screen'),
@@ -160,12 +160,11 @@ const playOrderEntryId = 'playback:Play order';
 /// Settings that only mean something on a phone: calls, the car, vibration, and
 /// how the phone's own Now Playing looks. The PC app leaves them out.
 bool isPhoneOnly(SettingEntry e) =>
-    const {'notifications', 'look'}.contains(e.page) ||
+    e.page == 'notifications' ||
     e.section == 'Car' ||
-    const {'Equaliser', 'Playback score'}.contains(e.title) ||
     const {
-      'resume_on_connect', 'pause_on_call', 'duck_on_notification', 'np_time_left', 'dj_voice', //
-      'lyrics_blur_cover', 'lyrics_preview', 'lyrics_high_contrast', 'nightly_enabled', 'nightly_other_devices',
+      'resume_on_connect', 'pause_on_call', 'duck_on_notification', //
+      'lyrics_blur_cover', 'lyrics_preview', 'mini_player_glow', 'haptics_enabled',
     }.contains(e.key);
 
 /// The entries this device shows.
@@ -252,13 +251,13 @@ final allSettingEntries = <SettingEntry>[
   ),
   // Library and files
   const SettingEntry(
-    page: 'library', section: 'At night', key: 'nightly_enabled', title: 'Look after my music at night',
-    subtitle: 'On Wi-Fi while charging: saves songs for the next day and fixes ones that stopped working.', def: true, enc: SettingEnc.json, coreReads: true,
+    page: 'library', section: isPc ? 'Once a day' : 'At night', key: 'nightly_enabled', title: isPc ? 'Look after my music' : 'Look after my music at night',
+    subtitle: isPc ? 'While Serene is open and quiet: saves songs for the next day and fixes ones that stopped working.' : 'On Wi-Fi while charging: saves songs for the next day and fixes ones that stopped working.', def: !isPc, enc: SettingEnc.json, coreReads: true,
     keywords: 'overnight repair broken dead links save',
   ),
   const SettingEntry(
-    page: 'library', section: 'At night', key: 'nightly_other_devices', title: 'Save songs from my other devices',
-    subtitle: 'Songs you played on another signed-in device, saved here at night.', def: true, enc: SettingEnc.json, coreReads: true,
+    page: 'library', section: isPc ? 'Once a day' : 'At night', key: 'nightly_other_devices', title: 'Save songs from my other devices',
+    subtitle: isPc ? 'Songs you played on another signed-in device, saved here too. Needs the setting above.' : 'Songs you played on another signed-in device, saved here at night.', def: true, enc: SettingEnc.json, coreReads: true,
     keywords: 'overnight tablet phone sync download',
   ),
   const SettingEntry(
@@ -304,7 +303,7 @@ final allSettingEntries = <SettingEntry>[
   // Look and feel (Design sends the keys later)
   const SettingEntry(
     page: 'look', section: 'Home', key: 'home.shelves', store: SettingStore.account, kind: SettingKind.action, title: 'Reset Home layout',
-    subtitle: 'Long-press a Home section title to move or hide it.', actionId: 'reset_home', actionLabel: 'Reset', coreReads: true,
+    subtitle: isPc ? 'Right-click a name on Home to move or hide that part.' : 'Long-press a Home section title to move or hide it.', actionId: 'reset_home', actionLabel: 'Reset', coreReads: true,
   ),
   const SettingEntry(page: 'look', section: 'Motion and feel', key: 'mini_player_glow', title: 'Mini player glow', subtitle: 'A soft glow behind the mini player.', def: false, enc: SettingEnc.json, coreReads: true),
   const SettingEntry(
@@ -317,7 +316,7 @@ final allSettingEntries = <SettingEntry>[
   ),
   const SettingEntry(
     page: 'look', section: 'Motion and feel', key: 'moving_background', title: 'Moving background',
-    subtitle: 'The colours behind Now Playing and Calm move with the music. Can feel slow on some phones.', def: false, enc: SettingEnc.json, coreReads: true,
+    subtitle: 'The colours behind Now Playing and Calm move with the music. Can feel slow on some ${isPc ? 'PCs' : 'phones'}.', def: false, enc: SettingEnc.json, coreReads: true,
   ),
   // About Serene. The row itself is drawn by the About page (ShareLogsRow); search opens that page and glows it.
   SettingEntry(
