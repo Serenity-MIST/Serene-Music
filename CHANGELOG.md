@@ -9,12 +9,15 @@ All notable changes to Serene Music. Newest first.
 - **A first sync that breaks off** carries on where it stopped, and is no longer given up on after two minutes while it is getting somewhere.
 - **The Library says how far it is** while your data is coming in.
 - **Importing a playlist you already have makes no copy.** Only the songs it is missing are added, and the zip's list says which playlists are in your library.
+- **Your other device is always in sight.** A line above the mini player says what it plays, on every tab, with a pause button; tap it for skip and volume. It was hidden on Home before.
 - **Small playlists are imported first,** so a huge one no longer holds up the rest.
 
 ### Added
+- **Play here instead:** move the music from your other device to this one, with its queue and its place in the song. Opening Serene while the other device plays asks where to go on. You can also play something else here; the other device carries on.
 - **Delete a playlist from the Library:** hold it and choose Delete playlist.
 
 ### Fixed
+- **Pausing your other device works while it is syncing.** It didn't listen until a whole sync was done, so a pause could go unheard for minutes. A device that doesn't answer is now named after 8 seconds, instead of looking paused.
 - **Importing all playlists from a zip:** one damaged file no longer stops the rest, and a playlist named only with signs is no longer left out.
 
 ## [1.1.1-beta.1] (24 Dec 2026)
