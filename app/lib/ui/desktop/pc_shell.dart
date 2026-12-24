@@ -248,10 +248,11 @@ class _PcShellState extends ConsumerState<PcShell> {
                 final compact = box.maxWidth < PcSize.compact;
                 // In a narrow window the panel lies over the page instead of squeezing it.
                 final beside = box.maxWidth >= px(1160);
-                final panel = nav.panel == PcPanel.none ? null : const PcSidePanel();
+                final panel = nav.panel == PcPanel.none ? null : const RepaintBoundary(child: PcSidePanel());
                 return Column(
                   children: [
-                    PcTitleBar(compact: compact, search: _search),
+                    // Each part keeps its own picture: a change in one leaves the others alone.
+                    RepaintBoundary(child: PcTitleBar(compact: compact, search: _search)),
                     Expanded(
                       child: Stack(
                         children: [
@@ -262,7 +263,7 @@ class _PcShellState extends ConsumerState<PcShell> {
                                 excluding: nav.nowPlaying,
                                 child: Row(
                                   children: [
-                                    PcSidebar(compact: compact),
+                                    RepaintBoundary(child: PcSidebar(compact: compact)),
                                     Expanded(
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.horizontal(left: Radius.circular(px(8))),
@@ -271,7 +272,8 @@ class _PcShellState extends ConsumerState<PcShell> {
                                           child: Row(
                                             children: [
                                               Expanded(
-                                                child: Stack(
+                                                child: RepaintBoundary(
+                                                  child: Stack(
                                                   children: [
                                                     Positioned.fill(
                                                       child: ClipRect(
@@ -285,6 +287,7 @@ class _PcShellState extends ConsumerState<PcShell> {
                                                     if (panel != null && !beside) Positioned(right: 0, top: 0, bottom: 0, child: panel),
                                                   ],
                                                 ),
+                                                ),
                                               ),
                                               if (panel != null && beside) panel,
                                             ],
@@ -297,11 +300,11 @@ class _PcShellState extends ConsumerState<PcShell> {
                               ),
                             ),
                           ),
-                          if (nav.nowPlaying) const Positioned.fill(child: PcNowPlaying()),
+                          if (nav.nowPlaying) const Positioned.fill(child: RepaintBoundary(child: PcNowPlaying())),
                         ],
                       ),
                     ),
-                    const PcPlayerBar(),
+                    const RepaintBoundary(child: PcPlayerBar()),
                   ],
                 );
               },

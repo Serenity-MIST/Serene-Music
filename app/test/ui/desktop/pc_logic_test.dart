@@ -4,6 +4,8 @@ import 'package:serene_music/core/bridge/bridge.dart' show RepeatMode;
 import 'package:serene_music/core/desktop/desktop.dart';
 import 'package:serene_music/core/desktop/desktop_updates.dart';
 import 'package:serene_music/core/desktop/desktop_window.dart';
+import 'package:serene_music/core/player/player_providers.dart' show visibleChanges;
+import 'package:serene_music/core/player/player_types.dart' show PlayerSnapshot;
 import 'package:serene_music/diagnostics/update_check.dart';
 import 'package:serene_music/ui/desktop/pages/pc_settings.dart';
 import 'package:serene_music/ui/desktop/pc_data.dart';
@@ -21,6 +23,13 @@ import 'package:serene_music/ui/mobile/you/settings_registry_page.dart';
 import '../browse/fakes.dart';
 
 void main() {
+  test('the place in the song is news once a second, everything else at once', () async {
+    const first = PlayerSnapshot(playing: true);
+    PlayerSnapshot at(int ms, {bool playing = true}) => PlayerSnapshot(playing: playing, position: Duration(milliseconds: ms));
+    final out = await visibleChanges(first, Stream.fromIterable([at(100), at(500), at(990), at(1010), at(1300), at(1400, playing: false), at(1450, playing: false), at(0, playing: false)])).toList();
+    expect([for (final s in out) (s.position.inMilliseconds, s.playing)], [(1010, true), (1400, false), (0, false)]);
+  });
+
   group('sorting and filtering songs', () {
     final songs = [track('1', 'Slate'), track('2', 'Amber', artist: 'Zed'), track('3', 'moss')];
     List<String> ids(List<dynamic> l) => [for (final t in l) t.id as String];

@@ -58,6 +58,21 @@ class PlayerSnapshot {
   /// The volume the player is using now (0..1), after normalisation and fade.
   final double volume;
 
+  /// Nothing differs, the place in the song included.
+  bool sameAs(PlayerSnapshot o) =>
+      identical(track, o.track) &&
+      identical(queue, o.queue) &&
+      position == o.position &&
+      duration == o.duration &&
+      playing == o.playing &&
+      buffering == o.buffering &&
+      preloadedTrackId == o.preloadedTrackId &&
+      sleepRemaining?.inSeconds == o.sleepRemaining?.inSeconds &&
+      sleepFading == o.sleepFading &&
+      sleepEndOfTrack == o.sleepEndOfTrack &&
+      lastError == o.lastError &&
+      volume == o.volume;
+
   PlayerSnapshot copyWith({
     Track? Function()? track,
     QueueState? Function()? queue,

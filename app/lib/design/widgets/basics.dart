@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../core/desktop/desktop.dart';
 import '../cover_colors.dart';
 import '../covers.dart';
 import '../glyph.dart';
@@ -332,6 +334,10 @@ class NowPlayingBars extends StatefulWidget {
 }
 
 class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProviderStateMixin {
+  /// The PC moves them in steps: there every step draws the whole window again.
+  static const _step = Duration(milliseconds: 125);
+  Timer? _steps;
+
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
   @override
   void didChangeDependencies() {
@@ -348,7 +354,15 @@ class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProvid
   bool get _moves => widget.animate && !SereneMotion.reduced(context);
 
   void _sync() {
-    if (!_moves) {
+    if (isDesktop) {
+      // Not on a page under another one.
+      if (!_moves || !TickerMode.valuesOf(context).enabled) {
+        _steps?.cancel();
+        _steps = null;
+      } else {
+        _steps ??= Timer.periodic(_step, (_) => _c.value = (_c.value + _step.inMilliseconds / 1200) % 1);
+      }
+    } else if (!_moves) {
       _c.stop();
     } else if (!_c.isAnimating) {
       _c.repeat();
@@ -357,6 +371,7 @@ class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProvid
 
   @override
   void dispose() {
+    _steps?.cancel();
     _c.dispose();
     super.dispose();
   }

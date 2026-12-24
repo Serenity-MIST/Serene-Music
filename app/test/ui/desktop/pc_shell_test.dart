@@ -1,7 +1,8 @@
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' show Track;
 import 'package:serene_music/core/desktop/desktop.dart';
@@ -20,6 +21,7 @@ import 'package:serene_music/ui/desktop/pc_nav.dart';
 import 'package:serene_music/ui/desktop/pc_now_playing.dart';
 import 'package:serene_music/ui/desktop/pc_panel.dart';
 import 'package:serene_music/ui/desktop/pc_shell.dart';
+import 'package:serene_music/ui/mobile/browse/feature_providers.dart' show songsAlreadyInPlaylistProvider;
 import 'package:serene_music/ui/mobile/browse/providers.dart';
 import 'package:serene_music/ui/mobile/playing/playing_backend.dart';
 
@@ -28,7 +30,7 @@ import '../playing/fixtures.dart' show FakeBackend;
 
 late FakeBackend backend;
 
-Future<void> pumpShell(WidgetTester t, {Size size = const Size(1280, 800), FakeData? data, Track? song}) async {
+Future<void> pumpShell(WidgetTester t, {Size size = const Size(1280, 800), FakeData? data, Track? song, List<Override> more = const []}) async {
   backend = FakeBackend();
   t.view.physicalSize = size;
   t.view.devicePixelRatio = SereneFit.desktopScale;
@@ -40,6 +42,8 @@ Future<void> pumpShell(WidgetTester t, {Size size = const Size(1280, 800), FakeD
         ...pumpBrowseOverrides(),
         playingBackendProvider.overrideWithValue(backend),
         playerSnapshotProvider.overrideWith((ref) => Stream.value(PlayerSnapshot(track: song))),
+        playerTicksProvider.overrideWithValue(const Stream.empty()),
+        ...more,
       ],
       child: MaterialApp(theme: sereneTheme(), home: const PcShell()),
     ),
@@ -139,6 +143,58 @@ void main() {
     await chord(t, LogicalKeyboardKey.escape);
     expect(find.text('Add to queue'), findsNothing);
     expect(nav(t).here!.place, PcPlace.liked);
+  });
+
+  /// Right click on First Light, then these lines of its menu.
+  Future<void> pick(WidgetTester t, List<String> lines) async {
+    nav(t).open(const PcLiked());
+    await settle(t);
+    await t.tap(find.text('First Light').first, buttons: kSecondaryButton);
+    await settle(t);
+    for (final l in lines) {
+      await t.tap(find.text(l).last);
+      await settle(t);
+    }
+  }
+
+  testWidgets('a song that is in the playlist already is asked about first', (t) async {
+    final data = FakeData(lists: [fakePlaylist('p1', 'Early train')], tracks: [track('t1', 'First Light')]);
+    await pumpShell(t, data: data, more: [songsAlreadyInPlaylistProvider.overrideWithValue((_, ids) async => ids)]);
+    await pick(t, ['Add to playlist', 'Early train']);
+    expect(find.text('Already in Early train'), findsOneWidget);
+    expect(data.calls.where((c) => c.startsWith('add')), isEmpty);
+    await t.tap(find.text("Don't add"));
+    await settle(t);
+    expect(data.calls.where((c) => c.startsWith('add')), isEmpty);
+    await pick(t, ['Add to playlist', 'Early train', 'Add anyway']);
+    expect(data.calls.where((c) => c.startsWith('add')), hasLength(1));
+  });
+
+  testWidgets("a song's menu has what the phone's has", (t) async {
+    await pumpShell(t);
+    await pick(t, ['More']);
+    for (final l in ['Start radio', 'Rate', 'Pin to Home', 'Snooze for 30 days', 'Hide song', 'Edit song info', 'Credits', 'Wrong song']) {
+      expect(find.text(l), findsOneWidget, reason: l);
+    }
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the wheel glides, and quick turns add up', (t) async {
+    final songs = [for (var i = 0; i < 200; i++) track('s$i', 'Song $i')];
+    await pumpShell(t, data: FakeData(tracks: songs));
+    nav(t).open(const PcLiked());
+    await settle(t);
+    final list = find.descendant(of: find.byType(PcLiked), matching: find.byType(CustomScrollView));
+    final pos = t.widget<CustomScrollView>(list).controller!.position;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse)..hover(t.getCenter(list));
+    await t.sendEventToBinding(mouse.scroll(const Offset(0, 100)));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 40));
+    expect(pos.pixels, inExclusiveRange(0, 100));
+    await t.sendEventToBinding(mouse.scroll(const Offset(0, 100)));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(pos.pixels, 200);
   });
 
   testWidgets('the new playlist window needs a name', (t) async {

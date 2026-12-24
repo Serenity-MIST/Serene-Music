@@ -17,7 +17,7 @@ import '../mobile/browse/actions.dart' show toggleLike;
 import '../mobile/browse/helpers.dart';
 import '../mobile/browse/providers.dart' show likedIdsProvider;
 import '../mobile/playing/covers.dart';
-import '../mobile/playing/lyrics_prefs.dart';
+import 'pc_lyrics.dart' show pcLyricLineProvider;
 import '../mobile/playing/playing_backend.dart';
 import 'pc_icons.dart';
 
@@ -186,12 +186,7 @@ class _Words extends ConsumerWidget {
     final l = ref.watch(lyricsProvider(t.id));
     final v = l.value;
     if (v == null || v.synced.isEmpty) return Text(l.isLoading ? 'Finding lyrics' : 'No timed lyrics for this song', style: PcType.row.copyWith(color: SereneColors.ink80));
-    final offset = ref.watch(lyricsOffsetProvider(t.id));
-    final b = ref.read(playingBackendProvider);
-    final at = ref.watch(playerSnapshotProvider.select((s) {
-      final p = s.value?.position;
-      return p == null ? null : b.lyricsLineAt(v, lyricsClock(p, offset));
-    }));
+    final at = ref.watch(pcLyricLineProvider(t.id)).value;
     final (before, now, after) = linesAround([for (final x in v.synced) x.text], at);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

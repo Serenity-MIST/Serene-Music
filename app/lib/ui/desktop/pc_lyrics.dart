@@ -6,10 +6,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/bridge/bridge.dart';
 import '../../core/player/player_providers.dart';
+import '../../core/player/player_types.dart' show PlayerSnapshot;
 import '../../design/design.dart';
 import '../mobile/playing/lyrics_prefs.dart';
 import '../mobile/playing/playing_backend.dart';
 import '../../design/desktop/pc_kit.dart';
+
+/// Which timed line is being sung. Says something only when the line changes.
+final pcLyricLineProvider = StreamProvider.autoDispose.family<int?, String>((ref, trackId) {
+  final lyrics = ref.watch(lyricsProvider(trackId)).value;
+  if (lyrics == null || lyrics.synced.isEmpty) return const Stream.empty();
+  final offset = ref.watch(lyricsOffsetProvider(trackId));
+  final backend = ref.watch(playingBackendProvider);
+  int? line(PlayerSnapshot s) => backend.lyricsLineAt(lyrics, lyricsClock(s.position, offset));
+  Stream<int?> follow() async* {
+    final now = ref.read(playerSnapshotProvider).value;
+    if (now != null) yield line(now);
+    yield* ref.read(playerTicksProvider).map(line);
+  }
+
+  return follow().distinct();
+});
 
 class PcLyrics extends ConsumerWidget {
   const PcLyrics({super.key, required this.track, this.big = false});
@@ -65,7 +82,7 @@ class _Synced extends ConsumerStatefulWidget {
 }
 
 class _SyncedState extends ConsumerState<_Synced> {
-  final _scroll = ScrollController();
+  final _scroll = PcScrollController();
   late final _keys = [for (final _ in widget.lyrics.synced) GlobalKey()];
   int? _shown;
 
@@ -89,10 +106,7 @@ class _SyncedState extends ConsumerState<_Synced> {
   Widget build(BuildContext context) {
     final offset = ref.watch(lyricsOffsetProvider(widget.trackId));
     final backend = ref.read(playingBackendProvider);
-    final now = ref.watch(playerSnapshotProvider.select((a) {
-      final p = a.value?.position;
-      return p == null ? null : backend.lyricsLineAt(widget.lyrics, lyricsClock(p, offset));
-    }));
+    final now = ref.watch(pcLyricLineProvider(widget.trackId)).value;
     if (now != null && now != _shown && now < _keys.length) {
       final first = _shown == null;
       _shown = now;
