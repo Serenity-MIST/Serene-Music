@@ -64,6 +64,23 @@ void main() {
     });
   });
 
+  test('previous on the first song goes round with repeat all', () {
+    const early = Duration(seconds: 1);
+    expect(planPrevious(ids: ids, index: 0, position: early, repeatAll: true).trackId, ids.last);
+    expect(planPrevious(ids: ids, index: 0, position: early, repeatAll: true, shuffle: true).kind, SkipKind.none);
+    expect(planPrevious(ids: const ['a'], index: 0, position: early, repeatAll: true).kind, SkipKind.restart);
+  });
+
+  test('previous again soon after a restart goes back a song', () {
+    final p = PreviousPresses();
+    final t = DateTime(2026, 12, 24, 12);
+    const far = Duration(minutes: 2);
+    expect(p.positionFor('b', far, t), far, reason: 'the first press restarts');
+    expect(p.positionFor('b', const Duration(seconds: 4), t.add(const Duration(seconds: 4))), Duration.zero);
+    expect(p.positionFor('a', far, t.add(const Duration(seconds: 5))), far, reason: 'another song');
+    expect(p.positionFor('a', far, t.add(const Duration(minutes: 1))), far, reason: 'long after');
+  });
+
   test('planSkipTo picks the item, or leaves it to the core when outside', () {
     expect(planSkipTo(ids: ids, target: 2).trackId, 'c');
     expect(planSkipTo(ids: ids, target: 9).kind, SkipKind.none);

@@ -17,7 +17,7 @@ use crate::manager::{DownloadManager, MB, REASON_CACHE, new_item};
 use crate::util::{ext_for_content_type, ext_for_format, format_for_ext, sniff_ext};
 use futures::StreamExt;
 use serene_types::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -185,6 +185,8 @@ pub(crate) struct RelayCore {
     server: tokio::sync::OnceCell<Option<u16>>,
     /// One session is created at a time.
     create: tokio::sync::Mutex<()>,
+    /// Songs whose link the source refused, until the caller has been told.
+    refused: Mutex<HashSet<SereneId>>,
     mobile: AtomicBool,
     wifi_only: AtomicBool,
 }
@@ -196,6 +198,7 @@ impl RelayCore {
             token: uuid::Uuid::new_v4().simple().to_string(),
             server: tokio::sync::OnceCell::new(),
             create: tokio::sync::Mutex::new(()),
+            refused: Mutex::new(HashSet::new()),
             mobile: AtomicBool::new(false),
             wifi_only: AtomicBool::new(true),
         })
@@ -203,6 +206,10 @@ impl RelayCore {
 
     fn map(&self) -> MutexGuard<'_, HashMap<SereneId, Arc<Session>>> {
         self.sessions.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn refused(&self) -> MutexGuard<'_, HashSet<SereneId>> {
+        self.refused.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn get(&self, id: &SereneId) -> Option<Arc<Session>> {
@@ -1057,6 +1064,7 @@ impl DownloadManager {
         let url = format!("http://127.0.0.1:{port}/{}/{id}", self.relay.token);
 
         let _one = self.relay.create.lock().await;
+        self.relay.refused().remove(&id);
         if let Some(s) = self.relay.get(&id) {
             match self.relay_reuse(&s, stream) {
                 Reuse::Yes => return Ok(url),
@@ -1097,6 +1105,10 @@ impl DownloadManager {
             200 => first.content_length(),
             _ => {
                 tracing::warn!("relay: upstream error track={id} server answered {status}");
+                // 408 and 429 are "try later", not a refused link.
+                if (400..500).contains(&status) && !matches!(status, 408 | 429) {
+                    self.relay.refused().insert(id);
+                }
                 return pass();
             }
         };

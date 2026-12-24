@@ -2,6 +2,20 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.8] (24 Dec 2026)
+
+Car buttons, voice notes and links that go bad early.
+
+### Fixed
+- **The music pauses while another app records** (a WhatsApp voice note) and carries on about a second after. In a car the music kept the Bluetooth link the microphone needs, so the note came out silent. It follows "Pause for phone calls", and an app start from the car's play button is covered too.
+- **One press of play in the car no longer skips.** Some cars send the press twice, 7 ms apart, which counted as a double press (next). A second press within 150 ms is now the same press.
+- **Previous goes back.** With repeat all, previous on the first song goes round to the last one instead of restarting. Pressed again within 5 seconds of restarting a song, it goes back a song.
+- **A refused link for a coming song is replaced early,** while other songs still play, not when its turn comes.
+
+### Changed
+- **Memory the app has finished with is handed back to Android** when you leave the app, every 5 minutes in the background and when memory runs low. The log now tells the app's own memory from its files.
+- **Clearer logs:** the core's lines carry their date (older ones say "no date"), and recordings, the sound given by Android, and each previous press are written down.
+
 ## [1.0.7] (23 Dec 2026)
 
 A song you tap plays straight away, even just after opening the app.

@@ -3336,6 +3336,9 @@ struct ListenSpy {
     listens: parking_lot::Mutex<Vec<ListenCall>>,
     keeps: parking_lot::Mutex<Vec<Vec<String>>>,
     marks: parking_lot::Mutex<Vec<String>>,
+    /// How many more links the source refuses.
+    refuse: std::sync::atomic::AtomicUsize,
+    refused: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -3411,6 +3414,17 @@ impl st::traits::Downloads for ListenSpy {
             .push((track_id.to_string(), listened_ms, duration_ms, private));
         Ok(())
     }
+    async fn relay_url(&self, stream: &st::ResolvedStream) -> st::Result<String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let left = self.refuse.load(SeqCst);
+        self.refuse.store(left.saturating_sub(1), SeqCst);
+        self.refused.store(left > 0, SeqCst);
+        Ok(stream.url.clone())
+    }
+    fn take_refused_link(&self, _track_id: &st::SereneId) -> bool {
+        self.refused
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+    }
     fn relay_keep(&self, track_ids: &[st::SereneId]) {
         self.keeps
             .lock()
@@ -3434,6 +3448,8 @@ async fn spy_install() -> std::sync::Arc<ListenSpy> {
         listens: Default::default(),
         keeps: Default::default(),
         marks: Default::default(),
+        refuse: Default::default(),
+        refused: Default::default(),
     });
     svc.downloads = spy.clone();
     state::install_for_tests(svc, config());
@@ -3517,6 +3533,8 @@ async fn a_finished_listen_is_reported_to_downloads() {
         listens: Default::default(),
         keeps: Default::default(),
         marks: Default::default(),
+        refuse: Default::default(),
+        refused: Default::default(),
     });
     svc.downloads = spy.clone();
     state::install_for_tests(svc, config());
@@ -3546,6 +3564,8 @@ async fn the_relay_is_told_the_current_and_next_song_on_every_change() {
         listens: Default::default(),
         keeps: Default::default(),
         marks: Default::default(),
+        refuse: Default::default(),
+        refused: Default::default(),
     });
     svc.downloads = spy.clone();
     state::install_for_tests(svc, config());
@@ -4058,4 +4078,52 @@ async fn a_tap_never_waits_behind_loading_the_song_from_last_time() {
     );
     let q = player::queue_state().await.unwrap();
     assert_eq!(q.items[q.index as usize].track_id, data::TRACK_02);
+}
+
+#[tokio::test]
+async fn a_link_refused_ahead_of_time_is_replaced_before_the_song_plays() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _l = LOCK.lock().await;
+    let mut svc = serene_types::fakes::services();
+    let cm = std::sync::Arc::new(CountingMatcher {
+        inner: svc.matcher.clone(),
+        resolved: Default::default(),
+        excluding: Default::default(),
+        delay_ms: 0,
+        expires_in_ms: None,
+        single_source: Default::default(),
+        fail_first: Default::default(),
+        fail_always: Default::default(),
+    });
+    svc.matcher = cm.clone();
+    let spy = std::sync::Arc::new(ListenSpy {
+        inner: svc.downloads.clone(),
+        listens: Default::default(),
+        keeps: Default::default(),
+        marks: Default::default(),
+        refuse: Default::default(),
+        refused: Default::default(),
+    });
+    svc.downloads = spy.clone();
+    let core = state::install_for_tests(svc, config());
+    let id = st::SereneId(data::TRACK_01.into());
+    let track = core.services.catalog.track(&id).await.unwrap().unwrap();
+    let ready = || {
+        core.prepared
+            .lock()
+            .get_fresh(&id, core.stream_quality())
+            .is_some()
+    };
+
+    // Refused once: another link is asked for and kept ready.
+    spy.refuse.store(1, SeqCst);
+    player::save_ahead(&core, &track).await;
+    assert_eq!(cm.excluding.lock().len(), 1);
+    assert!(ready());
+
+    // Always refused: it gives up, and no refused link is left ready.
+    core.prepared.lock().clear();
+    spy.refuse.store(100, SeqCst);
+    player::save_ahead(&core, &track).await;
+    assert!(!ready());
 }

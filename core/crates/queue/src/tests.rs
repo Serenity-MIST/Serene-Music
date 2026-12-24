@@ -250,6 +250,25 @@ fn previous_three_second_rule() {
 }
 
 #[test]
+fn previous_goes_round_with_repeat_all() {
+    let q = Queue::with_seed(1);
+    q.set_queue(ids("t", 3), 2, None, false);
+    q.set_repeat(RepeatMode::All);
+    assert_eq!(tid(&q.skip_next()), "t0");
+    assert_eq!(tid(&q.previous(5000)), "t0", "over 3 s restarts the song");
+    assert_eq!(tid(&q.previous(1000)), "t2");
+    // Shuffled: the next round has a new order, the song just heard comes back.
+    q.set_shuffle(true);
+    while q.state().index + 1 < 3 {
+        q.skip_next();
+    }
+    let last = tid(&q.current()).to_string();
+    q.skip_next();
+    assert_eq!(q.state().index, 0);
+    assert_eq!(tid(&q.previous(1000)), last);
+}
+
+#[test]
 fn history_order_cap_and_rule() {
     let q = Queue::with_seed(1);
     q.set_queue(ids("t", 150), 0, None, false);

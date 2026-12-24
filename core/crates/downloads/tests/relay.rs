@@ -438,6 +438,10 @@ async fn an_upstream_error_gives_the_player_a_502() {
         .await;
     let s = stream(&env, T02);
     assert_eq!(env.mgr.relay_url(&s).await.unwrap(), s.url);
+    // ...and the caller is told once, so it can get another link early.
+    assert!(env.mgr.take_refused_link(&sid(T02)));
+    assert!(!env.mgr.take_refused_link(&sid(T02)));
+    assert!(!env.mgr.take_refused_link(&sid(T01)));
 }
 
 #[tokio::test]

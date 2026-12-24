@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
@@ -88,7 +89,7 @@ void watchAudioSession(AudioSession session) {
     final kind = switch (e.type) {
       AudioInterruptionType.duck => 'lower the volume (a notification or sat-nav voice)',
       AudioInterruptionType.pause => 'pause for a moment (a call or voice message)',
-      AudioInterruptionType.unknown => 'took the sound for good (another music app)',
+      AudioInterruptionType.unknown => 'stop for good (another music app)',
     };
     AppLog.line('audio', e.begin ? 'another app asked us to $kind' : 'the other app gave the sound back ($kind)');
   }, onError: (Object _) {});
@@ -118,7 +119,42 @@ String memoryLine() {
   final c = PaintingBinding.instance.imageCache;
   final pics = c.currentSizeBytes ~/ (1024 * 1024);
   return '${memoryMb()} MB (pictures $pics MB in ${c.currentSize}, '
-      'live ${c.liveImageCount}; player and core the rest)';
+      'live ${c.liveImageCount}; ${memorySplit(_procStatus())})';
+}
+
+String _procStatus() {
+  try {
+    return File('/proc/self/status').readAsStringSync();
+  } catch (_) {
+    return '';
+  }
+}
+
+/// From /proc/self/status: what the app itself holds, and app code and files
+/// mapped from storage (Android takes those back by itself when it needs to).
+String memorySplit(String status) {
+  int? mb(String name) {
+    final m = RegExp('^$name:\\s+(\\d+) kB', multiLine: true).firstMatch(status);
+    return m == null ? null : int.parse(m.group(1)!) ~/ 1024;
+  }
+
+  final own = mb('RssAnon');
+  final files = mb('RssFile');
+  if (own == null || files == null) return 'player and core the rest';
+  return 'held by the app $own MB, app code and files $files MB';
+}
+
+/// Hands memory the player and the core have finished with back to Android.
+/// Android's allocator keeps freed memory for later use until told to let go.
+void releaseFreedMemory() {
+  if (!Platform.isAndroid) return;
+  try {
+    const purge = -101; // M_PURGE in bionic's malloc.h (Android 9+)
+    DynamicLibrary.process()
+        .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('mallopt')(purge, 0);
+  } catch (e) {
+    AppLog.line('memory', 'could not hand memory back: $e');
+  }
 }
 
 /// Frees the pictures held in memory (covers, artwork). They load again from
@@ -128,6 +164,7 @@ int freePictureMemory() {
   final cache = PaintingBinding.instance.imageCache;
   cache.clear();
   cache.clearLiveImages();
+  releaseFreedMemory();
   return before - memoryMb();
 }
 
@@ -148,7 +185,11 @@ void watchMemory() {
     ..maximumSize = 300;
   AppLog.line('memory', 'at start ${memoryLine()}');
   w.timer = Timer.periodic(const Duration(minutes: 5), (_) {
-    AppLog.line('memory', 'now ${memoryLine()}');
+    // In the background nothing on screen needs speed: hand back what is free.
+    final hidden = WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused;
+    final before = memoryMb();
+    if (hidden) releaseFreedMemory();
+    AppLog.line('memory', '${hidden ? 'in the background: $before MB, handed back what was free, ' : ''}now ${memoryLine()}');
   });
 }
 
@@ -160,7 +201,7 @@ class _MemoryWatch with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) {
       final before = memoryMb();
       freePictureMemory();
-      AppLog.line('memory', 'left the app: $before MB, freed pictures, now ${memoryLine()}');
+      AppLog.line('memory', 'left the app: $before MB, freed pictures and unused memory, now ${memoryLine()}');
     }
   }
 

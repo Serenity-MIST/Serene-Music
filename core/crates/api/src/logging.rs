@@ -270,7 +270,9 @@ pub(crate) fn panic_text(message: &str, location: Option<&str>, backtrace: &str)
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn stamp_now() -> String {
-    chrono::Local::now().format("%H:%M:%S%.3f").to_string()
+    chrono::Local::now()
+        .format("%Y-%m-%d %H:%M:%S%.3f")
+        .to_string()
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
