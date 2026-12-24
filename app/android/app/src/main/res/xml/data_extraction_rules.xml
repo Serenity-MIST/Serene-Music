@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and newer. The sign-in (private/session.json in the files
-     folder) is never backed up or moved to a new phone. -->
+     folder) is never backed up or moved to a new phone. The phone's own key is
+     wrapped by a key that can't leave this phone. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="private/" />
+        <exclude domain="sharedpref" path="serene_device_key.xml" />
+        <exclude domain="sharedpref" path="serene_update_download.xml" />
+        <exclude domain="sharedpref" path="serene_night.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="private/" />
+        <exclude domain="sharedpref" path="serene_device_key.xml" />
+        <exclude domain="sharedpref" path="serene_update_download.xml" />
+        <exclude domain="sharedpref" path="serene_night.xml" />
     </device-transfer>
 </data-extraction-rules>
