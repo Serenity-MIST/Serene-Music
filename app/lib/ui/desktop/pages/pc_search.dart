@@ -15,7 +15,7 @@ import '../../mobile/browse/pages/search/no_source.dart';
 import '../../mobile/browse/pages/search/tap_plays.dart';
 import '../../mobile/browse/providers.dart';
 import '../pc_items.dart';
-import '../pc_kit.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../pc_songs.dart';
 import '../pc_tiles.dart';
 import 'pc_page.dart';
@@ -115,7 +115,7 @@ class _PcSearchState extends ConsumerState<PcSearch> {
     final all = _show == _Show.all;
     void more(_Show s) => setState(() => _show = s);
     Widget head(String text, _Show s, int n, int few) => SliverToBoxAdapter(
-      child: PcSection(text, trailing: all && n > few ? PcButton('Show all', onTap: () => more(s)) : null),
+      child: PcSection(text, trailing: all && n > few ? PcButton('Show all', quiet: true, onTap: () => more(s)) : null),
     );
 
     final status = online.hasError
@@ -128,20 +128,21 @@ class _PcSearchState extends ConsumerState<PcSearch> {
 
     return PcPage(
       slivers: [
-        SliverToBoxAdapter(child: PcTitle('“$q”')),
+        SliverToBoxAdapter(child: PcTitle('Results for “$q”')),
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
             child: Row(
               children: [
                 Expanded(
-                  child: Wrap(
-                    spacing: px(8),
-                    runSpacing: px(8),
-                    children: [
-                      for (final (s, name) in const [(_Show.all, 'All'), (_Show.songs, 'Songs'), (_Show.albums, 'Albums'), (_Show.artists, 'Artists'), (_Show.playlists, 'Playlists')])
-                        PcChip(name, selected: _show == s, onTap: () => more(s)),
-                    ],
+                  child: Transform.translate(
+                    offset: Offset(-px(10), 0),
+                    child: PcTabs<_Show>(
+                      tabs: const [(_Show.all, 'Everything'), (_Show.songs, 'Songs'), (_Show.albums, 'Albums'), (_Show.artists, 'Artists'), (_Show.playlists, 'Playlists')],
+                      selected: _show,
+                      onChanged: more,
+                      line: false,
+                    ),
                   ),
                 ),
                 if (status != null) Semantics(liveRegion: true, child: Text(status, style: PcType.meta)),
@@ -202,7 +203,7 @@ class _Before extends ConsumerWidget {
         if (recent.isEmpty)
           const SliverToBoxAdapter(child: PcEmpty('Type to search', 'Find songs, albums, artists and playlists. Ctrl+F brings you to the search box from anywhere.'))
         else ...[
-          SliverToBoxAdapter(child: PcSection('Recent searches', trailing: PcButton('Clear', onTap: () => save(const [])))),
+          SliverToBoxAdapter(child: PcSection('Recent searches', trailing: PcButton('Clear', quiet: true, onTap: () => save(const [])))),
           SliverPadding(
             padding: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(12)),
             sliver: SliverList.builder(

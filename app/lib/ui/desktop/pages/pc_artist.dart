@@ -10,9 +10,8 @@ import '../../mobile/browse/actions.dart';
 import '../../mobile/browse/helpers.dart';
 import '../../mobile/browse/pages/artist/artist_lookup.dart';
 import '../../mobile/browse/providers.dart';
-import '../../mobile/playing/covers.dart';
 import '../pc_items.dart';
-import '../pc_kit.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../pc_songs.dart';
 import '../pc_tiles.dart';
 import 'pc_collection.dart' show PcAsync;
@@ -44,7 +43,6 @@ class _PcArtistState extends ConsumerState<PcArtist> {
   @override
   Widget build(BuildContext context) {
     final target = ArtistTarget(widget.id, widget.name);
-    ref.watch(coverLookReadyProvider);
     return PcAsync<ArtistPage?>(
       value: ref.watch(artistLookupProvider(target)),
       what: 'this artist',
@@ -58,47 +56,49 @@ class _PcArtistState extends ConsumerState<PcArtist> {
         final following = _following ?? p.following;
         final ctx = PlayContext(contextType: ContextType.artist, contextId: a.id, title: a.name);
         void play({Track? start, bool shuffle = false}) => playCollection(context, ref, tracks: p.topTracks, ctx: ctx, start: start, shuffle: shuffle);
-        final tint = SereneColors.tintTopColor(lookFor(p.topTracks.firstOrNull).tint);
         final songs = _all ? p.topTracks : p.topTracks.take(5).toList();
         return PcPage(
-          tint: tint,
           slivers: [
             SliverToBoxAdapter(
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [tint, SereneColors.ground])),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(PcSize.gutter, px(68), PcSize.gutter, px(12)),
-                  child: Row(
-                    children: [
-                      CoverArt(image: imageForSize(context, a.artworkUrl, px(208) * 2.7), gradient: coverForNamed(a.artworkUrl, a.name, a.id), size: px(208), shadow: true),
-                      SizedBox(width: px(28)),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(header: true, child: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.hero)),
-                            if (a.genres.isNotEmpty) ...[SizedBox(height: px(6)), Text(a.genres.take(3).join(', '), style: PcType.row.copyWith(color: SereneColors.ink80))],
-                            SizedBox(height: px(20)),
-                            Wrap(
-                              spacing: px(8),
-                              runSpacing: px(8),
-                              children: [
-                                PcButton('Play', icon: SereneIcons.play, strong: true, onTap: p.topTracks.isEmpty ? null : play),
-                                PcButton('Shuffle', icon: SereneIcons.shuffle, onTap: p.topTracks.isEmpty ? null : () => play(shuffle: true)),
-                                if (a.id.isNotEmpty) PcButton(following ? 'Following' : 'Follow', icon: following ? SereneIcons.check : SereneIcons.userAdd, onTap: () => _follow(a, !following)),
-                              ],
-                            ),
-                          ],
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(4)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CoverArt(image: imageForSize(context, a.artworkUrl, px(116) * 2.7), gradient: coverForNamed(a.artworkUrl, a.name, a.id), size: px(116)),
+                        SizedBox(width: px(24)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Artist', style: PcType.meta),
+                              SizedBox(height: px(3)),
+                              Semantics(header: true, child: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.hero)),
+                              if (a.genres.isNotEmpty) ...[SizedBox(height: px(6)), Text(a.genres.take(3).join(', '), style: PcType.meta)],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                    SizedBox(height: px(20)),
+                    Wrap(
+                      spacing: px(4),
+                      runSpacing: px(6),
+                      children: [
+                        PcButton('Play', icon: SereneIcons.play, strong: true, onTap: p.topTracks.isEmpty ? null : play),
+                        PcButton('Shuffle', icon: SereneIcons.shuffle, quiet: true, onTap: p.topTracks.isEmpty ? null : () => play(shuffle: true)),
+                        if (a.id.isNotEmpty) PcButton(following ? 'Following' : 'Follow', icon: following ? SereneIcons.check : SereneIcons.userAdd, quiet: true, onTap: () => _follow(a, !following)),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
             if (songs.isNotEmpty) ...[
               SliverToBoxAdapter(
-                child: PcSection('Top songs', trailing: p.topTracks.length <= 5 ? null : PcButton(_all ? 'Show less' : 'Show all', onTap: () => setState(() => _all = !_all))),
+                child: PcSection('Top songs', trailing: p.topTracks.length <= 5 ? null : PcButton(quiet: true, _all ? 'Show less' : 'Show all', onTap: () => setState(() => _all = !_all))),
               ),
               PcSongs(tracks: songs, onPlay: (t) => play(start: t)),
             ],
