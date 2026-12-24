@@ -31,7 +31,10 @@ void main() {
       expect(loaded.fadeMs, 300);
       expect(loaded.notifLikeButton, expected.notifLikeButton);
       expect(loaded.lockscreenCoverBlur, true);
-      expect(peak, 8, reason: 'all eight reads are in flight together');
+      expect(loaded.goodPartStart, false);
+      expect(loaded.djMixSeconds, 0);
+      expect(loaded.djVoice, false);
+      expect(peak, 11, reason: 'all the reads are in flight together');
     });
 
     test('a failing read gives that setting its default', () async {
