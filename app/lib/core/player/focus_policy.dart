@@ -202,6 +202,10 @@ class ClickEcho {
 /// the Bluetooth link the microphone needs, so the pause has no fade. When the
 /// recording ends the music carries on after [resumeAfter] (the car switches
 /// back to music), but only if the recording is what paused it.
+///
+/// Some phones open the microphone for a moment every time music starts.
+/// Pausing for that would play and stop for ever, so after [_maxBlips] such
+/// moments in a row a recording must last [blipWait] before it pauses.
 class RecordingPause {
   RecordingPause({
     required this.isPlaying,
@@ -221,15 +225,37 @@ class RecordingPause {
   bool _paused = false;
   Timer? _timer;
 
+  static const Duration blipWait = Duration(milliseconds: 1000);
+  static const int _maxBlips = 2;
+  int _blips = 0;
+  Timer? _long;
+
+  void _pauseNow() {
+    if (!enabled() || !isPlaying()) return; // still ours if paused just before
+    _paused = true;
+    pause();
+  }
+
   void onRecording(bool recording) {
     if (recording == _recording) return;
     _recording = recording;
     _timer?.cancel();
     if (recording) {
-      if (!enabled() || !isPlaying()) return; // still ours if paused just before
-      _paused = true;
-      pause();
-    } else if (_paused) {
+      final wary = _blips >= _maxBlips;
+      _long = Timer(blipWait, () {
+        _long = null;
+        _blips = 0; // a real recording
+        if (wary) _pauseNow();
+      });
+      if (!wary) _pauseNow();
+      return;
+    }
+    if (_long != null) {
+      _long!.cancel();
+      _long = null;
+      _blips++;
+    }
+    if (_paused) {
       _timer = Timer(resumeAfter, () {
         if (!_paused) return;
         _paused = false;

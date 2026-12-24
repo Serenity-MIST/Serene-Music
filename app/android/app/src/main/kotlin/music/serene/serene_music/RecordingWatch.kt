@@ -18,6 +18,7 @@ object RecordingWatch {
     // Not a person recording: "Hey Google" listening, casting the phone's own sound.
     private val ignored = setOf(
         1999, // HOTWORD (hidden)
+        16, // Not in Android's list: a phone feature opens it for 0.3 s each time music starts (Samsung, 24 Dec log).
         MediaRecorder.AudioSource.REMOTE_SUBMIX,
     )
     private var active = false
