@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
@@ -137,8 +138,9 @@ class _AskPageState extends ConsumerState<AskPage> {
               ),
             ),
           ),
-          SizedBox(width: dp(20)),
-          IconCircleButton(
+          // Windows types what you say in any box itself, with Win+H.
+          if (!isDesktop) SizedBox(width: dp(20)),
+          if (!isDesktop) IconCircleButton(
             key: const Key('askMic'),
             icon: Icons.mic_none_rounded,
             semanticLabel: _listening ? 'Listening' : 'Speak',

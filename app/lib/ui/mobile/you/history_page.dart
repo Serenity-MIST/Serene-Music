@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/state/library_changes_provider.dart' show playsChangedProvider;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
@@ -224,10 +225,14 @@ class _PlayRow extends StatelessWidget {
               Text('$heard${playedAgo(play.playedAtMs)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.tabular),
             ]),
           ),
+          if (isDesktop && removable)
+            PcIcon(SereneIcons.close, name: 'Remove “${play.title}” from history', size: 30, glyph: 13, onTap: () async {
+              if (await confirmRemovePlay(context, play)) onRemove();
+            }),
         ]),
       ),
     );
-    if (!removable) return row;
+    if (!removable || isDesktop) return row;
     return Dismissible(
       key: ValueKey('dismiss:${play.id}'),
       direction: DismissDirection.endToStart,
