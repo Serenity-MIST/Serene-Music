@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../diagnostics/apk_download.dart';
@@ -37,9 +38,12 @@ class InstallWaitingForSwitch extends InstallState {
 }
 
 class InstallDownloading extends InstallState {
-  const InstallDownloading(this.received, this.total);
+  const InstallDownloading(this.received, this.total, {this.note});
   final int received;
   final int? total;
+
+  /// Why it stands still, in plain words ("Waiting for the network"), or null.
+  final String? note;
   double? get fraction => total == null || total == 0 ? null : (received / total!).clamp(0.0, 1.0);
 }
 
@@ -75,12 +79,49 @@ String _safeName(String n) {
   return base.isEmpty ? 'update.apk' : base;
 }
 
+/// Completes when the app is on screen: Android doesn't let a hidden app open the
+/// installer, so a download that finished meanwhile waits for the person.
+Future<void> _onScreen() {
+  final WidgetsBinding binding;
+  try {
+    binding = WidgetsBinding.instance;
+  } catch (_) {
+    return Future.value(); // no app (a plain test)
+  }
+  final now = binding.lifecycleState;
+  if (now == null || now == AppLifecycleState.resumed) return Future.value();
+  final done = Completer<void>();
+  late final AppLifecycleListener l;
+  l = AppLifecycleListener(onResume: () {
+    l.dispose();
+    if (!done.isCompleted) done.complete();
+  });
+  return done.future;
+}
+
 class UpdateInstallNotifier extends Notifier<InstallState> {
   DownloadCancel? _cancel;
   int _run = 0;
 
   @override
-  InstallState build() => const InstallIdle();
+  InstallState build() {
+    // Serene was closed while Android went on downloading: show that download
+    // again (or its finished file) instead of starting over.
+    ref.listen<UpdateResult?>(updateProvider, (_, now) {
+      if (now is UpdateAvailable) unawaited(Future.microtask(() => _joinOngoing(now)));
+    }, fireImmediately: true);
+    return const InstallIdle();
+  }
+
+  Future<void> _joinOngoing(UpdateAvailable u) async {
+    if (!ref.mounted || state is! InstallIdle || _run > 0) return;
+    final d = ref.read(updateDownloaderProvider);
+    for (final a in u.assets) {
+      if (!a.name.toLowerCase().endsWith('.apk') || !await d.hasOngoing(a.url)) continue;
+      if (ref.mounted && state is InstallIdle && _run == 0) await _go();
+      return;
+    }
+  }
 
   /// The one tap. Also the Retry.
   Future<void> start() async {
@@ -154,30 +195,58 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
       final dir = await ref.read(updateDirProvider)();
       await dir.create(recursive: true);
       file = File('${dir.path}/${_safeName(asset.name)}');
-      if (await file.exists()) await file.delete();
+      // The whole file is here already (the installer was closed): no new download.
+      if (!await _alreadyHere(file, asset, expectedSha)) {
+        if (await file.exists()) await file.delete();
 
-      final cancel = _cancel = DownloadCancel();
-      state = InstallDownloading(0, asset.size);
-      await ref.read(apkDownloaderProvider)(
-        Uri.parse(asset.url),
-        file,
-        cancel: cancel,
-        onProgress: (got, total) {
-          if (stale() || cancel.isCancelled) return;
-          state = InstallDownloading(got, total ?? asset.size);
-        },
-      );
+        String? note;
+        var got = 0;
+        int? total = asset.size;
+        void show() => state = InstallDownloading(got, total, note: note);
+        late final DownloadCancel cancel;
+        cancel = _cancel = DownloadCancel(onNote: (n) {
+          note = n;
+          if (!stale() && !cancel.isCancelled) show();
+        });
+        show();
+        await ref.read(apkDownloaderProvider)(
+          Uri.parse(asset.url),
+          file,
+          cancel: cancel,
+          onProgress: (g, t) {
+            if (stale() || cancel.isCancelled) return;
+            got = g;
+            total = t ?? asset.size;
+            show();
+          },
+        );
+        if (stale()) return;
+        state = const InstallVerifying();
+        await verifyDownload(file, expectedSize: asset.size, expectedSha256: expectedSha);
+      }
       if (stale()) return;
-      state = const InstallVerifying();
-      await verifyDownload(file, expectedSize: asset.size, expectedSha256: expectedSha);
+      await _onScreen();
       if (stale()) return;
       await installer.install(file.path);
       if (!stale()) state = const InstallHandedOff();
     } on DownloadCancelled {
       await _tidy(file);
+      // Cancelled in Android's notification, not here: back to the first card.
+      if (!stale()) state = const InstallIdle();
     } catch (e) {
       await _tidy(file);
       if (!stale()) state = InstallFailed(plainInstallError(e));
+    }
+  }
+
+  /// Only trusted when its checksum is known and right.
+  Future<bool> _alreadyHere(File f, ReleaseAsset asset, String? sha) async {
+    if (sha == null || sha.isEmpty || !await f.exists()) return false;
+    try {
+      await verifyDownload(f, expectedSize: asset.size, expectedSha256: sha);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
