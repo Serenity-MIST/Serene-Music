@@ -4,6 +4,10 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.1] (24 Dec 2026)
+
+All your playlists come over at once with every song showing, and your devices follow each other quickly. Includes everything from 1.1.1-beta.1.
+
 ### Changed
 - **An imported playlist shows every song straight away.** Tap any of them to play it; Serene looks up the rest in the background and fills in the covers. A song found for one playlist is found for all.
 - **A new device fills up much faster.** After signing in, your playlists come first, then their songs, and your play history last, many pages at once. Everything shows as it comes in, and a playlist you open jumps the queue.
