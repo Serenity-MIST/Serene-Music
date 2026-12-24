@@ -8,6 +8,7 @@ export 'icons.dart';
 export 'glyph.dart';
 export 'logo.dart';
 export 'fit.dart';
+export 'lite_motion.dart';
 export 'launch.dart';
 export 'serene_theme.dart';
 export 'widgets/basics.dart';

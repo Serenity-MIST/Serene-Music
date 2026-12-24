@@ -16,13 +16,16 @@ Widget wrapSignInLinkApp({
   void Function(WidgetRef ref)? onSignedIn,
   Stream<String>? results,
   bool? gateEnabled,
-}) => SereneFit(
-  child: SereneLaunchGate(
-    enabled: gateEnabled,
-    child: SignInLinkMessenger(
-      onSignedIn: onSignedIn,
-      results: results,
-      child: child,
+}) => SereneLiteMotion(
+  onSlow: () => AppLog.line('app', 'this device draws slowly: animations are off until the app restarts'),
+  child: SereneFit(
+    child: SereneLaunchGate(
+      enabled: gateEnabled,
+      child: SignInLinkMessenger(
+        onSignedIn: onSignedIn,
+        results: results,
+        child: child,
+      ),
     ),
   ),
 );
