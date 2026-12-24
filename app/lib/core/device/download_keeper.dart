@@ -9,7 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/bridge.dart' as api;
-import '../bridge/bridge.dart' show DownloadEvent, DownloadEventKind, DownloadStatus;
+import '../bridge/bridge.dart' show DownloadEvent, DownloadEventKind;
 import 'device_links.dart' show appLog;
 import 'native_bridge.dart';
 
@@ -27,13 +27,7 @@ class DownloadKeeper {
   /// The real one: the core's downloads and Android's service.
   factory DownloadKeeper.real() => DownloadKeeper(
     events: api.downloadEvents,
-    countLeft: () async {
-      final l = await Future.wait([
-        api.listDownloads(status: DownloadStatus.queued),
-        api.listDownloads(status: DownloadStatus.downloading),
-      ]);
-      return l[0].length + l[1].length;
-    },
+    countLeft: api.songsSaving,
     show: (n) async => await const SereneNative().call<bool>('songSavingShow', {'left': n}) ?? false,
     stop: () => const SereneNative().call<void>('songSavingStop'),
     onScreen: () => WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused && WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden && WidgetsBinding.instance.lifecycleState != AppLifecycleState.detached,
@@ -42,7 +36,7 @@ class DownloadKeeper {
   final Stream<DownloadEvent> Function() events;
 
   /// Songs being saved or next in line. Paused songs and songs waiting for
-  /// Wi-Fi are not counted: nothing happens for them now.
+  /// Wi-Fi or the charger are not counted: nothing happens for them now.
   final Future<int> Function() countLeft;
   final Future<bool> Function(int left) show;
   final Future<void> Function() stop;

@@ -54,6 +54,13 @@ pub trait Downloads: Send + Sync {
     /// Work through the queue until it's empty or conditions block it.
     /// Safe to call repeatedly; only one worker runs at a time.
     async fn process_queue(&self) -> Result<()>;
+    /// Songs being saved now or next in line. Not the ones that wait for
+    /// something (Wi-Fi, the charger) or that nobody works on.
+    async fn saving_now(&self) -> Result<u32> {
+        let busy = self.list(Some(DownloadStatus::Downloading)).await?.len();
+        let next = self.list(Some(DownloadStatus::Queued)).await?.len();
+        Ok((busy + next) as u32)
+    }
     /// `file://` path of a finished download, if any.
     async fn local_path(&self, track_id: &SereneId) -> Result<Option<String>>;
     /// Tell downloads a song was played (eviction order).

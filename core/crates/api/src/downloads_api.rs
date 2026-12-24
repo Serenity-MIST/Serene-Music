@@ -22,7 +22,7 @@ fn id(s: &str) -> st::SereneId {
 }
 
 /// Work through the download queue in the background (safe to call often).
-fn kick_queue(core: &Arc<Core>) {
+pub(crate) fn kick_queue(core: &Arc<Core>) {
     let downloads = core.services.downloads.clone();
     let services = core.services.clone();
     state::runtime().spawn(async move {
@@ -117,6 +117,12 @@ pub async fn list_downloads(status: Option<DownloadStatus>) -> anyhow::Result<Ve
             .list(status.map(Into::into))
             .await?,
     ))
+}
+
+/// Songs being saved now or next in line, without the ones that wait for Wi-Fi
+/// or the charger. Used by: the "Saving songs" notification.
+pub async fn songs_saving() -> anyhow::Result<u32> {
+    Ok(state::services()?.downloads.saving_now().await?)
 }
 
 /// true if the song has a finished download on this device. Used by: download badge on song rows.
