@@ -2,7 +2,7 @@
 
 All notable changes to Serene Music. Newest first.
 
-## [Unreleased]
+## [1.1.1-beta.1] (24 Dec 2026)
 
 ### Added
 - **Import all playlists at once:** pick the zip with your Spotify playlists, tick the ones you want, and their songs are found in the background, one playlist after the other, also after a restart.
