@@ -9,6 +9,12 @@ All notable changes to Serene Music. Newest first.
 - **A first sync that breaks off** carries on where it stopped, and is no longer given up on after two minutes while it is getting somewhere.
 - **The Library says how far it is** while your data is coming in.
 
+### Added
+- **Delete a playlist from the Library:** hold it and choose Delete playlist.
+
+### Fixed
+- **Importing all playlists from a zip:** one damaged file no longer stops the rest, and a playlist named only with signs is no longer left out.
+
 ## [1.1.1-beta.1] (24 Dec 2026)
 
 ### Added
