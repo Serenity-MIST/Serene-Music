@@ -518,3 +518,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: `relay_url` answers with the plain link when the source refuses it (4xx), so the core could not tell and kept a dead link for a coming song. It now gets another one early.
 - Who needs it: downloads, api.
 - Status: done (24 Dec 2026)
+
+### The api outline gains moments and AI
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: two new `api` modules, `moments_api` (Play button, mixes, trips, time machine, steering, scores, nightly check) and `ai_api` (AI keys, Ask Serene, lyrics explained, DJ line, music story). `core/crates/api` uses `reqwest`, `chacha20poly1305` and `base64`. `types` is unchanged.
+- Why: the 1.0.9 list.
+- Who needs it: api, the app's player, car and new screens.
+- Status: done (24 Dec 2026)

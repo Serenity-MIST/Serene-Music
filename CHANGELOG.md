@@ -2,6 +2,28 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.0.9] (24 Dec 2026)
+
+The big one: a Play button that fits the moment, the car, your own AI, and downloads that keep going.
+
+### Added
+- **One Play button on Home** that picks for the time of day and your history. Two quick skips change its direction.
+- **For you now:** mixes for the moment, an energy slider, trip mode, a time machine for past months, and forgotten favourites. Each song says why it is there.
+- **Change what's next** on Now Playing: calmer, livelier, more like this, no more of this artist today, and "why this song?".
+- **Find by memory:** when, where or how a song felt, from the listening history.
+- **The car:** Android Auto lists and spoken searches, music that starts on the car's Bluetooth (off until switched on), and songs for driving.
+- **Pass the aux:** passengers scan a code and add songs from their own phones, with no app or account.
+- **Ask Serene, with your own AI keys:** up to 3 keys (Gemini, ChatGPT, Claude or another service) in your order. Ask for a playlist, steer the music, find a half-remembered song, have lyrics explained, get a music story, and help with unsure matches. Off until a key is added. Keys are encrypted and stay on the phone unless you save them to your account.
+- **New sound options, all off at first:** start at the good part, DJ mix, a spoken DJ line and an equaliser.
+- **A nightly check** on Wi-Fi and the charger saves likely songs and replaces dead ones.
+- **Playback score:** how fast songs start and how often music stops, day by day, also in the log.
+
+### Fixed
+- **The app's own update keeps downloading when the app is hidden** and carries on after a dropped signal or a change of network. Android cut a hidden app's internet after 5 seconds.
+- **Song downloads keep going when the app is hidden,** and sync runs again when you come back.
+- **A refused link no longer comes back for the same song.** The search stopped waiting as soon as the source that had just refused answered; it now waits for another one.
+- **More songs are found:** names written joined or apart count as the same, and a song with no good match is searched again by title, then by artist.
+
 ## [1.0.8] (24 Dec 2026)
 
 Car buttons, voice notes and links that go bad early.
