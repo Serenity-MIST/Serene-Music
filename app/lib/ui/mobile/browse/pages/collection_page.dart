@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/desktop/device_word.dart';
 import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
@@ -659,7 +660,7 @@ class _DownloadCapsule extends StatelessWidget {
     final all = count.all;
     final title = count.any
         ? 'Downloaded · ${count.onPhone} of ${count.total}'
-        : 'Not on this phone yet';
+        : 'Not on this $deviceWord yet';
     final sub = all
         ? 'Kept ${keptBy == null ? 'on this phone' : 'by $keptBy'}'
         : offline
@@ -912,8 +913,8 @@ class PlaylistPageView extends ConsumerWidget {
       onEdit: () => pushFocused(context, EditPlaylistPage(pl.id)),
       onChangeCover: () =>
           showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
-      onMoveToFolder: () => _moveToFolder(context, ref, pl),
-      onDelete: () => _confirmDelete(context, ref, pl),
+      onMoveToFolder: () => askMoveToFolder(context, ref, pl),
+      onDelete: () => confirmDeletePlaylist(context, ref, pl),
       onDownload: (c, r) => runDownload(
         c,
         r,
@@ -923,8 +924,9 @@ class PlaylistPageView extends ConsumerWidget {
   }
 }
 
-/// Asks first; then the playlist goes, here and on the other devices.
-Future<void> _confirmDelete(BuildContext context, WidgetRef ref, Playlist pl) =>
+/// Asks first; then the playlist goes, here and on the other devices. [leave] closes
+/// the page it was asked from.
+Future<void> confirmDeletePlaylist(BuildContext context, WidgetRef ref, Playlist pl, {bool leave = true}) =>
     showSereneSheet<void>(
       context,
       builder: (c) => SereneDialogScaffold(
@@ -940,7 +942,7 @@ Future<void> _confirmDelete(BuildContext context, WidgetRef ref, Playlist pl) =>
               await ref.read(browseDataProvider).deletePlaylist(pl.id);
               if (!context.mounted) return;
               refreshBrowse(ref);
-              Navigator.of(context).maybePop();
+              if (leave) Navigator.of(context).maybePop();
             } catch (_) {
               if (context.mounted) {
                 showSereneMessage(context, "Couldn't delete ${pl.name}.");
@@ -957,7 +959,7 @@ Future<void> _confirmDelete(BuildContext context, WidgetRef ref, Playlist pl) =>
     );
 
 /// Move to folder: the folders plus "No folder". Browse refreshes after.
-Future<void> _moveToFolder(
+Future<void> askMoveToFolder(
   BuildContext context,
   WidgetRef ref,
   Playlist pl,

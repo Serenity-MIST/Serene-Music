@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../../../core/desktop/device_word.dart';
 import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
 import '../../helpers.dart';
@@ -22,7 +23,7 @@ String contextKindLabel(ContextType t) => switch (t) {
       ContextType.mix => 'Mix',
       ContextType.liked => 'Liked songs',
       ContextType.radio => 'Radio',
-      ContextType.local => 'On this phone',
+      ContextType.local => 'On this $deviceWord',
       ContextType.search || ContextType.other => 'Song',
     };
 
@@ -51,7 +52,7 @@ class HomeStarterCard extends StatelessWidget {
           SizedBox(height: dp(48)),
           PrimaryButton(label: 'Add a source', icon: SereneIcons.plus, expand: true, onPressed: onAddSource),
           SizedBox(height: dp(24)),
-          SecondaryButton(label: 'Scan files on this phone', icon: SereneIcons.folder, expand: true, onPressed: onScanFiles),
+          SecondaryButton(label: 'Scan files on this $deviceWord', icon: SereneIcons.folder, expand: true, onPressed: onScanFiles),
           SizedBox(height: dp(24)),
           SecondaryButton(label: 'Import a playlist', icon: SereneIcons.importTray, expand: true, onPressed: onImport),
         ]),

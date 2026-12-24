@@ -12,19 +12,26 @@ import 'pages/artist_page.dart';
 import 'pages/collection_page.dart';
 import 'pages/library_lists.dart';
 
+/// The PC app shows pages its own way: it sets this, and every page the shared code
+/// opens goes through it. Null on a phone.
+Future<Object?> Function(Widget page)? desktopPush;
+
+/// Opens [page] on a PC; null on a phone, where the caller pushes it itself.
+Future<T?>? pushOnDesktop<T>(Widget page) => desktopPush?.call(page).then((v) => v is T ? v : null);
+
 /// Opens a Browse page inside the current tab. As in the concept video, the
 /// tapped cover flies into the page header (CoverHero) over 0.8 s
 /// (power2.inOut) while the old page dims out (0.3 s, power3.in) and the new
 /// one fades in around the cover.
 Future<T?> pushBrowse<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(browseRoute<T>(page));
+    pushOnDesktop<T>(page) ?? Navigator.of(context).push<T>(browseRoute<T>(page));
 
 PageRouteBuilder<T> browseRoute<T>(Widget page) => SereneBrowseRoute<T>(page);
 
 /// A focused page (Edit playlist, Import report): pushed over the whole app,
 /// so the nav and mini player are hidden, with a back or close button.
 Future<T?> pushFocused<T>(BuildContext context, Widget page) =>
-    Navigator.of(context, rootNavigator: true).push<T>(browseRoute<T>(page));
+    pushOnDesktop<T>(page) ?? Navigator.of(context, rootNavigator: true).push<T>(browseRoute<T>(page));
 
 void openAlbum(BuildContext c, String id) => pushBrowse(c, AlbumPageView(id));
 void openArtist(BuildContext c, String id, {String name = ''}) =>

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../../core/desktop/device_word.dart';
 import '../../../../../design/design.dart';
 import '../../actions.dart';
 import '../../helpers.dart';
@@ -130,7 +131,7 @@ class _CoverPicker extends ConsumerWidget {
                 chevron: false,
                 icon: SereneIcons.camera,
                 title: 'Choose a photo',
-                subtitle: 'From this phone',
+                subtitle: 'From this $deviceWord',
                 onTap: () => _photo(context, ref),
               ),
               NavRow(

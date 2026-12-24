@@ -26,7 +26,7 @@ String? normaliseImageUrl(String? url) {
   var u = url?.trim();
   if (u == null || u.isEmpty) return null;
   if (u.startsWith('//')) u = 'https:$u';
-  if (u.startsWith('file://') || u.startsWith('/')) return u;
+  if (u.startsWith('file://') || u.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(u)) return u;
   if (u.length >= 7 && u.substring(0, 7).toLowerCase() == 'http://') u = 'https://${u.substring(7)}';
   if (!(u.length >= 8 && u.substring(0, 8).toLowerCase() == 'https://')) return null; // includes cover:// (painted covers)
   if (RegExp(r'[\s<>"^`|\\]').hasMatch(u)) {
