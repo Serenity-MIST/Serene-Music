@@ -67,7 +67,7 @@ void main() {
 
   testWidgets('the header flows into the All time card with one section gap (no empty gap)', (t) async {
     await show(t, _Sync(api.SyncStatus(phase: api.SyncPhase.upToDate, pendingChanges: 0, failedChanges: 0, roundRunning: false, lastSyncedAt: now)));
-    final gap = t.getTopLeft(find.byKey(const Key('allTimeTap'))).dy - t.getBottomLeft(find.byKey(const Key('profileCard'))).dy;
+    final gap = t.getTopLeft(find.byKey(const Key('allTimeTap'))).dy - t.getBottomLeft(find.bySemanticsLabel('Signed in, open account')).dy;
     // One gapGroup (16 dp, drawn at the test scale): not the old 28 + 48 pill + 16 stack.
     expect(gap, inInclusiveRange(12, 20));
   });

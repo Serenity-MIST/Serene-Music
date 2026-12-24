@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart' show SnoozedTrack;
 import '../../../../design/design.dart';
 import '../actions.dart';
@@ -66,13 +67,14 @@ class SnoozedSongsPage extends ConsumerWidget {
         PageHeader(title: 'Snoozed songs', onBack: () => Navigator.of(context).maybePop()),
         Expanded(
           child: snoozed.when(
+            skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
             data: (list) => list.isEmpty
                 ? const EmptyState(title: 'Nothing snoozed', message: 'Songs you snooze rest for 30 days, then come back on their own.')
                 : ListView(
                     padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(24), SereneSpace.gutter, dp(120)),
                     children: [for (final s in list) _SnoozedRow(item: s)],
                   ),
-            loading: () => const LoadingSkeleton(),
+            loading: () => const PageLoading(),
             error: (e, _) => ErrorState(title: "Couldn't load snoozed songs", message: errorText(e, 'Try again in a moment.'), onRetry: () => ref.invalidate(snoozedTracksProvider)),
           ),
         ),

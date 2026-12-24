@@ -3,6 +3,7 @@
 // Now Playing providers must read the new value without a restart.
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' hide RepeatMode;
@@ -12,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/player/player_providers.dart';
 import 'package:serene_music/core/player/player_types.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/ui/mobile/playing/calm_mode.dart';
 import 'package:serene_music/ui/mobile/playing/lyrics_prefs.dart';
 import 'package:serene_music/ui/mobile/playing/mini_player.dart';
 import 'package:serene_music/ui/mobile/playing/now_playing.dart';
@@ -61,12 +63,8 @@ void main() {
   }
 
   double angle(WidgetTester t) {
-    var best = 0.0;
-    for (final e in find.ancestor(of: find.byType(FlightCover).first, matching: find.byType(Transform)).evaluate()) {
-      final m = (e.widget as Transform).transform;
-      if (m.storage[1].abs() > best.abs()) best = m.storage[1];
-    }
-    return best;
+    final m = t.renderObject(find.byType(FlightCover).first).getTransformTo(null).storage;
+    return m[1] / math.sqrt(m[0] * m[0] + m[1] * m[1]);
   }
 
   group('record spin follows Settings live', () {
@@ -113,6 +111,38 @@ void main() {
       await run(t, 3000);
       expect(angle(t), a);
     });
+  });
+
+  group('moving background', () {
+    Future<SereneAmbienceState> amb(WidgetTester t, Widget page, FakeBackend f) async {
+      await open(t, f, page, nowPlayingSnap());
+      await run(t, 3000); // the cover crossfade is over
+      return t.state<SereneAmbienceState>(find.byType(SereneAmbience));
+    }
+
+    for (final (name, page) in const [('Now Playing', NowPlayingPage()), ('Calm', CalmModePage())]) {
+      testWidgets('$name: still by default while music plays', (t) async {
+        final f = FakeBackend();
+        final s = await amb(t, page, f);
+        expect(s.ticking, isFalse);
+        expect(s.motion, 0);
+        CalmCounters.reset();
+        await run(t, 1000);
+        expect(CalmCounters.fieldsPaints, 0);
+      });
+
+      testWidgets('$name: moves with the setting on, until it is turned off', (t) async {
+        final f = FakeBackend()..settings['moving_background'] = 'true';
+        final (_, c) = await open(t, f, page, nowPlayingSnap());
+        await run(t, 3000);
+        final s = t.state<SereneAmbienceState>(find.byType(SereneAmbience));
+        expect(s.ticking, isTrue);
+        expect(s.motion, 1);
+        await settingsWrites(c, f, 'moving_background', 'false');
+        await run(t, 3000);
+        expect(s.ticking, isFalse);
+      });
+    }
   });
 
   group('mini player glow follows Settings live', () {

@@ -4,12 +4,11 @@
 use crate::convert;
 use crate::frb_generated::StreamSink;
 use crate::models::{
-    Artist, EntityType, Folder, HiddenItem, ImportEvent, ImportEventKind, InsertAt, LibraryFilter,
-    LibrarySort, LibraryView, LikedTrack, Pin, Playlist, PlaylistItem, PlaylistPatch, RecentItem,
+    Artist, EntityType, Folder, HiddenItem, ImportEvent, InsertAt, LibraryFilter, LibrarySort,
+    LibraryView, LikedTrack, Pin, Playlist, PlaylistItem, PlaylistPatch, RecentItem,
 };
-use crate::state;
+use crate::{playlist_import_api, state};
 use serene_types as st;
-use std::sync::Arc;
 
 fn id(s: &str) -> st::SereneId {
     st::SereneId::from(s)
@@ -509,13 +508,26 @@ pub async fn recently_played(limit: u32) -> anyhow::Result<Vec<RecentItem>> {
 
 // --- import -------------------------------------------------------------------
 
-/// Import a playlist from another app by its share link. Streams progress
-/// (one `Progress` per song), then one `Done` with the report (matched, not
-/// found, unsure), or one `Failed` with the reason; then the stream closes.
+/// Import a playlist from another app by its share link. The playlist is made
+/// at once and fills up as songs are found; it carries on after a restart.
+/// Streams progress (one `Progress` per song), then one `Done` with the
+/// report (matched, not found, unsure), or one `Failed` with the reason.
 /// Used by: Import playlist screen.
 pub async fn import_playlist(url: String, sink: StreamSink<ImportEvent>) -> anyhow::Result<()> {
-    let sink = Arc::new(sink);
     run_import(url, move |e| {
+        let _ = sink.add(e);
+    })
+    .await;
+    Ok(())
+}
+
+/// The same from a playlist exported as a CSV file (Exportify and the like).
+/// Used by: Import from a file.
+pub async fn import_playlist_file(
+    path: String,
+    sink: StreamSink<ImportEvent>,
+) -> anyhow::Result<()> {
+    playlist_import_api::run(playlist_import_api::From::File(path), move |e| {
         let _ = sink.add(e);
     })
     .await;
@@ -524,57 +536,7 @@ pub async fn import_playlist(url: String, sink: StreamSink<ImportEvent>) -> anyh
 
 /// The import logic, with any event callback (the stream sink, or a test collector).
 pub(crate) async fn run_import(url: String, emit: impl Fn(ImportEvent) + Send + Sync + 'static) {
-    let blank = |kind| ImportEvent {
-        kind,
-        done: 0,
-        total: 0,
-        current_title: None,
-        report: None,
-        error: None,
-    };
-    let core = match state::core() {
-        Ok(c) => c,
-        Err(e) => {
-            return emit(ImportEvent {
-                error: Some(e.to_string()),
-                ..blank(ImportEventKind::Failed)
-            });
-        }
-    };
-    let emit = Arc::new(emit);
-    let progress_emit = emit.clone();
-    let progress: Box<dyn Fn(st::ImportProgress) + Send + Sync> =
-        Box::new(move |p: st::ImportProgress| {
-            progress_emit(ImportEvent {
-                kind: ImportEventKind::Progress,
-                done: p.done,
-                total: p.total,
-                current_title: p.current_title,
-                report: None,
-                error: None,
-            })
-        });
-    match core
-        .services
-        .matcher
-        .import_playlist(url.trim(), Some(progress))
-        .await
-    {
-        Ok(report) => {
-            crate::playlist_tools_api::record_import_origin(&core.services, &url, &report).await;
-            core.changed();
-            emit(ImportEvent {
-                done: report.total,
-                total: report.total,
-                report: Some(report.into()),
-                ..blank(ImportEventKind::Done)
-            })
-        }
-        Err(e) => emit(ImportEvent {
-            error: Some(e.to_string()),
-            ..blank(ImportEventKind::Failed)
-        }),
-    }
+    playlist_import_api::run(playlist_import_api::From::Link(url), emit).await
 }
 
 /// Keep a loudness the player measured on the first play of a song (for

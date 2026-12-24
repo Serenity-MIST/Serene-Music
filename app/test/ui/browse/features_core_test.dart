@@ -180,6 +180,16 @@ void main() {
       expect(onThisDayLine(item('a', 2023, 1)), 'Played once in 2023');
     });
 
+    testWidgets('the song menu offers Wrong song, but not for a file on the phone', (t) async {
+      for (final local in [false, true]) {
+        final fx = FakeExtras();
+        await pump(t, fx, onTap: (c, ref) => showTrackMore(c, ref, track('t1', 'First Light', local: local)));
+        await go(t);
+        expect(find.text('Wrong song'), local ? findsNothing : findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('rows show the subtitle; tap plays from that song', (t) async {
       final data = FakeData(tracks: const []);
       final items = [item('t1', 2024, 3), item('t2', 2023, 1)];

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../bridge/bridge.dart';
 import 'device_info.dart';
+import 'screen_up.dart';
 
 /// Result of asking for permission to read audio files.
 enum AudioPermission { granted, denied, permanentlyDenied }
@@ -54,9 +55,19 @@ Stream<int> get networkDropRequests => _networkDrops.stream;
 /// Shows one plain message through the always-mounted [SignInLinkMessenger]
 /// (it calls `showSereneMessage`), for code with no BuildContext, such as
 /// the player.
-void publishAppMessage(String text) {
+void publishAppMessage(String text, {({String label, void Function() run})? action}) {
   _pending = text;
+  _pendingAction = action;
   _results.add(text);
+}
+
+({String label, void Function() run})? _pendingAction;
+
+/// The button that goes with the message just taken, if it has one (clears it).
+({String label, void Function() run})? takeAppMessageAction() {
+  final a = _pendingAction;
+  _pendingAction = null;
+  return a;
 }
 
 /// Handles serene://auth links: the one that launched the app, and any that
@@ -77,8 +88,13 @@ void startSignInLinkListener() {
   });
   unawaited(() async {
     try {
-      final link = await SereneDevice.channel.invokeMethod<String>(
-        'initialLink',
+      final link = await askScreen(
+        'sign-in link at start',
+        () => SereneDevice.channel.invokeMethod<String>('initialLink'),
+        later: (link) async {
+          appLog(link == null ? 'no sign-in link' : 'sign-in link received (screen opened)');
+          if (link != null) await _handleLink(link);
+        },
       );
       appLog(
         link == null

@@ -61,10 +61,14 @@ Future<int?> probeLinkStatus(String url, Map<String, String> headers) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
   try {
     final req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
+    // Ask the way the player and the core do (no made-up user agent, a real
+    // piece of the song): YouTube answered a smaller, differently signed
+    // request for links it refused them, and the refusal was taken for a bad
+    // signal (24 Dec log). Only the status is read, not the piece.
+    req.headers.removeAll(HttpHeaders.userAgentHeader);
     headers.forEach(req.headers.set);
-    req.headers.set('Range', 'bytes=0-0');
+    req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-262143');
     final res = await req.close().timeout(const Duration(seconds: 4));
-    await res.drain<void>().catchError((_) {});
     return res.statusCode;
   } catch (_) {
     return null;

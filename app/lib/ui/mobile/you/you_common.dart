@@ -65,7 +65,9 @@ Future<T?> pushYou<T>(BuildContext context, Widget page, {bool inTab = false}) =
 /// to 50 %; back, the page slides out right (about 200 ms, leave curve) and the old one
 /// returns. With "remove animations" the page only fades.
 class YouRoute<T> extends PageRoute<T> {
-  YouRoute(this.page, {super.settings});
+  /// Named after its page, so the log says which one.
+  YouRoute(this.page, {RouteSettings? settings})
+      : super(settings: settings ?? RouteSettings(name: '${page.runtimeType}'));
   final Widget page;
 
   @override
@@ -129,6 +131,10 @@ Widget youCovered(BuildContext context, Animation<double> secondary, Widget chil
 /// Arrival used by every list on these pages: fades in and slides from
 /// [offset] (mockup px, 27 = 10 dp), SereneMotion.medium on the enter curve, after
 /// [delay] + [index] x SereneMotion.stagger. With "remove animations" rows just appear.
+///
+/// In a scrolling page only the rows of the first screen arrive, once, as the page opens.
+/// The moment the person scrolls, and for any row built later, everything is simply there:
+/// a row further down must never keep the screen blank while it waits for its turn.
 class StaggerIn extends StatefulWidget {
   const StaggerIn({super.key, required this.index, required this.child, this.delay = Duration.zero, this.offset = const Offset(0, 27)});
   final int index;
@@ -143,26 +149,68 @@ class StaggerIn extends StatefulWidget {
   State<StaggerIn> createState() => _StaggerInState();
 }
 
+/// One page's arrival: under way until its first rows are in or the page has scrolled.
+class _Arrival {
+  static final _of = Expando<_Arrival>();
+  static _Arrival forPage(ScrollableState page) => _of[page] ??= _Arrival();
+
+  final Set<_StaggerInState> _rows = {};
+  ScrollPosition? _position;
+  bool over = false;
+
+  void add(_StaggerInState row, ScrollPosition position) {
+    if (_position != position) {
+      _position?.removeListener(_scrolled);
+      _position = position..addListener(_scrolled);
+    }
+    _rows.add(row);
+  }
+
+  /// [row] has arrived, or is gone.
+  void remove(_StaggerInState row) {
+    if (_rows.remove(row) && _rows.isEmpty) _end();
+  }
+
+  void _scrolled() {
+    if (_position!.pixels != _position!.minScrollExtent) _end();
+  }
+
+  void _end() {
+    over = true;
+    _position?.removeListener(_scrolled);
+    _position = null;
+    for (final row in _rows.toList()) {
+      row._c.value = 1;
+    }
+    _rows.clear();
+  }
+}
+
 class _StaggerInState extends State<StaggerIn> with SingleTickerProviderStateMixin {
   // One controller covers the wait and the 0.6 s arrival (no timers, so tests stay clean).
   late final Duration _wait = widget.delay + SereneMotion.stagger * widget.index.clamp(0, 12);
   late final AnimationController _c = AnimationController(vsync: this, duration: _wait + SereneMotion.medium, value: StaggerIn.enabled ? 0 : 1);
   late final double _start = _wait.inMicroseconds / (_wait + SereneMotion.medium).inMicroseconds;
 
-  @override
-  void initState() {
-    super.initState();
-    if (StaggerIn.enabled) _c.forward();
-  }
+  _Arrival? _arrival;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (SereneMotion.reduced(context)) _c.value = 1;
+    if (_c.isCompleted) return;
+    final page = Scrollable.maybeOf(context);
+    _arrival = page == null ? null : _Arrival.forPage(page);
+    if (SereneMotion.reduced(context) || (_arrival?.over ?? false)) {
+      _c.value = 1;
+    } else if (!_c.isAnimating) {
+      _arrival?.add(this, page!.position);
+      _c.forward().whenComplete(() => _arrival?.remove(this));
+    }
   }
 
   @override
   void dispose() {
+    _arrival?.remove(this);
     _c.dispose();
     super.dispose();
   }
@@ -189,6 +237,7 @@ Widget asyncBody<T>(
   VoidCallback? onRetry,
   Widget? loading,
 }) => v.when(
+  skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
   data: data,
   // Inline rows, not the whole-page LoadingSkeleton (it is page-wide and overflows inside a list).
   loading: () => loading ?? const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]),

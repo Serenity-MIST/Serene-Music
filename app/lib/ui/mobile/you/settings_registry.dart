@@ -241,6 +241,11 @@ final settingEntries = <SettingEntry>[
     keywords: 'overnight repair broken dead links save',
   ),
   const SettingEntry(
+    page: 'library', section: 'At night', key: 'nightly_other_devices', title: 'Save songs from my other devices',
+    subtitle: 'Songs you played on another signed-in device, saved here at night.', def: true, enc: SettingEnc.json, coreReads: true,
+    keywords: 'overnight tablet phone sync download',
+  ),
+  const SettingEntry(
     page: 'library', section: 'Search', key: 'search.tapPlays', kind: SettingKind.choice, title: 'When you tap a search result',
     choices: _searchTapChoices, def: 'song', coreReads: true,
   ),
@@ -293,6 +298,10 @@ final settingEntries = <SettingEntry>[
   const SettingEntry(
     page: 'look', section: 'Motion and feel', key: 'cover_spin', title: 'Record spin',
     subtitle: 'The round cover turns slowly while music plays. Off when animations are removed.', def: false, enc: SettingEnc.json, coreReads: true,
+  ),
+  const SettingEntry(
+    page: 'look', section: 'Motion and feel', key: 'moving_background', title: 'Moving background',
+    subtitle: 'The colours behind Now Playing and Calm move with the music. Can feel slow on some phones.', def: false, enc: SettingEnc.json, coreReads: true,
   ),
   // About Serene. The row itself is drawn by the About page (ShareLogsRow); search opens that page and glows it.
   SettingEntry(

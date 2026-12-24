@@ -870,6 +870,56 @@ async fn the_night_saves_likely_songs_inside_the_limit() {
 }
 
 #[tokio::test]
+async fn the_night_saves_what_the_other_device_played() {
+    let _l = LOCK.lock().await;
+    for (on, private, saved) in [
+        (true, false, true),
+        (false, false, false),
+        (true, true, false),
+    ] {
+        let (core, _) = fresh_broken(&[], &[]);
+        rules(&core, true, 4096).await;
+        set_device(&core, "nightly_other_devices", json!(on)).await;
+        // A song nobody here plays, likes or keeps in a playlist.
+        let s = &core.services;
+        let mut t = data::sample_tracks().swap_remove(0);
+        t.id = st::SereneId::new();
+        t.title = "Only On The Tablet".into();
+        t.isrc = None;
+        let id = t.id.clone();
+        s.library.upsert_track(&t).await.unwrap();
+        s.library
+            .record_play(&st::PlayEvent {
+                id: st::SereneId::new(),
+                track_id: id.clone(),
+                device_id: st::DeviceId("the-tablet".into()),
+                started_at: st::now_ms() - 3 * 86_400_000,
+                seconds_played: 200,
+                track_duration_ms: Some(200_000),
+                completed: true,
+                skipped: false,
+                private,
+                context_type: None,
+                context_id: None,
+                plugin_id: None,
+                tz_offset_min: 0,
+            })
+            .await
+            .unwrap();
+        let elsewhere = crate::moments::nightly::tests_elsewhere(&core).await;
+        assert_eq!(elsewhere.contains(&id), !private);
+        api::run_nightly().await.unwrap();
+        let row = s.device_store.download(&id).await.unwrap();
+        if saved {
+            // Asked for (the made-up song has no source in the fakes).
+            assert_eq!(row.unwrap().smart_reason.as_deref(), Some("cache"));
+        } else if private {
+            assert!(row.is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_night_repairs_what_it_can_and_names_what_it_cannot() {
     let _l = LOCK.lock().await;
     let (core, m) = fresh_broken(&[data::TRACK_10], &[data::TRACK_06]);

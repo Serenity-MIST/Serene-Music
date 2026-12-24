@@ -30,8 +30,10 @@ import 'moments_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 import 'player.dart';
+import 'playlist_import_api.dart';
 import 'playlist_tools_api.dart';
 import 'profile_api.dart';
+import 'remote_api.dart';
 import 'search.dart';
 import 'secrets_api.dart';
 import 'settings_api.dart';
@@ -41,6 +43,7 @@ import 'sources_api.dart';
 import 'stats_api.dart';
 import 'sync_api.dart';
 import 'versions_api.dart';
+import 'wrong_song_api.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -94,6 +97,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<PlaybackUpdate> dco_decode_StreamSink_playback_update_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<RemoteEvent> dco_decode_StreamSink_remote_event_Sse(
     dynamic raw,
   );
 
@@ -252,6 +260,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QueueState dco_decode_box_autoadd_queue_state(dynamic raw);
 
   @protected
+  RemoteAction dco_decode_box_autoadd_remote_action(dynamic raw);
+
+  @protected
+  RemoteState dco_decode_box_autoadd_remote_state(dynamic raw);
+
+  @protected
   ResolvedStream dco_decode_box_autoadd_resolved_stream(dynamic raw);
 
   @protected
@@ -283,6 +297,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_8(dynamic raw);
+
+  @protected
+  WrongSong dco_decode_box_autoadd_wrong_song(dynamic raw);
 
   @protected
   ContextType dco_decode_context_type(dynamic raw);
@@ -403,6 +420,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImportMiss dco_decode_import_miss(dynamic raw);
+
+  @protected
+  ImportPreview dco_decode_import_preview(dynamic raw);
 
   @protected
   ImportReport dco_decode_import_report(dynamic raw);
@@ -628,6 +648,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RepoInfo> dco_decode_list_repo_info(dynamic raw);
 
   @protected
+  List<RunningImport> dco_decode_list_running_import(dynamic raw);
+
+  @protected
   List<ScanError> dco_decode_list_scan_error(dynamic raw);
 
   @protected
@@ -828,6 +851,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QueueState? dco_decode_opt_box_autoadd_queue_state(dynamic raw);
 
   @protected
+  RemoteAction? dco_decode_opt_box_autoadd_remote_action(dynamic raw);
+
+  @protected
+  RemoteState? dco_decode_opt_box_autoadd_remote_state(dynamic raw);
+
+  @protected
   ResolvedStream? dco_decode_opt_box_autoadd_resolved_stream(dynamic raw);
 
   @protected
@@ -951,10 +980,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
+  RemoteAction dco_decode_remote_action(dynamic raw);
+
+  @protected
   RemoteEffects dco_decode_remote_effects(dynamic raw);
 
   @protected
+  RemoteEvent dco_decode_remote_event(dynamic raw);
+
+  @protected
+  RemoteEventKind dco_decode_remote_event_kind(dynamic raw);
+
+  @protected
   RemotePlaylist dco_decode_remote_playlist(dynamic raw);
+
+  @protected
+  RemoteState dco_decode_remote_state(dynamic raw);
 
   @protected
   RepeatMode dco_decode_repeat_mode(dynamic raw);
@@ -967,6 +1008,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreReport dco_decode_restore_report(dynamic raw);
+
+  @protected
+  RunningImport dco_decode_running_import(dynamic raw);
 
   @protected
   ScanError dco_decode_scan_error(dynamic raw);
@@ -1131,6 +1175,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VersionKind dco_decode_version_kind(dynamic raw);
 
   @protected
+  WrongSong dco_decode_wrong_song(dynamic raw);
+
+  @protected
   YearRecap dco_decode_year_recap(dynamic raw);
 
   @protected
@@ -1175,6 +1222,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<PlaybackUpdate> sse_decode_StreamSink_playback_update_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<RemoteEvent> sse_decode_StreamSink_remote_event_Sse(
     SseDeserializer deserializer,
   );
 
@@ -1355,6 +1407,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QueueState sse_decode_box_autoadd_queue_state(SseDeserializer deserializer);
 
   @protected
+  RemoteAction sse_decode_box_autoadd_remote_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RemoteState sse_decode_box_autoadd_remote_state(SseDeserializer deserializer);
+
+  @protected
   ResolvedStream sse_decode_box_autoadd_resolved_stream(
     SseDeserializer deserializer,
   );
@@ -1396,6 +1456,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
+  WrongSong sse_decode_box_autoadd_wrong_song(SseDeserializer deserializer);
 
   @protected
   ContextType sse_decode_context_type(SseDeserializer deserializer);
@@ -1528,6 +1591,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImportMiss sse_decode_import_miss(SseDeserializer deserializer);
+
+  @protected
+  ImportPreview sse_decode_import_preview(SseDeserializer deserializer);
 
   @protected
   ImportReport sse_decode_import_report(SseDeserializer deserializer);
@@ -1803,6 +1869,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RepoInfo> sse_decode_list_repo_info(SseDeserializer deserializer);
 
   @protected
+  List<RunningImport> sse_decode_list_running_import(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ScanError> sse_decode_list_scan_error(SseDeserializer deserializer);
 
   @protected
@@ -2043,6 +2114,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RemoteAction? sse_decode_opt_box_autoadd_remote_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RemoteState? sse_decode_opt_box_autoadd_remote_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ResolvedStream? sse_decode_opt_box_autoadd_resolved_stream(
     SseDeserializer deserializer,
   );
@@ -2192,10 +2273,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RemoteAction sse_decode_remote_action(SseDeserializer deserializer);
+
+  @protected
   RemoteEffects sse_decode_remote_effects(SseDeserializer deserializer);
 
   @protected
+  RemoteEvent sse_decode_remote_event(SseDeserializer deserializer);
+
+  @protected
+  RemoteEventKind sse_decode_remote_event_kind(SseDeserializer deserializer);
+
+  @protected
   RemotePlaylist sse_decode_remote_playlist(SseDeserializer deserializer);
+
+  @protected
+  RemoteState sse_decode_remote_state(SseDeserializer deserializer);
 
   @protected
   RepeatMode sse_decode_repeat_mode(SseDeserializer deserializer);
@@ -2208,6 +2301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreReport sse_decode_restore_report(SseDeserializer deserializer);
+
+  @protected
+  RunningImport sse_decode_running_import(SseDeserializer deserializer);
 
   @protected
   ScanError sse_decode_scan_error(SseDeserializer deserializer);
@@ -2372,6 +2468,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VersionKind sse_decode_version_kind(SseDeserializer deserializer);
 
   @protected
+  WrongSong sse_decode_wrong_song(SseDeserializer deserializer);
+
+  @protected
   YearRecap sse_decode_year_recap(SseDeserializer deserializer);
 
   @protected
@@ -2427,6 +2526,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_playback_update_Sse(
     RustStreamSink<PlaybackUpdate> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_remote_event_Sse(
+    RustStreamSink<RemoteEvent> self,
     SseSerializer serializer,
   );
 
@@ -2656,6 +2761,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_remote_action(
+    RemoteAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_remote_state(
+    RemoteState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_resolved_stream(
     ResolvedStream self,
     SseSerializer serializer,
@@ -2711,6 +2828,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_wrong_song(
+    WrongSong self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_context_type(ContextType self, SseSerializer serializer);
@@ -2867,6 +2990,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_import_miss(ImportMiss self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_import_preview(ImportPreview self, SseSerializer serializer);
 
   @protected
   void sse_encode_import_report(ImportReport self, SseSerializer serializer);
@@ -3235,6 +3361,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_repo_info(List<RepoInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_running_import(
+    List<RunningImport> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_scan_error(
     List<ScanError> self,
     SseSerializer serializer,
@@ -3550,6 +3682,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_remote_action(
+    RemoteAction? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_remote_state(
+    RemoteState? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_resolved_stream(
     ResolvedStream? self,
     SseSerializer serializer,
@@ -3727,13 +3871,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_remote_action(RemoteAction self, SseSerializer serializer);
+
+  @protected
   void sse_encode_remote_effects(RemoteEffects self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_event(RemoteEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_event_kind(
+    RemoteEventKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_remote_playlist(
     RemotePlaylist self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_remote_state(RemoteState self, SseSerializer serializer);
 
   @protected
   void sse_encode_repeat_mode(RepeatMode self, SseSerializer serializer);
@@ -3749,6 +3908,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_restore_report(RestoreReport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_running_import(RunningImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_scan_error(ScanError self, SseSerializer serializer);
@@ -3932,6 +4094,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_version_kind(VersionKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_wrong_song(WrongSong self, SseSerializer serializer);
 
   @protected
   void sse_encode_year_recap(YearRecap self, SseSerializer serializer);

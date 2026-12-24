@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../moments/backend.dart' show currentMomentProvider, justPlayProvider;
@@ -28,6 +29,7 @@ import '../features/pins.dart';
 import '../widgets.dart';
 import 'home/card_colors.dart';
 import 'home/home_polish.dart';
+import 'home/other_device_card.dart';
 import 'home/played_merge.dart';
 import 'search/grid.dart';
 import 'home/home_shelves.dart';
@@ -178,11 +180,11 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
 
     // The first load shows one skeleton; after that each part fills in alone.
     if (!recent.hasValue && !recent.hasError && !mixes.hasValue && !mixes.hasError && !lists.hasValue && !lists.hasError) {
-      return const _HeaderThen(LoadingSkeleton());
+      return const _HeaderThen(PageLoading());
     }
     // The saved shelf layout is read first (one cheap setting), so the shelves are laid
     // out once, in their final order.
-    if (ref.watch(homeShelvesReadyProvider).isLoading) return const _HeaderThen(LoadingSkeleton());
+    if (ref.watch(homeShelvesReadyProvider).isLoading) return const _HeaderThen(PageLoading());
     if (recent.hasError && mixes.hasError && lists.hasError) {
       return _HeaderThen(ErrorState(
         title: "Couldn't load Home",
@@ -195,7 +197,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
     final playlistList = lists.value ?? const <Playlist>[];
     if (recentItems.isEmpty && mixList.isEmpty && playlistList.isEmpty && !recent.hasError && !mixes.hasError) {
       final empty = ref.watch(homeLibraryEmptyProvider);
-      if (!empty.hasValue && !empty.hasError) return const _HeaderThen(LoadingSkeleton());
+      if (!empty.hasValue && !empty.hasError) return const _HeaderThen(PageLoading());
       if (empty.value ?? true) {
         // Fresh install: one calm card, three ways in.
         return RefreshIndicator(
@@ -407,6 +409,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
               ChipRow(labels: _homeChips, selected: _chip, onSelected: (i) => setState(() => _chip = i)),
             ]),
           )),
+          const OtherDevices(),
           const PinsWidgetSyncer(), // zero size: tells the pins widget once
           ...body,
         ],
@@ -447,7 +450,7 @@ class _OfflineHome extends ConsumerWidget {
               message: 'Something went wrong talking to the core. Try again in a moment.',
               onRetry: () => _refresh(ref),
             )
-          : const LoadingSkeleton());
+          : const PageLoading());
     }
     final mixList = ref.watch(homeMixesProvider).value ?? const <Mix>[];
     final recentItems = ref.watch(recentProvider).value ?? const <RecentItem>[];

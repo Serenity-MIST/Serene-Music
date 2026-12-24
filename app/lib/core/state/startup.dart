@@ -18,6 +18,7 @@ import '../device/device_key.dart';
 import '../device/download_keeper.dart';
 import '../device/native_bridge.dart';
 import '../device/resume_watch.dart';
+import '../device/screen_up.dart';
 import '../player/player_providers.dart';
 import '../player/serene_player.dart';
 import 'audio_settings_provider.dart';
@@ -49,7 +50,7 @@ Future<void> startConditions(ProviderContainer container) async {
 /// Android may not say that the network changed while the app was hidden, so
 /// the reporter's last known one can be old: ask afresh.
 Future<void> _reportFreshNetwork(SereneDevice device) async {
-  final network = networkKindFrom(await Connectivity().checkConnectivity());
+  final network = networkKindFrom(await Connectivity().checkConnectivity(), metered: await device.isMetered());
   final charging = await _guard('charging', device.isCharging) ?? false;
   final free = await _guard('free space', device.freeBytes);
   await api.setDeviceConditions(
@@ -89,7 +90,17 @@ Future<void> runStartup(
     }
   });
   final fromAlarm =
-      await _guard('alarm launch check', alarm.consumeAlarmLaunch) ?? false;
+      await _guard(
+        'alarm launch check',
+        () => askScreen(
+          'alarm launch',
+          alarm.consumeAlarmLaunch,
+          later: (fired) async {
+            if (fired) await _alarmPlayback(player);
+          },
+        ),
+      ) ??
+      false;
 
   if (fromAlarm) {
     await _alarmPlayback(player);

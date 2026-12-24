@@ -3,11 +3,14 @@
 /// or in `files/core-log.txt` (lines start with `[app] [boot]`).
 ///
 /// Line format: `[boot] step=<name> ms=<since main start> dt=<since previous step>`
-/// Summary (written at `home_data_ready`):
-/// `[boot] summary core_ready=<ms> first_frame=<ms> home_data_ready=<ms>`
+/// Summary, once the app is on screen and Home has its data:
+/// `[boot] summary before_main=… core_ready=… player_ready=… on_screen=… first_frame=…
+/// home_data_ready=…` (`before_main`: from the start of the process).
 library;
 
 import 'dart:developer' as developer;
+import 'dart:ffi';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -24,6 +27,9 @@ abstract final class BootStep {
   static const homeDataReady = 'home_data_ready';
   static const deferredStarted = 'deferred_started';
   static const deferredDone = 'deferred_done';
+
+  /// Android showed the app. Long after `main` when it was started without its screen.
+  static const onScreen = 'on_screen';
 }
 
 /// One recorded step.
@@ -50,7 +56,9 @@ class BootTiming {
     DateTime Function()? clock,
     void Function(String line)? consoleSink,
     void Function(String line)? fileSink,
-  }) : _watch = (stopwatch ?? Stopwatch())..start(),
+    int? Function()? processAge,
+  }) : _age = processAge ?? processAgeMs,
+       _watch = (stopwatch ?? Stopwatch())..start(),
        _clock = clock ?? DateTime.now,
        _console = consoleSink ?? _defaultConsole,
        _file = fileSink;
@@ -59,6 +67,7 @@ class BootTiming {
   /// time it is touched, which is the first line of `main()`.
   static final BootTiming instance = BootTiming();
 
+  final int? Function() _age;
   final Stopwatch _watch;
   final DateTime Function() _clock;
   final void Function(String line) _console;
@@ -94,16 +103,20 @@ class BootTiming {
     final m = BootMark(step, ms, dt, _clock());
     _marks.add(m);
     _emit(formatLine(m));
-    if (step == BootStep.homeDataReady) _emit(summaryLine());
+    const needed = [BootStep.onScreen, BootStep.firstFrame, BootStep.homeDataReady];
+    if (needed.contains(step) && needed.every((s) => msOf(s) != null)) _emit(summaryLine());
   }
 
   /// `[boot] step=<name> ms=<ms> dt=<dt>`
   static String formatLine(BootMark m) => '[boot] ${m.line}';
 
-  /// `[boot] summary core_ready=… first_frame=… home_data_ready=…`
   String summaryLine() {
     String v(String s) => msOf(s)?.toString() ?? '?';
-    return '[boot] summary core_ready=${v(BootStep.coreReady)} '
+    final age = _age();
+    return '[boot] summary before_main=${age == null ? '?' : age - _watch.elapsedMilliseconds} '
+        'core_ready=${v(BootStep.coreReady)} '
+        'player_ready=${v(BootStep.playerReady)} '
+        'on_screen=${v(BootStep.onScreen)} '
         'first_frame=${v(BootStep.firstFrame)} '
         'home_data_ready=${v(BootStep.homeDataReady)}';
   }
@@ -135,3 +148,22 @@ BootTiming get bootTiming => BootTiming.instance;
 
 /// Wires the app-wide timer to `files/core-log.txt` (needs the binding).
 void attachBootFileLog() => BootTiming.instance.attachFileSink(appLog);
+
+/// How long this process has been running, in ms; null when the system won't say.
+int? processAgeMs() {
+  if (!Platform.isAndroid && !Platform.isLinux) return null;
+  try {
+    final stat = File('/proc/self/stat').readAsStringSync();
+    // After the name in brackets the start time is field 20, in 1/100 s since the phone started.
+    final started = int.parse(stat.substring(stat.lastIndexOf(')') + 2).split(' ')[19]) * 10;
+    final c = DynamicLibrary.process();
+    final time = c.lookupFunction<Pointer<Long> Function(Size), Pointer<Long> Function(int)>('malloc')(16);
+    const sinceStart = 7; // CLOCK_BOOTTIME
+    c.lookupFunction<Int Function(Int, Pointer<Long>), int Function(int, Pointer<Long>)>('clock_gettime')(sinceStart, time);
+    final now = time[0] * 1000 + time[1] ~/ 1000000;
+    c.lookupFunction<Void Function(Pointer<Long>), void Function(Pointer<Long>)>('free')(time);
+    return now - started;
+  } catch (_) {
+    return null;
+  }
+}

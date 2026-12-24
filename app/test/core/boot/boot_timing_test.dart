@@ -30,25 +30,28 @@ void main() {
     expect(console.length, 2);
   });
 
-  test('summary line follows home_data_ready', () {
+  test('one summary, once the app is on screen and Home has its data', () {
     final console = <String>[];
-    final t = BootTiming(consoleSink: console.add, fileSink: (_) {});
-    for (final s in [
-      BootStep.main,
-      BootStep.coreReady,
-      BootStep.firstFrame,
-      BootStep.homeDataReady,
-    ]) {
+    final t = BootTiming(consoleSink: console.add, fileSink: (_) {}, processAge: () => 5000);
+    Iterable<String> summary() => console.where((l) => l.contains('summary'));
+    // Started without its screen: Home's data is there long before anyone opens the app.
+    for (final s in [BootStep.main, BootStep.coreReady, BootStep.playerReady, BootStep.homeDataReady]) {
       t.mark(s);
     }
-    expect(console.length, 5);
-    expect(console[3], startsWith('[boot] step=home_data_ready '));
+    expect(summary(), isEmpty);
+    t.mark(BootStep.onScreen);
+    t.mark(BootStep.firstFrame);
     expect(
-      console[4],
-      matches(
-        r'^\[boot\] summary core_ready=\d+ first_frame=\d+ home_data_ready=\d+$',
-      ),
+      summary().single,
+      matches(RegExp(
+        r'^\[boot\] summary before_main=(4\d\d\d|5000) core_ready=\d+ player_ready=\d+ on_screen=\d+ first_frame=\d+ home_data_ready=\d+$',
+      )),
     );
+  });
+
+  test("the process's age is read from the system", () {
+    final a = processAgeMs()!;
+    expect(a, inInclusiveRange(1, 3600 * 1000));
   });
 
   test('lines before the file sink exists are written when it is attached', () {

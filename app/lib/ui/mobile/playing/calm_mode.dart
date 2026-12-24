@@ -106,7 +106,6 @@ class _CalmModePageState extends ConsumerState<CalmModePage> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    if (widget.animate) _drift.repeat(reverse: true);
     // No status bar in Calm mode.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
@@ -114,10 +113,14 @@ class _CalmModePageState extends ConsumerState<CalmModePage> with SingleTickerPr
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // "Remove animations": the colour fields hold still.
-    if (SereneMotion.reduced(context)) {
+    _syncDrift(ref.read(movingBackgroundProvider));
+  }
+
+  /// The colour fields drift only with "Moving background" on; "Remove animations" wins.
+  void _syncDrift(bool moving) {
+    if (!moving || !widget.animate || SereneMotion.reduced(context)) {
       _drift.stop();
-    } else if (widget.animate && !_drift.isAnimating) {
+    } else if (!_drift.isAnimating) {
       _drift.repeat(reverse: true);
     }
   }
@@ -137,6 +140,8 @@ class _CalmModePageState extends ConsumerState<CalmModePage> with SingleTickerPr
     ref.watch(coverLookReadyProvider);
     final look = lookFor(t);
     final colors = coverColorsFor(ref, t);
+    final moving = ref.watch(movingBackgroundProvider);
+    _syncDrift(moving);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _pos.value = s.position;
     });
@@ -162,7 +167,7 @@ class _CalmModePageState extends ConsumerState<CalmModePage> with SingleTickerPr
             child: Stack(children: [
               // The design system's calm ambience, at the very back.
               Positioned.fill(
-                child: SereneAmbience(colors: colors, playing: s.playing, bpm: t?.bpm, position: _pos, style: SereneAmbienceStyle.calm),
+                child: SereneAmbience(colors: colors, playing: s.playing, moving: moving, bpm: t?.bpm, position: _pos, style: SereneAmbienceStyle.calm),
               ),
               if (widget.blobs) Positioned.fill(child: _Fields(look: look, drift: _drift, extra: extra)),
               // High contrast (#92): a soft dark band behind the lyric block (static, so its own layer).

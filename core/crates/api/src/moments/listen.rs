@@ -155,6 +155,7 @@ const TIMES_PER_DAY: usize = 300;
 /// A start slower than this says no more than this.
 const SLOWEST_MS: i64 = 60_000;
 
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Day {

@@ -364,16 +364,25 @@ class _Lifecycle with WidgetsBindingObserver {
   }
 }
 
+/// What the log calls a page: the route's settings name, else its class.
+String routeLogName(Route<dynamic> r) => r.settings.name ?? '${r.runtimeType}';
+
 /// One line per navigation: `route push <name>`, `route pop <name>`,
 /// `route replace <new> (was <old>)`. The name is the route's settings name,
 /// else its class (give routes a `RouteSettings(name: ...)` for useful names).
 class AppLogRouteObserver extends NavigatorObserver {
-  static String _name(Route<dynamic>? r) =>
-      r == null ? 'none' : (r.settings.name ?? r.runtimeType.toString());
+  AppLogRouteObserver({this.skipFirst = false});
+
+  /// Leaves out the first page (a tab's own, which is always there).
+  final bool skipFirst;
+
+  static String _name(Route<dynamic>? r) => r == null ? 'none' : routeLogName(r);
 
   @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      AppLog.line('nav', 'route push ${_name(route)}');
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (skipFirst && previousRoute == null) return;
+    AppLog.line('nav', 'route push ${_name(route)}');
+  }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>

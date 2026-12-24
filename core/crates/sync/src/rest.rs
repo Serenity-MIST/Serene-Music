@@ -480,7 +480,9 @@ impl SupabaseSync {
                     }
                 }
                 strip_server_columns(&mut r);
-                all.push(r);
+                if !crate::live::is_live(table, &r) {
+                    all.push(r);
+                }
             }
             if n < PAGE {
                 break;

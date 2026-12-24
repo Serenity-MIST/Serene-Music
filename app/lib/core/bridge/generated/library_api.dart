@@ -246,12 +246,18 @@ Future<LibraryView> libraryView({
 Future<List<RecentItem>> recentlyPlayed({required int limit}) =>
     RustLib.instance.api.crateLibraryApiRecentlyPlayed(limit: limit);
 
-/// Import a playlist from another app by its share link. Streams progress
-/// (one `Progress` per song), then one `Done` with the report (matched, not
-/// found, unsure), or one `Failed` with the reason; then the stream closes.
+/// Import a playlist from another app by its share link. The playlist is made
+/// at once and fills up as songs are found; it carries on after a restart.
+/// Streams progress (one `Progress` per song), then one `Done` with the
+/// report (matched, not found, unsure), or one `Failed` with the reason.
 /// Used by: Import playlist screen.
 Stream<ImportEvent> importPlaylist({required String url}) =>
     RustLib.instance.api.crateLibraryApiImportPlaylist(url: url);
+
+/// The same from a playlist exported as a CSV file (Exportify and the like).
+/// Used by: Import from a file.
+Stream<ImportEvent> importPlaylistFile({required String path}) =>
+    RustLib.instance.api.crateLibraryApiImportPlaylistFile(path: path);
 
 /// Keep a loudness the player measured on the first play of a song (for
 /// "Normalise volume"). Stored only when the song has none yet: a tag or a

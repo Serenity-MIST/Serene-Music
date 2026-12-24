@@ -526,6 +526,7 @@ void main() {
       'lyrics_high_contrast': (SettingStore.device, 'lyrics_high_contrast'),
       'lyrics_offsets': (SettingStore.device, 'lyrics_offsets'),
       'cover_spin': (SettingStore.device, 'cover_spin'),
+      'moving_background': (SettingStore.device, 'moving_background'),
       'mini_player_glow': (SettingStore.device, 'mini_player_glow'),
       // app/lib/ui/mobile/browse/feature_providers.dart (getDeviceSetting)
       'search.tapPlays': (SettingStore.device, 'search.tapPlays'),
@@ -543,6 +544,7 @@ void main() {
       'dj_voice': (SettingStore.device, 'dj_voice'),
       'car_autoplay': (SettingStore.device, 'car_autoplay'),
       'nightly_enabled': (SettingStore.device, 'nightly_enabled'),
+      'nightly_other_devices': (SettingStore.device, 'nightly_other_devices'),
       // app/lib/ui/mobile/you/settings_registry_page.dart applyYouPrefs (getDeviceSetting)
       'haptics_enabled': (SettingStore.device, 'haptics_enabled'),
     };

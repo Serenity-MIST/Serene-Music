@@ -599,6 +599,29 @@ async fn provider_data_links_and_overrides() {
 }
 
 #[tokio::test]
+async fn uploads_marked_wrong_stay_wrong_when_songs_are_merged() {
+    let s = store();
+    let a = put_artist(&s, "a1", "A").await;
+    put_track(&s, "dup", "T", &a).await;
+    put_track(&s, "keep", "T", &a).await;
+    let v = |refs: &[&str]| json!(refs.iter().map(|r| ["yt", r]).collect::<Vec<_>>());
+    s.set_setting("wrong_uploads.dup", &v(&["x", "y"]))
+        .await
+        .unwrap();
+    s.set_setting("wrong_uploads.keep", &v(&["y"]))
+        .await
+        .unwrap();
+    s.merge_entities(EntityType::Track, &sid("dup"), &sid("keep"))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.setting("wrong_uploads.keep").await.unwrap(),
+        Some(v(&["y", "x"]))
+    );
+    assert_eq!(s.setting("wrong_uploads.dup").await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn stream_picks() {
     let s = store();
     let a = put_artist(&s, "a1", "A").await;

@@ -27,6 +27,7 @@ class ExplainLyricsPage extends ConsumerWidget {
         Text('${track.title} · ${track.artistDisplay}', style: SereneType.meta),
         const Note('Written by AI. It may not be perfect.'),
         explained.when(
+          skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
           skipLoadingOnRefresh: false,
           loading: () => const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]),
           error: (e, _) => Column(children: [

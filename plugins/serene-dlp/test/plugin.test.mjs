@@ -122,6 +122,46 @@ test("a failing Videos request still returns the songs", async () => {
   assert.equal(r.tracks[0].id, "J7p4bzqLvCw");
 });
 
+const YT_SEARCH = "https://www.youtube.com/youtubei/v1/search";
+const ytReply = (rows) =>
+  JSON.stringify({
+    contents: { twoColumnSearchResultsRenderer: { primaryContents: { sectionListRenderer: { contents: [
+      { itemSectionRenderer: { contents: [{ adSlotRenderer: {} }, ...rows.map(([videoId, title, by, len]) => ({
+        videoRenderer: { videoId, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: by }] }, lengthText: len && { simpleText: len }, thumbnail: { thumbnails: [{ url: "https://i.ytimg.com/a.jpg", width: 720, height: 404 }] } },
+      }))] } },
+      { continuationItemRenderer: {} },
+    ] } } } },
+  });
+
+test("uploads: true also reads YouTube's own videos, by whoever uploaded them", async () => {
+  const rows = [
+    ["UUUUUUUUUU1", "uMgqashiyo Ndlovu - Ukufa", "Maskandi Channel", "4:51"],
+    ["UUUUUUUUUU2", "Live now", "Someone", undefined],
+    ["UUUUUUUUUU3", "Ukufa cover", "Fan", "1:02:03"],
+  ];
+  const music = bySide([["SSSSSSSSSS1", "Ukufa", "Another Act", 200, "ATV", "album"]], [["UUUUUUUUUU1", "again", "x", 291, "UGC", "x"]]);
+  const seen = fakeNet((req) => (req.url.startsWith(YT_SEARCH) ? [200, ytReply(rows)] : music(req)));
+  const p = await load();
+  const q = { text: "Ukufa uMgqashiyo Ndlovu", title: "Ukufa", artist: "uMgqashiyo Ndlovu", types: ["track"], uploads: true, limit: 25 };
+  const r = await p.call("search", q);
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((x) => x.body.query === "Ukufa uMgqashiyo Ndlovu"));
+  assert.deepEqual(r.tracks.map((t) => [t.id, t.kind]), [
+    ["UUUUUUUUUU1", "upload"], ["SSSSSSSSSS1", "cover"], ["UUUUUUUUUU3", "cover"],
+  ]);
+  assert.equal(r.tracks[0].artists[0].name, "Maskandi Channel");
+  assert.equal(r.tracks[0].durationMs, 291000);
+  await p.call("search", q);
+  assert.equal(seen.length, 3, "cached");
+});
+
+test("uploads: true still answers when YouTube's own search fails", async () => {
+  fakeNet(bySide([["SSSSSSSSSS1", "Ukufa", "uMgqashiyo Ndlovu", 200, "ATV", "album"]], []));
+  const p = await load();
+  const r = await p.call("search", { text: "Ukufa", types: ["track"], uploads: true });
+  assert.deepEqual(r.tracks.map((t) => t.id), ["SSSSSSSSSS1"]);
+});
+
 test("search-box text sends only the Songs request", async () => {
   const seen = fakeNet((req) => bySearch(req, {}));
   const p = await load();
@@ -426,13 +466,26 @@ test("resolveStream asks as VISIONOS with the visitor id and picks AAC for norma
   assert.equal(s.bitrateKbps, 131);
   assert.match(s.url, /itag=140/);
   assert.equal(s.expiresAt, EXPIRE * 1000);
-  assert.equal(s.headers, undefined, "YouTube links need no extra headers");
+  assert.equal(s.headers["user-agent"], player.headers["user-agent"], "the link opens as the app that asked for it");
 
   // Visitor id and stream are both cached.
   assert.deepEqual(await p.call("resolveStream", { id: ID, quality: "normal" }), s);
   assert.equal(seen.length, 2);
   await p.call("resolveStream", { id: ID, quality: "low" });
   assert.equal(seen.length, 3, "new quality: one player call, visitor id reused");
+});
+
+test("a refused link is replaced through another YouTube app", async () => {
+  // Links about to expire are never cached, like one the core dropped because it failed.
+  const soon = fx("player-ok.json").replaceAll(String(EXPIRE), String(Math.floor(Date.now() / 1000) + 600));
+  const seen = fakeNet((req) => (req.url === SW ? [200, fx("sw.js_data.txt")] : req.url.startsWith(PLAYER) ? [200, soon] : [200, '#EXT-X-MEDIA:URI="https://manifest.googlevideo.com/a/234/index.m3u8",TYPE=AUDIO,GROUP-ID="234"']));
+  const p = await load();
+  const got = [];
+  for (let i = 0; i < 4; i++) got.push(await p.call("resolveStream", { id: ID, quality: "normal" }));
+  const apps = seen.filter((x) => x.url.startsWith(PLAYER)).map((x) => x.body.context.client.clientName);
+  assert.deepEqual(apps, ["VISIONOS", "IOS_PRODUCER", "VISIONOS", "VISIONOS"]);
+  assert.deepEqual(got.map((s) => s.format), ["m4a", "m4a", "hls", "m4a"]);
+  assert.match(got[1].headers["user-agent"], /youtubeproducer/);
 });
 
 test("quality picks: low is the smallest, high prefers Opus, never video", async () => {
@@ -490,7 +543,9 @@ test("with no direct audio it falls back to the HLS audio playlist", async () =>
     format: "hls",
     bitrateKbps: 128,
     expiresAt: EXPIRE * 1000,
+    headers: s.headers,
   });
+  assert.match(s.headers["user-agent"], /Safari/);
   const low = await p.call("resolveStream", { id: ID, quality: "low" });
   assert.equal(low.url, "https://manifest.googlevideo.com/a/233/index.m3u8");
   assert.equal(seen.filter((x) => x.url === SW).length, 1);

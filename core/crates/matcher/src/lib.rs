@@ -6,10 +6,13 @@ mod import;
 mod normalise;
 mod resolve;
 mod score;
+mod uploads;
+mod wrong;
 
 pub use import::importer_accepts;
 pub use resolve::file_url;
 pub use score::{MIN_AUTO_SCORE, UNCERTAIN_BELOW, score};
+pub use wrong::{set_wrong_uploads, wrong_uploads};
 
 use async_trait::async_trait;
 use serene_types::traits::{Catalog, DeviceStore, LibraryStore, Matcher, SourceManager};
@@ -144,6 +147,14 @@ impl Matcher for StreamMatcher {
 
     async fn match_imported(&self, item: &ImportedTrack) -> Result<Option<(Track, f32)>> {
         self.do_match_imported(item).await
+    }
+
+    async fn match_for_import(
+        &self,
+        item: &ImportedTrack,
+        slow_left: &std::sync::atomic::AtomicU32,
+    ) -> Result<Option<(Track, f32)>> {
+        self.do_match_for_import(item, slow_left).await
     }
 
     async fn import_sources(&self) -> Result<Vec<PluginId>> {

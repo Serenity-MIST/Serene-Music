@@ -95,7 +95,7 @@
     {
       "id": "serene.spotify-import",
       "name": "Spotify import",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Imports public Spotify playlists and albums. With your own Spotify developer key it reads the full list with ISRCs; without one it reads the public embed page (title, artists, length).",
       "kinds": [
         "importer"
@@ -104,13 +104,13 @@
       "files": [
         {
           "path": "manifest.json",
-          "sha256": "b4ff04642a104c8a2a512249dd67672f237b91184d0e81189776a6c746a5b339",
+          "sha256": "0bed677893a74a81f4135e8aef0a98099d1272bcce0d4679d3322a69123aa6a3",
           "size": 1278
         },
         {
           "path": "plugin.js",
-          "sha256": "b99b27e421b6b44a7880265c76430bdc1661829656e458ac8943642cc3ef01f8",
-          "size": 8080
+          "sha256": "7139ec459891a4cc5664e394b9755f1a67f3f1392f0b90558c1595bcd3031513",
+          "size": 8099
         }
       ]
     },

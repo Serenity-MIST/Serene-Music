@@ -2,6 +2,40 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [1.1.0] (24 Dec 2026)
+
+Your devices work together, songs other people uploaded get found, big playlists come in whole, and a long list of fixes.
+
+### Added
+- **See and control your other device:** Home shows what it is playing, with play, pause, skip and volume. The music stays where it is. Nothing is shown during a private session.
+- **Songs from your other devices are saved overnight** on Wi-Fi and the charger. The switch is under Settings, At night.
+- **A wider search** when no source has a good match: ordinary uploads are looked through, with covers, karaoke, slowed versions and mixes left out. No AI key needed.
+- **Your AI judges unsure uploads,** with free keys only and once per song. If it isn't sure, you choose.
+- **Wrong song,** in the song menus: that upload is never used for the song again. With Undo.
+- **Import from a file** (such as an Exportify export), a warning before the import when Spotify shows only 100 songs, songs saved as they are found, carrying on after a restart, and a log of every import.
+- **One passphrase for all keys,** remembered on the phone, encrypted, until Lock now.
+- **Beta updates** switch in About, off by default.
+- **Sign out everywhere,** as its own button.
+- **Save the logs to a file.** They now also say when starting, drawing or loading was slow, and record sign-ins and sign-outs.
+
+### Fixed
+- **Music no longer stops and starts** when something on the phone opens the microphone for a moment.
+- **Links YouTube refuses** are asked for again through other apps (Serene DLP 0.3.2 and later).
+- **When no source plays three songs in a row,** Serene stops and says why.
+- **Mobile data is used only for the song playing and the next two.** Hotspots count as mobile data, and Download asks first.
+- **Signing out only signs out this device.** A weak signal no longer looks like a sign-out, and Serene says so when a sign-in has really ended.
+- **A busy AI service** is asked again, then its lighter model. The songs of an answer are found side by side.
+- **AI settings no longer break** when a key test answers late.
+- **The Sign in button** no longer opens the name editor.
+- **The app stays upright,** and phone shaped in a wide window.
+- **No more stripes** in the background colours, and the top bar on a scrolled page matches the page.
+- **Settings no longer stay blank** on a quick scroll, songs stay on screen during a sync, and covers are kept for two minutes after leaving the app.
+- **Start-up checks are tried again** when the app was started without its screen.
+
+### Changed
+- **Moving background** is a switch in Settings, off by default.
+- **Less work on slow devices:** animations switch off when a device can't keep up, moving parts repaint only themselves, and long lists build only the rows near the screen.
+
 ## [1.0.9] (24 Dec 2026)
 
 The big one: a Play button that fits the moment, the car, your own AI, and downloads that keep going.

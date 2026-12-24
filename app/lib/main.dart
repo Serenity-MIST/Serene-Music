@@ -13,6 +13,7 @@ import 'core/boot/boot_timing.dart';
 import 'core/boot/deferred.dart';
 import 'core/bridge/bridge.dart';
 import 'core/device/device_links.dart';
+import 'core/device/screen_up.dart';
 import 'core/device/sign_in_link_messenger.dart';
 import 'core/player/bootstrap.dart';
 import 'core/player/player_providers.dart';
@@ -22,6 +23,7 @@ import 'core/state/startup.dart';
 import 'design/design.dart';
 import 'diagnostics/app_log.dart';
 import 'diagnostics/crash_log.dart';
+import 'diagnostics/slow_watch.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
 import 'ui/mobile/you/sync_page.dart' show refreshSync;
@@ -60,6 +62,8 @@ Future<void> _main() async {
   watchNetwork();
   watchMemory();
   attachBootFileLog();
+  onScreenUp(() => bootTiming.mark(BootStep.onScreen));
+  unawaited(logScreenAndProcessor());
   await _installCrashHandlers();
   // The launch bloom shows at once; the core starts underneath it.
   runApp(SereneBoot(
@@ -143,10 +147,10 @@ Future<void> _afterBoot(ProviderContainer container) async {
         ],
         // About 1.5 s after the first frame, all at the same time.
         later: [
-          () => container
-              .read(sereneAlarmProvider)
-              .requestNotificationPermission()
-              .then<void>((_) {}),
+          () => askScreen(
+            'notification permission',
+            container.read(sereneAlarmProvider).requestNotificationPermission,
+          ),
           () => startConditions(container),
           () => refreshReposAgain(),
           () => container.read(updateProvider.notifier).autoCheck(),
@@ -230,7 +234,7 @@ class SereneMusicApp extends StatelessWidget {
   }
 
   Widget _app() => MaterialApp(
-    navigatorObservers: [AppLogRouteObserver()],
+    navigatorObservers: [AppLogRouteObserver(), ScreenWatch()],
     title: 'Serene',
     debugShowCheckedModeBanner: false,
     theme: sereneTheme(),

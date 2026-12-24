@@ -18,6 +18,7 @@ import 'sleep_sheet.dart';
 Future<void> showQueue(BuildContext context) {
   final reduced = SereneMotion.reduced(context);
   return Navigator.of(context).push<void>(PageRouteBuilder<void>(
+    settings: const RouteSettings(name: 'QueuePage'),
     pageBuilder: (_, _, _) => const QueuePage(),
     transitionDuration: reduced ? SereneMotion.fast : SereneMotion.medium,
     reverseTransitionDuration: reduced ? SereneMotion.fast : SereneMotion.leaveFor(SereneMotion.medium),

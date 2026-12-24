@@ -7,9 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/bridge/bridge.dart' show ImportEvent, ImportEventKind;
+import '../../../../core/bridge/bridge.dart' show ImportEvent, ImportEventKind, ImportPreview, RunningImport;
 import '../../../../design/design.dart';
 import '../extras_data.dart';
+import 'import_files.dart' show ImportFileKind, importFilePickerProvider;
 import 'imported_card.dart';
 import 'imported_providers.dart';
 import 'import_report_page.dart';
@@ -24,13 +25,41 @@ bool isImportLink(String text) {
   return _link.hasMatch(t) || _uri.hasMatch(t);
 }
 
-enum _Phase { input, running, failed }
+enum _Phase { input, partial, running, failed }
 
-/// Import a playlist from another app. No arguments needed; [initialUrl]
+/// Imports still going, asked again every two seconds while shown.
+final runningImportsProvider = StreamProvider.autoDispose<List<RunningImport>>((ref) {
+  final data = ref.watch(extrasDataProvider);
+  final out = StreamController<List<RunningImport>>();
+  Future<void> look() async {
+    try {
+      final list = await data.runningImports();
+      if (!out.isClosed) out.add(list);
+    } catch (_) {
+      // The core isn't ready yet: the next look tells.
+    }
+  }
+
+  look();
+  final timer = Timer.periodic(const Duration(seconds: 2), (_) => look());
+  ref.onDispose(() {
+    timer.cancel();
+    out.close();
+  });
+  return out.stream;
+});
+
+/// Whether [path] is a playlist file this page reads (song by song).
+bool isPlaylistTable(String path) => path.toLowerCase().endsWith('.csv');
+
+/// Import a playlist from another app, by link or file. No arguments needed; [initialUrl]
 /// pre-fills the field (used when a link is shared to Serene).
 class ImportPlaylistPage extends ConsumerStatefulWidget {
-  const ImportPlaylistPage({super.key, this.initialUrl});
+  const ImportPlaylistPage({super.key, this.initialUrl, this.file});
   final String? initialUrl;
+
+  /// A playlist file (.csv) to import straight away instead of a link.
+  final String? file;
   @override
   ConsumerState<ImportPlaylistPage> createState() => _ImportPlaylistPageState();
 }
@@ -43,6 +72,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
   ImportProgressTracker _progress = ImportProgressTracker();
   String? _current;
   String? _error;
+  ImportPreview? _preview;
 
   @override
   void initState() {
@@ -51,6 +81,11 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     _controller.addListener(() {
       if (mounted) setState(() {});
     });
+    final file = widget.file;
+    if (file != null) {
+      _phase = _Phase.running;
+      _listen(ref.read(extrasDataProvider).importPlaylistFile(file));
+    }
   }
 
   @override
@@ -70,7 +105,9 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     });
   }
 
-  void _start() {
+  /// Read the link first: some apps show only the first songs of a long
+  /// playlist, and the person should know before the import, not after.
+  Future<void> _start() async {
     final url = _controller.text.trim();
     if (!isImportLink(url)) {
       setState(() => _invalid = true);
@@ -83,7 +120,51 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
       _current = null;
       _error = null;
     });
-    final stream = ref.read(extrasDataProvider).importPlaylist(url);
+    final data = ref.read(extrasDataProvider);
+    ImportPreview? seen;
+    try {
+      seen = await data.previewImport(url);
+    } catch (_) {
+      // The import reads the link again and says what is wrong.
+    }
+    if (!mounted || _phase != _Phase.running) return;
+    if (seen != null && !seen.complete) {
+      setState(() {
+        _preview = seen;
+        _phase = _Phase.partial;
+      });
+      return;
+    }
+    _listen(data.importPlaylist(url));
+  }
+
+  void _importPart() {
+    setState(() => _phase = _Phase.running);
+    _listen(ref.read(extrasDataProvider).importPlaylist(_controller.text.trim()));
+  }
+
+  Future<void> _chooseFile() async {
+    final String? path;
+    try {
+      path = await ref.read(importFilePickerProvider)(ImportFileKind.playlistFile);
+    } catch (_) {
+      if (mounted) showSereneMessage(context, "Couldn't open the file picker.");
+      return;
+    }
+    if (path == null || !mounted) return;
+    if (!isPlaylistTable(path)) {
+      showSereneMessage(context, 'Choose the .csv file of the playlist.');
+      return;
+    }
+    setState(() {
+      _phase = _Phase.running;
+      _progress = ImportProgressTracker();
+      _current = null;
+    });
+    _listen(ref.read(extrasDataProvider).importPlaylistFile(path));
+  }
+
+  void _listen(Stream<ImportEvent> stream) {
     _sub = stream.listen(
       _onEvent,
       onError: (Object e) => _fail("Couldn't import this playlist."),
@@ -120,6 +201,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
         _sub?.cancel();
         Navigator.of(context).pushReplacement(
           PageRouteBuilder<void>(
+            settings: const RouteSettings(name: 'ImportReportPage'),
             pageBuilder: (_, _, _) => ImportReportPage(report: report),
             transitionDuration: SereneMotion.arriveShort,
             transitionsBuilder: (_, a, _, child) =>
@@ -140,8 +222,9 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
         title: 'Stop watching?',
         centered: false,
         subtitle:
-            'The import keeps going in the background. The playlist will '
-            'appear in your Library when it is done.',
+            'The import keeps going in the background, also after you close '
+            'the app. The playlist is in your Library and fills up as songs '
+            'are found.',
         actions: [
           SereneDialogAction('Leave', () => Navigator.pop(c, true)),
           SereneDialogAction('Keep waiting', () => Navigator.pop(c, false), kind: SereneDialogActionKind.secondary),
@@ -181,6 +264,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
               Expanded(
                 child: switch (_phase) {
                   _Phase.input => _inputBody(),
+                  _Phase.partial => _partialBody(),
                   _Phase.running => _runningBody(),
                   _Phase.failed => _failedBody(),
                 },
@@ -258,8 +342,40 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
           ImportedCard(key: ValueKey('imported-${imported.playlistId}'), url: url, info: imported)
         else
           PrimaryButton(label: 'Import', expand: true, onPressed: _start),
+        SizedBox(height: dp(24)),
+        SecondaryButton(key: const Key('importFile'), label: 'Import from a file', expand: true, onPressed: _chooseFile),
+        for (final r in ref.watch(runningImportsProvider).value ?? const <RunningImport>[])
+          Padding(
+            padding: EdgeInsets.only(top: dp(36)),
+            child: Text(
+              'Still importing "${r.title}": ${r.done} of ${r.total}${r.waiting ? ', waiting for the internet' : ''}',
+              style: SereneType.meta,
+            ),
+          ),
       ],
     ),
+    );
+  }
+
+  Widget _partialBody() {
+    final p = _preview!;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(40), SereneSpace.gutter, dp(40)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Only the first ${p.total} songs can be read from this link', key: const Key('importPartial'), style: SereneType.title),
+        SizedBox(height: dp(28)),
+        Text(
+          'Spotify hides the rest of "${p.title}" from other apps. To get every song:\n\n'
+          '1. Open exportify.app in a browser. It is a free website, not part of Serene.\n'
+          '2. Sign in with Spotify and export the playlist. You get a .csv file.\n'
+          '3. Choose that file here.',
+          style: SereneType.meta,
+        ),
+        SizedBox(height: dp(48)),
+        PrimaryButton(label: 'Choose the file', expand: true, onPressed: _chooseFile),
+        SizedBox(height: dp(24)),
+        SecondaryButton(key: const Key('importPart'), label: 'Import only the first ${p.total}', expand: true, onPressed: _importPart),
+      ]),
     );
   }
 

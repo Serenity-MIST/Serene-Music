@@ -316,15 +316,13 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
 
     return CoverTint(
       image: image,
-      builder: (context, tint) => Stack(
+      builder: (context, tint) {
+        final Color wash = tint ?? (image != null ? ref.watch(currentTintProvider) : SereneColors.artistTint);
+        return Stack(
         clipBehavior: Clip.none,
         children: [
           TintBackdrop(
-            tint:
-                tint ??
-                (image != null
-                    ? ref.watch(currentTintProvider)
-                    : SereneColors.artistTint),
+            tint: wash,
           ),
           NotificationListener<ScrollStartNotification>(
             onNotification: (_) {
@@ -337,6 +335,7 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
             scroll: _scroll,
             titleKey: _titleKey,
             title: a.name,
+            backdrop: SereneColors.tintTop(wash),
             height: barH,
             topInset: topInset,
             leading: Navigator.canPop(context)
@@ -418,7 +417,8 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
               ),
             ),
         ],
-      ),
+      );
+      },
     );
   }
 }

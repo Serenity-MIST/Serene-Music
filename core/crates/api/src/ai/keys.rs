@@ -47,7 +47,7 @@ pub(crate) struct Record {
 
 /// A value encrypted with the phone's own key.
 #[derive(Clone, Serialize, Deserialize)]
-struct Sealed {
+pub(crate) struct Sealed {
     nonce: String,
     ct: String,
 }
@@ -66,6 +66,7 @@ struct OnlineEntry {
     blob: st::EncryptedBlob,
 }
 
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Default, Serialize, Deserialize)]
 struct Usage {
     day: String,
@@ -112,7 +113,7 @@ pub(crate) fn set_device_key(b64: &str) -> Result<()> {
     Ok(())
 }
 
-fn seal(plain: &str) -> Result<Sealed> {
+pub(crate) fn seal(plain: &str) -> Result<Sealed> {
     let Some(key) = *DEVICE_KEY.read() else {
         bail!("This phone's secure storage isn't ready. Close Serene and open it again.");
     };
@@ -126,7 +127,7 @@ fn seal(plain: &str) -> Result<Sealed> {
     })
 }
 
-fn open(sealed: &Sealed) -> Option<String> {
+pub(crate) fn open(sealed: &Sealed) -> Option<String> {
     let key = (*DEVICE_KEY.read())?;
     let nonce = <[u8; 24]>::try_from(B64.decode(&sealed.nonce).ok()?).ok()?;
     let ct = B64.decode(&sealed.ct).ok()?;
@@ -260,7 +261,7 @@ async fn encrypt_online(s: &Services, secret: &str) -> Result<st::EncryptedBlob>
     if !s.secrets.is_set_up().await? {
         bail!("Set a passphrase first (Settings > Security), then save the key to your account.");
     }
-    if !s.secrets.is_unlocked() {
+    if !crate::secrets_api::unlocked(s).await? {
         bail!("Type your passphrase first (Settings > Security), then try again.");
     }
     Ok(s.secrets.encrypt(secret)?)
@@ -431,19 +432,34 @@ pub(crate) async fn count(s: &Services, id: &str) -> Result<()> {
 /// After the passphrase was typed on this phone: keep a copy of the account's
 /// keys here, so it isn't needed at the next start. Also drops copies of keys
 /// deleted on another phone.
+///
+/// Two phones that each set a passphrase before their first sync leave keys the
+/// account's one passphrase can't open. The phone that still has its copy
+/// encrypts such a key again, so one passphrase opens them all.
 pub(crate) async fn keep_copies(s: &Services) -> Result<()> {
     let _guard = CHANGES.lock().await;
-    let account = online(s).await?;
+    let mut account = online(s).await?;
+    let mut mended = false;
     let mut copies: BTreeMap<String, Sealed> = device(s, COPIES).await?;
     copies.retain(|id, _| account.iter().any(|e| &e.rec.id == id));
-    for e in &account {
-        if copies.get(&e.rec.id).and_then(open).is_none() {
-            if let Ok(secret) = s.secrets.decrypt(&e.blob) {
+    for e in &mut account {
+        let copy = copies.get(&e.rec.id).and_then(open);
+        match (copy, s.secrets.decrypt(&e.blob)) {
+            (None, Ok(secret)) => {
                 copies.insert(e.rec.id.clone(), seal(&secret)?);
             }
+            (Some(secret), Err(st::SereneError::Decrypt(_))) => {
+                e.blob = s.secrets.encrypt(&secret)?;
+                mended = true;
+            }
+            _ => {}
         }
     }
-    save_device(s, COPIES, &copies).await
+    save_device(s, COPIES, &copies).await?;
+    if mended {
+        save_online(s, &account).await?;
+    }
+    Ok(())
 }
 
 /// The passphrase changed: encrypt the account's keys with the new one.
@@ -457,8 +473,20 @@ pub(crate) async fn reencrypt(
     if account.is_empty() {
         return Ok(());
     }
+    let copies: BTreeMap<String, Sealed> = device(s, COPIES).await?;
     for e in &mut account {
-        e.blob = s.secrets.reencrypt(&e.blob, old_params, old_passphrase)?;
+        // One the old passphrase never opened must not stop the others.
+        let fresh = s
+            .secrets
+            .reencrypt(&e.blob, old_params, old_passphrase)
+            .or_else(|err| match copies.get(&e.rec.id).and_then(open) {
+                Some(secret) => s.secrets.encrypt(&secret),
+                None => Err(err),
+            });
+        match fresh {
+            Ok(blob) => e.blob = blob,
+            Err(err) => tracing::warn!(error = %err, "an AI key stays under its old passphrase"),
+        }
     }
     save_online(s, &account).await
 }

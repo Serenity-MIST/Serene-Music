@@ -1,0 +1,256 @@
+//! See what the person's other signed-in device is playing and control it:
+//! play, pause, skip and volume. Moving the music between devices is not part
+//! of it. It uses the sync engine's live notes, so both devices must be on and
+//! signed in; a private session shows nothing.
+//!
+//! Notes: `state.<device>` (what plays there), `hello.<device>` (who is there?
+//! answer with your state) and `command.<to>.<from>`.
+
+use crate::frb_generated::StreamSink;
+use crate::state;
+use futures::StreamExt;
+use serde_json::{Value, json};
+use serene_types as st;
+
+/// What a device is playing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteState {
+    pub track_id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover_url: Option<String>,
+    pub playing: bool,
+    pub position_ms: i64,
+    pub duration_ms: i64,
+    /// 0.0..=1.0, the person's own volume in Serene.
+    pub volume: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteAction {
+    Play,
+    Pause,
+    Next,
+    Previous,
+    Volume,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteEventKind {
+    /// What it plays now; `state` is None when it stopped sharing or has nothing.
+    Changed,
+    /// It asks this device to do `action`; `value` is the volume.
+    Command,
+    /// It wants to know what plays here: report again.
+    Hello,
+}
+
+/// Something from another device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteEvent {
+    pub kind: RemoteEventKind,
+    pub device_id: String,
+    pub device_name: String,
+    pub state: Option<RemoteState>,
+    pub action: Option<RemoteAction>,
+    pub value: f64,
+}
+
+fn action_name(a: RemoteAction) -> &'static str {
+    match a {
+        RemoteAction::Play => "play",
+        RemoteAction::Pause => "pause",
+        RemoteAction::Next => "next",
+        RemoteAction::Previous => "previous",
+        RemoteAction::Volume => "volume",
+    }
+}
+
+fn state_json(s: &RemoteState) -> Value {
+    json!({
+        "track_id": s.track_id, "title": s.title, "artist": s.artist, "cover": s.cover_url,
+        "playing": s.playing, "position_ms": s.position_ms, "duration_ms": s.duration_ms,
+        "volume": s.volume.clamp(0.0, 1.0),
+    })
+}
+
+fn read_state(v: &Value) -> Option<RemoteState> {
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let ms = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0).max(0);
+    Some(RemoteState {
+        track_id: text("track_id")?,
+        title: text("title")?,
+        artist: text("artist").unwrap_or_default(),
+        cover_url: text("cover").filter(|u| u.starts_with("https://")),
+        playing: v.get("playing").and_then(Value::as_bool)?,
+        position_ms: ms("position_ms"),
+        duration_ms: ms("duration_ms"),
+        volume: v
+            .get("volume")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0),
+    })
+}
+
+/// What a note means on the device `me`; None when it isn't for this device
+/// or can't be read.
+pub(crate) fn read_note(n: &st::LiveNote, me: &str, name: String) -> Option<RemoteEvent> {
+    let (kind, rest) = n.name.split_once('.')?;
+    let mut event = RemoteEvent {
+        kind: RemoteEventKind::Hello,
+        device_id: n.from.0.clone(),
+        device_name: name,
+        state: None,
+        action: None,
+        value: 0.0,
+    };
+    match kind {
+        "hello" => {}
+        "state" => {
+            event.kind = RemoteEventKind::Changed;
+            event.state = read_state(&n.value);
+        }
+        "command" if rest == format!("{me}.{}", n.from.0) => {
+            let action = match n.value.get("kind").and_then(Value::as_str)? {
+                "play" => RemoteAction::Play,
+                "pause" => RemoteAction::Pause,
+                "next" => RemoteAction::Next,
+                "previous" => RemoteAction::Previous,
+                "volume" => RemoteAction::Volume,
+                _ => return None,
+            };
+            let value = n.value.get("value").and_then(Value::as_f64);
+            if action == RemoteAction::Volume && value.is_none() {
+                return None;
+            }
+            event.kind = RemoteEventKind::Command;
+            event.action = Some(action);
+            event.value = value.unwrap_or(0.0).clamp(0.0, 1.0);
+        }
+        _ => return None,
+    }
+    Some(event)
+}
+
+/// Signed in, with another device on the account.
+async fn has_company() -> anyhow::Result<bool> {
+    let s = state::services()?;
+    if s.sync.status().phase == st::SyncPhase::NotConfigured {
+        return Ok(false);
+    }
+    let me = s.library.device_id();
+    Ok(s.library.devices().await?.iter().any(|d| d.id != me))
+}
+
+/// What the other devices do and ask, from now on. Subscribe once, at start.
+pub fn remote_events(sink: StreamSink<RemoteEvent>) -> anyhow::Result<()> {
+    let s = state::services()?;
+    let mut notes = s.sync.live_notes();
+    state::runtime().spawn(async move {
+        let me = s.library.device_id().0;
+        while let Some(n) = notes.next().await {
+            let name = s
+                .library
+                .devices()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .find(|d| d.id == n.from)
+                .map(|d| d.name)
+                .unwrap_or_else(|| "Your other device".into());
+            if let Some(e) = read_note(&n, &me, name) {
+                if let Some(a) = e.action {
+                    tracing::info!(action = action_name(a), "another device asked");
+                }
+                if sink.add(e).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Tell the other devices what plays here (None: nothing to show). Quiet when
+/// signed out or alone on the account.
+pub async fn remote_report(state: Option<RemoteState>) -> anyhow::Result<()> {
+    if !has_company().await? {
+        return Ok(());
+    }
+    let s = state::services()?;
+    let v = state.as_ref().map_or_else(|| json!({}), state_json);
+    let name = format!("state.{}", s.library.device_id().0);
+    Ok(s.sync.send_live(&name, v).await?)
+}
+
+/// Ask the other devices to say what they play.
+pub async fn remote_hello() -> anyhow::Result<()> {
+    if !has_company().await? {
+        return Ok(());
+    }
+    let s = state::services()?;
+    let name = format!("hello.{}", s.library.device_id().0);
+    Ok(s.sync.send_live(&name, json!({})).await?)
+}
+
+/// Ask `device_id` to do something. `value` is the volume, 0.0..=1.0.
+pub async fn remote_command(
+    device_id: String,
+    action: RemoteAction,
+    value: f64,
+) -> anyhow::Result<()> {
+    let s = state::services()?;
+    let name = format!("command.{device_id}.{}", s.library.device_id().0);
+    let v = json!({"kind": action_name(action), "value": value.clamp(0.0, 1.0)});
+    Ok(s.sync.send_live(&name, v).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(name: &str, value: Value) -> st::LiveNote {
+        st::LiveNote {
+            name: name.into(),
+            from: st::DeviceId("pc".into()),
+            value,
+        }
+    }
+
+    #[test]
+    fn a_state_goes_there_and_back() {
+        let s = RemoteState {
+            track_id: "t".into(),
+            title: "Ukufa".into(),
+            artist: "uMgqashiyo Ndlovu".into(),
+            cover_url: Some("https://x/y.jpg".into()),
+            playing: true,
+            position_ms: 1200,
+            duration_ms: 200_000,
+            volume: 0.5,
+        };
+        let got = read_note(&note("state.pc", state_json(&s)), "me", "PC".into()).unwrap();
+        assert_eq!(got.kind, RemoteEventKind::Changed);
+        assert_eq!(
+            (got.device_id.as_str(), got.device_name.as_str()),
+            ("pc", "PC")
+        );
+        assert_eq!(got.state, Some(s));
+        let gone = read_note(&note("state.pc", json!({})), "me", "PC".into()).unwrap();
+        assert_eq!((gone.kind, gone.state), (RemoteEventKind::Changed, None));
+    }
+
+    #[test]
+    fn only_commands_for_this_device_count() {
+        let cmd = |name: &str, v: Value| read_note(&note(name, v), "me", String::new());
+        let louder = cmd("command.me.pc", json!({"kind": "volume", "value": 7})).unwrap();
+        assert_eq!(louder.action, Some(RemoteAction::Volume));
+        assert_eq!(louder.value, 1.0);
+        assert!(cmd("command.me.pc", json!({"kind": "pause"})).is_some());
+        assert!(cmd("command.other.pc", json!({"kind": "pause"})).is_none());
+        assert!(cmd("command.me.pc", json!({"kind": "volume"})).is_none());
+        assert!(cmd("command.me.pc", json!({"kind": "delete everything"})).is_none());
+        assert!(cmd("nonsense", json!({})).is_none());
+    }
+}

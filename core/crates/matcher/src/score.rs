@@ -70,7 +70,7 @@ fn title_without_artist(raw: &str, artist: &str) -> Option<String> {
     None
 }
 
-fn length_score(a: Option<u64>, b: Option<u64>) -> f32 {
+pub(crate) fn length_score(a: Option<u64>, b: Option<u64>) -> f32 {
     match (a, b) {
         (Some(a), Some(b)) => {
             let d = a.abs_diff(b);
@@ -84,6 +84,29 @@ fn length_score(a: Option<u64>, b: Option<u64>) -> f32 {
         }
         _ => 0.5,
     }
+}
+
+/// How well a source's song is by `artist` (normalised), from who is named as
+/// its artist and from its title. 0.5 when the artist is not known.
+pub(crate) fn artist_match(artist: &str, c: &ProviderTrack) -> f32 {
+    if artist.is_empty() {
+        return 0.5;
+    }
+    let names = candidate_artist_names(c);
+    let mut best = names
+        .iter()
+        .map(|n| name_sim(artist, n))
+        .fold(0.0f32, f32::max);
+    if names.len() > 1 && contains_words(&names.join(" "), artist) {
+        best = best.max(0.9);
+    }
+    if contains_words(&normalise(&c.title), artist) {
+        best = best.max(0.8);
+    }
+    if names.is_empty() {
+        best = best.max(0.4);
+    }
+    best
 }
 
 /// Score a source's song against a catalog song, 0.0..=1.0 (pure).
@@ -109,27 +132,10 @@ pub fn score(track: &Track, c: &ProviderTrack) -> f32 {
         }
     }
 
-    // Artist.
     let names = candidate_artist_names(c);
-    let artist_score = if artist.is_empty() {
-        0.5
-    } else {
-        let mut best = names
-            .iter()
-            .map(|n| name_sim(&artist, n))
-            .fold(0.0f32, f32::max);
-        if names.len() > 1 && contains_words(&names.join(" "), &artist) {
-            best = best.max(0.9);
-        }
-        if artist_in_title {
-            best = best.max(0.9);
-        } else if contains_words(&normalise(&c.title), &artist) {
-            best = best.max(0.8);
-        }
-        if names.is_empty() {
-            best = best.max(0.4);
-        }
-        best
+    let artist_score = {
+        let best = artist_match(&artist, c);
+        if artist_in_title { best.max(0.9) } else { best }
     };
 
     let len = length_score(track.duration_ms, c.duration_ms);

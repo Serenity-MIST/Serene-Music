@@ -89,6 +89,10 @@ pub type PluginId = String;
 /// The plugin id used for songs that play from local files.
 pub const LOCAL_PLUGIN_ID: &str = "local";
 
+/// Synced setting, followed by a song's id: the uploads never to use for it,
+/// as a list of `[plugin id, source id]`.
+pub const WRONG_UPLOADS_PREFIX: &str = "wrong_uploads.";
+
 /// What kind of thing a Serene id points at. Matches the `entity_type`
 /// columns (`overrides`, `provider_links`, `hidden`, `pins`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

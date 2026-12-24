@@ -8,6 +8,7 @@ mod auth;
 mod backup;
 mod covers;
 mod engine;
+mod live;
 mod realtime;
 mod rest;
 mod snapshot;

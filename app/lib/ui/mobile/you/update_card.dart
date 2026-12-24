@@ -160,7 +160,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
       padding: EdgeInsets.all(SereneFit.realDp(context, SereneSizes.gutter)),
       decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SereneFitLabel('Update available · v${u.version}', key: const Key('updateTitle'), style: SereneType.rowStrong, textAlign: TextAlign.left),
+        SereneFitLabel('${u.beta ? 'Beta' : 'Update'} available · v${u.version}', key: const Key('updateTitle'), style: SereneType.rowStrong, textAlign: TextAlign.left),
         if (notes.isNotEmpty) ...[
           gap,
           AnimatedSize(

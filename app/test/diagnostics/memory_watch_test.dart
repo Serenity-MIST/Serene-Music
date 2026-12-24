@@ -1,7 +1,12 @@
-import 'package:flutter/painting.dart';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/diagnostics/device_events.dart';
 import 'package:serene_music/diagnostics/log_markdown.dart';
+
+late ui.Image _dot;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +20,33 @@ void main() {
     freePictureMemory();
     expect(cache.currentSize, 0);
     expect(cache.liveImageCount, 0);
+  });
+
+  testWidgets('covers stay for a short look elsewhere and go after two minutes, or when memory is low', (tester) async {
+    final cache = PaintingBinding.instance.imageCache;
+    final watch = MemoryWatch();
+    addTearDown(() => watch.didChangeAppLifecycleState(AppLifecycleState.resumed));
+    void keepOne() {
+      cache.putIfAbsent(Object(), () => OneFrameImageStreamCompleter(SynchronousFuture(ImageInfo(image: _dot.clone()))));
+      expect(cache.currentSize, 1);
+    }
+
+    _dot = (await tester.runAsync(() => createTestImage(width: 1, height: 1)))!;
+    freePictureMemory();
+    keepOne();
+    watch.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 90));
+    watch.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pump(const Duration(minutes: 5));
+    expect(cache.currentSize, 1);
+
+    watch.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 121));
+    expect(cache.currentSize, 0);
+
+    keepOne();
+    watch.didHaveMemoryPressure();
+    expect(cache.currentSize, 0);
   });
 
   test('memory lines sit with the app closes in the Markdown log', () {

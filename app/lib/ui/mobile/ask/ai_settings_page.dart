@@ -35,6 +35,13 @@ String companyFor(api.AiProvider p, String address) => switch (p) {
 
 bool paidByDefault(api.AiProvider p) => p == api.AiProvider.openAi || p == api.AiProvider.claude;
 
+/// Reads the keys again, also after an answer that came once the card or page
+/// that asked was gone (its own `ref` can't be used by then).
+VoidCallback _reloadKeys(BuildContext context) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  return () => container.invalidate(aiKeysProvider);
+}
+
 /// True once the passphrase is set up and unlocked; else sends the person to the
 /// passphrase page and checks again when they come back.
 Future<bool> ensurePassphrase(BuildContext context, WidgetRef ref) async {
@@ -70,6 +77,7 @@ class AiSettingsPage extends ConsumerWidget {
         "Google's free plan may use what is sent to improve its products.",
       ),
       SizedBox(height: dp(24)),
+      if (list.any((k) => k.locked)) const _UnlockCard(),
     ]);
     final foot = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (keys.hasError && !keys.hasValue)
@@ -86,7 +94,7 @@ class AiSettingsPage extends ConsumerWidget {
       else
         const Note('You have three keys. Delete one to add another.'),
       if (list.length > 1) const Note('Hold the handle and drag to change the order.'),
-      const Note("A key saved to your account is encrypted with your passphrase. A forgotten passphrase can't be recovered; you would add the key again."),
+      const Note("Keys saved to your account are encrypted with one passphrase, the same for all of them. A forgotten passphrase can't be recovered; you would add the keys again."),
     ]);
     return SereneScaffold(
       tint: SereneColors.ground,
@@ -102,10 +110,11 @@ class AiSettingsPage extends ConsumerWidget {
             itemCount: list.length,
             proxyDecorator: (child, _, _) => Material(type: MaterialType.transparency, child: child),
             onReorderItem: (from, to) async {
+              final reload = _reloadKeys(context);
               final ids = [for (final k in list) k.id];
               ids.insert(to, ids.removeAt(from));
               await guarded(context, () => ref.read(aiBackendProvider).reorder(ids));
-              ref.invalidate(aiKeysProvider);
+              reload();
             },
             itemBuilder: (context, i) => Padding(
               key: ValueKey(list[i].id),
@@ -117,6 +126,34 @@ class AiSettingsPage extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// Shown while the account's keys are locked: one passphrase opens all of them.
+class _UnlockCard extends ConsumerWidget {
+  const _UnlockCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+    margin: EdgeInsets.only(bottom: dp(24)),
+    padding: EdgeInsets.all(dp(40)),
+    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Your keys are locked', style: SereneType.row),
+      Text('One passphrase opens all of them. They stay open on this phone until you tap Lock now.', style: SereneType.meta),
+      SizedBox(height: dp(20)),
+      SecondaryButton(
+        key: const Key('unlockKeys'),
+        small: true,
+        label: 'Unlock your keys',
+        color: SereneColors.surface2,
+        onPressed: () async {
+          final reload = _reloadKeys(context);
+          await ensurePassphrase(context, ref);
+          reload();
+        },
+      ),
+    ]),
+  );
 }
 
 class _KeyCard extends ConsumerWidget {
@@ -147,21 +184,11 @@ class _KeyCard extends ConsumerWidget {
               ),
             ),
         ]),
-        Text('${k.model} · ${k.online ? 'Saved to your account, encrypted' : 'Only on this phone'}', style: SereneType.meta),
+        Text('${k.model} · ${k.online ? 'Saved to your account, encrypted' : 'Only on this phone'}${k.locked ? ' · Locked' : ''}', style: SereneType.meta),
         Text('$used${k.paid ? ' · can cost money' : ''}', style: SereneType.meta),
         SizedBox(height: dp(20)),
         Chips(children: [
-          if (k.locked)
-            SecondaryButton(
-              small: true,
-              label: 'Type passphrase',
-              color: SereneColors.surface2,
-              onPressed: () async {
-                await ensurePassphrase(context, ref);
-                ref.invalidate(aiKeysProvider);
-              },
-            )
-          else
+          if (!k.locked)
             SecondaryButton(
               key: Key('test:${k.id}'),
               small: true,
@@ -169,13 +196,14 @@ class _KeyCard extends ConsumerWidget {
               color: SereneColors.surface2,
               onPressed: () async {
                 final ai = ref.read(aiBackendProvider);
+                final reload = _reloadKeys(context);
                 try {
                   final line = await ai.testKey(k.id);
                   if (context.mounted) showSereneMessage(context, line);
                 } catch (e) {
                   if (context.mounted) showSereneMessage(context, plainError(e));
                 }
-                ref.invalidate(aiKeysProvider);
+                reload();
               },
             ),
           SecondaryButton(
@@ -209,8 +237,9 @@ class _EditKeySheetState extends ConsumerState<_EditKeySheet> {
   }
 
   Future<void> _close(Future<void> Function() job) async {
+    final reload = _reloadKeys(context);
     final ok = await guarded(context, job);
-    ref.invalidate(aiKeysProvider);
+    reload();
     if (ok && mounted) Navigator.of(context).pop();
   }
 
@@ -322,6 +351,7 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
     final ai = ref.read(aiBackendProvider);
     // An error must never carry the key back to the screen.
     String clean(Object e) => plainError(e).replaceAll(secret, 'the key');
+    final reload = _reloadKeys(context);
     final api.AiKeyInfo added;
     try {
       added = await ai.addKey(api.NewAiKey(
@@ -342,16 +372,16 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
       }
       return;
     }
-    _key.clear();
-    ref.invalidate(aiKeysProvider);
+    reload();
+    if (mounted) _key.clear();
     String line;
     try {
       line = await ai.testKey(added.id);
     } catch (e) {
       line = 'Saved, but the test failed: ${clean(e)}';
     }
+    reload();
     if (!mounted) return;
-    ref.invalidate(aiKeysProvider);
     showSereneMessage(context, line);
     Navigator.of(context).pop();
   }
@@ -389,7 +419,7 @@ class _AddKeySheetState extends ConsumerState<AddKeySheet> {
         Note(
           'What you ask, the songs you played lately, and lyrics when you ask about them, are sent to $company.'
           '${_provider == api.AiProvider.gemini ? " Google's free plan may use it to improve its products." : ''}'
-          "${_online ? " A forgotten passphrase can't be recovered." : ''}",
+          "${_online ? " It is encrypted with your passphrase, the same one for all your keys. A forgotten passphrase can't be recovered." : ''}",
           top: 20,
         ),
         if (_problem != null) Text(_problem!, key: const Key('keyProblem'), style: SereneType.meta.copyWith(color: SereneColors.bad)),

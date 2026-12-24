@@ -27,16 +27,19 @@ export 'generated/mixes_api.dart';
 export 'generated/models.dart';
 export 'generated/moments_api.dart';
 export 'generated/player.dart';
+export 'generated/playlist_import_api.dart';
 export 'generated/playlist_tools_api.dart';
 export 'generated/profile_api.dart';
 export 'generated/search.dart';
 export 'generated/secrets_api.dart';
+export 'generated/remote_api.dart';
 export 'generated/settings_api.dart';
 export 'generated/share_api.dart';
 export 'generated/sources_api.dart';
 export 'generated/stats_api.dart';
 export 'generated/sync_api.dart';
 export 'generated/versions_api.dart';
+export 'generated/wrong_song_api.dart';
 export 'generated/simple.dart';
 
 /// Loads `libserene_api.so` (generated default stem `serene_api`) and runs the

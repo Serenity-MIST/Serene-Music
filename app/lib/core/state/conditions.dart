@@ -8,16 +8,20 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../device/screen_up.dart';
 import '../bridge/bridge.dart' as api;
 import '../bridge/bridge.dart' show DeviceConditions, NetworkKind;
 import '../device/device_info.dart';
 
 /// Pure mapping from connectivity_plus results to the core's network kind.
 /// Wi-Fi (or ethernet) wins over mobile; VPN/bluetooth/other count as other.
-NetworkKind networkKindFrom(List<ConnectivityResult> results) {
+/// Anything Android calls [metered] (a phone's hotspot, a VPN over mobile
+/// data) counts as mobile data.
+NetworkKind networkKindFrom(List<ConnectivityResult> results, {bool metered = false}) {
   if (results.isEmpty || results.every((r) => r == ConnectivityResult.none)) {
     return NetworkKind.none;
   }
+  if (metered) return NetworkKind.mobile;
   if (results.contains(ConnectivityResult.wifi) ||
       results.contains(ConnectivityResult.ethernet)) {
     return NetworkKind.wifi;
@@ -64,7 +68,7 @@ class ConditionsReporter {
       bool charging = false;
       int? free;
       try {
-        charging = await device.isCharging();
+        charging = await askScreen('battery and storage', device.isCharging, later: (_) => report()) ?? false;
       } catch (e) {
         debugPrint('isCharging failed: $e');
       }
@@ -75,7 +79,7 @@ class ConditionsReporter {
       }
       await _sink(
         DeviceConditions(
-          network: networkKindFrom(_last),
+          network: networkKindFrom(_last, metered: await device.isMetered()),
           charging: charging,
           freeBytes: free,
         ),

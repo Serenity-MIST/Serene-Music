@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -172,6 +173,20 @@ Future<File> buildLogBundle({
 final shareLogFileProvider = Provider<Future<void> Function(File file)>(
   (ref) => (file) async {
     await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], subject: 'Serene logs'));
+  },
+);
+
+/// Asks where to keep [file] on the phone (Downloads by default) and saves it
+/// there; false when the person backed out. Tests swap it.
+final saveLogFileProvider = Provider<Future<bool> Function(File file)>(
+  (ref) => (file) async {
+    final at = await FilePicker.saveFile(
+      dialogTitle: 'Save logs',
+      fileName: file.uri.pathSegments.last,
+      bytes: await file.readAsBytes(),
+      mimeType: 'text/plain',
+    );
+    return at != null;
   },
 );
 

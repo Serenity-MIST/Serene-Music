@@ -39,7 +39,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
     final backend = ref.read(youBackendProvider);
     return DataFrame(
       title: 'Passphrase',
-      subtitle: 'Protects the keys you give to plugins. It stays on your devices.',
+      subtitle: 'One passphrase for all your keys: AI and plugins. It never leaves your devices.',
       children: [
         asyncBody<(bool, bool)>(state, (s) {
           final (setUp, unlocked) = s;
@@ -56,7 +56,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
                   if (await guarded(context, () => backend.setUpSecrets(_a.text), done: 'Passphrase set')) _done();
                 },
               ),
-              const NoteLine('If you forget it, saved plugin keys cannot be recovered. You would add them again.'),
+              const NoteLine('You type it once: this phone stays unlocked until you tap Lock now. If you forget it, your saved keys cannot be recovered. You would add them again.'),
             ]);
           }
           if (!unlocked) {
@@ -69,6 +69,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
                   if (await guarded(context, () => backend.unlockSecrets(_a.text), done: 'Unlocked')) _done();
                 },
               ),
+              const NoteLine('This phone then stays unlocked until you tap Lock now.'),
             ]);
           }
           if (_changing) {
@@ -91,7 +92,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
             ]);
           }
           return SettingsGroup(children: [
-            NavRow(grouped: true, chevron: false, icon: SereneIcons.lock, title: 'Unlocked', subtitle: 'Plugins can use their saved keys'),
+            NavRow(grouped: true, chevron: false, icon: SereneIcons.lock, title: 'Unlocked', subtitle: 'Stays unlocked on this phone until you tap Lock now'),
             NavRow(
               grouped: true,
               chevron: false,

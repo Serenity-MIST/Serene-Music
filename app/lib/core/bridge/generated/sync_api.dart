@@ -86,6 +86,10 @@ Future<AuthSession> completeSignInLink({required String url}) =>
 /// Sign out (sync stops; your data stays on this device). Used by: Settings > Sync.
 Future<void> signOut() => RustLib.instance.api.crateSyncApiSignOut();
 
+/// Sign out on every device of the account. Used by: account sheet.
+Future<void> signOutEverywhere() =>
+    RustLib.instance.api.crateSyncApiSignOutEverywhere();
+
 /// The signed-in account, or None. Used by: Settings > Sync.
 Future<AuthSession?> authSession() =>
     RustLib.instance.api.crateSyncApiAuthSession();

@@ -251,7 +251,7 @@ async fn mobile_data_is_counted_under_the_cap() {
 }
 
 #[tokio::test]
-async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
+async fn smart_downloads_obey_charging_and_never_use_mobile() {
     let env = Env::new(None).await;
     env.rules(|r| {
         r.enabled = true;
@@ -301,8 +301,11 @@ async fn smart_downloads_obey_charging_and_never_use_mobile_unless_any() {
             .len(),
         1
     );
-    // Mobile allowed by rules: smart downloads go.
+    // "Wi-Fi and mobile data" is for songs the person downloads: smart ones still wait.
     env.rules(|r| r.network = NetworkPolicy::Any).await;
+    env.mgr.process_queue().await.unwrap();
+    assert_eq!(env.audio_requests().await, 1);
+    env.set_net(NetworkKind::Wifi, true).await;
     env.mgr.process_queue().await.unwrap();
     assert_eq!(
         env.mgr

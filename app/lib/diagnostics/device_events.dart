@@ -162,21 +162,21 @@ void releaseFreedMemory() {
 int freePictureMemory() {
   final before = memoryMb();
   final cache = PaintingBinding.instance.imageCache;
-  cache.clear();
-  cache.clearLiveImages();
+  cache.clear(); // not the live ones: a screen still shows those
   releaseFreedMemory();
   return before - memoryMb();
 }
 
-_MemoryWatch? _memoryWatch;
+MemoryWatch? _memoryWatch;
 
 /// Writes `[memory]` lines: every 5 minutes, when the app goes to the
-/// background, and when Android warns that memory is low. Leaving the app or
-/// a low-memory warning also frees the pictures held in memory, so Android is
-/// less likely to close Serene while music plays in the background.
+/// background, and when Android warns that memory is low. A low-memory warning, or
+/// two minutes away from the app, also frees the pictures held in memory, so Android is
+/// less likely to close Serene while music plays in the background. A shorter look
+/// elsewhere keeps them, so the covers are still there on coming back.
 void watchMemory() {
   if (_memoryWatch != null) return;
-  final w = _memoryWatch = _MemoryWatch();
+  final w = _memoryWatch = MemoryWatch();
   WidgetsBinding.instance.addObserver(w);
   // Pictures: at most 60 MB and 300 decoded covers kept (Flutter's default is
   // 100 MB and 1000).
@@ -193,15 +193,29 @@ void watchMemory() {
   });
 }
 
-class _MemoryWatch with WidgetsBindingObserver {
+@visibleForTesting
+class MemoryWatch with WidgetsBindingObserver {
   Timer? timer;
+  Timer? _away;
+
+  static const keepPictures = Duration(minutes: 2);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      final before = memoryMb();
-      freePictureMemory();
-      AppLog.line('memory', 'left the app: $before MB, freed pictures and unused memory, now ${memoryLine()}');
+      releaseFreedMemory();
+      AppLog.line('memory', 'left the app: ${memoryLine()}');
+      final since = DateTime.now();
+      _away ??= Timer(keepPictures, () {
+        // Android froze the app meanwhile and woke it now: the person is coming back.
+        if (DateTime.now().difference(since) > keepPictures * 1.25) return;
+        final before = memoryMb();
+        freePictureMemory();
+        AppLog.line('memory', 'away for 2 minutes: $before MB, freed pictures, now ${memoryLine()}');
+      });
+    } else if (state == AppLifecycleState.resumed) {
+      _away?.cancel();
+      _away = null;
     }
   }
 

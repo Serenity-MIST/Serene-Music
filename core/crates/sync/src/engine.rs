@@ -81,6 +81,9 @@ pub struct SupabaseSync {
     pub(crate) http: reqwest::Client,
     pub(crate) status: Mutex<SyncStatus>,
     pub(crate) events: broadcast::Sender<SyncEvent>,
+    pub(crate) live: broadcast::Sender<LiveNote>,
+    /// Time stamp of the last live note sent.
+    pub(crate) live_clock: std::sync::atomic::AtomicI64,
     pub(crate) wake: Notify,
     pub(crate) task: Mutex<Option<JoinHandle<()>>>,
     /// One upload/pull round at a time.
@@ -132,6 +135,8 @@ impl SupabaseSync {
             http,
             status: Mutex::new(SyncStatus::default()),
             events,
+            live: broadcast::channel(64).0,
+            live_clock: std::sync::atomic::AtomicI64::new(0),
             wake: Notify::new(),
             task: Mutex::new(None),
             round_lock: tokio::sync::Mutex::new(()),
@@ -573,7 +578,15 @@ impl SyncEngine for SupabaseSync {
         let r = if self.read_config().await?.is_none() {
             None
         } else {
-            self.fresh_session().await?.map(|s| s.public())
+            match self.fresh_session().await {
+                Ok(s) => s.map(|s| s.public()),
+                // No signal or a server fault is not a sign-out: still signed in.
+                Err(e) if !matches!(e, SereneError::Auth(_)) => {
+                    tracing::info!(error = %e, "keeping the sign-in: it could not be renewed now");
+                    self.read_session().await?.map(|s| s.public())
+                }
+                Err(e) => return Err(e),
+            }
         };
         self.refresh_basic_status().await;
         Ok(r)
@@ -640,6 +653,24 @@ impl SyncEngine for SupabaseSync {
 
     fn events(&self) -> EventStream<SyncEvent> {
         let rx = self.events.subscribe();
+        futures::stream::unfold(rx, |mut rx| async move {
+            loop {
+                match rx.recv().await {
+                    Ok(v) => return Some((v, rx)),
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                }
+            }
+        })
+        .boxed()
+    }
+
+    async fn send_live(&self, name: &str, value: Value) -> Result<()> {
+        self.do_send_live(name, value).await
+    }
+
+    fn live_notes(&self) -> EventStream<LiveNote> {
+        let rx = self.live.subscribe();
         futures::stream::unfold(rx, |mut rx| async move {
             loop {
                 match rx.recv().await {

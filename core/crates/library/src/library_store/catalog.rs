@@ -606,6 +606,7 @@ impl SqliteStore {
                         }
                         tombstone(ctx, "stream_picks", &[("track_id", from)])?;
                     }
+                    move_wrong_uploads(ctx, from, into)?;
                 }
                 EntityType::Album => {
                     move_flag(ctx, "saved_albums", "album_id", "saved_at", from, into)?;
@@ -918,6 +919,50 @@ impl SqliteStore {
             Ok(())
         })
     }
+}
+
+/// Uploads marked as wrong for `from` are wrong for the song it became.
+fn move_wrong_uploads(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
+    let read = |id: &str| -> Result<Vec<(String, String)>> {
+        let v: Option<String> = ctx
+            .tx
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = ?1 AND deleted = 0",
+                [format!("{WRONG_UPLOADS_PREFIX}{id}")],
+                |r| r.get(0),
+            )
+            .optional()
+            .db()?;
+        Ok(v.and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    };
+    let moved = read(from)?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let mut list = read(into)?;
+    for m in moved {
+        if !list.contains(&m) {
+            list.push(m);
+        }
+    }
+    let key = format!("{WRONG_UPLOADS_PREFIX}{into}");
+    ctx.tx
+        .execute(
+            "INSERT INTO settings (key, value_json, updated_at, updated_by, deleted) \
+             VALUES (?1, ?2, ?3, ?4, 0) ON CONFLICT(key) DO UPDATE SET \
+               value_json = excluded.value_json, updated_at = excluded.updated_at, \
+               updated_by = excluded.updated_by, deleted = 0",
+            params![key, json!(list).to_string(), ctx.now, ctx.device],
+        )
+        .db()?;
+    ctx.record_change("settings", json!({"key": key}), OutboxOp::Upsert)?;
+    tombstone(
+        ctx,
+        "settings",
+        &[("key", &format!("{WRONG_UPLOADS_PREFIX}{from}"))],
+    )?;
+    Ok(())
 }
 
 fn write_stream_pick(

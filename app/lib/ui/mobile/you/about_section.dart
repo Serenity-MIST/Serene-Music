@@ -67,7 +67,7 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
         InstallWaitingForSwitch() => 'Turn the switch on, then come back here',
         InstallHandedOff() => 'The installer is open. Confirm there to finish',
         InstallFailed() => '${st.message}. Tap to retry',
-        InstallIdle() => 'Version ${r.version} is available · tap to install',
+        InstallIdle() => '${r.beta ? 'Beta' : 'Version'} ${r.version} is available · tap to install',
       };
     }
     if (r is UpdateUpToDate) return 'You are up to date';
@@ -102,6 +102,14 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
           subtitle: _status(result, inst),
           chevron: false,
           onTap: _tap(result, inst),
+        ),
+        ToggleRow(
+          key: const Key('betaUpdates'),
+          icon: SereneIcons.sparkles,
+          title: 'Beta updates',
+          subtitle: 'Get new versions early. They can have more bugs.',
+          value: ref.watch(updateBetaProvider).value ?? false,
+          onChanged: inst is InstallIdle || inst is InstallFailed ? (on) => guarded(context, () => ref.read(updateBetaProvider.notifier).set(on)) : null,
         ),
         info('App version', ref.watch(appVersionProvider)),
         info('Core version', core.value ?? (core.hasError ? 'unknown' : '...')),
@@ -146,12 +154,16 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
     super.dispose();
   }
 
-  Future<void> _share() async {
+  /// Not every phone has an app to share a file to (an emulator only offered
+  /// Quick Share), so the same file can also be saved to a folder.
+  Future<void> _make({required bool save}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await guarded(context, () async {
         final backend = ref.read(youBackendProvider);
+        final shareFile = ref.read(shareLogFileProvider);
+        final saveFile = ref.read(saveLogFileProvider);
         var core = 'unknown';
         try {
           core = backend.coreVersion();
@@ -173,7 +185,9 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
           flush: ref.read(logFlushProvider),
           outDir: await ref.read(logBundleDirProvider)(),
         );
-        await ref.read(shareLogFileProvider)(file);
+        if (!save) return shareFile(file);
+        final saved = await saveFile(file);
+        if (saved && mounted) showSereneMessage(context, 'Logs saved');
       });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -185,14 +199,25 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
         duration: SereneMotion.medium,
         curve: SereneMotion.enter,
         decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
-        child: NavRow(
-          key: const Key('shareLogsRow'),
-          grouped: true,
-          icon: SereneIcons.share,
-          title: 'Share logs',
-          subtitle: _busy ? 'Getting logs ready…' : "Send the app's logs to report a problem",
-          chevron: false,
-          onTap: _busy ? null : _share,
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          NavRow(
+            key: const Key('shareLogsRow'),
+            grouped: true,
+            icon: SereneIcons.share,
+            title: 'Share logs',
+            subtitle: _busy ? 'Getting logs ready…' : "Send the app's logs to report a problem",
+            chevron: false,
+            onTap: _busy ? null : () => _make(save: false),
+          ),
+          NavRow(
+            key: const Key('saveLogsRow'),
+            grouped: true,
+            icon: SereneIcons.download,
+            title: 'Save logs to this phone',
+            subtitle: 'Keep the file in Downloads or any folder',
+            chevron: false,
+            onTap: _busy ? null : () => _make(save: true),
+          ),
+        ]),
       );
 }

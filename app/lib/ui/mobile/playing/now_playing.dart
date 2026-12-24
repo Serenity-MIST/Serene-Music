@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/physics.dart' show SpringSimulation;
@@ -107,6 +108,7 @@ class _RectClip extends CustomClipper<RRect> {
 /// Pushes a quiet full-screen page (car, alarm) with a fade.
 Future<void> pushFade(BuildContext context, Widget page) =>
     Navigator.of(context).push<void>(PageRouteBuilder<void>(
+      settings: RouteSettings(name: '${page.runtimeType}'),
       pageBuilder: (_, _, _) => Material(type: MaterialType.transparency, child: page),
       transitionDuration: SereneMotion.arriveShort,
       reverseTransitionDuration: SereneMotion.exit,
@@ -338,7 +340,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
       Positioned.fill(
         child: Transform.translate(
           offset: Offset(shift, 0),
-          child: Transform.rotate(angle: _angle.value * 2 * math.pi, child: cover),
+          child: Flow(delegate: CoverTurn(_angle), clipBehavior: Clip.none, children: [cover]),
         ),
       ),
     ]);
@@ -595,7 +597,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           child: IgnorePointer(
             child: Opacity(
               opacity: widget.coverFrom == null ? 1 : _iv(r, 0.13, 0.93),
-              child: SereneAmbience(colors: coverColorsFor(ref, t), playing: s.playing, bpm: t?.bpm, position: _position),
+              child: SereneAmbience(colors: coverColorsFor(ref, t), playing: s.playing, moving: ref.watch(movingBackgroundProvider), bpm: t?.bpm, position: _position),
             ),
           ),
         ),
@@ -669,7 +671,8 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
               // Only the ring follows each position update.
               final live = snapshotOf(ref);
               _settleSeek(live);
-              return SmoothRing(
+              // Its own layer: a moving ring must not paint the page again.
+              return RepaintBoundary(child: SmoothRing(
                 snapshot: live,
                 radius: ringBox.width * 412 / 844,
                 stroke: ringBox.width * 10 / 844,
@@ -677,15 +680,18 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                 knob: _seek != null && !_seekSent ? ringBox.width * 34 / 844 : 0,
                 seek: _seek,
                 drag: _ringDrag,
-              );
+              ));
             }),
           ),
         ),
         Positioned.fromRect(
           rect: coverRect,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_shift, _angle]),
-            builder: (context, _) => _movingCover(coverRect.width, t, playing, reduced),
+          // Its own layer; the turn is only a repaint of a kept picture (see CoverTurn).
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _shift,
+              builder: (context, _) => _movingCover(coverRect.width, t, playing, reduced),
+            ),
           ),
         ),
 
@@ -1477,6 +1483,7 @@ class _LyricsArea extends ConsumerWidget {
     if (t == null) return Opacity(opacity: reveal, child: message('Nothing playing'));
     final async = ref.watch(lyricsProvider(t.id));
     final Widget child = async.when(
+      skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
       loading: () => message('Finding lyrics'),
       error: (_, _) => message('Couldn\'t load lyrics'),
       data: (l) => _lyricsBody(ref, l),
@@ -1756,4 +1763,25 @@ Widget _artistTap(BuildContext context, Track? t, Widget child) {
     label: 'Go to artist',
     child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => openTrackArtist(context, t, root: true), child: child),
   );
+}
+
+/// Turns the cover while painting. Rebuilding a widget each frame instead would lay
+/// out and paint the whole page: everything on it lives in one LayoutBuilder.
+class CoverTurn extends FlowDelegate {
+  CoverTurn(this.turns) : super(repaint: turns);
+  final ValueListenable<double> turns;
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final c = context.size.center(Offset.zero);
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(c.dx, c.dy, 0)
+        ..rotateZ(turns.value * 2 * math.pi)
+        ..translateByDouble(-c.dx, -c.dy, 0, 1),
+    );
+  }
+
+  @override
+  bool shouldRepaint(CoverTurn old) => old.turns != turns;
 }

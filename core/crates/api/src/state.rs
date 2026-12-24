@@ -115,6 +115,9 @@ pub(crate) struct PlayerSession {
     pub(crate) local_retried: Vec<(String, String)>,
     /// Failures reported for the current song.
     pub(crate) stream_failures: usize,
+    /// Songs in a row skipped because no source could play them; back to 0
+    /// once any song is heard.
+    pub(crate) unplayable_in_a_row: usize,
     /// Last state the player reported: playing (true) or not.
     pub(crate) playing: bool,
     /// "Repeat this song N more times" (None = off).
@@ -389,6 +392,9 @@ fn spawn_on_plugins_ready(core: &Arc<Core>) {
 pub(crate) async fn on_plugins_ready(core: &Arc<Core>) {
     // A history import left waiting (the app was closed) carries on.
     crate::history_import_api::spawn_linker(core);
+    // So does a playlist import, however long it takes.
+    let again = core.clone();
+    runtime().spawn(async move { crate::playlist_import_api::resume_all(&again).await });
     tokio::join!(warm_sources(core), crate::player::prepare_restored(core));
 }
 

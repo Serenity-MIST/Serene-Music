@@ -37,6 +37,28 @@ void main() {
     });
   });
 
+  test('a phone that opens the microphone each time music starts does not stop it for ever', () {
+    fakeAsync((a) {
+      final r = make();
+      for (var i = 0; i < 6; i++) {
+        r.onRecording(true);
+        a.elapse(const Duration(milliseconds: 300));
+        r.onRecording(false);
+        a.elapse(const Duration(seconds: 2));
+      }
+      expect(did, ['pause', 'resume', 'pause', 'resume']);
+      // A real voice note still pauses, and the next one at once again.
+      r.onRecording(true);
+      a.elapse(const Duration(seconds: 5));
+      expect(did.length, 5);
+      r.onRecording(false);
+      a.elapse(const Duration(seconds: 1));
+      r.onRecording(true);
+      expect(did.length, 7);
+      a.elapse(const Duration(seconds: 2));
+    });
+  });
+
   test('a song the person paused stays paused', () {
     fakeAsync((a) {
       playing = false;

@@ -22,7 +22,7 @@ import '../rise_once.dart';
 import '../shelf.dart';
 import '../widgets.dart';
 import 'library/library_item.dart';
-import '../helpers.dart' show browseCacheExtent;
+import '../row_list.dart';
 import 'library/library_derived.dart';
 import 'library/library_parts.dart';
 import 'local_folders/local_folders_data.dart';
@@ -441,15 +441,51 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 final byName =
                     _sortKey == LibrarySortKey.alphabetical &&
                     items.length > 20;
+                // Rows already taken by the local, snoozed and downloaded rows, for the stagger.
+                final firstRow = [showLocal, showSnoozed, showDl].where((v) => v).length;
                 final list = RefreshIndicator(
                   color: SereneColors.amber,
                   backgroundColor: SereneColors.surface,
                   onRefresh: () async => refreshBrowse(ref),
-                  child: ListView(
-                    scrollCacheExtent: browseCacheExtent(context),
+                  child: RowListView(
                     controller: _scroll,
                     padding: EdgeInsets.only(top: dp(28), bottom: dp(40)),
-                    children: [
+                    count: _grid ? 0 : items.length,
+                    prototype: MediaRow(title: 'Playlist', subtitle: 'Playlist', cover: CoverArt(color: SereneColors.surface2)),
+                    row: (context, i) {
+                      final e = items[i];
+                      return _rise.item(
+                            firstRow + i,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SereneSpace.gutter,
+                              ),
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onLongPress: () => _pinSheet(e, false),
+                                child: MediaRow(
+                                  title: e.title,
+                                  titleColor: e.isPlayingFrom(playCtx)
+                                      ? SereneColors.amber
+                                      : null,
+                                  subtitle: e.subtitle,
+                                  cover: _rowCover(e),
+                                  trailing: e.isPlayingFrom(playCtx)
+                                      ? const PlayingMark()
+                                      : (e.downloaded
+                                            ? const SereneDownloadMark(
+                                                status:
+                                                    SereneDownloadStatus.done,
+                                              )
+                                            : null),
+                                  unavailable: e.unavailable,
+                                  onTap: () => e.open(context),
+                                ),
+                              ),
+                            ),
+                          );
+                    },
+                    head: [
                       if (pinned.isNotEmpty) ...[
                         const SectionHeader(title: 'Pinned'),
                         SizedBox(height: dp(24)),
@@ -590,37 +626,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   iconColor: SereneColors.amber,
                                 ),
                                 onTap: () => openDownloaded(context),
-                              ),
-                            ),
-                          ),
-                        for (final e in items)
-                          _rise.item(
-                            n++,
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: SereneSpace.gutter,
-                              ),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.translucent,
-                                onLongPress: () => _pinSheet(e, false),
-                                child: MediaRow(
-                                  title: e.title,
-                                  titleColor: e.isPlayingFrom(playCtx)
-                                      ? SereneColors.amber
-                                      : null,
-                                  subtitle: e.subtitle,
-                                  cover: _rowCover(e),
-                                  trailing: e.isPlayingFrom(playCtx)
-                                      ? const PlayingMark()
-                                      : (e.downloaded
-                                            ? const SereneDownloadMark(
-                                                status:
-                                                    SereneDownloadStatus.done,
-                                              )
-                                            : null),
-                                  unavailable: e.unavailable,
-                                  onTap: () => e.open(context),
-                                ),
                               ),
                             ),
                           ),

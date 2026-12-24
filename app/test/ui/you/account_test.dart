@@ -65,6 +65,21 @@ void main() {
     expect(find.byType(SignInSheet), findsOneWidget);
   });
 
+  testWidgets('a tap just beside the Sign in pill never opens the name editor', (t) async {
+    tall(t);
+    await t.pumpWidget(host(const ProfilePage(), AccountFakeBackend()));
+    await settle(t);
+    final pill = t.getRect(find.byKey(const Key('signInPill')));
+    for (final at in [pill.topCenter.translate(0, -3), pill.centerRight.translate(12, 0), pill.bottomCenter.translate(0, 3)]) {
+      await t.tapAt(at);
+      await t.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(find.byType(EditableText), findsNothing, reason: '$at');
+    }
+    await t.tap(find.byKey(const Key('profileName')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.byType(EditableText), findsOneWidget);
+  });
+
   testWidgets('signed in: the Signed in tag opens the account panel, with a 48 dp touch area', (t) async {
     tall(t);
     await t.pumpWidget(host(const ProfilePage(), AccountFakeBackend(session: _signedIn)));
@@ -92,6 +107,18 @@ void main() {
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(b.calls, contains('signOut'));
     expect(t.widget<Text>(find.byKey(const Key('profileName'))).data, 'Phone');
+  });
+
+  testWidgets('Sign out everywhere is its own button', (t) async {
+    tall(t);
+    final b = AccountFakeBackend(session: _signedIn);
+    await t.pumpWidget(host(const ProfilePage(), b));
+    await settle(t);
+    await openPanel(t, session: _signedIn);
+    await t.tap(find.byKey(const Key('signOutEverywhere')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(b.calls, contains('signOutEverywhere'));
+    expect(b.calls, isNot(contains('signOut')));
   });
 
   testWidgets('forgot password sends a reset email', (t) async {

@@ -17,10 +17,10 @@ void main() {
   test('a link answering 403 reads as 403 (the YouTube case in the 21 Dec log)', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((r) {
-      r.response.statusCode = r.headers.value('range') == 'bytes=0-0' ? 403 : 500;
+      r.response.statusCode = r.headers.value('user-agent') == 'the app' && r.headers.value('range') != 'bytes=0-0' ? 403 : 500;
       r.response.close();
     });
-    final status = await probeLinkStatus('http://127.0.0.1:${server.port}/x', const {});
+    final status = await probeLinkStatus('http://127.0.0.1:${server.port}/x', const {'user-agent': 'the app'});
     await server.close(force: true);
     expect(status, 403);
   });

@@ -6,8 +6,9 @@ use async_trait::async_trait;
 /// Scheme in [`EncryptedBlob`] / [`KdfParams`]: Argon2id → 32-byte key,
 /// XChaCha20-Poly1305. `KdfParams` are stored in the synced setting
 /// `secrets.kdf` (through [`LibraryStore`]) so every device derives the same
-/// key. The derived key lives only in memory (zeroized on lock); the
-/// passphrase is never stored.
+/// key. The derived key lives in memory (zeroized on lock); callers may keep
+/// it encrypted on the device ([`Secrets::kept_key`]). The passphrase is never
+/// stored.
 #[async_trait]
 pub trait Secrets: Send + Sync {
     /// true if a passphrase has been set up (on any device; `secrets.kdf` exists).
@@ -20,6 +21,21 @@ pub trait Secrets: Send + Sync {
     /// Forget the key.
     fn lock(&self);
     fn is_unlocked(&self) -> bool;
+    /// The derived key (base64), to unlock again after a restart. A secret:
+    /// store it encrypted, on this device only. None while locked.
+    fn kept_key(&self) -> Option<String> {
+        None
+    }
+    /// Unlock with a [`Secrets::kept_key`]. false (and still locked) when it no
+    /// longer fits, because the passphrase was changed on another device.
+    async fn unlock_with_kept_key(&self, _key: &str) -> Result<bool> {
+        Ok(false)
+    }
+    /// Is this device unlocked with the passphrase as it is now? Locks when the
+    /// passphrase was changed on another device meanwhile.
+    async fn check_unlocked(&self) -> Result<bool> {
+        Ok(self.is_unlocked())
+    }
     /// Encrypt a value. `Locked` if not unlocked.
     fn encrypt(&self, plaintext: &str) -> Result<EncryptedBlob>;
     /// Decrypt a value. `Locked` if not unlocked; `Decrypt` if tampered.

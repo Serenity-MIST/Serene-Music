@@ -48,6 +48,20 @@ void main() {
     expect(_glowBoundary.evaluate().length, boundariesOff + 1);
   });
 
+  testWidgets('paints the blur again only when its shade changed', (t) async {
+    await t.pumpWidget(_wrap(glow: true, playing: true));
+    await t.pump(const Duration(seconds: 2));
+    final glow = t.renderObject(find.descendant(of: _glowBoundary.first, matching: find.byType(CustomPaint)).first);
+    var paints = 0;
+    for (var i = 0; i < 270; i++) {
+      await t.pump(const Duration(microseconds: 16667), EnginePhase.build);
+      if (glow.debugNeedsPaint) paints++;
+      await t.pump();
+    }
+    // One breath is 270 frames and about 100 shades up and down.
+    expect(paints, inInclusiveRange(60, 120));
+  });
+
   testWidgets('keeps running after many frames, still one ticker', (t) async {
     await t.pumpWidget(_wrap(glow: true, playing: true));
     for (var i = 0; i < 12; i++) {

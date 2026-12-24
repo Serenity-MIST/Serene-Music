@@ -1713,6 +1713,10 @@ enum PlaybackUpdateKind {
   /// The current song is changing: `track` is set and the time is 0. Show it
   /// now; `NowPlaying` with the stream follows.
   trackChanging,
+
+  /// No source had a sure match for `track`, but some uploads may be it: let
+  /// the person choose.
+  choices,
 }
 
 /// What the Flutter player reports about the current song.

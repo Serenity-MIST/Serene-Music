@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/device/update_download.dart';
+import '../../../core/player/player_prefs.dart' show parseBoolSetting;
 import '../../../diagnostics/apk_download.dart';
 import '../../../diagnostics/app_version.dart';
 import '../../../diagnostics/update_check.dart';
@@ -16,6 +17,9 @@ import 'you_backend.dart';
 
 const updateLastCheckKey = 'update_last_check';
 const updateFoundKey = 'update_found';
+
+/// Device setting: also offer betas. Off unless the person turns it on.
+const updateBetaKey = 'update_beta';
 
 /// The version the person said "Not now" to; its card stays hidden until a newer one appears.
 const updateDismissedKey = 'update_dismissed';
@@ -55,6 +59,29 @@ String _decodeString(String? raw) {
 /// True when an answer failed only because GitHub could not be reached.
 bool _noConnection(UpdateResult r) => r is UpdateError && (r.message == 'No connection' || r.message.startsWith('GitHub did not answer'));
 
+Future<bool> _betaOn(YouBackend b) async {
+  try {
+    return parseBoolSetting(await b.getDeviceSetting(updateBetaKey), false);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// "Beta updates" on or off.
+class UpdateBetaNotifier extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() => _betaOn(ref.read(youBackendProvider));
+
+  /// Saves the choice, then asks GitHub again so the row fits it.
+  Future<void> set(bool on) async {
+    await ref.read(youBackendProvider).setDeviceSetting(updateBetaKey, jsonEncode(on));
+    state = AsyncData(on);
+    await ref.read(updateProvider.notifier).check();
+  }
+}
+
+final updateBetaProvider = AsyncNotifierProvider<UpdateBetaNotifier, bool>(UpdateBetaNotifier.new);
+
 class UpdateNotifier extends Notifier<UpdateResult?> {
   @override
   UpdateResult? build() => null;
@@ -69,6 +96,7 @@ class UpdateNotifier extends Notifier<UpdateResult?> {
     repo: defaultUpdateRepo,
     currentVersion: await _running(),
     fetch: ref.read(releaseFetcherProvider),
+    beta: await _betaOn(ref.read(youBackendProvider)),
   );
 
   /// Manual check: always asks GitHub and shows the answer.
@@ -98,7 +126,8 @@ class UpdateNotifier extends Notifier<UpdateResult?> {
       UpdateAvailable? saved;
       if (raw.isNotEmpty) {
         saved = UpdateAvailable.tryFromJson(jsonDecode(raw));
-        if (saved == null || !isNewerVersion(saved.version, running)) {
+        final betaOff = saved != null && saved.beta && !await _betaOn(b);
+        if (saved == null || betaOff || !isNewerVersion(saved.version, running)) {
           // The app was updated (or the answer is junk): forget it and the "Not now".
           saved = null;
           await b.setDeviceSetting(updateFoundKey, jsonEncode(''));

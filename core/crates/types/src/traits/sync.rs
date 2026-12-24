@@ -47,6 +47,17 @@ pub trait SyncEngine: Send + Sync {
     fn status(&self) -> SyncStatus;
     fn events(&self) -> EventStream<SyncEvent>;
 
+    /// Send a [`LiveNote`] to the account's other devices that are on right
+    /// now. A newer note of the same name replaces an older one. Needs a
+    /// sign-in; engines without live notes do nothing.
+    async fn send_live(&self, _name: &str, _value: serde_json::Value) -> Result<()> {
+        Ok(())
+    }
+    /// Live notes from the other devices, from now on.
+    fn live_notes(&self) -> EventStream<LiveNote> {
+        Box::pin(futures::stream::pending())
+    }
+
     /// Upload a snapshot now (`kind = "manual"`).
     async fn snapshot_now(&self) -> Result<SnapshotInfo>;
     /// Weekly snapshot if the last one is older than 7 days.

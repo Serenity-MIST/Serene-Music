@@ -154,7 +154,16 @@ pub async fn complete_sign_in_link(url: String) -> anyhow::Result<AuthSession> {
 
 /// Sign out (sync stops; your data stays on this device). Used by: Settings > Sync.
 pub async fn sign_out() -> anyhow::Result<()> {
-    Ok(state::services()?.sync.sign_out().await?)
+    let s = state::services()?;
+    s.sync.sign_out().await?;
+    crate::secrets_api::forget(&s).await
+}
+
+/// Sign out on every device of the account. Used by: account sheet.
+pub async fn sign_out_everywhere() -> anyhow::Result<()> {
+    let s = state::services()?;
+    engine(&s)?.sign_out_everywhere().await?;
+    crate::secrets_api::forget(&s).await
 }
 
 /// The signed-in account, or None. Used by: Settings > Sync.

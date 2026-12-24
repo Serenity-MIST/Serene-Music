@@ -288,6 +288,8 @@ struct RtState {
     failing: HashMap<PluginId, PluginErrorCode>,
     logs: HashMap<PluginId, Vec<PluginLogLine>>,
     calls: HashMap<PluginId, usize>,
+    /// Songs only a search with `uploads` finds: (plugin, song).
+    uploads: Vec<(String, ProviderTrack)>,
 }
 
 /// A plugin runtime that runs no JS: each loaded plugin answers with canned
@@ -319,6 +321,7 @@ impl FakePluginRuntime {
                 failing: HashMap::new(),
                 logs: HashMap::new(),
                 calls: HashMap::new(),
+                uploads: Vec::new(),
             }),
         }
     }
@@ -342,6 +345,17 @@ impl FakePluginRuntime {
     /// Make every call to `plugin_id` fail with `code` (simulates an outage).
     pub fn fail_plugin(&self, plugin_id: &str, code: PluginErrorCode) {
         self.lock().failing.insert(plugin_id.into(), code);
+    }
+
+    /// A song that only a search through ordinary uploads finds.
+    pub fn add_upload(&self, plugin_id: &str, track: ProviderTrack) {
+        self.lock().uploads.push((plugin_id.into(), track));
+    }
+
+    fn uploads_of(&self, plugin_id: &str) -> Vec<ProviderTrack> {
+        let st = self.lock();
+        let own = st.uploads.iter().filter(|(p, _)| p == plugin_id);
+        own.map(|(_, t)| t.clone()).collect()
     }
 
     /// Undo [`FakePluginRuntime::fail_plugin`].
@@ -479,6 +493,9 @@ impl PluginRuntime for FakePluginRuntime {
         );
         let mut out = ProviderSearchResults::default();
         let tracks = data::sample_tracks();
+        if query.uploads == Some(true) {
+            out.tracks.extend(self.uploads_of(plugin_id));
+        }
         if want(ProviderSearchType::Track) {
             for (n, t) in tracks.iter().enumerate() {
                 let hay = format!(
@@ -643,7 +660,13 @@ impl PluginRuntime for FakePluginRuntime {
         let Some(prefix) = provider_prefix(plugin_id) else {
             return Ok(None);
         };
-        if parse_ref(&request.id, prefix, "t").is_none_or(|(n, _)| n >= data::TRACKS.len()) {
+        let upload = self
+            .uploads_of(plugin_id)
+            .iter()
+            .any(|t| t.id == request.id);
+        if !upload
+            && parse_ref(&request.id, prefix, "t").is_none_or(|(n, _)| n >= data::TRACKS.len())
+        {
             return Ok(None);
         }
         let (format, bitrate, rate) = match request.quality {

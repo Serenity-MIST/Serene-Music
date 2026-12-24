@@ -34,8 +34,10 @@ const CHUNK: u64 = 256 * 1024;
 const PIECE_CHUNKS: usize = 6;
 /// A wanted chunk this close ahead of the fetcher is waited for, not jumped to.
 const NEAR_CHUNKS: usize = 8;
-/// On mobile data with Wi-Fi only: how far past the highest requested offset to fetch.
+/// On mobile data, for a song that is not playing or next: how far past the highest requested offset to fetch.
 const MOBILE_WINDOW: u64 = 4 * 1024 * 1024;
+/// The song playing and the next two, first in the list given to `relay_keep`.
+const AHEAD_SONGS: usize = 3;
 /// Retries of one piece after a network error.
 const RETRIES: u32 = 3;
 /// How long relay_url waits for the first upstream answer.
@@ -188,7 +190,8 @@ pub(crate) struct RelayCore {
     /// Songs whose link the source refused, until the caller has been told.
     refused: Mutex<HashSet<SereneId>>,
     mobile: AtomicBool,
-    wifi_only: AtomicBool,
+    /// The song playing and the next two: all that mobile data is spent on.
+    ahead: Mutex<Vec<SereneId>>,
 }
 
 impl RelayCore {
@@ -200,7 +203,7 @@ impl RelayCore {
             create: tokio::sync::Mutex::new(()),
             refused: Mutex::new(HashSet::new()),
             mobile: AtomicBool::new(false),
-            wifi_only: AtomicBool::new(true),
+            ahead: Mutex::new(Vec::new()),
         })
     }
 
@@ -221,11 +224,6 @@ impl RelayCore {
         for s in self.map().values() {
             s.wake.notify_one();
         }
-        self.drop_gated_outside();
-    }
-
-    pub(crate) fn set_wifi_only(&self, wifi_only: bool) {
-        self.wifi_only.store(wifi_only, Ordering::Relaxed);
         self.drop_gated_outside();
     }
 
@@ -287,9 +285,10 @@ impl RelayCore {
         }
     }
 
-    /// True while read-ahead is held back (mobile data and Wi-Fi only).
+    /// On mobile data only the song playing and the next two are saved,
+    /// whatever the download rules say.
     fn gated(&self) -> bool {
-        self.mobile.load(Ordering::Relaxed) && self.wifi_only.load(Ordering::Relaxed)
+        self.mobile.load(Ordering::Relaxed)
     }
 
     /// Keep the sessions of these songs, stop and delete the rest. A song
@@ -297,6 +296,11 @@ impl RelayCore {
     /// held back).
     pub(crate) fn keep(&self, keep: &[SereneId]) {
         let gated = self.gated();
+        *self.ahead.lock().unwrap_or_else(|e| e.into_inner()) =
+            keep.iter().take(AHEAD_SONGS).cloned().collect();
+        for s in self.map().values() {
+            s.wake.notify_one();
+        }
         let gone: Vec<Arc<Session>> = {
             let mut m = self.map();
             let ids: Vec<SereneId> = m.keys().filter(|k| !keep.contains(k)).cloned().collect();
@@ -338,11 +342,16 @@ impl RelayCore {
         let Some(s) = self.get(id) else { return false };
         let status = s.sl().status.clone();
         match status {
-            Status::Active | Status::Finishing => !self.gated(),
+            Status::Active | Status::Finishing => !self.gated() || self.is_ahead(id),
             // Complete and temporary: only a play that counted makes it a download.
             Status::Ready | Status::Complete { .. } => true,
             Status::Failed(_) | Status::Dropped => false,
         }
+    }
+
+    fn is_ahead(&self, id: &SereneId) -> bool {
+        let a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
+        a.contains(id)
     }
 
     /// A player is connected and reading this song right now.
@@ -729,10 +738,11 @@ impl Session {
         Pick::Chunk(next)
     }
 
-    /// May the fetcher read this chunk now? On mobile data with Wi-Fi only
-    /// it stays within a small window past what the player asked for.
+    /// May the fetcher read this chunk now? On mobile data any song but the
+    /// one playing and the next two stays within a small window past what the
+    /// player asked for.
     fn allowed(&self, core: &RelayCore, chunk: usize) -> bool {
-        if !core.gated() {
+        if !core.gated() || core.is_ahead(&self.track_id) {
             return true;
         }
         let st = self.sl();
@@ -1052,8 +1062,6 @@ impl DownloadManager {
             return pass();
         }
         let rules = self.devices.download_rules().await?;
-        self.relay
-            .set_wifi_only(rules.network == NetworkPolicy::WifiOnly);
         if !rules.enabled {
             self.relay.drop_all("smart downloads are off");
             return pass();

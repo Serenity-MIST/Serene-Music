@@ -452,6 +452,11 @@ impl crate::engine::SupabaseSync {
     /// Store a fresh session, tell listeners and register this device.
     async fn finish_login(&self, session: &StoredSession) -> Result<AuthSession> {
         self.store_new_session(session).await?;
+        // How long the pass lasts, never who signed in.
+        tracing::info!(
+            lasts_s = (session.expires_at - now_ms()) / 1000,
+            "signed in on this device"
+        );
         let public = session.public();
         self.emit(SyncEvent::SignedIn {
             session: public.clone(),
@@ -590,15 +595,46 @@ impl crate::engine::SupabaseSync {
         self.login("/auth/v1/signup", json!({"data": {}})).await
     }
 
+    /// Sign out here and on every other device of the account. Fails, with
+    /// nothing changed, when the server can't be told.
+    pub async fn sign_out_everywhere(&self) -> Result<()> {
+        let cfg = self
+            .read_config()
+            .await?
+            .ok_or(SereneError::SyncNotConfigured)?;
+        if let Some(s) = self.fresh_session().await? {
+            let (status, text) = self
+                .auth_post(
+                    &cfg,
+                    "/auth/v1/logout?scope=global",
+                    json!({}),
+                    Some(&s.access_token),
+                )
+                .await?;
+            if !status.is_success() {
+                return Err(status_error(status, &text));
+            }
+            tracing::info!("signed out on every device");
+        }
+        self.do_sign_out().await
+    }
+
     pub(crate) async fn do_sign_out(&self) -> Result<()> {
         if let Some(t) = self.task.lock().take() {
             t.abort();
         }
         if let (Some(cfg), Some(s)) = (self.read_config().await?, self.read_session().await?) {
-            // Best effort: the local session goes either way.
-            let _ = self
-                .auth_post(&cfg, "/auth/v1/logout", json!({}), Some(&s.access_token))
+            // Only this device: without a scope Supabase ends the account's
+            // sessions on every device. Best effort: the local one goes either way.
+            let r = self
+                .auth_post(
+                    &cfg,
+                    "/auth/v1/logout?scope=local",
+                    json!({}),
+                    Some(&s.access_token),
+                )
                 .await;
+            tracing::info!(told_server = r.is_ok(), "signed out on this device");
         }
         let had = self.read_session().await?.is_some();
         self.write_session(None).await?;
@@ -631,12 +667,15 @@ impl crate::engine::SupabaseSync {
             )
             .await?;
         if !status.is_success() {
-            return Err(status_error(status, &text));
+            let e = status_error(status, &text);
+            tracing::warn!(status = status.as_u16(), error = %e, "the sign-in could not be renewed");
+            return Err(e);
         }
         let v: Value = serde_json::from_str(&text)
             .map_err(|_| SereneError::Network("the server's answer was not JSON".into()))?;
         let fresh = parse_auth_response(&v)?;
         self.write_session(Some(&fresh)).await?;
+        tracing::info!("the sign-in was renewed");
         Ok(Some(fresh))
     }
 }

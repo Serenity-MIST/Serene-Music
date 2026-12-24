@@ -97,8 +97,13 @@ pub struct LyricsExplained {
 /// stay on this phone are encrypted with it. Call once at start-up.
 pub async fn ai_set_device_key(key_base64: String) -> anyhow::Result<()> {
     keys::set_device_key(&key_base64)?;
+    let s = state::services()?;
+    // Still unlocked from the last run, until "Lock now".
+    if let Err(e) = crate::secrets_api::recall(&s).await {
+        tracing::warn!(error = %e, "staying unlocked failed");
+    }
     // Keys synced from another phone may be readable now.
-    keys::keep_copies(&state::services()?).await
+    keys::keep_copies(&s).await
 }
 
 /// In the order they are tried.

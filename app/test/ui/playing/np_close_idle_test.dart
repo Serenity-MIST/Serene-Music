@@ -238,6 +238,39 @@ void main() {
       expect(SchedulerBinding.instance.transientCallbackCount, 0);
     });
 
+    testWidgets('a slow phone, with the animations off, draws nothing between updates while playing', (t) async {
+      phoneView(t);
+      t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await t.pumpWidget(host(FakeBackend(), nowPlayingSnap()));
+      await t.pump();
+      await openNp(t);
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(seconds: 2));
+      }
+      expect(find.byType(NowPlayingPage), findsOneWidget);
+      expect(SchedulerBinding.instance.transientCallbackCount, 0);
+      expect(t.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('the turning cover and the ring paint only themselves', (t) async {
+      phoneView(t);
+      final f = FakeBackend()..settings['cover_spin'] = 'true';
+      await t.pumpWidget(host(f, nowPlayingSnap()));
+      await t.pump();
+      await openNp(t);
+      await t.pump(const Duration(seconds: 3));
+      var painted = 0;
+      debugOnProfilePaint = (_) => painted++;
+      for (var i = 0; i < 30; i++) {
+        await t.pump(const Duration(microseconds: 16667));
+      }
+      debugOnProfilePaint = null;
+      // The whole page is about 60 painted objects a frame.
+      expect(painted / 30, lessThan(8));
+      expect(SchedulerBinding.instance.transientCallbackCount, greaterThan(0), reason: 'the cover turns');
+    });
+
     final longTrack = mkTrack('t-long-title', 'A very long song title that will never fit on one line of this phone screen', 'An artist with an equally long name that needs to scroll too', 'lowTide', 252000);
 
     testWidgets('a paused page with a title that needs scrolling schedules no frames', (t) async {

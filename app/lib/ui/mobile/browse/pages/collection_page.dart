@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../../../core/player/player_providers.dart'
@@ -28,6 +29,7 @@ import '../nav.dart' show pushFocused;
 import '../origin_line.dart';
 import '../playlist_cover.dart';
 import '../providers.dart';
+import '../row_list.dart';
 import '../../extras/share/share.dart';
 import '../widgets.dart';
 import 'edit_playlist_page.dart';
@@ -92,11 +94,10 @@ class CollectionView extends ConsumerWidget {
       child: CollapsingPage(
         title: title,
         leading: _backButton(context),
-        builder: (context, scroll, titleKey, barH) => ListView(
+        builder: (context, scroll, titleKey, barH) => RowListView(
         controller: scroll,
-        scrollCacheExtent: browseCacheExtent(context),
         padding: EdgeInsets.only(bottom: dp(40)),
-        children: [
+        head: [
           SizedBox(height: barH),
           SizedBox(height: dp(20)),
           Center(
@@ -194,10 +195,11 @@ class CollectionView extends ConsumerWidget {
               message: 'Songs you add will show up here.',
             )
           else if (shown.isEmpty)
-            const NoListMatches()
-          else
-            for (var i = 0; i < shown.length; i++)
-              SwipeSongRow(
+            const NoListMatches(),
+        ],
+        count: shown.length,
+        prototype: RowListView.songPrototype(),
+        row: (context, i) => SwipeSongRow(
                 track: shown[i],
                 child: BrowseTrackRow(
                   key: ValueKey('${shown[i].id}-$i'),
@@ -211,8 +213,7 @@ class CollectionView extends ConsumerWidget {
                   ),
                 ),
               ),
-          ?footer,
-        ],
+        tail: [?footer],
         ),
       ),
     );
@@ -465,11 +466,10 @@ class PlaylistLayout extends ConsumerWidget {
         trailing: (onEdit != null || shareTarget != null || onMoveToFolder != null)
             ? TopRoundButton(icon: SereneIcons.moreHorizontal, tooltip: 'More', onTap: () => _more(context, ref))
             : null,
-        builder: (context, scroll, titleKey, barH) => ListView(
+        builder: (context, scroll, titleKey, barH) => RowListView(
             controller: scroll,
-            scrollCacheExtent: browseCacheExtent(context),
             padding: EdgeInsets.only(top: barH + dp(8), bottom: dp(40)),
-            children: [
+            head: [
               Center(child: art),
               SizedBox(height: dp(kept ? 24 : 22)),
               Padding(
@@ -592,10 +592,11 @@ class PlaylistLayout extends ConsumerWidget {
                   message: 'Songs you add will show up here.',
                 )
               else if (shown.isEmpty)
-                const NoListMatches()
-              else
-                for (var i = 0; i < shown.length; i++)
-                  Padding(
+                const NoListMatches(),
+            ],
+            count: shown.length,
+            prototype: RowListView.songPrototype(),
+            row: (context, i) => Padding(
                     key: ValueKey('${shown[i].id}-$i'),
                     padding: const EdgeInsets.symmetric(
                       horizontal: SereneSpace.gutter,
@@ -619,7 +620,6 @@ class PlaylistLayout extends ConsumerWidget {
                             ),
                           ),
                   ),
-            ],
           ),
       ),
     );
@@ -845,7 +845,7 @@ class PlaylistPageView extends ConsumerWidget {
       );
     }
     if (!p.hasValue || !t.hasValue) {
-      return const PageShell(child: LoadingSkeleton());
+      return const PageShell(child: PageLoading());
     }
     final pl = p.value;
     if (pl == null) {
@@ -970,7 +970,7 @@ class MixPageView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final m = ref.watch(mixProvider(id));
     return m.ui(
-      loading: () => const PageShell(child: LoadingSkeleton()),
+      loading: () => const PageShell(child: PageLoading()),
       error: (_, _) => PageShell(
         child: ErrorState(
           title: "Couldn't load this mix",

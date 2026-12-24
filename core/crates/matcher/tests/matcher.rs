@@ -684,3 +684,21 @@ async fn play_order_online_first_falls_back_to_the_download() {
     let err = m.resolve(&t, StreamQuality::High).await.unwrap_err();
     assert!(matches!(err, SereneError::NoStream(_)), "{err:?}");
 }
+
+#[tokio::test]
+async fn a_long_import_tells_no_answer_from_no_match() {
+    let (b, m) = setup();
+    let left = std::sync::atomic::AtomicU32::new(0);
+    let nothing = ImportedTrack {
+        title: "Song That Does Not Exist".into(),
+        artists: vec!["Nobody Known".into()],
+        ..Default::default()
+    };
+    assert!(m.match_for_import(&nothing, &left).await.unwrap().is_none());
+    // One source down, another answers: still an answer.
+    b.runtime.fail_plugin(DEEZER, PluginErrorCode::Network);
+    assert!(m.match_for_import(&nothing, &left).await.unwrap().is_none());
+    // Nobody answers: not "no match".
+    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
+    assert!(m.match_for_import(&nothing, &left).await.is_err());
+}

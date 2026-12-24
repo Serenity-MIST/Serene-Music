@@ -5,7 +5,9 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/bridge/bridge.dart' show Track;
 import '../../../core/player/player_providers.dart';
+import '../../../core/player/serene_player.dart' show openSongChoices;
 import '../../../design/design.dart';
 import '../browse/browse.dart';
 import '../browse/widgets.dart' show PageFrame;
@@ -13,12 +15,15 @@ import '../playing/playing.dart';
 import '../browse/motion/fade_through.dart';
 import '../browse/motion/scroll_stretch.dart';
 import '../playing/calm_mode.dart' show openCalm;
+import '../playing/source_sheet.dart' show SourceSheet;
 import 'onboarding_page.dart';
 import 'quick_shortcuts.dart';
 import 'scroll_top.dart';
 import 'shell_frame.dart';
 import '../you/settings_registry_page.dart' show applyYouPrefs;
 import '../you/you.dart';
+import '../../../diagnostics/app_log.dart';
+import '../../../diagnostics/slow_watch.dart';
 
 /// True when the player has a song, so the mini player slot shows.
 /// Tests override this.
@@ -45,6 +50,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   final _heroes = List.generate(4, (_) => HeroController());
   // One per tab: the shell scrolls the tab root to the top when its tab is tapped again.
   final _scrolls = List.generate(4, (_) => ScrollController());
+  final _logs = List.generate(4, (i) => [AppLogRouteObserver(skipFirst: true), ScreenWatch(tab: i)]);
   late final _watches = List.generate(4, (_) => _StackWatch(_stackChanged));
 
   @override
@@ -59,10 +65,34 @@ class _AppShellState extends ConsumerState<AppShell> {
       } catch (_) {/* keep the defaults */}
     });
     installQuickShortcuts(_onShortcut);
+    openSongChoices = _chooseUpload;
+  }
+
+  /// No source was sure of [t]: its uploads to choose from. The chosen one plays
+  /// next (at once when nothing else plays).
+  void _chooseUpload(Track t) {
+    if (!mounted) return;
+    showSereneSheet<void>(
+      context,
+      builder: (_) => SourceSheet(
+        track: t,
+        title: 'Which one is it?',
+        onPicked: () {
+          if (!mounted || ref.read(playerSnapshotProvider).value?.track?.id == t.id) return;
+          ref.read(browseDataProvider).playNext([t.id]).then(
+            (_) {
+              if (mounted) showSereneMessage(context, 'Playing next');
+            },
+            onError: (Object _) {},
+          );
+        },
+      ),
+    );
   }
 
   @override
   void dispose() {
+    if (openSongChoices == _chooseUpload) openSongChoices = null;
     for (final c in _scrolls) {
       c.dispose();
     }
@@ -139,6 +169,10 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (ScreenNow.tab != _index) {
+      ScreenNow.tab = _index;
+      AppLog.line('nav', 'tab ${ScreenNow.tabs[_index]}');
+    }
     final hasTrack = ref.watch(shellHasTrackProvider);
     return OnboardingGate(
       child: ScrollConfiguration(
@@ -158,7 +192,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   Navigator(
                     key: _keys[i],
                     // Nested navigators need their own controller for covers to fly (CoverHero).
-                    observers: [_heroes[i], _watches[i]],
+                    observers: [_heroes[i], _watches[i], ..._logs[i]],
                     onGenerateRoute: (_) => MaterialPageRoute<void>(
                       builder: (_) => TabScroll(controller: _scrolls[i], child: _roots[i]),
                     ),

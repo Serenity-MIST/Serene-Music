@@ -525,3 +525,31 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: the 1.0.9 list.
 - Who needs it: api, the app's player, car and new screens.
 - Status: done (24 Dec 2026)
+
+### The passphrase is remembered until "Lock now"
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `Secrets` gains `kept_key()`, `unlock_with_kept_key(key)` and `check_unlocked()`, all with default bodies, so other implementations need no change.
+- Why: the key made from the passphrase is kept on the phone, encrypted with the phone's own key, so the passphrase is typed once. A passphrase changed on another device locks this one.
+- Who needs it: secrets, api.
+- Status: done (24 Dec 2026)
+
+### Live notes between the person's devices
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `SyncEngine` gains `send_live(name, value)` and `live_notes()`, with default bodies (do nothing; never says anything), and `types` gains `LiveNote`. The `api` outline gains `remote_api`.
+- Why: see what the other device plays and control it. A note is a row in the existing `settings` table with a key starting `remote.`; it needs no database change, and is never stored on the receiving device.
+- Who needs it: sync, api.
+- Status: done (24 Dec 2026)
+
+### Wider search through uploads
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `ProviderSearchQuery` gains an optional `uploads` flag (left out when not set, ignored by plugins that don't know it).
+- Why: when no source has a good match, sources are asked once more to look through what other people uploaded.
+- Who needs it: matcher, Serene DLP 0.3.3.
+- Status: done (24 Dec 2026)
+
+### Uploads marked as wrong
+- Chat: cloud session, 24 Dec 2026 (asked for by the user in that chat)
+- What: `types` gains `WRONG_UPLOADS_PREFIX`: a synced setting per song with the uploads never to use for it. The matcher leaves them out, and merging two songs merges their lists. No database change.
+- Why: the "Wrong song" button.
+- Who needs it: matcher, library, api.
+- Status: done (24 Dec 2026)

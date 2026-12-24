@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/design.dart';
+import '../../../diagnostics/slow_watch.dart';
 
 /// The data of [value] once it is there, with the 300 / 300 loading rule while it is not.
 class SereneAsyncView<T> extends StatefulWidget {
@@ -34,6 +35,13 @@ class SereneAsyncView<T> extends StatefulWidget {
 class _SereneAsyncViewState<T> extends State<SereneAsyncView<T>> {
   T? _last;
   bool _has = false;
+  VoidCallback? _arrived; // for the log, while there is nothing to show yet
+
+  @override
+  void dispose() {
+    _arrived?.call();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +49,12 @@ class _SereneAsyncViewState<T> extends State<SereneAsyncView<T>> {
     if (v.hasValue) {
       _last = v.requireValue;
       _has = true;
+    }
+    if (v.hasValue || v.hasError) {
+      _arrived?.call();
+      _arrived = null;
+    } else {
+      _arrived ??= SlowWatch.instance.list();
     }
     if (!v.hasValue && v.hasError) {
       return Align(
@@ -61,6 +75,26 @@ class _SereneAsyncViewState<T> extends State<SereneAsyncView<T>> {
           _has ? widget.builder(_last as T) : const SizedBox.shrink(),
     );
   }
+}
+
+/// The whole-page skeleton while a page's data loads; a long wait goes in the log.
+class PageLoading extends StatefulWidget {
+  const PageLoading({super.key});
+  @override
+  State<PageLoading> createState() => _PageLoadingState();
+}
+
+class _PageLoadingState extends State<PageLoading> {
+  final _arrived = SlowWatch.instance.list();
+
+  @override
+  void dispose() {
+    _arrived();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const LoadingSkeleton();
 }
 
 /// A section that failed: stays where it was as a quiet pill; tapping tries again.

@@ -197,3 +197,32 @@ async fn production_cost_works() {
     b.unlock(PASS).await.unwrap();
     assert_eq!(b.decrypt(&blob).unwrap(), "prod");
 }
+
+#[tokio::test]
+async fn a_kept_key_unlocks_again_until_the_passphrase_changes() {
+    let store = store();
+    let b = fast(&store);
+    assert!(b.kept_key().is_none());
+    b.set_up(PASS).await.unwrap();
+    let blob = b.encrypt("api-key").unwrap();
+    let kept = b.kept_key().unwrap();
+    b.lock();
+    assert!(b.kept_key().is_none());
+
+    // The next start of the app.
+    let next = fast(&store);
+    assert!(!next.unlock_with_kept_key("AAAA").await.unwrap());
+    assert!(!next.is_unlocked());
+    assert!(next.unlock_with_kept_key(&kept).await.unwrap());
+    assert!(next.check_unlocked().await.unwrap());
+    assert_eq!(next.decrypt(&blob).unwrap(), "api-key");
+
+    // Changed on another device: this one locks itself, and the kept key is no use.
+    fast(&store)
+        .change_passphrase(PASS, "another passphrase")
+        .await
+        .unwrap();
+    assert!(!next.check_unlocked().await.unwrap());
+    assert!(!next.is_unlocked());
+    assert!(!next.unlock_with_kept_key(&kept).await.unwrap());
+}

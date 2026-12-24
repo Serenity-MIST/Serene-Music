@@ -19,6 +19,7 @@ import '../nav.dart';
 import '../playlist_cover.dart';
 import '../providers.dart';
 import '../rise_once.dart';
+import '../row_list.dart';
 import '../widgets.dart';
 import 'search_page.dart';
 import 'library/library_parts.dart';
@@ -70,11 +71,10 @@ class _SongsPageState extends ConsumerState<_SongsPage> {
     return CollapsingPage(
       title: title,
       leading: _backButton(context),
-      builder: (context, scroll, titleKey, barH) => ListView(
+      builder: (context, scroll, titleKey, barH) => RowListView(
       controller: scroll,
-      scrollCacheExtent: browseCacheExtent(context),
       padding: EdgeInsets.only(top: barH + dp(8), bottom: dp(40)),
-      children: [
+      head: [
         ListHeader(
           titleKey: titleKey,
           showBack: false,
@@ -116,10 +116,11 @@ class _SongsPageState extends ConsumerState<_SongsPage> {
         else if (shown.isEmpty)
           NoListMatches(
             onClear: ref.read(listSearchProvider(listKey).notifier).close,
-          )
-        else
-          for (var i = 0; i < shown.length; i++)
-            _rise.item(
+          ),
+      ],
+      count: shown.length,
+      prototype: RowListView.songPrototype(),
+      row: (context, i) => _rise.item(
               i,
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -141,7 +142,6 @@ class _SongsPageState extends ConsumerState<_SongsPage> {
                 ),
               ),
             ),
-      ],
       ),
     );
   }

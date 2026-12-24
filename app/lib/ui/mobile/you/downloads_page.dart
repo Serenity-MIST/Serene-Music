@@ -91,6 +91,7 @@ class DownloadsPage extends ConsumerWidget {
     return MkPage(
       title: 'Downloads',
       children: rules.when(
+        skipLoadingOnReload: true, // a sync keeps what is shown until the new is ready
         data: body,
         loading: () => const [SkeletonRow(), SkeletonRow()],
         error: (e, _) => [ErrorState(title: 'Could not load this', message: plainError(e), onRetry: () => ref.invalidate(downloadRulesProvider))],

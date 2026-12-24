@@ -15,6 +15,7 @@ import 'providers.dart';
 import 'selection/selection.dart';
 import 'selection/selection_tray.dart';
 import 'shelf.dart';
+import 'motion/collapsing_header.dart' show PageBackdrop;
 
 /// Frame for every Browse page: ground colour with the playing cover's tint
 /// fading from the very top of the screen (under the status bar), and the
@@ -45,12 +46,13 @@ class PageFrame extends ConsumerWidget {
         tween: ColorTween(end: t),
         duration: SereneMotion.colour,
         curve: SereneMotion.power2InOut,
-        builder: (_, c, child) => DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: full ? SereneColors.tintBg(c ?? t) : SereneColors.tintTop(c ?? t),
-          ),
-          child: child,
-        ),
+        builder: (_, c, child) {
+          final fade = full ? SereneColors.tintBg(c ?? t) : SereneColors.tintTop(c ?? t);
+          return DecoratedBox(
+            decoration: BoxDecoration(gradient: fade),
+            child: PageBackdrop(gradient: fade, child: child!),
+          );
+        },
         child: SafeArea(
           bottom: false,
           // While songs are picked the tray sits under the page (not over it), so the list ends

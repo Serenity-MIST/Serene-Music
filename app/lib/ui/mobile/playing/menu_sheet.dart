@@ -22,6 +22,7 @@ import 'playing_backend.dart';
 import 'sleep_sheet.dart';
 import 'source_sheet.dart';
 import 'tune_sheet.dart';
+import 'wrong_song.dart';
 
 /// The Now Playing menu: Sleep timer, Alarm, Switch source, Car mode, Share, Share lyrics,
 /// High-contrast lyrics, Start radio, Add to playlist.
@@ -131,6 +132,10 @@ class _MenuSheet extends ConsumerWidget {
         _MenuRow(icon: PIcons.alarm, label: 'Alarm', onTap: () => onPick(openAlarm)),
         SizedBox(height: dp(18)),
         _MenuRow(icon: PIcons.swap, label: 'Switch source', onTap: t == null ? null : () => onPick((c) => showSereneSheet<void>(c, builder: (_) => const SourceSheet()))),
+        if (t != null && !t.isLocal) ...[
+          SizedBox(height: dp(18)),
+          _MenuRow(icon: SereneIcons.close, label: 'Wrong song', onTap: () => onPick((c) => markWrongSong(c, t))),
+        ],
         SizedBox(height: dp(18)),
         _MenuRow(icon: PIcons.car, label: 'Car mode', onTap: () => onPick((c) => pushFade(c, const CarModePage()))),
         SizedBox(height: dp(18)),

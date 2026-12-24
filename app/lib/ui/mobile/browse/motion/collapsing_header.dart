@@ -121,10 +121,40 @@ class ParallaxCover extends StatelessWidget {
       );
 }
 
+/// The colour fade behind a page, for the parts drawn over it ([CollapsingBar]).
+class PageBackdrop extends InheritedWidget {
+  const PageBackdrop({super.key, required this.gradient, required super.child});
+  final LinearGradient gradient;
+
+  static LinearGradient? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PageBackdrop>()?.gradient;
+
+  @override
+  bool updateShouldNotify(PageBackdrop old) => old.gradient != gradient;
+}
+
+/// How far the top bar around a button has collapsed, 0 (open) to 1.
+class BarCollapse extends InheritedWidget {
+  const BarCollapse({super.key, required this.t, required super.child});
+  final double t;
+
+  static double of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<BarCollapse>()?.t ?? 0;
+
+  @override
+  bool updateShouldNotify(BarCollapse old) => old.t != t;
+}
+
+/// The colour of [g] (over the ground) at [y], a share of the page's height.
+Color _backdropAt(LinearGradient? g, double y) {
+  if (g == null) return SereneColors.ground;
+  final c = Color.lerp(g.colors[0], g.colors[1], (y / g.stops![1]).clamp(0.0, 1.0))!;
+  return Color.alphaBlend(c, SereneColors.ground);
+}
+
 /// The top bar over a scrolling page: [leading] and [trailing] buttons always; the small
 /// [title] fades in once the widget under [titleKey] has passed under the bar; [dock]
 /// (the round play button) appears once the widget under [dockKey] has; the background
-/// goes from clear to solid ground on the way.
+/// goes from clear to the page's own colour there, with a soft lower edge, and the buttons
+/// lose their circles on the way.
 class CollapsingBar extends StatelessWidget {
   const CollapsingBar({
     super.key,
@@ -137,7 +167,11 @@ class CollapsingBar extends StatelessWidget {
     this.trailing,
     this.dockKey,
     this.dock,
+    this.backdrop,
   });
+
+  /// The page's colour fade; the one of the [PageBackdrop] around when left out.
+  final LinearGradient? backdrop;
   final ScrollController scroll;
   final GlobalKey titleKey;
   final String title;
@@ -155,6 +189,11 @@ class CollapsingBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gap = SereneSpace.gutter;
+    final behind = backdrop ?? PageBackdrop.maybeOf(context);
+    final page = MediaQuery.sizeOf(context).height;
+    final soft = SereneFit.realDp(context, 16);
+    final solid = topInset + height;
+    final (upper, lower) = (_backdropAt(behind, 0), _backdropAt(behind, solid / page));
     return Positioned(
       top: 0,
       left: 0,
@@ -170,15 +209,29 @@ class CollapsingBar extends StatelessWidget {
           final titleT = ((off - start) / (height * 0.6)).clamp(0.0, 1.0);
           final dockAt = dockKey == null ? null : scrollOffsetOf(dockKey!);
           final docked = dock != null && dockAt != null && off > dockAt - height;
-          return Stack(
+          return BarCollapse(
+            t: ((wash - 0.5) * 2).clamp(0.0, 1.0),
+            child: Stack(
             clipBehavior: Clip.none,
             children: [
               Positioned(
                 left: 0,
                 right: 0,
                 top: -topInset,
-                bottom: 0,
-                child: IgnorePointer(child: ColoredBox(color: SereneColors.ground.withValues(alpha: wash))),
+                bottom: -soft,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('collapsing-bar-fill'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [upper.withValues(alpha: wash), lower.withValues(alpha: wash), lower.withValues(alpha: 0)],
+                        stops: [0, solid / (solid + soft), 1],
+                      ),
+                    ),
+                  ),
+                ),
               ),
               Positioned.fill(
                 child: Padding(
@@ -222,6 +275,7 @@ class CollapsingBar extends StatelessWidget {
                 ),
               ),
             ],
+            ),
           );
         },
       ),
