@@ -57,10 +57,25 @@ pub struct RunningImport {
     pub total: u32,
     /// No signal, or no source answers: it carries on by itself.
     pub waiting: bool,
+    /// Its turn comes after the imports before it.
+    pub queued: bool,
+}
+
+/// One playlist inside a zip of playlist files.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ZippedPlaylist {
+    /// Where it is in the zip, handed back to import it.
+    pub file: String,
+    pub title: String,
+    pub songs: u32,
 }
 
 /// Imports going now, by playlist id.
 static RUNNING: Mutex<BTreeMap<String, RunningImport>> = Mutex::new(BTreeMap::new());
+/// Imports whose turn is still to come, in order.
+static QUEUED: Mutex<Vec<RunningImport>> = Mutex::new(Vec::new());
+/// Held while the kept imports are worked through, one after the other.
+static IN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Read a link without importing it. Used by: Import playlist, to say
 /// before the start when only the first songs can be read.
@@ -74,9 +89,78 @@ pub async fn preview_import(url: String) -> anyhow::Result<ImportPreview> {
     })
 }
 
-/// Imports going now. Cheap. Used by: Import playlist ("Still importing").
+/// Imports going now, then those waiting their turn. Cheap.
+/// Used by: Import playlist ("Still importing").
 pub async fn running_imports() -> anyhow::Result<Vec<RunningImport>> {
-    Ok(RUNNING.lock().values().cloned().collect())
+    let mut out: Vec<RunningImport> = RUNNING.lock().values().cloned().collect();
+    let queued = QUEUED.lock().clone();
+    out.extend(
+        queued
+            .into_iter()
+            .filter(|q| !out.iter().any(|r| r.playlist_id == q.playlist_id))
+            .collect::<Vec<_>>(),
+    );
+    Ok(out)
+}
+
+/// The playlists in a zip: CSV files (Exportify's "Export All"), or Spotify's
+/// own "Download your data".
+/// Used by: Import all playlists.
+pub async fn zipped_playlists(path: String) -> anyhow::Result<Vec<ZippedPlaylist>> {
+    let read = tokio::task::spawn_blocking(move || read_zip(&path, None)).await??;
+    Ok(read
+        .into_iter()
+        .map(|(file, p)| ZippedPlaylist {
+            file,
+            songs: p.tracks.len() as u32,
+            title: p.title,
+        })
+        .collect())
+}
+
+/// Import these playlists of the zip. The playlists are made at once and the
+/// zip is not needed afterwards; the songs are found in the background, one
+/// playlist after the other, also after a restart. Returns how many started.
+/// Used by: Import all playlists.
+pub async fn import_zipped_playlists(path: String, files: Vec<String>) -> anyhow::Result<u32> {
+    let core = state::core()?;
+    let started = start_zip(&core, path, files).await?;
+    flutter_rust_bridge::spawn(async move { resume_all(&core).await });
+    Ok(started)
+}
+
+/// Make the playlists and keep their songs, ready for [`resume_all`].
+async fn start_zip(core: &Arc<Core>, path: String, files: Vec<String>) -> anyhow::Result<u32> {
+    let lists = tokio::task::spawn_blocking(move || read_zip(&path, Some(&files))).await??;
+    if lists.is_empty() {
+        anyhow::bail!("Choose at least one playlist.");
+    }
+    let mut started = 0;
+    for (_, p) in lists {
+        let (job, songs) = make(core, "file".into(), String::new(), p).await?;
+        // Unlike an import being watched, this one is only read back later.
+        if load::<Job>(job_path(core, &job.playlist_id))
+            .await
+            .is_none()
+            || !songs_path(core, &job.playlist_id).exists()
+        {
+            anyhow::bail!("There is no room on the phone to keep the import.");
+        }
+        QUEUED.lock().push(queued(&job, songs.len()));
+        started += 1;
+    }
+    Ok(started)
+}
+
+fn queued(job: &Job, songs: usize) -> RunningImport {
+    RunningImport {
+        playlist_id: job.playlist_id.clone(),
+        title: job.report.title.clone(),
+        done: job.done as u32,
+        total: songs as u32,
+        waiting: false,
+        queued: true,
+    }
 }
 
 #[flutter_rust_bridge::frb(ignore)]
@@ -144,7 +228,6 @@ pub(crate) async fn run(from: From, emit: impl Fn(ImportEvent) + Send + Sync + '
 /// Read the songs and make the playlist they go into.
 async fn begin(core: &Arc<Core>, from: From) -> anyhow::Result<(Job, Vec<st::ImportedTrack>)> {
     let s = &core.services;
-    let started = std::time::Instant::now();
     let (read_by, asked, p) = match from {
         From::Link(url) => {
             let url = url.trim().to_string();
@@ -157,6 +240,17 @@ async fn begin(core: &Arc<Core>, from: From) -> anyhow::Result<(Job, Vec<st::Imp
             ("file".to_string(), String::new(), p)
         }
     };
+    make(core, read_by, asked, p).await
+}
+
+/// Make the playlist, and keep the songs that go into it.
+async fn make(
+    core: &Arc<Core>,
+    read_by: String,
+    asked: String,
+    p: st::ImportedPlaylist,
+) -> anyhow::Result<(Job, Vec<st::ImportedTrack>)> {
+    let s = &core.services;
     let mut songs = p.tracks;
     songs.sort_by_key(|t| t.position);
     let title = match p.title.trim() {
@@ -191,7 +285,6 @@ async fn begin(core: &Arc<Core>, from: From) -> anyhow::Result<(Job, Vec<st::Imp
         read_by,
         songs = songs.len(),
         whole_playlist = report.complete,
-        ms = started.elapsed().as_millis() as u64,
         playlist = %playlist.id,
         "playlist import: songs read"
     );
@@ -242,6 +335,7 @@ async fn carry_on(
                 done: job.done as u32,
                 total,
                 waiting: false,
+                queued: false,
             },
         );
     }
@@ -331,7 +425,10 @@ async fn look_up(
     let mut out: Vec<Option<Found>> = batch.iter().map(|_| None).collect();
     let mut tries = 0u32;
     loop {
-        while *core.network.read() == st::NetworkKind::None {
+        // The app's own word can be out of date, so "none" is tested.
+        while *core.network.read() == st::NetworkKind::None
+            && crate::player::internet_is_out(&[]).await
+        {
             tell(0, WAITING, true);
             tokio::time::sleep(pause(2)).await;
         }
@@ -475,13 +572,27 @@ async fn unfinished(core: &Core) -> Vec<Job> {
 }
 
 /// Carry on every unfinished import, one after the other. Called once the
-/// plugins are loaded.
+/// plugins are loaded, and when a zip of playlists is imported.
 pub(crate) async fn resume_all(core: &Arc<Core>) {
-    for mut job in unfinished(core).await {
-        let id = job.playlist_id.clone();
+    let _turn = IN_TURN.lock().await;
+    let mut jobs = unfinished(core).await;
+    // Ids grow with time: the order in which they were asked for.
+    jobs.sort_by(|a, b| a.playlist_id.cmp(&b.playlist_id));
+    jobs.retain(|j| !RUNNING.lock().contains_key(&j.playlist_id));
+    *QUEUED.lock() = jobs
+        .iter()
+        .map(|j| queued(j, j.report.total as usize))
+        .collect();
+    for job in jobs {
+        let id = job.playlist_id;
+        QUEUED.lock().retain(|q| q.playlist_id != id);
         if RUNNING.lock().contains_key(&id) {
             continue;
         }
+        // Read again: it may have moved on while the ones before it ran.
+        let Some(mut job) = load::<Job>(job_path(core, &id)).await else {
+            continue;
+        };
         let Some(songs) = load::<Vec<st::ImportedTrack>>(songs_path(core, &id)).await else {
             forget(core, &id).await;
             continue;
@@ -582,6 +693,14 @@ fn read_csv(path: &str, text: &str) -> anyhow::Result<st::ImportedPlaylist> {
     let length = column(&["track duration (ms)", "duration (ms)", "duration_ms"]);
     let isrc = column(&["isrc"]);
     let uri = column(&["track uri", "spotify uri", "uri"]);
+    // One Exportify joins artists with ";" and keeps commas that belong to a
+    // name ("Tyler, The Creator"); the other joins them with ",".
+    let rows: Vec<Vec<String>> = rows.collect();
+    let by_semicolon = (uri.is_some() && head.iter().any(|h| h == "duration (ms)"))
+        || rows
+            .iter()
+            .any(|r| r.get(artist).is_some_and(|a| a.contains(';')));
+    let between: &[char] = if by_semicolon { &[';'] } else { &[','] };
     let mut tracks = Vec::new();
     for row in rows {
         let get = |i: Option<usize>| {
@@ -592,12 +711,16 @@ fn read_csv(path: &str, text: &str) -> anyhow::Result<st::ImportedPlaylist> {
         let Some(name) = get(Some(title)) else {
             continue;
         };
+        // What Exportify writes for a song Spotify no longer has.
+        if name == "undefined" && get(uri).is_none() {
+            continue;
+        }
         tracks.push(st::ImportedTrack {
             position: tracks.len() as u32,
             title: name,
             artists: get(Some(artist))
                 .unwrap_or_default()
-                .split([',', ';'])
+                .split(between)
                 .map(|a| a.trim().to_string())
                 .filter(|a| !a.is_empty())
                 .collect(),
@@ -621,6 +744,126 @@ fn read_csv(path: &str, text: &str) -> anyhow::Result<st::ImportedPlaylist> {
         complete: true,
         ..Default::default()
     })
+}
+
+/// The most a zip may unpack to: far above any real library, far below what
+/// would fill the memory.
+const ZIP_MAX: u64 = 200 * 1024 * 1024;
+
+/// The playlists of a zip by file name, all of them or only `wanted`. Files
+/// that are no playlist (or an empty one) are left out.
+fn read_zip(
+    path: &str,
+    wanted: Option<&[String]>,
+) -> anyhow::Result<Vec<(String, st::ImportedPlaylist)>> {
+    use std::io::Read;
+    let no_zip = |_| anyhow::anyhow!("This is not a zip file, or it is damaged. Export it again.");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?).map_err(no_zip)?;
+    let (mut out, mut left) = (Vec::new(), ZIP_MAX);
+    for i in 0..zip.len() {
+        let file = zip.by_index(i).map_err(no_zip)?;
+        let name = file.name().to_string();
+        let hidden =
+            name.starts_with("__MACOSX") || name.rsplit('/').next().unwrap_or("").starts_with('.');
+        let csv = name.to_lowercase().ends_with(".csv");
+        let own_data = !csv && is_spotify_data(&name);
+        let asked = wanted.is_none_or(|w| {
+            w.iter()
+                .any(|f| *f == name || f.rsplit_once('#').is_some_and(|(f, _)| f == name))
+        });
+        if hidden || !(csv || own_data) || !asked {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        file.take(left + 1).read_to_end(&mut bytes)?;
+        left = left
+            .checked_sub(bytes.len() as u64)
+            .ok_or_else(|| anyhow::anyhow!("This zip is too big."))?;
+        if own_data {
+            let lists = read_spotify_data(&bytes).into_iter().enumerate();
+            out.extend(
+                lists
+                    .map(|(n, p)| (format!("{name}#{n}"), p))
+                    .filter(|(f, _)| wanted.is_none_or(|w| w.contains(f))),
+            );
+            continue;
+        }
+        match read_csv(&name, &String::from_utf8_lossy(&bytes)) {
+            Ok(mut p) => {
+                // Not Serene's own Liked Songs: say where it is from.
+                if matches!(p.title.as_str(), "Liked Songs" | "Saved Albums") {
+                    p.title += " (Spotify)";
+                }
+                out.push((name, p));
+            }
+            Err(e) => tracing::info!(error = %e, "playlist zip: a file was left out"),
+        }
+    }
+    if out.is_empty() && wanted.is_none() {
+        anyhow::bail!("There are no playlists with songs in this zip.");
+    }
+    Ok(out)
+}
+
+/// `Playlist1.json` and `YourLibrary.json`, in whatever folder.
+fn is_spotify_data(name: &str) -> bool {
+    let file = name.rsplit('/').next().unwrap_or(name).to_lowercase();
+    file == "yourlibrary.json" || (file.starts_with("playlist") && file.ends_with(".json"))
+}
+
+/// The playlists of Spotify's own data download, or its liked songs. Songs
+/// have no length or ISRC there; podcasts and local files are left out.
+fn read_spotify_data(bytes: &[u8]) -> Vec<st::ImportedPlaylist> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Vec::new();
+    };
+    let list = |title: &str, songs: &serde_json::Value, inner: bool, keys: [&str; 4]| {
+        let mut tracks = Vec::new();
+        for s in songs.as_array().into_iter().flatten() {
+            let s = if inner { &s["track"] } else { s };
+            let get = |k: &str| s[k].as_str().map(str::trim).filter(|t| !t.is_empty());
+            let (Some(name), Some(artist)) = (get(keys[0]), get(keys[1])) else {
+                continue;
+            };
+            tracks.push(st::ImportedTrack {
+                position: tracks.len() as u32,
+                title: name.to_string(),
+                artists: vec![artist.to_string()],
+                album: get(keys[2]).map(Into::into),
+                source_id: get(keys[3]).map(Into::into),
+                ..Default::default()
+            });
+        }
+        st::ImportedPlaylist {
+            title: title.trim().to_string(),
+            tracks,
+            complete: true,
+            ..Default::default()
+        }
+    };
+    let mut out: Vec<_> = v["playlists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            list(
+                p["name"].as_str().unwrap_or(""),
+                &p["items"],
+                true,
+                ["trackName", "artistName", "albumName", "trackUri"],
+            )
+        })
+        .collect();
+    if v["tracks"].is_array() {
+        out.push(list(
+            "Liked Songs (Spotify)",
+            &v["tracks"],
+            false,
+            ["track", "artist", "album", "uri"],
+        ));
+    }
+    out.retain(|p| !p.tracks.is_empty());
+    out
 }
 
 #[cfg(test)]

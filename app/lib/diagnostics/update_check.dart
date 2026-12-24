@@ -123,6 +123,7 @@ ReleaseAsset? pickApkAsset(List<ReleaseAsset> assets, String? abi) {
   final want = switch ((abi ?? '').toLowerCase()) {
     'arm64-v8a' || 'arm64' => 'arm64',
     'armeabi-v7a' || 'armeabi' || 'armv7' => 'armv7',
+    'x86_64' => 'x86_64', // emulators on a PC
     _ => null,
   };
   return (want == null ? null : has(want)) ?? has('universal') ?? apks.first;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails if an APK lacks lib/<abi>/libserene_api.so for its CPU type.
-# arm64 -> arm64-v8a, armv7 -> armeabi-v7a, universal -> both of those.
+# arm64 -> arm64-v8a, armv7 -> armeabi-v7a, x86_64 -> x86_64, universal -> both of those.
 # Usage: bash scripts/check-apk-core.sh dist/*.apk
 set -u
 fail=0
@@ -8,6 +8,7 @@ for apk in "$@"; do
   case "$apk" in
     *arm64*) abis="arm64-v8a" ;;
     *armv7*) abis="armeabi-v7a" ;;
+    *x86_64*) abis="x86_64" ;;
     *universal*) abis="arm64-v8a armeabi-v7a" ;;
     *) echo "skip (unknown type): $apk"; continue ;;
   esac

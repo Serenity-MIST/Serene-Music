@@ -135,6 +135,7 @@ abstract class BrowseData {
   Future<void> updatePlaylist(String id, {String? name, String? description});
   Future<void> removePlaylistItems(List<String> itemIds);
   Future<void> movePlaylistItem(String itemId, InsertAt at);
+  Future<void> deletePlaylist(String id);
   Future<List<Folder>> folders();
   Future<void> movePlaylistToFolder(String playlistId, String? folderId);
 
@@ -365,6 +366,8 @@ class BridgeBrowseData implements BrowseData {
   Future<void> renameFolder(String id, String name) => b.renameFolder(folderId: id, name: name);
   @override
   Future<void> deleteFolder(String id) => b.deleteFolder(folderId: id);
+  @override
+  Future<void> deletePlaylist(String id) => b.deletePlaylist(playlistId: id);
 
   @override
   Future<Map<String, Object?>> overrides(EntityType type, String id) async => {

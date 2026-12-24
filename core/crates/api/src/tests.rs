@@ -2853,6 +2853,72 @@ async fn no_source_with_no_internet_waits_even_when_the_phone_says_wifi() {
     assert_eq!(now.position_ms, Some(4_000));
 }
 
+/// The 24 Dec 2026 log: a song without a good match, and the app's word for
+/// the connection stuck on "none" while the internet worked.
+#[tokio::test]
+async fn a_song_without_a_match_is_skipped_when_the_app_wrongly_says_no_network() {
+    let _l = LOCK.lock().await;
+    let sc = fresh_scripted(vec![]);
+    let mut rx = start_playing_at_4s().await;
+    drain_errors(&mut rx);
+    *state::core().unwrap().network.write() = st::NetworkKind::None;
+    sc.script
+        .lock()
+        .unwrap()
+        .push_back(Some(st::SereneError::NoStream("Song".into())));
+    // What the app does while it waits, and when it starts.
+    player::resume_playback(true).await.unwrap();
+    let mut skipped = false;
+    let now = loop {
+        let u = rx.try_recv().expect("the next song starts");
+        match u.kind {
+            PlaybackUpdateKind::Error => {
+                let m = u.message.unwrap();
+                assert!(
+                    m.starts_with("Couldn't play") && m.ends_with(", skipped"),
+                    "{m}"
+                );
+                skipped = true;
+            }
+            PlaybackUpdateKind::NowPlaying => break u,
+            _ => {}
+        }
+    };
+    assert!(skipped, "the person is told why");
+    assert_eq!(now.track.unwrap().id, data::TRACK_02);
+    assert_eq!(now.position_ms, None, "not at the skipped song's place");
+}
+
+#[tokio::test]
+async fn a_queue_of_songs_without_a_match_stays_put_while_the_internet_is_out() {
+    let _l = LOCK.lock().await;
+    let sc = fresh_scripted(vec![]);
+    sc.set_fallback(Some(st::SereneError::NoStream("Song".into())));
+    player::PROBE_OVERRIDE.store(2, std::sync::atomic::Ordering::SeqCst);
+    let mut rx = player::subscribe().unwrap();
+    // Whatever the app says about the network, right or wrong.
+    for kind in [st::NetworkKind::None, st::NetworkKind::Mobile] {
+        *state::core().unwrap().network.write() = kind;
+        player::play_tracks(
+            ids(&[data::TRACK_01, data::TRACK_02, data::TRACK_03]),
+            0,
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        for _ in 0..5 {
+            player::resume_playback(true).await.unwrap();
+        }
+        assert_eq!(player::queue_state().await.unwrap().index, 0);
+        assert_eq!(
+            drain_errors(&mut rx),
+            vec![player::WAITING_FOR_NETWORK.to_string(); 6]
+        );
+    }
+    player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[tokio::test]
 async fn a_definite_failure_four_times_skips_with_the_song_name() {
     let _l = LOCK.lock().await;

@@ -7,6 +7,15 @@ library;
 bool isIgnorablePlayerError(String message) =>
     message.toLowerCase().contains('can not open external file');
 
+/// mpv could not move to a place in this stream ("Cannot seek in this
+/// stream.", then "You can force it with '--force-seekable=yes'."). It says
+/// nothing against the link: mpv plays on from where it was, which is the
+/// beginning when the song was opened at a saved place.
+bool isCannotSeekError(String message) {
+  final m = message.toLowerCase();
+  return m.contains('cannot seek in this') || m.contains('--force-seekable');
+}
+
 /// Files that sit beside a song (lyrics, tags, pictures, part files) are
 /// never audio. A song's file path must never be one of them: refuse to open
 /// it. The query string is ignored; the check is case-insensitive.

@@ -197,6 +197,7 @@ jobs:
           mkdir -p ../dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../dist/SereneMusic-$VERSION-arm64.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "../dist/SereneMusic-$VERSION-armv7.apk"
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk "../dist/SereneMusic-$VERSION-x86_64.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "../dist/SereneMusic-$VERSION-universal.apk"
       - name: Old signing key (optional, lets phones signed with the debug key update)
         env:

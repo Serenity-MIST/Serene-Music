@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as b;
 import '../../../core/bridge/bridge.dart'
-    show EntityType, ImportEvent, ImportPreview, RunningImport, ShareLink;
+    show EntityType, ImportEvent, ImportPreview, RunningImport, ShareLink, ZippedPlaylist;
 
 abstract class ExtrasData {
   /// Streams progress, then one done or failed event.
@@ -14,6 +14,12 @@ abstract class ExtrasData {
 
   /// The same from a playlist file (.csv).
   Stream<ImportEvent> importPlaylistFile(String path);
+
+  /// The playlists in a zip of playlist files.
+  Future<List<ZippedPlaylist>> zippedPlaylists(String path);
+
+  /// Imports these files of the zip in the background; how many started.
+  Future<int> importZippedPlaylists(String path, List<String> files);
 
   /// What a link holds, before importing it.
   Future<ImportPreview> previewImport(String url);
@@ -37,6 +43,13 @@ class BridgeExtrasData implements ExtrasData {
 
   @override
   Stream<ImportEvent> importPlaylistFile(String path) => b.importPlaylistFile(path: path);
+
+  @override
+  Future<List<ZippedPlaylist>> zippedPlaylists(String path) => b.zippedPlaylists(path: path);
+
+  @override
+  Future<int> importZippedPlaylists(String path, List<String> files) =>
+      b.importZippedPlaylists(path: path, files: files);
 
   @override
   Future<ImportPreview> previewImport(String url) => b.previewImport(url: url);

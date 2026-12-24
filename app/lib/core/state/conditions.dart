@@ -50,20 +50,24 @@ class ConditionsReporter {
 
   /// Reports once now, then on every connectivity change and on a timer.
   Future<void> start() async {
-    try {
-      _last = await _connectivity.checkConnectivity();
-    } catch (e) {
-      debugPrint('checkConnectivity failed: $e');
-    }
     _sub = _connectivity.onConnectivityChanged.listen((r) {
       _last = r;
-      report();
+      report(ask: false);
     }, onError: (Object e) => debugPrint('connectivity stream: $e'));
     _timer = Timer.periodic(interval, (_) => report());
     await report();
   }
 
-  Future<void> report() async {
+  /// [ask] Android for the network again: a change it never told of (the app
+  /// was asleep) would otherwise leave the core thinking there is none.
+  Future<void> report({bool ask = true}) async {
+    if (ask) {
+      try {
+        _last = await _connectivity.checkConnectivity();
+      } catch (e) {
+        debugPrint('checkConnectivity failed: $e');
+      }
+    }
     try {
       bool charging = false;
       int? free;

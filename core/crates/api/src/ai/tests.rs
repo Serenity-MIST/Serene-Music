@@ -1,4 +1,4 @@
-use super::client::{TEST_BASE, json_in};
+use super::client::{self, TEST_BASE, json_in};
 use super::keys;
 use crate::ai_api::*;
 use crate::models::PlaybackUpdateKind;
@@ -411,6 +411,118 @@ async fn an_overloaded_service_is_asked_again_then_its_lighter_model() {
         .unwrap();
     let err = ai_test_key(k.id).await.unwrap_err().to_string();
     assert!(err.contains("overloaded"), "{err}");
+}
+
+const USUAL: &str = "/v1beta/models/gemini-flash-latest:generateContent";
+const LIGHTER: &str = "/v1beta/models/gemini-flash-lite-latest:generateContent";
+
+/// The first `times` questions to `model` get `answer`.
+async fn model_says(server: &MockServer, model: &str, times: u64, answer: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path(model))
+        .respond_with(answer)
+        .up_to_n_times(times)
+        .mount(server)
+        .await;
+}
+
+async fn asked(server: &MockServer, model: &str) -> usize {
+    let all = server.received_requests().await.unwrap();
+    all.iter().filter(|r| r.url.path() == model).count()
+}
+
+/// One question with `ms` to answer it: the answer, or why there is none.
+async fn question(core: &state::Core, ms: u64) -> Result<String, String> {
+    let limit = Duration::from_millis(ms);
+    let began = std::time::Instant::now();
+    let got = client::ask(&core.services, "s", "u", false, client::Pay::Never, limit).await;
+    assert!(began.elapsed() < limit + Duration::from_millis(500));
+    match got.unwrap() {
+        client::Asked::Got(a) => Ok(a.text),
+        client::Asked::Failed(why) => Err(why),
+        _ => panic!("no usable key"),
+    }
+}
+
+fn hangs() -> ResponseTemplate {
+    gemini_says("too late").set_delay(Duration::from_secs(30))
+}
+
+/// The 24 Dec 2026 log: busy, then a second try that hung for all 45 s.
+#[tokio::test]
+async fn a_try_that_hangs_leaves_time_for_the_lighter_model() {
+    let _l = LOCK.lock().await;
+    for busy_first in [true, false] {
+        let (core, server) = setup().await;
+        if busy_first {
+            model_says(&server, USUAL, 1, ResponseTemplate::new(503)).await;
+        }
+        model_says(&server, USUAL, 9, hangs()).await;
+        model_says(&server, LIGHTER, 9, gemini_says("light")).await;
+        ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+            .await
+            .unwrap();
+        assert_eq!(question(&core, 1500).await.unwrap(), "light");
+        // The model that hung is not asked again.
+        assert_eq!(asked(&server, USUAL).await, 1 + usize::from(busy_first));
+        assert_eq!(asked(&server, LIGHTER).await, 1);
+    }
+}
+
+#[tokio::test]
+async fn a_long_first_answer_is_waited_for() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    let slow = gemini_says("long").set_delay(Duration::from_millis(1500));
+    model_says(&server, USUAL, 1, slow).await;
+    let k = ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    assert_eq!(question(&core, 3000).await.unwrap(), "long");
+    assert_eq!(asked(&server, LIGHTER).await, 0);
+    ai_remove_key(k.id).await.unwrap();
+
+    // No lighter model to fall back on: nearly all the time is the first try's.
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "content": [{ "type": "text", "text": "long" }] }))
+                .set_delay(Duration::from_millis(1600)),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    ai_add_key(new_key(AiProvider::Claude, "claude-secret-2222"))
+        .await
+        .unwrap();
+    assert_eq!(question(&core, 2000).await.unwrap(), "long");
+}
+
+#[tokio::test]
+async fn when_everything_hangs_the_person_is_told_and_a_bad_key_is_not_retried() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    model_says(&server, USUAL, 1, ResponseTemplate::new(503)).await;
+    model_says(&server, USUAL, 9, hangs()).await;
+    model_says(&server, LIGHTER, 9, hangs()).await;
+    ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    let why = question(&core, 1200).await.unwrap_err();
+    assert!(why.contains("overloaded"), "{why}");
+    assert_eq!(asked(&server, LIGHTER).await, 1);
+
+    for status in [403, 429] {
+        let (core, server) = setup().await;
+        model_says(&server, USUAL, 9, ResponseTemplate::new(status)).await;
+        ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+            .await
+            .unwrap();
+        question(&core, 2000).await.unwrap_err();
+        assert_eq!(asked(&server, USUAL).await, 1, "{status}");
+        assert_eq!(asked(&server, LIGHTER).await, 0, "{status}");
+    }
 }
 
 #[tokio::test]

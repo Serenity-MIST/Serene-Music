@@ -39,6 +39,9 @@ void main() {
       expect(pickApkAsset(assets, 'armeabi-v7a')!.url, 'u/v7');
       expect(pickApkAsset(assets, 'x86_64')!.url, 'u/uni');
       expect(pickApkAsset(assets, null)!.url, 'u/uni');
+      const pc = ReleaseAsset(name: 'SereneMusic-1.1.1-x86_64.apk', url: 'u/pc', size: 1);
+      expect(pickApkAsset([...assets, pc], 'x86_64')!.url, 'u/pc');
+      expect(pickApkAsset([...assets, pc], 'arm64-v8a')!.url, 'u/64');
       expect(pickApkAsset([assets[1]], 'x86_64')!.url, 'u/64');
       expect(pickApkAsset([assets[3]], 'arm64-v8a'), isNull);
     });

@@ -9,7 +9,7 @@ import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/extras/block/block.dart';
 import 'package:serene_music/ui/mobile/extras/extras_data.dart';
 import 'package:serene_music/ui/mobile/extras/import/import.dart';
-import 'package:serene_music/ui/mobile/extras/import/import_files.dart' show importFilePickerProvider;
+import 'package:serene_music/ui/mobile/extras/import/import_files.dart' show ImportFilesPage, importFilePickerProvider;
 import 'package:serene_music/ui/mobile/extras/share/share.dart';
 import 'package:serene_music/ui/mobile/extras/share/share_card.dart';
 
@@ -40,6 +40,17 @@ class FakeExtras implements ExtrasData {
     importer = StreamController<ImportEvent>(onCancel: () => importCancelled = true);
     return importer.stream;
   }
+
+  @override
+  Future<List<ZippedPlaylist>> zippedPlaylists(String path) async => const [
+    ZippedPlaylist(file: 'Liked_Songs.csv', title: 'Liked Songs (Spotify)', songs: 3),
+    ZippedPlaylist(file: 'Saved_Albums.csv', title: 'Saved Albums (Spotify)', songs: 90),
+    ZippedPlaylist(file: 'Gym.csv', title: 'Gym', songs: 40),
+  ];
+
+  List<String>? zipFiles;
+  @override
+  Future<int> importZippedPlaylists(String path, List<String> files) async => (zipFiles = files).length;
 
   @override
   Future<ImportPreview> previewImport(String url) async => ImportPreview(title: 'Lo-fi', total: 100, complete: whole);
@@ -145,6 +156,31 @@ Future<void> settle(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('all playlists at once: pick the zip, untick one, import the rest', (t) async {
+    final extras = FakeExtras();
+    await pump(t, const ImportFilesPage(), extras: extras, picked: '/phone/spotify_playlists.zip');
+    await t.tap(find.text('All playlists at once'));
+    await settle(t);
+    // Saved albums are not ticked from the start.
+    expect(find.text('2 of 3 playlists'), findsOneWidget);
+    expect(find.text('Import 43 songs'), findsOneWidget);
+    await t.tap(find.text('Liked Songs (Spotify)'));
+    await settle(t);
+    await t.tap(find.text('Import 40 songs'));
+    await settle(t);
+    expect(extras.zipFiles, ['Gym.csv']);
+    expect(find.text('Importing 1 playlist'), findsOneWidget);
+  });
+
+  testWidgets('all playlists at once: another kind of file is not taken', (t) async {
+    final extras = FakeExtras();
+    await pump(t, const ImportFilesPage(), extras: extras, picked: '/phone/a.csv');
+    await t.tap(find.text('All playlists at once'));
+    await settle(t);
+    expect(find.textContaining('Choose the .zip with your playlists', skipOffstage: false), findsOneWidget);
+    expect(extras.importedFile, isNull);
+  });
+
   group('isImportLink', () {
     test('accepts links and Spotify URIs only', () {
       expect(isImportLink(_spotify), isTrue);

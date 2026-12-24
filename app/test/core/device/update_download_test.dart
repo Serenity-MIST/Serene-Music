@@ -64,6 +64,26 @@ void main() {
     expect(fellBack, 0);
   });
 
+  test('the log says how far it is and why it waits, once each', () async {
+    const mb = 1024 * 1024;
+    final lines = <String>[];
+    final c = _Calls([
+      {'state': 'running', 'reason': '', 'got': 20 * mb, 'total': 60 * mb},
+      {'state': 'running', 'reason': '', 'got': 21 * mb, 'total': 60 * mb},
+      {'state': 'waiting', 'reason': 'network', 'got': 21 * mb, 'total': 60 * mb},
+      {'state': 'waiting', 'reason': 'network', 'got': 21 * mb, 'total': 60 * mb},
+      {'state': 'done', 'got': 60 * mb, 'total': 60 * mb},
+    ]);
+    await UpdateDownloader(calls: c, every: const Duration(milliseconds: 1), log: lines.add)
+        .download(url, dest, onProgress: (_, _) {}, cancel: DownloadCancel());
+    expect(lines, [
+      "[update] Android's downloader has it",
+      '[update] carrying on, running, 20.0 of 60.0 MB',
+      '[update] waiting network, 21.0 of 60.0 MB',
+      '[update] done, 60.0 of 60.0 MB',
+    ]);
+  });
+
   test("Android can't do it: the Dart downloader takes over", () async {
     await run(_Calls([{'state': 'done'}])..startFails = true);
     expect(fellBack, 1);

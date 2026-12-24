@@ -147,6 +147,7 @@ async fn no_signal_waits_instead_of_losing_songs() {
     let _l = LOCK.lock().await;
     let (core, _dir) = core_with_folder("signal");
     *core.network.write() = st::NetworkKind::None;
+    crate::player::PROBE_OVERRIDE.store(2, std::sync::atomic::Ordering::SeqCst);
     let batch = songs(&core, 5).await;
     let waited = std::sync::atomic::AtomicBool::new(false);
     let left = AtomicU32::new(0);
@@ -159,6 +160,142 @@ async fn no_signal_waits_instead_of_losing_songs() {
     })
     .await
     .unwrap();
+    crate::player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
     assert!(waited.into_inner());
     assert!(found.iter().all(|f| matches!(f, Ok(Some(_)))), "{found:?}");
+
+    // The app still says "none" while the internet works: no waiting.
+    *core.network.write() = st::NetworkKind::None;
+    let found = look_up(&core, &batch, &left, |_, _, waiting| {
+        assert!(!waiting, "waited for an internet that works");
+    })
+    .await
+    .unwrap();
+    assert!(found.iter().all(|f| matches!(f, Ok(Some(_)))), "{found:?}");
+}
+
+const HEAD: &str = "Track URI,ISRC,Track Name,Album Name,Artist Name(s),Release Date,Duration (ms),Popularity,Explicit,Added By,Added At,Genres,Record Label\n";
+
+/// The rows exportify.net writes.
+fn exportify(songs: &[st::ImportedTrack]) -> String {
+    let mut csv = String::from(HEAD);
+    for s in songs {
+        csv += &format!(
+            "spotify:track:{},{},\"{}\",\"A\",\"{}\",2020,1000,5,false,me,2024-01-01,\"\",\"L\"\n",
+            s.position,
+            s.isrc.clone().unwrap_or_default(),
+            s.title,
+            s.artists.join(";")
+        );
+    }
+    csv
+}
+
+fn zip_of(path: &std::path::Path, files: &[(&str, String)]) -> String {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, text) in files {
+        z.start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(text.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_comma_in_an_artist_name_is_kept() {
+    let text = format!(
+        "{HEAD}spotify:track:1,US1,\"See You Again\",\"FB\",\"Tyler, The Creator;Kali Uchis\",2017,180000,1,true,me,x,\"\",\"\"\n\
+         spotify:track:2,US2,\"EARFQUAKE\",\"IGOR\",\"Tyler, The Creator\",2019,190000,1,true,me,x,\"\",\"\"\n\
+         ,,\"undefined\",\"undefined\",\"undefined\",,,,,me,x,\"\",\"undefined\"\n"
+    );
+    let p = read_csv("a.csv", &text).unwrap();
+    assert_eq!(
+        p.tracks.len(),
+        2,
+        "a song Spotify no longer has is left out"
+    );
+    assert_eq!(p.tracks[0].artists, ["Tyler, The Creator", "Kali Uchis"]);
+    assert_eq!(p.tracks[1].artists, ["Tyler, The Creator"]);
+}
+
+#[tokio::test]
+async fn the_chosen_playlists_of_a_zip_are_imported_one_after_the_other() {
+    let _l = LOCK.lock().await;
+    let (core, dir) = core_with_folder("zip");
+    let lib = core.services.library.clone();
+    let all = songs(&core, 40).await;
+    let path = zip_of(
+        &dir.join("spotify_playlists.zip"),
+        &[
+            ("Liked_Songs.csv", exportify(&all[..3])),
+            ("Ngoma_yethu.csv", exportify(&all)),
+            ("Not_wanted.csv", exportify(&all[..1])),
+            ("Empty.csv", HEAD.into()),
+            ("readme.txt", "hello".into()),
+        ],
+    );
+    let seen = zipped_playlists(path.clone()).await.unwrap();
+    let names: Vec<_> = seen.iter().map(|p| (p.title.as_str(), p.songs)).collect();
+    assert_eq!(
+        names,
+        [
+            ("Liked Songs (Spotify)", 3),
+            ("Ngoma yethu", 40),
+            ("Not wanted", 1)
+        ]
+    );
+
+    let files = vec!["Liked_Songs.csv".to_string(), "Ngoma_yethu.csv".into()];
+    assert_eq!(start_zip(&core, path.clone(), files).await.unwrap(), 2);
+    std::fs::remove_file(&path).unwrap(); // not needed any more
+    let waiting = running_imports().await.unwrap();
+    assert_eq!(waiting.len(), 2);
+    assert!(waiting.iter().all(|r| r.queued));
+
+    resume_all(&core).await;
+    for (r, n) in waiting.iter().zip([3, 40]) {
+        assert_eq!(in_playlist(lib.as_ref(), &r.playlist_id).await, n);
+    }
+    assert!(running_imports().await.unwrap().is_empty());
+    assert!(unfinished(&core).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_file_that_is_no_zip_says_so() {
+    let dir = std::env::temp_dir().join(format!("serene-nozip-{}", std::process::id()));
+    std::fs::write(&dir, "not a zip").unwrap();
+    let e = zipped_playlists(dir.to_string_lossy().into_owned())
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("not a zip"), "{e}");
+}
+
+#[test]
+fn spotifys_own_data_download_is_read() {
+    let dir = std::env::temp_dir().join(format!("serene-spotify-{}", std::process::id()));
+    let lists = r#"{"playlists":[
+        {"name":"Empty","items":[]},
+        {"name":"Maskandi","items":[
+          {"track":{"trackName":"Ukufa","artistName":"Mgqashiyo Ndlovu","albumName":"A","trackUri":"spotify:track:1"},"episode":null},
+          {"track":null,"episode":{"episodeName":"x"}}]},
+        {"name":"Two","items":[{"track":{"trackName":"T","artistName":"Tyler, The Creator"}}]}]}"#;
+    let liked = r#"{"tracks":[{"artist":"Eve","album":"K","track":"Kaizin","uri":"spotify:track:2"}],"albums":[]}"#;
+    let path = zip_of(
+        &dir,
+        &[
+            ("Spotify Account Data/Playlist1.json", lists.into()),
+            ("Spotify Account Data/YourLibrary.json", liked.into()),
+            ("Spotify Account Data/Userdata.json", "{}".into()),
+        ],
+    );
+    let all = read_zip(&path, None).unwrap();
+    let names: Vec<_> = all.iter().map(|(_, p)| p.title.as_str()).collect();
+    assert_eq!(names, ["Maskandi", "Two", "Liked Songs (Spotify)"]);
+    assert_eq!(all[0].1.tracks.len(), 1);
+    assert_eq!(all[1].1.tracks[0].artists, ["Tyler, The Creator"]);
+    let one = read_zip(&path, Some(&[all[1].0.clone()])).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].1.title, "Two");
 }
