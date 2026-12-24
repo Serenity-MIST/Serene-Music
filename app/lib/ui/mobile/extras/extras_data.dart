@@ -6,11 +6,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as b;
 import '../../../core/bridge/bridge.dart'
-    show EntityType, ImportEvent, ShareLink;
+    show EntityType, ImportEvent, ImportPreview, RunningImport, ShareLink;
 
 abstract class ExtrasData {
   /// Streams progress, then one done or failed event.
   Stream<ImportEvent> importPlaylist(String url);
+
+  /// The same from a playlist file (.csv).
+  Stream<ImportEvent> importPlaylistFile(String path);
+
+  /// What a link holds, before importing it.
+  Future<ImportPreview> previewImport(String url);
+
+  /// Imports still going, watched or not.
+  Future<List<RunningImport>> runningImports();
 
   /// Public web links for a song, album, artist or imported playlist.
   Future<List<ShareLink>> shareLinks(EntityType type, String id);
@@ -25,6 +34,15 @@ class BridgeExtrasData implements ExtrasData {
 
   @override
   Stream<ImportEvent> importPlaylist(String url) => b.importPlaylist(url: url);
+
+  @override
+  Stream<ImportEvent> importPlaylistFile(String path) => b.importPlaylistFile(path: path);
+
+  @override
+  Future<ImportPreview> previewImport(String url) => b.previewImport(url: url);
+
+  @override
+  Future<List<RunningImport>> runningImports() => b.runningImports();
 
   @override
   Future<List<ShareLink>> shareLinks(EntityType type, String id) =>

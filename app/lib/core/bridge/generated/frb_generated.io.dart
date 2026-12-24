@@ -30,6 +30,7 @@ import 'moments_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 import 'player.dart';
+import 'playlist_import_api.dart';
 import 'playlist_tools_api.dart';
 import 'profile_api.dart';
 import 'search.dart';
@@ -405,6 +406,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImportMiss dco_decode_import_miss(dynamic raw);
 
   @protected
+  ImportPreview dco_decode_import_preview(dynamic raw);
+
+  @protected
   ImportReport dco_decode_import_report(dynamic raw);
 
   @protected
@@ -626,6 +630,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<RepoInfo> dco_decode_list_repo_info(dynamic raw);
+
+  @protected
+  List<RunningImport> dco_decode_list_running_import(dynamic raw);
 
   @protected
   List<ScanError> dco_decode_list_scan_error(dynamic raw);
@@ -967,6 +974,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreReport dco_decode_restore_report(dynamic raw);
+
+  @protected
+  RunningImport dco_decode_running_import(dynamic raw);
 
   @protected
   ScanError dco_decode_scan_error(dynamic raw);
@@ -1530,6 +1540,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImportMiss sse_decode_import_miss(SseDeserializer deserializer);
 
   @protected
+  ImportPreview sse_decode_import_preview(SseDeserializer deserializer);
+
+  @protected
   ImportReport sse_decode_import_report(SseDeserializer deserializer);
 
   @protected
@@ -1801,6 +1814,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<RepoInfo> sse_decode_list_repo_info(SseDeserializer deserializer);
+
+  @protected
+  List<RunningImport> sse_decode_list_running_import(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ScanError> sse_decode_list_scan_error(SseDeserializer deserializer);
@@ -2208,6 +2226,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreReport sse_decode_restore_report(SseDeserializer deserializer);
+
+  @protected
+  RunningImport sse_decode_running_import(SseDeserializer deserializer);
 
   @protected
   ScanError sse_decode_scan_error(SseDeserializer deserializer);
@@ -2869,6 +2890,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_import_miss(ImportMiss self, SseSerializer serializer);
 
   @protected
+  void sse_encode_import_preview(ImportPreview self, SseSerializer serializer);
+
+  @protected
   void sse_encode_import_report(ImportReport self, SseSerializer serializer);
 
   @protected
@@ -3233,6 +3257,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_repo_info(List<RepoInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_running_import(
+    List<RunningImport> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_scan_error(
@@ -3749,6 +3779,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_restore_report(RestoreReport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_running_import(RunningImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_scan_error(ScanError self, SseSerializer serializer);

@@ -86,20 +86,42 @@ const IMPORT_CONCURRENCY: usize = 4;
 /// match found" and can be matched one at a time later.
 const IMPORT_MUSICBRAINZ_BUDGET: u32 = 25;
 
+/// What a source that fails to answer a search means.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Failures {
+    /// The same as "no match".
+    Ignore,
+    /// An error, whatever the other sources said.
+    AnyIsAnError,
+    /// An error when no source answered at all.
+    AllAreAnError,
+}
+
 impl StreamMatcher {
     pub(crate) async fn do_match_imported(
         &self,
         item: &ImportedTrack,
     ) -> Result<Option<(Track, f32)>> {
-        self.match_imported_budgeted(item, None).await
+        self.match_imported_budgeted(item, None, Failures::Ignore)
+            .await
     }
 
-    /// `slow_budget`: shared count of MusicBrainz searches left for a whole
+    pub(crate) async fn do_match_for_import(
+        &self,
+        item: &ImportedTrack,
+        slow_left: &AtomicU32,
+    ) -> Result<Option<(Track, f32)>> {
+        self.match_imported_budgeted(item, Some(slow_left), Failures::AllAreAnError)
+            .await
+    }
+
+    /// `slow_left`: shared count of MusicBrainz searches left for a whole
     /// import (`None` = unlimited, for a single song).
     async fn match_imported_budgeted(
         &self,
         item: &ImportedTrack,
-        slow_budget: Option<&AtomicU32>,
+        slow_left: Option<&AtomicU32>,
+        failures: Failures,
     ) -> Result<Option<(Track, f32)>> {
         let wanted = as_track(item);
         let best_of = |pool: Vec<Track>| {
@@ -137,7 +159,7 @@ impl StreamMatcher {
         let fast = self.fast_search_plugins().await;
         if !fast.is_empty() {
             for q in &queries {
-                if let Some(hit) = self.fast_match(q, &wanted, &fast).await? {
+                if let Some(hit) = self.match_on(q, &wanted, &fast, failures).await? {
                     return Ok(Some(hit));
                 }
             }
@@ -147,9 +169,10 @@ impl StreamMatcher {
         if self.has_musicbrainz().await {
             let slow = [MUSICBRAINZ_ID.to_string()];
             for q in &queries {
-                if let Some(budget) = slow_budget {
-                    let used = budget.fetch_add(1, Ordering::Relaxed);
-                    if used >= IMPORT_MUSICBRAINZ_BUDGET {
+                if let Some(left) = slow_left {
+                    let one = left
+                        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+                    if one.is_err() {
                         debug!(query = %q, "musicbrainz budget used up, skipping");
                         break;
                     }
@@ -187,7 +210,10 @@ impl StreamMatcher {
             if q.is_empty() || (i == 1 && *q == first) {
                 continue;
             }
-            if let Some(hit) = self.match_on(q, &wanted, &only, true).await? {
+            if let Some(hit) = self
+                .match_on(q, &wanted, &only, Failures::AnyIsAnError)
+                .await?
+            {
                 return Ok(Some(hit));
             }
         }
@@ -221,16 +247,15 @@ impl StreamMatcher {
         wanted: &Track,
         plugins: &[PluginId],
     ) -> Result<Option<(Track, f32)>> {
-        self.match_on(q, wanted, plugins, false).await
+        self.match_on(q, wanted, plugins, Failures::Ignore).await
     }
 
-    /// `strict`: a source that fails to answer is an error, not "no match".
     async fn match_on(
         &self,
         q: &str,
         wanted: &Track,
         plugins: &[PluginId],
-        strict: bool,
+        failures: Failures,
     ) -> Result<Option<(Track, f32)>> {
         let query = ProviderSearchQuery {
             text: Some(q.to_string()),
@@ -245,25 +270,36 @@ impl StreamMatcher {
         {
             Ok(r) => r,
             Err(SereneError::Cancelled) => return Err(SereneError::Cancelled),
-            Err(e) if strict => return Err(e),
+            Err(e) if failures != Failures::Ignore => return Err(e),
             Err(e) => {
                 debug!(query = %q, error = %e, "fast search failed");
                 return Ok(None);
             }
         };
         let mut best: Option<(PluginId, ProviderTrack, f32)> = None;
+        let (mut answered, mut last_failure) = (false, None);
         for (plugin, res) in results {
             let r = match res {
                 Ok(r) => r,
-                Err(e) if strict => return Err(e),
-                Err(_) => continue,
+                Err(e) if failures == Failures::AnyIsAnError => return Err(e),
+                Err(e) => {
+                    last_failure = Some(e);
+                    continue;
+                }
             };
+            answered = true;
             for pt in r.tracks {
                 let s = score(wanted, &pt);
                 if s >= MIN_AUTO_SCORE && best.as_ref().is_none_or(|b| s > b.2) {
                     best = Some((plugin.clone(), pt, s));
                 }
             }
+        }
+        if failures == Failures::AllAreAnError
+            && !answered
+            && let Some(e) = last_failure
+        {
+            return Err(e);
         }
         let Some((plugin_id, track, s)) = best else {
             return Ok(None);
@@ -392,11 +428,13 @@ impl StreamMatcher {
         // Match a few songs at once; `buffered` keeps playlist order, so the
         // report and progress stay in order. Dropping the stream on an error
         // cancels the matches still running.
-        let mb_budget = AtomicU32::new(0);
+        let mb_budget = AtomicU32::new(IMPORT_MUSICBRAINZ_BUDGET);
         let mb_budget = &mb_budget;
         let mut results = futures::stream::iter(songs.into_iter().cloned())
             .map(|it: ImportedTrack| async move {
-                let res = self.match_imported_budgeted(&it, Some(mb_budget)).await;
+                let res = self
+                    .match_imported_budgeted(&it, Some(mb_budget), Failures::Ignore)
+                    .await;
                 (it, res)
             })
             .buffered(IMPORT_CONCURRENCY);

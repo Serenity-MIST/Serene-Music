@@ -656,6 +656,10 @@ async fn import_streams_progress_then_report() {
     let got = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<ImportEvent>::new()));
     let sink = got.clone();
     library_api::run_import(data::SAMPLE_IMPORT_URL.into(), move |e| sink.lock().push(e)).await;
+    let seen = playlist_import_api::preview_import(data::SAMPLE_IMPORT_URL.into())
+        .await
+        .unwrap();
+    assert!(seen.total > 0);
     let events = got.lock().clone();
     let last = events.last().expect("events");
     assert_eq!(last.kind, ImportEventKind::Done, "{last:?}");

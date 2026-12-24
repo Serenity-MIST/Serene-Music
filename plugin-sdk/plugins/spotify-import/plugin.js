@@ -166,7 +166,7 @@ async function viaEmbed({ type, id }, url) {
   const warnings = ["Read from Spotify's public page: no ISRCs, so songs are matched by title, artist and length"];
   // The embed page shows at most 100 items.
   const complete = tracks.length < 100;
-  if (!complete) warnings.push("Spotify's public page shows only the first 100 songs. Add a Spotify Client ID and secret in this plugin's settings to import the rest.");
+  if (!complete) warnings.push("Spotify's public page shows only the first 100 songs. To import the rest, export the playlist to a file (for example with exportify.app) and import that.");
   return {
     title: entity.name ?? entity.title,
     owner: entity.subtitle || undefined,

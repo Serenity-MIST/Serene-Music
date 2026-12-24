@@ -392,6 +392,9 @@ fn spawn_on_plugins_ready(core: &Arc<Core>) {
 pub(crate) async fn on_plugins_ready(core: &Arc<Core>) {
     // A history import left waiting (the app was closed) carries on.
     crate::history_import_api::spawn_linker(core);
+    // So does a playlist import, however long it takes.
+    let again = core.clone();
+    runtime().spawn(async move { crate::playlist_import_api::resume_all(&again).await });
     tokio::join!(warm_sources(core), crate::player::prepare_restored(core));
 }
 

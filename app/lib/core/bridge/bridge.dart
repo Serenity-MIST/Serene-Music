@@ -27,6 +27,7 @@ export 'generated/mixes_api.dart';
 export 'generated/models.dart';
 export 'generated/moments_api.dart';
 export 'generated/player.dart';
+export 'generated/playlist_import_api.dart';
 export 'generated/playlist_tools_api.dart';
 export 'generated/profile_api.dart';
 export 'generated/search.dart';

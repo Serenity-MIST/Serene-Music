@@ -36,6 +36,7 @@ impl Hours {
 }
 
 /// What the words asked for.
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Asked {
     /// First and last day, both included.

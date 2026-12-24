@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `find_imported`, `id_index_key`, `importers_for`, `info_for`, `load_origin`, `normalise_url`, `origin_key`, `record_import_origin`, `save_origin`, `sid`, `source_id_from_url`, `url_index_key`
+// These functions are ignored because they are not marked as `pub`: `find_imported`, `id_index_key`, `importers_for`, `info_for`, `load_origin`, `normalise_url`, `origin_key`, `read_source`, `record_import_origin`, `save_origin`, `sid`, `source_id_from_url`, `url_index_key`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `StoredOrigin`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 

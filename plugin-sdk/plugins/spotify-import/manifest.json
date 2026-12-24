@@ -3,7 +3,7 @@
   "sdk": 1,
   "id": "serene.spotify-import",
   "name": "Spotify import",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Imports public Spotify playlists and albums. With your own Spotify developer key it reads the full list with ISRCs; without one it reads the public embed page (title, artists, length).",
   "author": "Serene",
   "homepage": "https://developer.spotify.com/documentation/web-api",

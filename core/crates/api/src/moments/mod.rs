@@ -38,6 +38,7 @@ const SOUNDS_KEY: &str = "moments.sounds";
 pub(crate) const LONGEST_DRIVE_MS: i64 = 12 * 3_600_000;
 
 /// What the moments features keep in memory while the app runs.
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Default)]
 pub(crate) struct MomentsMemory {
     pool: Option<PoolSlot>,
@@ -61,6 +62,7 @@ struct PoolSlot {
 // ===========================================================================
 
 /// One play that was not skipped, in the local time it was heard.
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Play {
     pub(crate) at: i64,
@@ -119,6 +121,7 @@ impl Part {
 }
 
 /// A song of the listener's with how they play it.
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Debug, Clone)]
 pub(crate) struct Song {
     pub(crate) track: st::Track,
@@ -139,6 +142,7 @@ impl Song {
     }
 }
 
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Default)]
 pub(crate) struct Pool {
     pub(crate) songs: Vec<Song>,
@@ -331,6 +335,7 @@ async fn read_drives(core: &Core) -> Vec<Drive> {
 }
 
 /// How a song sounds as stored, or why it can't be worked out.
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub(crate) struct Heard {

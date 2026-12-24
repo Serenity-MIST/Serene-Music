@@ -134,6 +134,17 @@ pub trait Matcher: Send + Sync {
         let _ = plugin;
         self.match_imported(item).await
     }
+    /// Match one song of a long import. Like `match_imported`, but `Err` when
+    /// no source could answer (no signal, say), so the song is tried again
+    /// later. `slow_left`: MusicBrainz searches the import may still make.
+    async fn match_for_import(
+        &self,
+        item: &ImportedTrack,
+        slow_left: &std::sync::atomic::AtomicU32,
+    ) -> Result<Option<(Track, f32)>> {
+        let _ = slow_left;
+        self.match_imported(item).await
+    }
     /// Import a playlist from another app: pick the importer whose
     /// `importUrlPatterns` match `url`, read it, match every song, create a
     /// library playlist (with `import_source_url` and the report) and return

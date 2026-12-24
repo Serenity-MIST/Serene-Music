@@ -146,6 +146,14 @@ impl Matcher for StreamMatcher {
         self.do_match_imported(item).await
     }
 
+    async fn match_for_import(
+        &self,
+        item: &ImportedTrack,
+        slow_left: &std::sync::atomic::AtomicU32,
+    ) -> Result<Option<(Track, f32)>> {
+        self.do_match_for_import(item, slow_left).await
+    }
+
     async fn import_sources(&self) -> Result<Vec<PluginId>> {
         self.do_import_sources().await
     }

@@ -39,6 +39,7 @@ pub mod lyrics_api;
 pub mod mixes_api;
 pub mod moments_api;
 pub mod player;
+pub mod playlist_import_api;
 pub mod playlist_tools_api;
 pub mod profile_api;
 pub mod search;

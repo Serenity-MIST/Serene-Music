@@ -9,6 +9,7 @@ import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/extras/block/block.dart';
 import 'package:serene_music/ui/mobile/extras/extras_data.dart';
 import 'package:serene_music/ui/mobile/extras/import/import.dart';
+import 'package:serene_music/ui/mobile/extras/import/import_files.dart' show importFilePickerProvider;
 import 'package:serene_music/ui/mobile/extras/share/share.dart';
 import 'package:serene_music/ui/mobile/extras/share/share_card.dart';
 
@@ -29,6 +30,22 @@ class FakeExtras implements ExtrasData {
     importer = StreamController<ImportEvent>(onCancel: () => importCancelled = true);
     return importer.stream;
   }
+
+  bool whole = true;
+  String? importedFile;
+
+  @override
+  Stream<ImportEvent> importPlaylistFile(String path) {
+    importedFile = path;
+    importer = StreamController<ImportEvent>(onCancel: () => importCancelled = true);
+    return importer.stream;
+  }
+
+  @override
+  Future<ImportPreview> previewImport(String url) async => ImportPreview(title: 'Lo-fi', total: 100, complete: whole);
+
+  @override
+  Future<List<RunningImport>> runningImports() async => const [];
 
   @override
   Future<List<ShareLink>> shareLinks(EntityType type, String id) async {
@@ -69,6 +86,7 @@ Future<void> pump(
   Widget home, {
   required FakeExtras extras,
   FakeShare? share,
+  String? picked,
 }) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 2.7;
@@ -77,6 +95,7 @@ Future<void> pump(
     ProviderScope(
       overrides: [
         extrasDataProvider.overrideWithValue(extras),
+        importFilePickerProvider.overrideWithValue((_) async => picked),
         if (share != null) shareActionsProvider.overrideWithValue(share),
       ],
       child: MaterialApp(
@@ -186,6 +205,29 @@ void main() {
       expect(find.text('Maybe Song'), findsOneWidget);
       expect(find.text('No ISRCs'), findsOneWidget);
       expect(find.text('Open playlist'), findsOneWidget);
+    });
+
+    testWidgets('a cut-off playlist says so before the import and takes a file', (tester) async {
+      final fake = FakeExtras()..whole = false;
+      await pump(tester, const ImportPlaylistPage(initialUrl: _spotify), extras: fake, picked: '/x/lofi.csv');
+      await tester.tap(find.text('Import'));
+      await settle(tester);
+      expect(find.text('Only the first 100 songs can be read from this link'), findsOneWidget);
+      expect(fake.importedUrl, isNull);
+      await tester.tap(find.text('Choose the file'));
+      await settle(tester);
+      expect(fake.importedFile, '/x/lofi.csv');
+      expect(find.byKey(const ValueKey('import-count')), findsOneWidget);
+    });
+
+    testWidgets('the first songs can still be imported from the link', (tester) async {
+      final fake = FakeExtras()..whole = false;
+      await pump(tester, const ImportPlaylistPage(initialUrl: _spotify), extras: fake);
+      await tester.tap(find.text('Import'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('importPart')));
+      await settle(tester);
+      expect(fake.importedUrl, _spotify);
     });
 
     testWidgets('a failed import offers Try again', (tester) async {

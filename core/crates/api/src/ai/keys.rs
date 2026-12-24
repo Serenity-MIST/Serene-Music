@@ -66,6 +66,7 @@ struct OnlineEntry {
     blob: st::EncryptedBlob,
 }
 
+#[flutter_rust_bridge::frb(ignore)]
 #[derive(Default, Serialize, Deserialize)]
 struct Usage {
     day: String,

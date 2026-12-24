@@ -15,6 +15,7 @@ import '../../browse/nav.dart';
 import '../../browse/widgets.dart';
 import 'history_import_progress_page.dart';
 import 'history_import_text.dart';
+import 'import_page.dart' show ImportPlaylistPage, isPlaylistTable;
 
 enum ImportFileKind { playlistFile, historyFile, historyFolder }
 
@@ -115,6 +116,11 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
       return;
     }
     if (path == null || !mounted) return;
+    if (isPlaylistTable(path)) {
+      final file = path;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ImportPlaylistPage(file: file)));
+      return;
+    }
     setState(() => _state = const _Running('Making your playlist…'));
     try {
       final p = await ref.read(importM3uFnProvider)(path);
@@ -152,7 +158,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                           grouped: true,
                           icon: SereneIcons.queueAdd,
                           title: 'Playlist file',
-                          subtitle: 'A .m3u or .m3u8 on your phone',
+                          subtitle: 'A .csv (from Exportify), .m3u or .m3u8',
                           onTap: () => _run(ImportFileKind.playlistFile),
                         ),
                         NavRow(

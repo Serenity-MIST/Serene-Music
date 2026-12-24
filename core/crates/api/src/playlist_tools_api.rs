@@ -351,29 +351,15 @@ pub async fn playlist_origin(playlist_id: String) -> anyhow::Result<Option<Playl
     }))
 }
 
-/// Fetch the source playlist again and add only the songs that are not in
-/// the Serene playlist yet (matched the same way the import matches).
-/// Used by: import list "Update", playlist page "Update".
-pub async fn update_imported_playlist(playlist_id: String) -> anyhow::Result<UpdateResult> {
-    let core = state::core()?;
-    let s = core.services.clone();
-    let lib = s.library.as_ref();
-    let pid = sid(&playlist_id);
-    let playlist = lib
-        .playlist(&pid)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("not found: playlist {playlist_id}"))?;
-    let stored = load_origin(lib, &playlist_id).await;
-    let url = stored
-        .as_ref()
-        .map(|o| o.url.clone())
-        .or(playlist.import_source_url.clone())
-        .filter(|u| !u.trim().is_empty())
-        .ok_or_else(|| anyhow::anyhow!("invalid input: this playlist was not imported"))?;
-
-    // The plugin that imported it first, then any other importer for the link.
-    let mut importers = importers_for(&s, &url).await;
-    if let Some(first) = stored.as_ref().map(|o| o.plugin_id.clone())
+/// Read the songs behind a link with an installed importer (`first` is asked
+/// before the others). Returns the importer that answered.
+pub(crate) async fn read_source(
+    s: &st::traits::Services,
+    url: &str,
+    first: Option<String>,
+) -> anyhow::Result<(String, st::ImportedPlaylist)> {
+    let mut importers = importers_for(s, url).await;
+    if let Some(first) = first
         && let Some(i) = importers.iter().position(|p| *p == first)
     {
         let p = importers.remove(i);
@@ -387,7 +373,7 @@ pub async fn update_imported_playlist(playlist_id: String) -> anyhow::Result<Upd
     let mut last_err = None;
     for id in &importers {
         let started = std::time::Instant::now();
-        let res = rt.import_playlist(id, &url).await;
+        let res = rt.import_playlist(id, url).await;
         let timed_out = matches!(
             &res,
             Err(st::SereneError::Plugin {
@@ -415,11 +401,36 @@ pub async fn update_imported_playlist(playlist_id: String) -> anyhow::Result<Upd
             Err(e) => last_err = Some(e),
         }
     }
-    let Some((used_plugin, source)) = fetched else {
-        return Err(last_err
+    fetched.ok_or_else(|| {
+        last_err
             .map(anyhow::Error::from)
-            .unwrap_or_else(|| anyhow::anyhow!("the source playlist could not be read")));
-    };
+            .unwrap_or_else(|| anyhow::anyhow!("the source playlist could not be read"))
+    })
+}
+
+/// Fetch the source playlist again and add only the songs that are not in
+/// the Serene playlist yet (matched the same way the import matches).
+/// Used by: import list "Update", playlist page "Update".
+pub async fn update_imported_playlist(playlist_id: String) -> anyhow::Result<UpdateResult> {
+    let core = state::core()?;
+    let s = core.services.clone();
+    let lib = s.library.as_ref();
+    let pid = sid(&playlist_id);
+    let playlist = lib
+        .playlist(&pid)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("not found: playlist {playlist_id}"))?;
+    let stored = load_origin(lib, &playlist_id).await;
+    let url = stored
+        .as_ref()
+        .map(|o| o.url.clone())
+        .or(playlist.import_source_url.clone())
+        .filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("invalid input: this playlist was not imported"))?;
+
+    // The plugin that imported it first, then any other importer for the link.
+    let first = stored.as_ref().map(|o| o.plugin_id.clone());
+    let (used_plugin, source) = read_source(&s, &url, first).await?;
 
     let mut have: HashSet<String> = lib
         .playlist_items(&pid)
