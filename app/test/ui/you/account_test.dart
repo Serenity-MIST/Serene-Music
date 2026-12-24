@@ -65,6 +65,21 @@ void main() {
     expect(find.byType(SignInSheet), findsOneWidget);
   });
 
+  testWidgets('a tap just beside the Sign in pill never opens the name editor', (t) async {
+    tall(t);
+    await t.pumpWidget(host(const ProfilePage(), AccountFakeBackend()));
+    await settle(t);
+    final pill = t.getRect(find.byKey(const Key('signInPill')));
+    for (final at in [pill.topCenter.translate(0, -3), pill.centerRight.translate(12, 0), pill.bottomCenter.translate(0, 3)]) {
+      await t.tapAt(at);
+      await t.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(find.byType(EditableText), findsNothing, reason: '$at');
+    }
+    await t.tap(find.byKey(const Key('profileName')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.byType(EditableText), findsOneWidget);
+  });
+
   testWidgets('signed in: the Signed in tag opens the account panel, with a 48 dp touch area', (t) async {
     tall(t);
     await t.pumpWidget(host(const ProfilePage(), AccountFakeBackend(session: _signedIn)));

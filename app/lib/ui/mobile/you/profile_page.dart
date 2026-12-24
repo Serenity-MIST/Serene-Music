@@ -71,20 +71,30 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       padding: EdgeInsets.fromLTRB(SereneSpace.gutter, SereneFit.realDp(context, SereneSizes.gapSectionTop), SereneSpace.gutter, SereneFit.realDp(context, SereneSizes.gapSectionTop)),
       children: [
         Row(children: [
-          Expanded(
-            child: parts.PressDip(
-              key: const Key('profileCard'),
-              scale: 0.98,
-              onTap: openEdit,
-              child: Row(children: [
-          ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath),
+          // Only the picture and the name open the editor: the account pill has its own tap.
+          parts.PressDip(
+            key: const Key('profilePicture'),
+            scale: 0.98,
+            onTap: openEdit,
+            child: ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath),
+          ),
           SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, key: const Key('profileName'), maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.title),
-              SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
-              // Short on purpose; if it ever runs long it wraps to a second line, never "...".
-              Text(line, key: const Key('profileSince'), maxLines: 2, overflow: TextOverflow.visible, style: SereneType.meta),
+              parts.PressDip(
+                key: const Key('profileCard'),
+                scale: 0.98,
+                onTap: openEdit,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name, key: const Key('profileName'), maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.title),
+                    SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
+                    // Short on purpose; if it ever runs long it wraps to a second line, never "...".
+                    Text(line, key: const Key('profileSince'), maxLines: 2, overflow: TextOverflow.visible, style: SereneType.meta),
+                  ]),
+                ),
+              ),
               // Signed in: the tag opens the account panel. Signed out: a small Sign in pill opens the sign-in sheet.
               SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
               if (session != null)
@@ -105,9 +115,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 SecondaryButton(key: const Key('signInPill'), label: 'Sign in', small: true, onPressed: openAccount),
               if (priv) ...[SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)), const SereneTag('Private session', key: Key('privatePill'), icon: SereneIcons.eyeOff, tone: TagTone.outline)],
             ]),
-          ),
-              ]),
-            ),
           ),
           PressDip(
             scale: 0.9,
