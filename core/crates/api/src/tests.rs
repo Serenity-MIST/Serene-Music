@@ -11,9 +11,9 @@ use serene_types::fakes::data;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn config() -> st::CoreConfig {
+pub(crate) fn config() -> st::CoreConfig {
     st::CoreConfig {
         data_dir: "/data/serene".into(),
         download_dir: "/data/serene/downloads".into(),
@@ -26,11 +26,11 @@ fn config() -> st::CoreConfig {
 }
 
 /// A fresh core on the sample fakes (the caller must hold `LOCK`).
-fn fresh() -> std::sync::Arc<state::Core> {
+pub(crate) fn fresh() -> std::sync::Arc<state::Core> {
     state::install_for_tests(serene_types::fakes::services(), config())
 }
 
-fn ids(v: &[&str]) -> Vec<String> {
+pub(crate) fn ids(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 

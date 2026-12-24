@@ -50,6 +50,15 @@ pub(crate) struct Core {
     pub(crate) search_engine: RwLock<Option<Arc<serene_catalog::CatalogService>>>,
     /// Streams resolved ahead of a tap, the next song and the song just left.
     pub(crate) prepared: Mutex<PreparedStreams>,
+    /// Songs with their history, reasons and skip counts of the moments
+    /// features (memory only).
+    pub(crate) moments: Mutex<crate::moments::MomentsMemory>,
+    /// One change at a time to the lists the moments features keep as
+    /// settings (each is read, changed and written back).
+    pub(crate) moments_write: tokio::sync::Mutex<()>,
+    /// Held while the night work or the listening to saved songs runs.
+    pub(crate) night_work: tokio::sync::Mutex<()>,
+    pub(crate) listening: tokio::sync::Mutex<()>,
 }
 
 /// Is a mix rebuild running, and should it run again when done.
@@ -438,6 +447,10 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         plugins_ready: tokio::sync::watch::channel(false).0,
         search_engine: RwLock::new(None),
         prepared: Mutex::new(PreparedStreams::default()),
+        moments: Mutex::new(Default::default()),
+        moments_write: tokio::sync::Mutex::new(()),
+        night_work: tokio::sync::Mutex::new(()),
+        listening: tokio::sync::Mutex::new(()),
     }
 }
 
