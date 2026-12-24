@@ -12,6 +12,7 @@ import '../../ui/mobile/browse/pages/home/other_device_card.dart' show remoteLin
 import '../../ui/mobile/moments/core_hooks.dart';
 import '../bridge/bridge.dart' as api;
 import '../desktop/desktop.dart';
+import '../desktop/desktop_nightly.dart';
 import '../device/device_links.dart' show appLog;
 import '../device/native_bridge.dart';
 import '../guests/guest_server.dart';
@@ -32,9 +33,10 @@ bool _started = false;
 // ignore: experimental_member_use
 bool _isBluetooth(AudioDevice d) => d.isOutput && (d.type == AudioDeviceType.bluetoothA2dp || d.type == AudioDeviceType.bluetoothSco);
 
-/// Call once after start-up. Does nothing off Android and never throws.
+/// Call once after start-up. A PC has only the other devices; anywhere else but
+/// Android it does nothing. Never throws.
 Future<void> startCarAndNight(SerenePlayer player) async {
-  if (_started || !SereneNative.onAndroid) return;
+  if (_started || !(SereneNative.onAndroid || isDesktop)) return;
   _started = true;
   try {
     final link = _remote ??= _makeRemoteLink(player);
@@ -43,6 +45,16 @@ Future<void> startCarAndNight(SerenePlayer player) async {
     unawaited(link.start());
   } catch (e) {
     appLog('[devices] not started: ${e.runtimeType}');
+  }
+  if (!SereneNative.onAndroid) {
+    DesktopNightly(
+      read: (k) => api.getDeviceSetting(key: k),
+      write: (k, v) => api.setDeviceSetting(key: k, valueJson: v),
+      run: _lookAfter,
+      playing: () => player.snapshot.playing,
+      log: appLog,
+    ).start();
+    return;
   }
   try {
     final session = await AudioSession.instance;
@@ -73,12 +85,15 @@ Future<void> startCarAndNight(SerenePlayer player) async {
   }
   await Nightly(
     read: (k) => api.getDeviceSetting(key: k),
-    run: () async {
-      final r = await api.runNightly();
-      return '${r.saved} saved, ${r.checked} checked, ${r.repaired} repaired, ${r.stillBroken.length} still broken';
-    },
+    run: _lookAfter,
     log: appLog,
   ).start();
+}
+
+/// Saves songs for tomorrow and mends the ones that stopped working.
+Future<String> _lookAfter() async {
+  final r = await api.runNightly();
+  return '${r.saved} saved, ${r.checked} checked, ${r.repaired} repaired, ${r.stillBroken.length} still broken';
 }
 
 RemoteLink? _remote;

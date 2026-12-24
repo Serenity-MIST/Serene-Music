@@ -56,9 +56,9 @@ class ScorePage extends ConsumerWidget {
                   ),
               ]),
       ),
-      const Heading("Last night's check"),
+      const Heading(isPc ? 'Last check of your music' : "Last night's check"),
       if (night == null)
-        const Note('Not run yet. It runs at night on Wi-Fi while the $deviceWord charges.', top: 0)
+        const Note(isPc ? 'Not run yet. Turn on “Look after my music” in Settings, Library.' : 'Not run yet. It runs at night on Wi-Fi while the $deviceWord charges.', top: 0)
       else ...[
         Text(nightLine(night), style: SereneType.row),
         if (night.stillBroken.isNotEmpty) ...[
