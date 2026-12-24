@@ -22,8 +22,9 @@ pub(crate) const TICK: Duration = Duration::from_secs(30);
 pub const DEBOUNCE: Duration = Duration::from_secs(8);
 /// A full round (upload and pull) at least this often while the app runs.
 pub const PERIOD: Duration = Duration::from_secs(300);
-/// A round that has not finished by then is given up on, so a hung request
-/// can never hold the round lock (and block every later round) forever.
+/// A round that got nothing done for this long is given up on, so a hung
+/// request can never hold the round lock (and block every later round)
+/// forever. A long download that keeps coming in may take as long as it needs.
 pub const ROUND_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// When sync rounds run. The defaults are the constants above; tests shorten them.
@@ -109,6 +110,12 @@ pub struct SupabaseSync {
     pub(crate) rounds_done: std::sync::atomic::AtomicU32,
     /// The app came back (resume): the live loop runs a round at once, no debounce.
     pub(crate) resume_pending: std::sync::atomic::AtomicBool,
+    /// When a round last got something done (see [`SupabaseSync::round`]).
+    pub(crate) progress_at: Mutex<tokio::time::Instant>,
+    /// A large library is coming in and its playlists aren't full yet.
+    pub(crate) filling: std::sync::atomic::AtomicBool,
+    /// Playlists fetched ahead of the rest meanwhile.
+    pub(crate) hurried: Mutex<HashSet<String>>,
 }
 
 impl SupabaseSync {
@@ -152,6 +159,9 @@ impl SupabaseSync {
             round_running: std::sync::atomic::AtomicBool::new(false),
             rounds_done: std::sync::atomic::AtomicU32::new(0),
             resume_pending: std::sync::atomic::AtomicBool::new(false),
+            progress_at: Mutex::new(tokio::time::Instant::now()),
+            filling: std::sync::atomic::AtomicBool::new(false),
+            hurried: Mutex::new(HashSet::new()),
         });
         crate::register_engine(&engine);
         engine
@@ -283,15 +293,34 @@ impl SupabaseSync {
         self.round_running.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Upload then pull. Serialised with other rounds and limited to the
-    /// round timeout (waiting for the lock counts), so a hung round frees the
+    /// Something was saved or sent: the round is not stuck.
+    pub(crate) fn note_progress(&self) {
+        *self.progress_at.lock() = tokio::time::Instant::now();
+    }
+
+    /// `None` once nothing got done for the round timeout.
+    async fn unless_stuck<T>(&self, work: impl std::future::Future<Output = T>) -> Option<T> {
+        let limit = self.schedule().round_timeout;
+        let began = tokio::time::Instant::now();
+        tokio::pin!(work);
+        loop {
+            let last = began.max(*self.progress_at.lock());
+            match tokio::time::timeout_at(last + limit, &mut work).await {
+                Ok(v) => return Some(v),
+                Err(_) if *self.progress_at.lock() > last => {}
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// Upload then pull. Serialised with other rounds and given up on when
+    /// stuck (waiting for a stuck round counts), so a hung round frees the
     /// lock instead of blocking every later round.
     pub(crate) async fn round(&self) -> Result<SyncReport> {
-        let limit = self.schedule().round_timeout;
         let started = std::time::Instant::now();
-        let r = match tokio::time::timeout(limit, self.round_locked()).await {
-            Ok(r) => r,
-            Err(_) => {
+        let r = match self.unless_stuck(self.round_locked()).await {
+            Some(r) => r,
+            None => {
                 let e = SereneError::Network("sync round timed out".into());
                 tracing::info!(
                     "sync round: first=false secs={:.1} pushed=0 uploaded=0 downloaded=0 covers_up=0 covers_down=0 parked=0 result=err:{}",
@@ -412,10 +441,9 @@ impl SupabaseSync {
 
     /// Upload only, outside a round (used by the realtime loop).
     pub(crate) async fn upload_only(&self) -> Result<()> {
-        let limit = self.schedule().round_timeout;
-        tokio::time::timeout(limit, self.upload_only_locked())
+        self.unless_stuck(self.upload_only_locked())
             .await
-            .map_err(|_| SereneError::Network("upload timed out".into()))?
+            .unwrap_or_else(|| Err(SereneError::Network("upload timed out".into())))
     }
 
     async fn upload_only_locked(&self) -> Result<()> {

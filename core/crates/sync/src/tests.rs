@@ -554,7 +554,8 @@ async fn pull_uses_cursor_strips_columns_and_applies() {
             .url
             .query()
             .unwrap()
-            .contains("order=server_updated_at.asc")
+            .contains("order=track_id.asc"),
+        "by key: a row that changes meanwhile keeps its place"
     );
 }
 

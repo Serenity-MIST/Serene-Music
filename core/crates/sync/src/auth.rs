@@ -482,6 +482,7 @@ impl crate::engine::SupabaseSync {
                 self.sync_store
                     .set_sync_state(&format!("{PULL_CURSOR_PREFIX}{t}"), &Value::Null)
                     .await?;
+                self.forget_part(&t).await?;
             }
             self.library
                 .set_device_setting(SETTING_LAST_USER, &json!(s.user_id))
