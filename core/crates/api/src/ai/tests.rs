@@ -345,6 +345,52 @@ async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
     assert_eq!(ai_keys().await.unwrap()[0].used_today, used);
 }
 
+/// "I have a headache, something soothing" gave songs from the person's own lists.
+#[tokio::test]
+async fn songs_the_person_already_has_only_fill_up_a_short_list() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    let lib = core.services.library.clone();
+    let songs = data::sample_tracks();
+    let plays = songs.len();
+    assert!(plays >= 12);
+
+    // Enough new songs: the known ones are left out, the order stays.
+    let known = songs[..3].iter().map(|t| t.id.clone()).collect();
+    let new = super::ask::new_first(songs.clone(), &known);
+    assert_eq!(new, songs[3..].to_vec());
+    // Too few: known ones fill it up, after the new ones.
+    let known = songs[2..].iter().map(|t| t.id.clone()).collect();
+    let few = super::ask::new_first(songs.clone(), &known);
+    assert_eq!(few, songs[..8].to_vec());
+
+    // A liked song and one in a playlist are known.
+    lib.like_track(&songs[0].id).await.unwrap();
+    let list = lib.create_playlist("Mine", None).await.unwrap();
+    lib.add_to_playlist(&list.id, &[songs[1].id.clone()], st::InsertAt::End)
+        .await
+        .unwrap();
+    let known = super::ask::known(&core.services).await;
+    assert!(known.contains(&songs[0].id) && known.contains(&songs[1].id));
+
+    // Asked for their own songs: those are what they get.
+    let answer = json!({
+        "action": "playlist", "title": "Yours", "message": "Your songs.", "own_songs": true,
+        "songs": songs.iter().map(|t| json!({ "title": t.title, "artist": t.artist_display })).collect::<Vec<_>>(),
+    });
+    gemini(
+        &server,
+        "gemini-secret-1111",
+        gemini_says(&answer.to_string()),
+    )
+    .await;
+    ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    let r = ask_serene("my favourites".into(), false).await.unwrap();
+    assert_eq!(r.tracks.len(), plays);
+}
+
 #[tokio::test]
 async fn one_service_that_cannot_be_reached_does_not_stop_the_next_key() {
     let _l = LOCK.lock().await;
