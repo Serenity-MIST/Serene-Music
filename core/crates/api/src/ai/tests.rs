@@ -346,6 +346,28 @@ async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
 }
 
 #[tokio::test]
+async fn one_service_that_cannot_be_reached_does_not_stop_the_next_key() {
+    let _l = LOCK.lock().await;
+    let (_core, server) = setup().await;
+    gemini(
+        &server,
+        "gemini-secret-5555",
+        gemini_says(r#"{"action":"none","message":"Hi"}"#),
+    )
+    .await;
+    let mut dead = new_key(AiProvider::Other, "other-secret-9999");
+    dead.base_url = Some("https://127.0.0.1:9".into());
+    dead.model = Some("any".into());
+    let dead = ai_add_key(dead).await;
+    assert!(dead.is_ok(), "{dead:?}");
+    ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-5555"))
+        .await
+        .unwrap();
+    let r = ask_serene("hello".into(), false).await.unwrap();
+    assert_eq!(r.answered_by, "Gemini");
+}
+
+#[tokio::test]
 async fn a_model_without_the_quick_switch_is_asked_the_plain_way() {
     let _l = LOCK.lock().await;
     let (_core, server) = setup().await;

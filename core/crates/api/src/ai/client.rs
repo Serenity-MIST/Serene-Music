@@ -44,7 +44,11 @@ pub(crate) static TEST_BASE: parking_lot::RwLock<Option<String>> = parking_lot::
 
 fn base(usual: &str) -> String {
     #[cfg(test)]
-    if let Some(b) = TEST_BASE.read().clone() {
+    if let Some(b) = TEST_BASE
+        .read()
+        .clone()
+        .filter(|_| !usual.contains("127.0.0.1:9"))
+    {
         return b;
     }
     usual.to_string()
@@ -405,10 +409,11 @@ pub(crate) async fn ask(
             }
             Err(f) => {
                 tracing::warn!(provider = %k.rec.provider, ms = began.elapsed().as_millis() as u64, reason = ?f, "AI gave no answer");
-                if f == Fail::Offline {
-                    return Ok(Asked::Failed(f.text(&k.rec.label)));
+                // No connection may be this one service: the next key is still
+                // asked, and what a reached service said counts for more.
+                if f != Fail::Offline || why.is_none() {
+                    why = Some(f.text(&k.rec.label));
                 }
-                why = Some(f.text(&k.rec.label));
             }
         }
     }
