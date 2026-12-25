@@ -118,8 +118,19 @@ class _CachedCover extends ImageProvider<_CachedCover> {
     );
   }
 
-  Future<ui.Codec> _load(_CachedCover key, ImageDecoderCallback decode) =>
-      _fetch(key, decode).whenComplete(SlowWatch.instance.picture());
+  Future<ui.Codec> _load(_CachedCover key, ImageDecoderCallback decode) async {
+    final done = SlowWatch.instance.picture();
+    try {
+      return await _fetch(key, decode);
+    } catch (_) {
+      // Flutter keeps a failed picture under its key: let go of it, so the
+      // next screen that shows the cover tries again.
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    } finally {
+      done();
+    }
+  }
 
   Future<ui.Codec> _fetch(_CachedCover key, ImageDecoderCallback decode) async {
     final m = coverCacheManager;
@@ -131,7 +142,14 @@ class _CachedCover extends ImageProvider<_CachedCover> {
       await m.removeFile(key.url);
       throw StateError('Empty cover: ${key.url}');
     }
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    try {
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (_) {
+      // Not a picture (an error page, a broken download): fetch it afresh next
+      // time instead of keeping it for a year.
+      await m.removeFile(key.url);
+      rethrow;
+    }
   }
 
   @override
