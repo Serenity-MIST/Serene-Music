@@ -1034,11 +1034,41 @@ class MixPageView extends ConsumerWidget {
 }
 
 /// A search result playlist from a source: shown from the data already in hand.
-class RemotePlaylistPageView extends ConsumerWidget {
+class RemotePlaylistPageView extends ConsumerStatefulWidget {
   const RemotePlaylistPageView(this.playlist, {super.key});
   final RemotePlaylist playlist;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PlaylistLayout(
+  ConsumerState<RemotePlaylistPageView> createState() => _RemotePlaylistPageViewState();
+}
+
+/// Playlists saved from a source since the app started, so a second tap (also
+/// after opening it again) can't make a second copy.
+final _savedRemote = <String>{};
+
+class _RemotePlaylistPageViewState extends ConsumerState<RemotePlaylistPageView> {
+  RemotePlaylist get playlist => widget.playlist;
+  String get _key => '${playlist.pluginId}|${playlist.providerRef}';
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_savedRemote.contains(_key)) return showToast(context, 'Already in your library');
+    setState(() => _saving = true);
+    final all = ProviderScope.containerOf(context, listen: false);
+    try {
+      await all.read(browseDataProvider).saveRemotePlaylist(playlist);
+      _savedRemote.add(_key);
+      all.invalidate(playlistsProvider);
+      all.invalidate(libraryProvider);
+      if (mounted) showToast(context, 'Saved to your library');
+    } catch (_) {
+      if (mounted) showToast(context, "Couldn't save it.");
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => PlaylistLayout(
     id: playlist.providerRef,
     title: playlist.title,
     description: playlist.description,
@@ -1049,16 +1079,8 @@ class RemotePlaylistPageView extends ConsumerWidget {
     ].join(' · '),
     tracks: playlist.tracks,
     ctx: PlayContext(contextType: ContextType.search, title: playlist.title),
-    saved: false,
+    saved: _savedRemote.contains(_key),
     savedLabels: const ('Save to library', 'Saved'),
-    onToggleSaved: () async {
-      try {
-        await ref.read(browseDataProvider).saveRemotePlaylist(playlist);
-        refreshBrowse(ref);
-        if (context.mounted) showToast(context, 'Saved to your library');
-      } catch (_) {
-        if (context.mounted) showToast(context, "Couldn't save it.");
-      }
-    },
+    onToggleSaved: _save,
   );
 }

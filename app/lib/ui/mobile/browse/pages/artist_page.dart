@@ -199,15 +199,17 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
                 onTap: a.id.isEmpty
                     ? null
                     : () async {
+                        final all = ProviderScope.containerOf(context, listen: false);
                         setState(() => _following = !following);
                         if (!following) SereneHaptics.confirm();
                         try {
                           await ref
                               .read(browseDataProvider)
                               .setArtistFollowed(a.id, !following);
-                          ref.invalidate(libraryProvider);
+                          all.invalidate(libraryProvider);
+                          all.invalidate(artistPageProvider(a.id));
                         } catch (_) {
-                          setState(() => _following = following);
+                          if (mounted) setState(() => _following = following);
                           if (context.mounted) {
                             SereneHaptics.reject();
                             showSereneMessage(

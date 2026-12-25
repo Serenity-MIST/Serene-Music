@@ -61,13 +61,15 @@ class _AlbumPageViewState extends ConsumerState<AlbumPageView> {
             tracks: p.tracks,
             saved: saved,
             onToggleSaved: () async {
+              final all = ProviderScope.containerOf(context, listen: false);
               setState(() => _saved = !saved);
               if (!saved) SereneHaptics.confirm();
               try {
                 await ref.read(browseDataProvider).setAlbumSaved(a.id, !saved);
-                ref.invalidate(libraryProvider);
+                all.invalidate(libraryProvider);
+                all.invalidate(albumPageProvider(widget.id));
               } catch (_) {
-                setState(() => _saved = saved);
+                if (mounted) setState(() => _saved = saved);
                 if (context.mounted) {
                   SereneHaptics.reject();
                   showSereneMessage(context, "Couldn't update your library.");

@@ -83,10 +83,11 @@ Future<void> playCollection(
 }
 
 Future<void> toggleLike(WidgetRef ref, Track t, bool liked) async {
-  await ref.read(browseDataProvider).setLiked(t.id, liked);
-  ref.invalidate(likedIdsProvider);
-  ref.invalidate(likedCountProvider);
-  ref.invalidate(likedTracksProvider);
+  final all = ProviderScope.containerOf(ref.context, listen: false);
+  await all.read(browseDataProvider).setLiked(t.id, liked);
+  all.invalidate(likedIdsProvider);
+  all.invalidate(likedCountProvider);
+  all.invalidate(likedTracksProvider);
 }
 
 /// Runs a download request. If the core wants mobile data confirmed, asks and
@@ -407,8 +408,16 @@ Future<void> showAddToPlaylist(
             onTap: () async {
               final name = await promptName(c, title: 'New playlist');
               if (name == null || name.isEmpty) return;
-              final p = await data.createPlaylist(name);
-              await data.addToPlaylist(p.id, trackIds);
+              final Playlist p;
+              try {
+                p = await data.createPlaylist(name);
+                await data.addToPlaylist(p.id, trackIds);
+              } catch (_) {
+                SereneHaptics.reject();
+                if (c.mounted) showSereneMessage(c, "Couldn't make the playlist.");
+                refreshBrowse(ref);
+                return;
+              }
               refreshBrowse(ref);
               if (c.mounted) Navigator.pop(c);
               SereneHaptics.confirm();
