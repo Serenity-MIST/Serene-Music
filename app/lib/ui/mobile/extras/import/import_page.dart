@@ -156,6 +156,14 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
       showSereneMessage(context, 'Choose the .csv file of the playlist.');
       return;
     }
+    _importFile(path);
+  }
+
+  /// The file being imported, for "Try again"; null while it is a link.
+  String? _file;
+
+  void _importFile(String path) {
+    _file = path;
     setState(() {
       _phase = _Phase.running;
       _progress = ImportProgressTracker();
@@ -439,7 +447,11 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
       title: "Couldn't import this playlist",
       message: _error ?? 'Something went wrong. Check the link and try again.',
       retryLabel: 'Try again',
-      onRetry: () => setState(() => _phase = _Phase.input),
+      onRetry: () {
+        final file = _file;
+        if (file != null) return _importFile(file);
+        setState(() => _phase = _Phase.input);
+      },
     ),
   );
 }

@@ -4,10 +4,14 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/bridge/bridge.dart' show ImportMiss, ImportReport;
+import '../../../../core/bridge/bridge.dart' show Track, ImportMiss, ImportReport;
 import '../../../../design/design.dart';
 import '../../browse/nav.dart' show openPlaylist, pushFocused;
 import '../../browse/pages/search_page.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../browse/list_tools.dart' show foldText;
+import '../../browse/providers.dart' show browseDataProvider;
+import '../../playing/source_sheet.dart' show SourceSheet;
 import '../../browse/widgets.dart' show PageFrame;
 
 /// Names the app a link came from ("Spotify"), or null when unknown.
@@ -44,7 +48,38 @@ class _ImportReportPageState extends State<ImportReportPage> {
     openPlaylist(nav.context, id);
   }
 
-  void _search(ImportMiss m) {
+  /// The playlist's own row for [m]: a song that wasn't found keeps its name there.
+  Future<Track?> _rowOf(ImportMiss m) async {
+    final id = widget.report.playlistId;
+    if (id == null || id.isEmpty) return null;
+    try {
+      final data = ProviderScope.containerOf(context, listen: false).read(browseDataProvider);
+      final want = foldText(m.title);
+      final songs = [for (final i in await data.playlistItems(id)) i.track];
+      return songs.where((t) => foldText(t.title) == want).firstOrNull ??
+          songs.where((t) => m.reason.startsWith('matched "${t.title}" by ')).firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Which upload is this song? The pick counts for the song in the playlist.
+  /// Without its row (removed since), a search.
+  Future<void> _search(ImportMiss m) async {
+    final song = await _rowOf(m);
+    if (!mounted) return;
+    if (song != null) {
+      return showSereneSheet<void>(
+        context,
+        builder: (_) => SourceSheet(
+          track: song,
+          title: 'Which one is it?',
+          onPicked: () {
+            if (mounted) showSereneMessage(context, 'Using that one from now on');
+          },
+        ),
+      );
+    }
     final q = [m.title, ...m.artists].where((s) => s.isNotEmpty).join(' ');
     pushFocused(context, SearchPage(initialQuery: q));
   }
@@ -159,7 +194,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                   )
                 else ...[
                   for (final m in r.notFound.take(shown))
-                    _MissRow(miss: m, action: 'Search', onAction: () => _search(m)),
+                    _MissRow(miss: m, action: 'Find', onAction: () => _search(m)),
                   if (hidden > 0)
                     Padding(
                       padding: EdgeInsets.fromLTRB(SereneSpace.gutter + dp(124), dp(14), SereneSpace.gutter, 0),
