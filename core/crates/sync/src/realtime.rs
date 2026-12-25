@@ -209,7 +209,7 @@ impl SupabaseSync {
             o.remove("server_updated_at");
         }
         if crate::live::is_live(table, &record) {
-            return self.take_live(&record);
+            return self.take_live(&record).await;
         }
         match self.apply_rows(table, &[record]).await {
             Ok((applied, _)) if applied > 0 => {

@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Someone may be waiting for this device to answer.
-const LISTEN_BACKOFF_MAX: Duration = Duration::from_secs(15);
+const LISTEN_BACKOFF_MAX: Duration = Duration::from_secs(60);
 pub(crate) const TICK: Duration = Duration::from_secs(30);
 
 /// A local change (a play, a like, ...) is uploaded after this wait, so a

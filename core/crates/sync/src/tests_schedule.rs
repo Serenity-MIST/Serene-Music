@@ -317,7 +317,12 @@ async fn a_device_that_is_still_syncing_hears_the_others() {
             .insert(("settings".into(), key.into()), row);
     };
     send("remote.command.dev-a.phone", now_ms());
-    send("remote.command.dev-a.old", now_ms() - 60_000);
+    send("remote.command.dev-a.old", now_ms() - 20_000);
+    // Done before Serene was closed.
+    send("remote.command.dev-a.pc", now_ms());
+    let done = json!({"remote.command.dev-a.pc": now_ms() + 1});
+    let lib = w.phone.store.clone();
+    lib.set_device_setting("remote.taken", &done).await.unwrap();
     // Every request takes long: the round is nowhere near its end.
     w.delay_ms.store(700, SeqCst);
     e.start().await.unwrap();

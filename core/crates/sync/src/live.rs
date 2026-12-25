@@ -12,7 +12,11 @@ const PREFIX: &str = "remote.";
 /// Notes sent while this device was not listening still count this long. A
 /// device that plays says so every two minutes.
 const STATE_AGE_MS: i64 = 150_000;
-const COMMAND_AGE_MS: i64 = 30_000;
+/// After this the one who tapped was told that there is no answer.
+const COMMAND_AGE_MS: i64 = 8_000;
+/// Device setting: the last command taken from each device, so that opening
+/// Serene again can't do it twice.
+const TAKEN: &str = "remote.taken";
 
 /// Is this wire row a live note (not a setting to keep)?
 pub(crate) fn is_live(table: &str, row: &Value) -> bool {
@@ -64,21 +68,35 @@ impl SupabaseSync {
                 ],
             )
             .await?;
+        let taken = self.library.device_setting(TAKEN).await?;
+        if let Some(Value::Object(taken)) = taken {
+            let mut seen = self.live_seen.lock();
+            for (key, at) in taken {
+                let last = seen.entry(key).or_insert(0);
+                *last = at.as_i64().unwrap_or(0).max(*last);
+            }
+        }
         for r in rows.iter().filter(|r| is_live("settings", r)) {
             let at = r["updated_at"].as_i64().unwrap_or(0);
             let state = r["key"]
                 .as_str()
                 .is_some_and(|k| k.starts_with("remote.state."));
             let limit = if state { STATE_AGE_MS } else { COMMAND_AGE_MS };
-            if now_ms() - at <= limit {
-                self.take_live(r);
+            let late = now_ms() - at;
+            // A clock far ahead would make an old note look new for ever.
+            if late.abs() <= limit {
+                let mut r = r.clone();
+                if let Some(v) = r["value_json"].as_object_mut() {
+                    v.insert("late_ms".into(), json!(late.max(0)));
+                }
+                self.take_live(&r).await;
             }
         }
         Ok(())
     }
 
     /// A pushed live row: hand it on, unless this device sent it or had it.
-    pub(crate) fn take_live(&self, row: &Value) {
+    pub(crate) async fn take_live(&self, row: &Value) {
         let text = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or("");
         let from = text("updated_by");
         if from.is_empty() || from == self.library.device_id().0 {
@@ -90,6 +108,16 @@ impl SupabaseSync {
                 return;
             }
             seen.insert(text("key").to_string(), at);
+        }
+        if text("key").starts_with("remote.command.") {
+            let taken: serde_json::Map<String, Value> = self
+                .live_seen
+                .lock()
+                .iter()
+                .filter(|(k, _)| k.starts_with("remote.command."))
+                .map(|(k, at)| (k.clone(), json!(at)))
+                .collect();
+            let _ = self.library.set_device_setting(TAKEN, &taken.into()).await;
         }
         let _ = self.live.send(LiveNote {
             name: text("key").trim_start_matches(PREFIX).to_string(),
