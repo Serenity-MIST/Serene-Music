@@ -9,6 +9,7 @@ import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `lim`, `to_period`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Everything the Stats screen shows for one period in one call (tops
 /// limited to 10). Used by: Stats screen.
@@ -29,6 +30,15 @@ Future<List<TopTrack>> topTracks({
   required StatsPeriod period,
   required int limit,
 }) => RustLib.instance.api.crateStatsApiTopTracks(period: period, limit: limit);
+
+/// All-time plays of each of these songs; one never played is left out.
+/// Used by: Artist screen "Popular".
+Future<List<PlayCount>> playCounts({required List<String> trackIds}) =>
+    RustLib.instance.api.crateStatsApiPlayCounts(trackIds: trackIds);
+
+/// All-time plays of songs by this artist. Used by: Artist screen.
+Future<int> artistPlayCount({required String artistId}) =>
+    RustLib.instance.api.crateStatsApiArtistPlayCount(artistId: artistId);
 
 /// Most played artists (`limit` 0 = 10). Used by: Stats "Top artists" (see all).
 Future<List<TopArtist>> topArtists({
@@ -65,3 +75,22 @@ Future<YearRecap> yearRecap({required int year}) =>
 /// Used by: anywhere a duration total is shown.
 Future<DurationText> formatListeningTime({required PlatformInt64 ms}) =>
     RustLib.instance.api.crateStatsApiFormatListeningTime(ms: ms);
+
+/// All-time plays of one song, for [`play_counts`].
+class PlayCount {
+  final String id;
+  final int plays;
+
+  const PlayCount({required this.id, required this.plays});
+
+  @override
+  int get hashCode => id.hashCode ^ plays.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlayCount &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          plays == other.plays;
+}

@@ -8,12 +8,17 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `id`
+// These functions are ignored because they are not marked as `pub`: `album_soon`, `fill_playlist`, `id`
 
 /// One song by id (from the device, no network). None if unknown.
 /// Used by: song menu, now playing, edit screen.
 Future<Track?> getTrack({required String trackId}) =>
     RustLib.instance.api.crateCatalogApiGetTrack(trackId: trackId);
+
+/// Many songs by id at once, from the library only. Unknown ids are left out,
+/// so the answer can be shorter. Used by: Downloads, the car's lists.
+Future<List<Track>> getTracks({required List<String> trackIds}) =>
+    RustLib.instance.api.crateCatalogApiGetTracks(trackIds: trackIds);
 
 /// An album page: album, songs in order and whether it's saved. Fetches the
 /// track list from providers the first time. None if unknown.

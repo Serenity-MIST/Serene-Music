@@ -2738,6 +2738,12 @@ pub async fn set_repeat_count(n: Option<u32>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// How many more times the current song plays before the queue moves on; None
+/// when that is off. Used by: queue screen, "Repeat this song".
+pub async fn repeats_left() -> anyhow::Result<Option<u32>> {
+    Ok(state::core()?.player.lock().repeat_remaining)
+}
+
 /// The songs the core would add when the queue ends (smart radio from the
 /// last song), without adding them. Empty when "keep playing similar songs"
 /// is off or nothing is queued. `limit` 0 = 10. Used by: Now Playing "Suggested".

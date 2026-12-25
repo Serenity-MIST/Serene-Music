@@ -238,6 +238,15 @@ async fn rebuild_mixes(core: &Core, full: bool) {
     );
 }
 
+/// Something that was still loading is in the library now: open pages read again.
+pub(crate) fn synced_now(core: &Core) {
+    let _ = core.changes.send(LibraryChange::new(
+        LibraryChangeKind::Synced,
+        None,
+        Vec::new(),
+    ));
+}
+
 /// A song was liked or unliked: tell the app (notification heart, Now Playing).
 pub(crate) fn likes_changed(core: &Core, track_id: &str) {
     let _ = core.changes.send(LibraryChange::new(

@@ -2330,6 +2330,8 @@ async fn repeat_count_replays_the_song_then_moves_on() {
         .unwrap();
     player::set_repeat_count(Some(2)).await.unwrap();
     for round in 0..3 {
+        let left = player::repeats_left().await.unwrap();
+        assert_eq!(left, [Some(2), Some(1), None][round]);
         player::report_player_state(PlayerStatus::Playing, 5_000, Some(222_000))
             .await
             .unwrap();
@@ -2455,6 +2457,52 @@ async fn quick_changes_to_pins_all_stay() {
     );
     a.and(b).and(c).unwrap();
     assert_eq!(crate::home_extras_api::home_pins().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn the_small_counts_match_the_lists() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let lib = &core.services.library;
+    let lists = crate::downloads_api::lists_on_phone().await.unwrap();
+    for p in lib.playlists().await.unwrap() {
+        let l = lists.iter().find(|l| l.id == p.id.as_str()).unwrap();
+        assert_eq!(
+            l.total as usize,
+            lib.playlist_items(&p.id).await.unwrap().len()
+        );
+        assert!(l.saved <= l.total);
+    }
+    let liked = lists.iter().find(|l| l.id.is_empty()).unwrap();
+    assert_eq!(liked.total, lib.liked_count().await.unwrap());
+
+    let songs = catalog_api::get_tracks(ids(&[data::TRACK_02, "nobody", data::TRACK_01]))
+        .await
+        .unwrap();
+    assert_eq!(
+        songs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        [data::TRACK_02, data::TRACK_01]
+    );
+
+    let top = core
+        .services
+        .stats
+        .top_tracks(st::StatsPeriod::AllTime, 1)
+        .await
+        .unwrap()
+        .remove(0);
+    let got = crate::stats_api::play_counts(vec![top.item.id.0.clone()])
+        .await
+        .unwrap();
+    assert_eq!((got.len(), got[0].plays), (1, top.plays));
+    let artist = top.item.artists[0].artist_id.to_string();
+    assert!(crate::stats_api::artist_play_count(artist).await.unwrap() >= top.plays);
+    assert_eq!(
+        crate::stats_api::artist_play_count("x".into())
+            .await
+            .unwrap(),
+        0
+    );
 }
 
 #[test]

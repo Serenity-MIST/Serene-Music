@@ -217,6 +217,10 @@ Future<void> cancelSleepTimer() =>
 Future<void> setRepeatCount({int? n}) =>
     RustLib.instance.api.cratePlayerSetRepeatCount(n: n);
 
+/// How many more times the current song plays before the queue moves on; None
+/// when that is off. Used by: queue screen, "Repeat this song".
+Future<int?> repeatsLeft() => RustLib.instance.api.cratePlayerRepeatsLeft();
+
 /// The songs the core would add when the queue ends (smart radio from the
 /// last song), without adding them. Empty when "keep playing similar songs"
 /// is off or nothing is queued. `limit` 0 = 10. Used by: Now Playing "Suggested".

@@ -9,6 +9,7 @@ import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `id`, `kick_queue`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Download songs (manual downloads are never removed automatically). See
 /// the module note for `allow_mobile`. Used by: song menu "Download".
@@ -57,6 +58,11 @@ Future<void> resumeDownloads() =>
 /// Every download, or only those with `status`. Used by: Downloads screen.
 Future<List<DownloadItem>> listDownloads({DownloadStatus? status}) =>
     RustLib.instance.api.crateDownloadsApiListDownloads(status: status);
+
+/// Every playlist and Liked Songs: how many songs, and how many of them play
+/// without internet. Used by: the counts on Home, Library and Search.
+Future<List<ListOnPhone>> listsOnPhone() =>
+    RustLib.instance.api.crateDownloadsApiListsOnPhone();
 
 /// Songs being saved now or next in line, without the ones that wait for Wi-Fi
 /// or the charger. Used by: the "Saving songs" notification.
@@ -129,3 +135,29 @@ Future<List<LocalFolder>> localFolders() =>
 /// Used by: Settings > Local files "Scan now".
 Future<ScanReport> scanLocalFolders({String? path}) =>
     RustLib.instance.api.crateDownloadsApiScanLocalFolders(path: path);
+
+/// How much of one list is on the phone.
+class ListOnPhone {
+  /// The playlist's id; empty for Liked Songs.
+  final String id;
+  final int saved;
+  final int total;
+
+  const ListOnPhone({
+    required this.id,
+    required this.saved,
+    required this.total,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ saved.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ListOnPhone &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          saved == other.saved &&
+          total == other.total;
+}
