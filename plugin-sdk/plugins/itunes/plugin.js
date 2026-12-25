@@ -91,12 +91,13 @@ function toArtist(a) {
 
 export async function search(query) {
   const limit = Math.min(query.limit ?? 20, 200);
+  const offset = query.offset || undefined;
   const out = {};
   const text = query.text ?? [query.title ?? query.album, query.artist].filter(Boolean).join(" ");
   if (!text) return out;
 
   if (query.types.includes("track")) {
-    const rows = await it("search", { term: text, media: "music", entity: "song", limit });
+    const rows = await it("search", { term: text, media: "music", entity: "song", limit, offset });
     let tracks = rows.filter((r) => r.wrapperType === "track").map(toTrack);
     if (query.durationMs) {
       // Structured match: drop results whose length is far off.
@@ -105,11 +106,11 @@ export async function search(query) {
     out.tracks = tracks;
   }
   if (query.types.includes("album")) {
-    const rows = await it("search", { term: query.text ?? [query.album, query.artist].filter(Boolean).join(" "), media: "music", entity: "album", limit });
+    const rows = await it("search", { term: query.text ?? [query.album, query.artist].filter(Boolean).join(" "), media: "music", entity: "album", limit, offset });
     out.albums = rows.filter((r) => r.wrapperType === "collection").map(toAlbum);
   }
   if (query.types.includes("artist")) {
-    const rows = await it("search", { term: query.artist ?? text, media: "music", entity: "musicArtist", limit });
+    const rows = await it("search", { term: query.artist ?? text, media: "music", entity: "musicArtist", limit, offset });
     out.artists = rows.filter((r) => r.wrapperType === "artist").map(toArtist);
   }
   if (query.types.includes("playlist")) out.playlists = [];

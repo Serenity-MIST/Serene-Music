@@ -43,9 +43,9 @@ jobs:
       - name: Sandbox rules (no network needed)
         working-directory: plugin-sdk
         run: node --experimental-vm-modules --no-warnings runner/test-plugins.mjs --only sandbox
-      - name: Playlist importers (no network needed)
+      - name: Playlist importers and song info (no network needed)
         working-directory: plugin-sdk
-        run: node --experimental-vm-modules --no-warnings --test test/importers.test.mjs
+        run: node --experimental-vm-modules --no-warnings --test test/importers.test.mjs test/providers.test.mjs
 
   schema:
     name: Library database schema

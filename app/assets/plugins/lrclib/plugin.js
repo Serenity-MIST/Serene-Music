@@ -28,8 +28,8 @@ async function get(path, params) {
 
 function toLyrics(r) {
   if (!r) return null;
-  if (r.instrumental) return { instrumental: true };
-  if (!r.syncedLyrics && !r.plainLyrics) return null;
+  // Some entries are marked instrumental and have words all the same.
+  if (!r.syncedLyrics && !r.plainLyrics) return r.instrumental ? { instrumental: true } : null;
   return { synced: r.syncedLyrics || undefined, plain: r.plainLyrics || undefined, instrumental: false };
 }
 
@@ -51,7 +51,12 @@ const TOLERANCE = 5;
 // different version is still better than nothing.
 function pick(r, seconds) {
   const l = toLyrics(r);
-  if (!l || l.instrumental || !seconds || !l.synced) return l;
+  if (!l || !seconds) return l;
+  if (l.instrumental) {
+    // An instrumental of another length is another version (a backing track, say).
+    return r.duration && Math.abs(r.duration - seconds) <= TOLERANCE ? l : null;
+  }
+  if (!l.synced) return l;
   if (r.duration && Math.abs(r.duration - seconds) <= TOLERANCE) return l;
   return l.plain ? { plain: l.plain, instrumental: false } : null;
 }
@@ -91,14 +96,7 @@ export async function getLyrics(query) {
       return { r, s };
     })
     .sort((x, y) => y.s - x.s);
-  for (const { r } of scored) {
-    const l = pick(r, seconds);
-    if (l && (l.synced || l.instrumental)) return l;
-  }
-  if (fallback) return fallback;
-  for (const { r } of scored) {
-    const l = pick(r, seconds);
-    if (l) return l;
-  }
-  return null;
+  // Words before "instrumental": one wrong entry must not hide them.
+  const found = scored.map(({ r }) => pick(r, seconds)).filter(Boolean);
+  return found.find((l) => l.synced) ?? fallback ?? found.find((l) => l.plain) ?? found[0] ?? null;
 }

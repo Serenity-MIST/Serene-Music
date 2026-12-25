@@ -3,7 +3,7 @@
   "sdk": 1,
   "id": "serene.itunes",
   "name": "iTunes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Apple's iTunes Search API: high-resolution covers, clean names, genres and release dates. No key needed.",
   "author": "Serene",
   "homepage": "https://performance-partners.apple.com/search-api",
@@ -12,7 +12,7 @@
   "fields": ["title", "artists", "album", "artwork", "releaseDate", "duration", "upc", "genres", "trackNumber", "explicit"],
   "domains": ["itunes.apple.com"],
   "rateLimit": { "requests": 20, "perSeconds": 60 },
-  "timeoutMs": 20000,
+  "timeoutMs": 60000,
   "settings": [
     {
       "key": "country",

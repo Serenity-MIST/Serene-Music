@@ -7,12 +7,12 @@
     },
     {
       "id": "serene.itunes",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dir": "itunes"
     },
     {
       "id": "serene.lrclib",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dir": "lrclib"
     },
     {
@@ -27,7 +27,7 @@
     },
     {
       "id": "serene.youtube-import",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dir": "youtube-import"
     }
   ]
