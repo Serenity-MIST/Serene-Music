@@ -23,7 +23,7 @@ const VARIANT_WORDS: &[&str] = &[
 /// source it returns an empty list. Grouped by kind. `limit` 0 = 20.
 /// Used by: song menu "Other versions", Now playing.
 pub async fn other_versions(track_id: String, limit: u32) -> anyhow::Result<Vec<TrackVersion>> {
-    let s = state::services()?;
+    let s = state::services_with_plugins().await?;
     versions_for(&s, &track_id, limit).await
 }
 
@@ -174,7 +174,7 @@ pub(crate) fn pick_versions(
                 return None;
             }
             let their_base = base_title(&t.title);
-            if base.is_empty() || !their_base.contains(&base) {
+            if base.is_empty() || !format!(" {their_base} ").contains(&format!(" {base} ")) {
                 return None;
             }
             let same_artist = main_artist(&t) == main;
@@ -185,7 +185,12 @@ pub(crate) fn pick_versions(
                 if same_isrc || (same_artist && normalise(&t.title) == full) {
                     return None;
                 }
-                if !same_artist && their_base == base {
+                // Only the name of another song holds this one ("Someone" or
+                // "One Dance" for "One").
+                if their_base != base {
+                    return None;
+                }
+                if !same_artist {
                     kind = VersionKind::Cover;
                 }
             }
@@ -401,6 +406,23 @@ mod tests {
                 ("6".to_string(), VersionKind::Other),
             ]
         );
+    }
+
+    #[test]
+    fn a_short_title_is_not_found_inside_other_words() {
+        let orig = track("o", "One", "Nova");
+        let found = vec![
+            track("1", "Someone", "Nova"),
+            track("2", "Someone (Live)", "Nova"),
+            track("3", "One Dance", "Nova"),
+            track("4", "One (Live)", "Nova"),
+            track("5", "One", "Another"),
+        ];
+        let got: Vec<String> = pick_versions(&orig, found)
+            .into_iter()
+            .map(|(t, _)| t.id.0)
+            .collect();
+        assert_eq!(got, ["4", "5"]);
     }
 
     #[test]
