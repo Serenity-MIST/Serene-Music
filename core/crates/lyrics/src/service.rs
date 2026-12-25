@@ -18,6 +18,8 @@ pub const CACHE_PLUGIN_ID: &str = "serene.lyrics";
 
 const FOUND_TTL_SECS: u32 = 30 * 24 * 3600;
 const MISSING_TTL_SECS: u32 = 24 * 3600;
+/// Lyrics without timing, while a source that may have the timing failed.
+const PARTIAL_TTL_SECS: u32 = 3600;
 
 /// How far a lyrics version's length may differ from the track's.
 const DURATION_TOLERANCE_MS: u64 = 5_000;
@@ -262,6 +264,16 @@ fn to_lyrics(track: &Track, plugin_id: &str, raw: ProviderLyrics) -> Option<Lyri
     })
 }
 
+/// How long to keep what was found: lyrics without timing are looked up again
+/// soon when a source that may have the timing failed.
+fn keep_for(l: &Lyrics, any_error: bool) -> u32 {
+    if any_error && !l.is_synced() {
+        PARTIAL_TTL_SECS
+    } else {
+        FOUND_TTL_SECS
+    }
+}
+
 /// LRCLIB first (if present), the rest in the given order.
 fn order_providers(mut providers: Vec<String>) -> Vec<String> {
     // Stable: keeps the other providers' relative order.
@@ -283,10 +295,11 @@ impl LyricsProvider for LyricsService {
             return Ok(hit);
         }
         if let Some(hit) = self.store_get(&key).await.filter(|h| usable(h)) {
-            let ttl = if hit.is_some() {
-                FOUND_TTL_SECS
-            } else {
-                MISSING_TTL_SECS
+            // The store knows when it ends; only synced lyrics stay in memory long.
+            let ttl = match &hit {
+                Some(l) if l.is_synced() => FOUND_TTL_SECS,
+                Some(_) => PARTIAL_TTL_SECS,
+                None => MISSING_TTL_SECS,
             };
             self.mem_put(&key, hit.clone(), ttl);
             return Ok(hit);
@@ -336,8 +349,9 @@ impl LyricsProvider for LyricsService {
         }
 
         match &best {
-            Some(_) => {
-                self.remember(&key, best.clone(), FOUND_TTL_SECS).await;
+            Some(l) => {
+                let ttl = keep_for(l, any_error);
+                self.remember(&key, best.clone(), ttl).await;
                 if let Some(w) = &best_words {
                     self.remember_words(&key, w).await;
                 }
@@ -384,6 +398,18 @@ mod tests {
         assert!(synced_fits(&lines(203_000), Some(200_000))); // within tolerance
         assert!(synced_fits(&lines(180_000), Some(200_000))); // normal outro
         assert!(synced_fits(&lines(76_000), Some(222_000))); // short song, long outro
+    }
+
+    #[test]
+    fn untimed_lyrics_found_while_a_source_failed_are_kept_shortly() {
+        let mut l = Lyrics {
+            plain: Some("a".into()),
+            ..Default::default()
+        };
+        assert_eq!(keep_for(&l, true), PARTIAL_TTL_SECS);
+        assert_eq!(keep_for(&l, false), FOUND_TTL_SECS);
+        l.synced = lines(76_000);
+        assert_eq!(keep_for(&l, true), FOUND_TTL_SECS);
     }
 
     #[test]
