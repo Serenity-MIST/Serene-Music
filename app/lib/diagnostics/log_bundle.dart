@@ -14,10 +14,17 @@ import 'log_markdown.dart';
 /// The most of each log file that goes into the bundle (its newest end), so sharing stays small.
 const logBundleMaxBytesPerFile = 8 * 1024 * 1024;
 
+/// What the core (logging.rs) calls its older half.
+const _oldCoreLog = 'core-log.1.txt';
+
+/// Android's own reports of native crashes and freezes (CrashTrace.kt).
+const crashTracePrefix = 'native-crash-';
+const _maxTraces = 5;
+
 /// The files in a bundle, oldest first: the core's log, then the app's. A file that is missing
-/// says "(not found)"; a missing rotated copy (".1") is left out, since most phones never have one.
+/// says "(not found)"; a missing rotated copy is left out, since most phones never have one.
 const logBundleFileNames = <String>[
-  '$coreLogFileName.1',
+  _oldCoreLog,
   coreLogFileName,
   '$appLogFileName.1',
   appLogFileName,
@@ -26,9 +33,7 @@ const logBundleFileNames = <String>[
 /// Reads the last [maxBytes] of [name] in the logs folder, or null if it is missing.
 typedef LogFileReader = Future<List<int>?> Function(String name, int maxBytes);
 
-/// What the phone can say about itself. The model and the Android release are not exposed to
-/// Dart yet (the `music.serene/device` channel only has charging and free space), so this is
-/// the `Platform.operatingSystemVersion` line until Core adds them.
+/// What the phone can say about itself when Android's side doesn't answer ([deviceModelLine]).
 String defaultDeviceLine() {
   try {
     return '${Platform.operatingSystem} · ${Platform.operatingSystemVersion}';
@@ -119,13 +124,14 @@ Future<File> buildLogBundle({
       bytes = await read(name, maxBytesPerFile);
     } catch (_) {}
     // Core still writes its log to the app support folder until it moves to the logs folder.
-    if (bytes == null && name.startsWith(coreLogFileName) && support != null) {
+    final isCore = name == coreLogFileName || name == _oldCoreLog;
+    if (bytes == null && isCore && support != null) {
       try {
         bytes = await readLogTail('${support.path}/$name', maxBytesPerFile);
         from = support.path;
       } catch (_) {}
     }
-    final rotated = name.endsWith('.1');
+    final rotated = name == _oldCoreLog || name.endsWith('.1');
     if (bytes == null && rotated) continue;
     out
       ..writeln()
@@ -142,8 +148,16 @@ Future<File> buildLogBundle({
     }
     out.write(text);
     if (!text.endsWith('\n')) out.writeln();
-    final key = name.startsWith(coreLogFileName) ? 'core' : 'app';
+    final key = isCore ? 'core' : 'app';
     texts[key] = '${texts[key] ?? ''}$text\n';
+  }
+
+  final traces = await _crashTraces(dir);
+  for (final (name, text) in traces) {
+    out
+      ..writeln()
+      ..writeln('===== $name =====')
+      ..writeln(red(text));
   }
 
   final target = outDir ?? await getTemporaryDirectory();
@@ -164,9 +178,30 @@ Future<File> buildLogBundle({
     core: parseLog(texts['core'] ?? '', 'core'),
     app: parseLog(texts['app'] ?? '', 'app'),
   );
+  final reports = StringBuffer(md);
+  if (traces.isNotEmpty) reports.writeln("\n## Android's crash reports");
+  for (final (name, text) in traces) {
+    reports.writeln('\n### $name\n\n```\n${red(text).trimRight()}\n```');
+  }
   final file = File('${target.path}/serene-logs-$stamp.md');
-  await file.writeAsString(md, flush: true);
+  await file.writeAsString(reports.toString(), flush: true);
   return file;
+}
+
+/// The newest crash reports, newest first: file name (with its time) and text.
+Future<List<(String, String)>> _crashTraces(Directory? dir) async {
+  if (dir == null) return const [];
+  try {
+    final files = [
+      await for (final f in dir.list())
+        if (f is File && f.uri.pathSegments.last.startsWith(crashTracePrefix)) f,
+    ]..sort((a, b) => b.path.compareTo(a.path));
+    return [
+      for (final f in files.take(_maxTraces)) (f.uri.pathSegments.last, await f.readAsString()),
+    ];
+  } catch (_) {
+    return const [];
+  }
 }
 
 /// Opens the Android share sheet for [file]. Tests swap it.
@@ -203,4 +238,4 @@ final logSupportDirOverrideProvider = Provider<Directory?>((ref) => null);
 final logFlushProvider = Provider<Future<void> Function()>((ref) => AppLog.flush);
 
 /// The phone line for the header. Tests swap it.
-final logDeviceLineProvider = Provider<String Function()>((ref) => defaultDeviceLine);
+final logDeviceLineProvider = Provider<Future<String?> Function()>((ref) => deviceModelLine);

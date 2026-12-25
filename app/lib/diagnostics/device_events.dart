@@ -71,6 +71,7 @@ String exitReasonText(Map<Object?, Object?> e) {
     'while $importance',
     if (kb > 0) 'memory ${(kb / 1024).round()} MB',
     if (desc.isNotEmpty) '($desc)',
+    if (e['trace'] is String) 'Android\'s report is in ${e['trace']}',
   ].join(', ');
 }
 

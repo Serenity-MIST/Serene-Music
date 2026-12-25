@@ -297,7 +297,7 @@ class MainActivity : AudioServiceActivity() {
             "deviceModel" -> result.success(
                 "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
             )
-            "exitReasons" -> result.success(exitReasons())
+            "exitReasons" -> NativeBridge.background(result) { exitReasons() }
             "installApk" -> installApk(call.argument<String>("path"), result)
             "initialLink" -> {
                 val link = initialLink
@@ -313,7 +313,7 @@ class MainActivity : AudioServiceActivity() {
         if (Build.VERSION.SDK_INT < 30) return emptyList()
         return try {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            am.getHistoricalProcessExitReasons(packageName, 0, 10).map {
+            am.getHistoricalProcessExitReasons(packageName, 0, 0).map {
                 mapOf(
                     "time" to it.timestamp,
                     "reason" to exitReasonName(it.reason),
@@ -321,6 +321,7 @@ class MainActivity : AudioServiceActivity() {
                     "importance" to it.importance,
                     "memoryKb" to it.pss,
                     "process" to it.processName,
+                    "trace" to CrashTrace.save(applicationContext, it),
                 )
             }
         } catch (_: Exception) {
