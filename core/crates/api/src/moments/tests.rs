@@ -715,6 +715,7 @@ async fn the_good_part_follows_its_order_and_never_goes_far_in() {
         .await
         .unwrap();
     assert_eq!(start(data::TRACK_01).await.unwrap(), None);
+    assert!(api::plays_full(data::TRACK_01.into()).await.unwrap());
     api::always_play_full(data::TRACK_01.into(), false)
         .await
         .unwrap();

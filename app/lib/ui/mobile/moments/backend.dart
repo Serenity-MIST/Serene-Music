@@ -27,6 +27,7 @@ class MomentsBackend {
   Future<List<api.MemoryHit>> findByMemory(String text, int limit) => api.findByMemory(text: text, limit: limit);
   Future<int?> goodPartStart(String trackId) async => (await api.goodPartStart(trackId: trackId))?.toInt();
   Future<void> alwaysPlayFull(String trackId, bool on) => api.alwaysPlayFull(trackId: trackId, on_: on);
+  Future<bool> playsFull(String trackId) => api.playsFull(trackId: trackId);
   Future<List<api.DayScore>> playbackScores(int days) => api.playbackScores(days: days);
   Future<api.NightlyReport?> lastNightly() => api.lastNightly();
 }
@@ -120,6 +121,12 @@ final lastNightlyProvider = FutureProvider.autoDispose<api.NightlyReport?>(
 );
 
 /// Where the playing song started for this person, when later than 0:00.
+/// Whether a song always starts at 0:00 because the person asked for it.
+final playsFullProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, id) => ref.watch(momentsBackendProvider).playsFull(id),
+  retry: _noRetry,
+);
+
 final goodPartProvider = FutureProvider.autoDispose.family<int?, String>(
   (ref, id) async {
     final ms = await ref.watch(momentsBackendProvider).goodPartStart(id);

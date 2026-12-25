@@ -168,6 +168,11 @@ pub async fn always_play_full(track_id: String, on: bool) -> anyhow::Result<()> 
     listen::play_full(&*state::core()?, &track_id, on).await
 }
 
+/// True when this song always starts at 0:00 ("Always play this one in full").
+pub async fn plays_full(track_id: String) -> anyhow::Result<bool> {
+    Ok(listen::is_full(&*state::core()?, &track_id).await)
+}
+
 /// Known sound of a song (worked out already), or None.
 pub async fn song_sound(track_id: String) -> anyhow::Result<Option<SongSound>> {
     Ok(nightly::sound_of(&*state::core()?, &track_id).await)

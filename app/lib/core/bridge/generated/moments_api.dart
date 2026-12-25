@@ -99,6 +99,10 @@ Future<void> alwaysPlayFull({required String trackId, required bool on_}) =>
       on_: on_,
     );
 
+/// True when this song always starts at 0:00 ("Always play this one in full").
+Future<bool> playsFull({required String trackId}) =>
+    RustLib.instance.api.crateMomentsApiPlaysFull(trackId: trackId);
+
 /// Known sound of a song (worked out already), or None.
 Future<SongSound?> songSound({required String trackId}) =>
     RustLib.instance.api.crateMomentsApiSongSound(trackId: trackId);

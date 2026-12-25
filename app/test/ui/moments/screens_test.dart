@@ -45,7 +45,14 @@ class _Moments extends MomentsBackend {
   }
 
   @override
-  Future<void> alwaysPlayFull(String trackId, bool on) async => calls.add('full:$on');
+  Future<void> alwaysPlayFull(String trackId, bool on) async {
+    calls.add('full:$on');
+    full = on;
+  }
+
+  bool full = false;
+  @override
+  Future<bool> playsFull(String trackId) async => full;
   @override
   Future<List<api.DayScore>> playbackScores(int days) async => [
     api.DayScore(day: '2026-12-24', starts: 12, stops: 1, typicalStartMs: 640, score: 91),
@@ -262,6 +269,26 @@ void main() {
     expect(m.calls, ['steer:calmer']);
     expect(find.byType(TuneSheet), findsNothing);
     expect(find.text('Calmer songs are next.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a song that always plays in full says so and can be let go', (t) async {
+    final m = _Moments()..full = true;
+    await _show(
+      t,
+      Builder(
+        builder: (c) => Scaffold(
+          body: Center(child: TextButton(onPressed: () => showSereneSheet<void>(c, builder: (_) => TuneSheet(track: sampleTrack, page: c)), child: const Text('open'))),
+        ),
+      ),
+      [momentsBackendProvider.overrideWithValue(m)],
+    );
+    await t.tap(find.text('open'));
+    await _settle(t);
+    await t.ensureVisible(find.byKey(const Key('stopFull')));
+    await t.tap(find.byKey(const Key('stopFull')));
+    await _settle(t);
+    expect(m.calls, ['full:false']);
     await t.pump(const Duration(seconds: 5));
   });
 }
