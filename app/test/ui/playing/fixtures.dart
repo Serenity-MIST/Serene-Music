@@ -220,7 +220,14 @@ class FakeBackend implements PlayingBackend {
   @override
   Future<void> addToQueue(List<String> ids) async => calls.add('add ${ids.join(',')}');
   @override
-  Future<void> setRepeatCount(int? n) async => calls.add('repeatCount $n');
+  Future<void> setRepeatCount(int? n) async {
+    calls.add('repeatCount $n');
+    repeats = n;
+  }
+
+  int? repeats;
+  @override
+  Future<int?> repeatsLeft() async => repeats;
   @override
   Future<List<Track>> suggestedAfterQueue({int limit = 0}) async => suggested;
 

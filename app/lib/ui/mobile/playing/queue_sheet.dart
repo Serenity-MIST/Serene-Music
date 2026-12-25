@@ -8,6 +8,7 @@ import 'package:serene_music/design/design.dart';
 
 import '../browse/actions.dart' show showAddToPlaylist;
 
+import '../../../core/player/player_providers.dart' show playerSnapshotProvider;
 import 'icons.dart';
 import 'parts.dart';
 import 'playing_backend.dart';
@@ -40,6 +41,16 @@ Future<void> _change(BuildContext context, WidgetRef ref, Future<void> Function(
   if (context.mounted) ref.invalidate(queueViewProvider);
 }
 
+/// "Repeat this song N times": how many are left. Asked again when another song
+/// starts and when this one starts over.
+final repeatsLeftProvider = FutureProvider.autoDispose<int?>((ref) {
+  ref.watch(playerSnapshotProvider.select((s) => s.value?.track?.id));
+  ref.listen(playerSnapshotProvider.select((s) => s.value?.position ?? Duration.zero), (was, now) {
+    if (was != null && now < was - const Duration(seconds: 2)) ref.invalidateSelf();
+  });
+  return ref.watch(playingBackendProvider).repeatsLeft();
+});
+
 /// The old name, kept so existing code and tests still find the queue.
 typedef QueueSheet = QueuePage;
 
@@ -70,14 +81,8 @@ class _QueuePageState extends ConsumerState<QueuePage> {
   _Pending? _pending;
   late final PlayingBackend _backend = ref.read(playingBackendProvider);
 
-  // "Repeat this song N times": how many repeats were asked for, and for which
-  // song. The core has no readable counter, so it is kept here and forgotten
-  // when another song starts.
-  int? _repeatN;
-  String? _repeatTrackId;
-
-  Future<void> _pickRepeatCount(String? trackId) async {
-    final current = _repeatN;
+  Future<void> _pickRepeatCount() async {
+    final current = ref.read(repeatsLeftProvider).value;
     final picked = await showSereneDialog<int>(
       context,
       semanticLabel: 'Repeat this song',
@@ -97,16 +102,8 @@ class _QueuePageState extends ConsumerState<QueuePage> {
     );
     if (picked == null || !mounted) return;
     final n = picked == 0 ? null : picked;
-    var done = false;
-    await _change(context, ref, () async {
-      await _backend.setRepeatCount(n);
-      done = true;
-    });
-    if (!done || !mounted) return;
-    setState(() {
-      _repeatN = n;
-      _repeatTrackId = n == null ? null : trackId;
-    });
+    await _change(context, ref, () => _backend.setRepeatCount(n));
+    if (mounted) ref.invalidate(repeatsLeftProvider);
   }
 
   Future<void> _addSuggested(Track t) async {
@@ -215,8 +212,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
       final cur = data.current;
       final dur = cur == null ? null : (durationOf(snap) ?? (cur.track.durationMs == null ? null : Duration(seconds: (cur.track.durationMs!.toInt() / 1000).round())));
       final gap = real(SereneSizes.gapGroup);
-      // The repeat count belongs to the song it was set on.
-      final repeatLeft = _repeatTrackId == cur?.track.id ? _repeatN : null;
+      final repeatLeft = ref.watch(repeatsLeftProvider).value;
       // Suggestions from the core, minus songs already in the queue; skipped when
       // the queue already shows its own radio group.
       final queued = {if (cur != null) cur.track.id, for (final e in up) e.track.id};
@@ -261,7 +257,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
                 ? null
                 : () {
                     SereneHaptics.confirm();
-                    _pickRepeatCount(cur.track.id);
+                    _pickRepeatCount();
                   },
             child: ModeToggle(
               semanticLabel: switch (repeat) { RepeatMode.all => 'Repeat all', RepeatMode.one => 'Repeat one', _ => 'Repeat' },

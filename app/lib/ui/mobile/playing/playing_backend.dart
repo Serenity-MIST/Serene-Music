@@ -53,6 +53,9 @@ abstract class PlayingBackend {
   /// Play the current song [n] more times, then move on (null or 0 = off).
   Future<void> setRepeatCount(int? n);
 
+  /// How many more times the song playing now plays; null when that is off.
+  Future<int?> repeatsLeft();
+
   /// What smart radio would add after the queue, without adding it (empty when off).
   Future<List<Track>> suggestedAfterQueue({int limit = 0});
   Future<List<StreamCandidate>> candidates(String trackId);
@@ -163,6 +166,8 @@ class CorePlayingBackend implements PlayingBackend {
   }
   @override
   Future<void> setRepeatCount(int? n) => api.setRepeatCount(n: n);
+  @override
+  Future<int?> repeatsLeft() => api.repeatsLeft();
   @override
   Future<List<Track>> suggestedAfterQueue({int limit = 0}) => api.suggestedAfterQueue(limit: limit);
   @override
