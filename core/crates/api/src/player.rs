@@ -78,7 +78,7 @@ const COMPLETE_MARGIN_MS: u64 = 5_000;
 /// Position jumps bigger than this between reports are seeks, not listening.
 const MAX_REPORT_GAP_MS: u64 = 10_000;
 /// Save the playback position at least this often while playing.
-const SAVE_EVERY_MS: u64 = 15_000;
+const SAVE_EVERY_MS: u64 = 60_000;
 /// Refresh a stream link that expires within this time.
 const EXPIRY_MARGIN_MS: i64 = 60_000;
 /// Smart radio: fetch more songs when fewer than this are left.
@@ -1242,6 +1242,15 @@ async fn preload(core: &Arc<Core>) {
 }
 
 async fn save_state(core: &Core) {
+    if save_place(core).await {
+        core.changed();
+    }
+}
+
+/// Saves the queue and the place in the song. Sync is not woken for it: the
+/// place moves all the time, and a round costs battery and data. It goes along
+/// with the next change.
+async fn save_place(core: &Core) -> bool {
     let q = core.services.queue.state();
     let pos = q.position_ms;
     match core.services.library.save_playback_state(&q).await {
@@ -1477,8 +1486,10 @@ pub async fn report_player_state(
         }
         _ => {
             let last_saved = core.player.lock().last_saved_position_ms;
-            if status == PlayerStatus::Paused || pos.abs_diff(last_saved) >= SAVE_EVERY_MS {
+            if status == PlayerStatus::Paused {
                 save_state(&core).await;
+            } else if pos.abs_diff(last_saved) >= SAVE_EVERY_MS {
+                save_place(&core).await;
             }
             if playing {
                 refresh_if_expiring(&core).await;
