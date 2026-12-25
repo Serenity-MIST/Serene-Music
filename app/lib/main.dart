@@ -22,6 +22,7 @@ import 'core/state/bundled_plugins.dart';
 import 'core/state/startup.dart';
 import 'design/design.dart';
 import 'diagnostics/app_log.dart';
+import 'diagnostics/app_version.dart';
 import 'diagnostics/crash_log.dart';
 import 'diagnostics/slow_watch.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
@@ -58,6 +59,7 @@ Future<void> main() async {
 Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLog.start();
+  unawaited(loadAppVersion().then((v) => AppLog.line('app', 'version $v')));
   unawaited(logPhoneAndExitReasons());
   watchNetwork();
   watchMemory();
