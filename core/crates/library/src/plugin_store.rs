@@ -414,7 +414,8 @@ impl PluginStore for SqliteStore {
 
     async fn cache_get(&self, plugin_id: &str, key: &str) -> Result<Option<Value>> {
         let now = now_ms();
-        self.read(|c| {
+        // Not behind the writes: every source asks its cache all the time.
+        self.read_only(|c| {
             let v: Option<String> = c
                 .query_row(
                     "SELECT value_json FROM plugin_cache WHERE plugin_id = ?1 AND key = ?2 AND expires_at > ?3",
