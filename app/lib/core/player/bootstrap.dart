@@ -99,7 +99,7 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
   // Let go of the media button (and the sound) when we gave up the sound or
   // have been paused a while, so car buttons reach the app that is playing.
   late final ReleaseTimer release;
-  release = ReleaseTimer(onRelease: () {
+  release = ReleaseTimer(hold: () => pausedByInterruption, onRelease: () {
     appLog('[focus] letting go of the media button');
     sereneAudioHandler?.releaseMediaButton();
     unawaited(_guard(() => session.setActive(false)));
@@ -111,7 +111,7 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
     enabled: () => player.prefs.pauseOnCall,
     pause: () {
       appLog('[focus] another app is recording: pausing');
-      unawaited(player.pause(instant: true));
+      unawaited(player.pause(instant: true, byPerson: false));
     },
     resume: () async {
       if (await otherMusicActive(player)) {
@@ -124,6 +124,12 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
   );
   recordingChanges.listen(recording.onRecording);
 
+  // Paused or stopped by hand: nothing may start it again by itself.
+  player.onPersonStopped = () {
+    pausedByInterruption = false;
+    recording.forget();
+  };
+
   // Ask Android for the sound when we start playing; if it says no, pause.
   var wasPlaying = player.snapshot.playing;
   player.snapshots.listen((s) {
@@ -131,12 +137,13 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
     release.onPlayingChanged(s.playing);
     if (s.playing && !wasPlaying) {
       recording.forget();
+      player.setDucked(false);
       unawaited(() async {
         final ok = await _guard(() => session.setActive(true)) ?? true;
         appLog('[focus] Android ${ok ? 'gave' : 'refused'} Serene the sound');
         if (!ok) {
           appLog('[focus] sound refused, pausing');
-          unawaited(player.pause());
+          unawaited(player.pause(byPerson: false));
         }
       }());
     }
@@ -156,19 +163,22 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
         loss: loss,
         pauseOnCall: player.prefs.pauseOnCall,
         duckOnNotification: player.prefs.duckOnNotification,
-        playing: player.snapshot.playing,
+        playing: player.wantsSound,
         pausedByInterruption: pausedByInterruption,
       );
+      // Only a lowered volume ends with "raise it again".
+      if (loss != FocusLoss.duck) player.setDucked(false);
       pausedByInterruption = o.pausedByInterruption;
       switch (o.action) {
         case FocusAction.duck:
           player.setDucked(true);
         case FocusAction.pause:
-          player.pause();
+          player.pause(byPerson: false);
         case FocusAction.pauseAndRelease:
           appLog('[focus] another app took the sound, pausing');
           recording.forget();
-          if (player.snapshot.playing) player.pause();
+          // Also while it waits for signal, or it would start over that app.
+          if (player.wantsSound) player.pause(byPerson: false);
           release.releaseNow();
         default:
           break;

@@ -119,11 +119,16 @@ typedef TimerFactory = Timer Function(Duration after, void Function() fire);
 class ReleaseTimer {
   ReleaseTimer({
     required this.onRelease,
+    this.hold,
     this.after = releaseMediaButtonAfter,
     TimerFactory? timerFactory,
   }) : _factory = timerFactory ?? Timer.new;
 
   final void Function() onRelease;
+
+  /// True while a call paused the music: whoever lets go is never told that
+  /// the call ended, so the music would stay off.
+  final bool Function()? hold;
   final Duration after;
   final TimerFactory _factory;
   Timer? _timer;
@@ -143,7 +148,7 @@ class ReleaseTimer {
       return wasReleased;
     }
     if (_timer == null && !_released) {
-      _timer = _factory(after, _fire);
+      _timer = _factory(after, _due);
     }
     return false;
   }
@@ -152,6 +157,15 @@ class ReleaseTimer {
   void releaseNow() {
     if (_released) return;
     _fire();
+  }
+
+  void _due() {
+    _timer = null;
+    if (hold?.call() ?? false) {
+      _timer = _factory(after, _due);
+    } else {
+      _fire();
+    }
   }
 
   void _fire() {
