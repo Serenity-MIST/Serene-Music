@@ -37,6 +37,13 @@ object WidgetKit {
     fun int(ctx: Context, key: String, def: Int): Int =
         (ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all[key] as? Number)?.toInt() ?: def
 
+    /**
+     * The key for the play button: a tap by a person starts Serene also while another app plays.
+     * audio_service uses "mute" for the notification's own Play, which a car or headset never sends.
+     */
+    fun playKey(playing: Boolean): Int =
+        if (playing) KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE else KeyEvent.KEYCODE_MUTE
+
     /** A broadcast that presses a media key on the player. */
     fun mediaPending(ctx: Context, keyCode: Int): PendingIntent =
         PendingIntent.getBroadcast(ctx, keyCode, mediaIntent(ctx, keyCode), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

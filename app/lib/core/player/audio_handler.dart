@@ -215,7 +215,7 @@ class SereneAudioHandler extends BaseAudioHandler
     );
   }
 
-  /// Start from a media button only if nobody else is playing.
+  /// Start from a car or headset button only if nobody else is playing.
   Future<void> _playIfFree(String from) async {
     if (!mayStartAutomatically(
       otherMusicActive: await otherMusicActive(_player),
@@ -312,8 +312,10 @@ class SereneAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> play() {
+    // A tap on the notification, lock screen, widget or tile: a person asks, so it plays,
+    // also over another app. Car and headset buttons come in through [click].
     _button('play');
-    return _playIfFree('media button');
+    return _player.play();
   }
 
   @override
