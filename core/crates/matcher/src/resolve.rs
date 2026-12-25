@@ -715,7 +715,6 @@ impl StreamMatcher {
             .unwrap_or_default();
         for link in links.into_iter().filter(|l| {
             order.contains(&l.plugin_id)
-                && !search_failed.contains(&l.plugin_id)
                 && !wrong
                     .iter()
                     .any(|(p, r)| *p == l.plugin_id && *r == l.provider_ref)
@@ -727,6 +726,12 @@ impl StreamMatcher {
                 c.score = c.score.max(link.confidence);
                 continue;
             }
+            // Its source could not even search: a last resort, after all others.
+            let score = if search_failed.contains(&link.plugin_id) {
+                link.confidence.min(MIN_AUTO_SCORE)
+            } else {
+                link.confidence.clamp(0.0, 1.0)
+            };
             let name = names
                 .get(&link.plugin_id)
                 .cloned()
@@ -752,7 +757,7 @@ impl StreamMatcher {
                     artist_display: track.artist_display.clone(),
                     album_title: track.album_title.clone(),
                     duration_ms: track.duration_ms,
-                    score: link.confidence.clamp(0.0, 1.0),
+                    score,
                     label,
                     picked,
                 },
@@ -1102,11 +1107,17 @@ impl StreamMatcher {
         }
         let mut cands = cands;
         cands.sort_by_key(|c| last_plugins.contains(&c.plugin_id)); // stable
-        // Cooling sources only get their turn when nothing else is left.
-        let (primary, fallback): (Vec<_>, Vec<_>) = cands
+        // Cooling sources wait for the good matches of the others, but a weak
+        // match (often another recording) does not go before their good ones.
+        let (good, weak): (Vec<_>, Vec<_>) = cands
             .into_iter()
             .filter(|c| c.score >= MIN_AUTO_SCORE)
-            .partition(|c| !cooled.contains(&c.plugin_id));
+            .partition(|c| c.score >= GOOD_MATCH);
+        let healthy = |v: Vec<StreamCandidate>| -> (Vec<_>, Vec<_>) {
+            v.into_iter().partition(|c| !cooled.contains(&c.plugin_id))
+        };
+        let (primary, fallback) = healthy(good);
+        let (weak, weak_cooled) = healthy(weak);
         if !primary.is_empty() {
             let mut skipped: Vec<&str> = fallback.iter().map(|c| c.plugin_id.as_str()).collect();
             skipped.dedup();
@@ -1117,7 +1128,7 @@ impl StreamMatcher {
             }
         }
         let this = self;
-        for queue in [primary, fallback] {
+        for queue in [primary, fallback, weak, weak_cooled] {
             let mut i = 0;
             while i < queue.len() {
                 let eligible =

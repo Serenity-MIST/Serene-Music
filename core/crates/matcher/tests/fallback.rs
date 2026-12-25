@@ -107,12 +107,14 @@ async fn source_link_is_offered_even_when_search_does_not_return_it() {
 }
 
 #[tokio::test]
-async fn failed_search_hides_that_sources_link_candidate() {
+async fn a_known_link_of_a_source_that_cannot_search_is_the_last_resort() {
     let (b, m) = setup();
     let t = data::sample_tracks().remove(0);
     b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
     let c = m.candidates(&t).await.unwrap();
-    assert!(c.iter().all(|x| x.plugin_id != TEST_SOURCE), "{c:?}");
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0].plugin_id, TEST_SOURCE);
+    assert_eq!(c[0].score, 0.5, "after anything found just now");
 }
 
 #[tokio::test]

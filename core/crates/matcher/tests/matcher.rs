@@ -310,10 +310,7 @@ async fn first_source_fails_second_is_used() {
 
     b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
     let c = m.candidates(&t).await.unwrap();
-    assert!(
-        c.iter().all(|x| x.plugin_id == DEEZER),
-        "failed search is skipped"
-    );
+    assert_eq!(c[0].plugin_id, DEEZER, "a failed search goes last");
     let s = m.resolve(&t, StreamQuality::High).await.unwrap();
     assert_eq!(s.plugin_id, DEEZER);
     assert_eq!(s.source_ref, "dz-t0");
