@@ -110,6 +110,10 @@ fn same_album(a: &Album, b: &Album) -> bool {
     let (ka, kb) = (title_key(&a.title, true), title_key(&b.title, true));
     ka.base == kb.base
         && ka.version == kb.version
+        && !crate::linking::single_and_album(
+            (a.album_type, a.track_count),
+            (b.album_type, b.track_count),
+        )
         && primary_artist(&a.artists, &a.artist_display)
             == primary_artist(&b.artists, &b.artist_display)
 }
