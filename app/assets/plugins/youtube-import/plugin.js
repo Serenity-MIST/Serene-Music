@@ -296,13 +296,13 @@ export async function importPlaylist(url) {
   if (token) {
     result = await viaApi(id, url, { token });
   } else if (key) {
-    if (id === "LL") throw Object.assign(new Error("Liked videos are private: sign in with Google in this plugin's settings"), { code: "auth" });
+    if (id === "LL") throw Object.assign(new Error("Your liked videos are private, so they can't be read by a link. Put them in an unlisted playlist first"), { code: "auth" });
     result = await viaApi(id, url, { key });
   } else {
-    if (id === "LL") throw Object.assign(new Error("Liked videos are private: add an OAuth client and sign in with Google in this plugin's settings"), { code: "auth" });
+    if (id === "LL") throw Object.assign(new Error("Your liked videos are private, so they can't be read by a link. Put them in an unlisted playlist first"), { code: "auth" });
     result = await viaPage(id, url);
     result.warnings = [
-      "Read from YouTube's public page. For reliable imports, add a free YouTube Data API key in this plugin's settings (Google's official route).",
+      "Read from YouTube's public page.",
       ...(result.warnings ?? []),
     ];
   }
