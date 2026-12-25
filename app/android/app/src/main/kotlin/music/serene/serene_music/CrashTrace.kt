@@ -19,6 +19,7 @@ object CrashTrace {
     private const val MAX_TEXT = 200 * 1024
     private const val MAX_RAW = 32 * 1024 * 1024
     private const val KEEP = 10
+    private const val LOG_LINES = 80
 
     /** The file's name, or null when Android has no trace for [info]. Slow: not on the main thread. */
     fun save(context: Context, info: ApplicationExitInfo): String? {
@@ -60,6 +61,8 @@ object CrashTrace {
         var abort = ""
         val causes = ArrayList<String>()
         val threads = LinkedHashMap<Long, ByteArray>()
+        var uptime = -1L
+        val said = ArrayList<String>()
         fields(raw) { no, num, bytes ->
             when (no) {
                 4 -> time = text(bytes)
@@ -73,17 +76,41 @@ object CrashTrace {
                     fields(bytes) { n, v, b -> if (n == 1) id = v else if (n == 2) thread = b }
                     threads[id] = thread
                 }
+                // What the app wrote to Android's log just before (the reason often stands there).
+                18 -> fields(bytes) { n, _, b -> if (n == 2) said += logLine(b) }
+                20 -> uptime = num
             }
         }
         val out = StringBuilder()
         out.append("time: $time\nsignal: $signal\n")
+        if (uptime >= 0) out.append("the process had run for $uptime s\n")
         if (abort.isNotEmpty()) out.append("abort message: $abort\n")
         causes.forEach { out.append("cause: $it\n") }
+        if (said.isNotEmpty()) {
+            out.append("\nlast lines in Android's log:\n")
+            said.takeLast(LOG_LINES).forEach { out.append("  $it\n") }
+        }
         threads[tid]?.let { out.append("\ncrashed ").append(thread(tid, it, 64)) }
         for ((id, t) in threads) {
             if (id != tid) out.append('\n').append(thread(id, t, 12))
         }
         return out.toString()
+    }
+
+    private fun logLine(raw: ByteArray): String {
+        var time = ""
+        var thread = 0L
+        var tag = ""
+        var message = ""
+        fields(raw) { no, num, bytes ->
+            when (no) {
+                1 -> time = text(bytes)
+                3 -> thread = num
+                5 -> tag = text(bytes)
+                6 -> message = text(bytes)
+            }
+        }
+        return "$time $thread $tag: ${message.trim().take(500)}"
     }
 
     private fun signal(raw: ByteArray): String {
