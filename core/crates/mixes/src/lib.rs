@@ -85,13 +85,16 @@ impl Mixes for MixService {
 
     async fn all(&self) -> Result<Vec<Mix>> {
         let snoozed = self.snoozed_now().await;
+        // Hidden since the mix was made.
+        let hidden = self.hidden_set().await?;
         let mut v: Vec<Mix> = self
             .library
             .mixes()
             .await?
             .into_iter()
             .map(|mut m| {
-                m.tracks.retain(|t| !snoozed.contains(&t.id));
+                m.tracks
+                    .retain(|t| !snoozed.contains(&t.id) && !hidden.is_hidden(t));
                 m
             })
             .filter(|m| !is_empty(m))
