@@ -244,8 +244,7 @@ pub(crate) async fn time_machine(
             track: s.track.clone(),
             reason: format!("Played {} in {title}", times(n)),
             // That month decides; how much the song is liked now does not.
-            score: (n as f64).ln_1p() * 2.0 - 3.0 * taste.less.weight(&s.track)
-                + taste.dice.roll() * 0.8,
+            score: (n as f64).ln_1p() * 2.0 - taste.less_wanted(&s.track) + taste.dice.roll() * 0.8,
         });
     }
     if picks.is_empty() {
