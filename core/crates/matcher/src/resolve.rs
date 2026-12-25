@@ -357,6 +357,8 @@ pub(crate) enum Try {
     Missing,
     /// The source itself is in trouble: no use asking it for another upload.
     Failed,
+    /// It never answered (a poor signal): says nothing about the song.
+    NoAnswer,
 }
 
 impl StreamMatcher {
@@ -404,7 +406,13 @@ impl StreamMatcher {
                 );
                 warn!(plugin, source_ref, error = %e, "resolveStream failed");
                 // One refused video says nothing about the source's others.
-                if hard { Try::Failed } else { Try::Missing }
+                if is_no_answer(&e) {
+                    Try::NoAnswer
+                } else if hard {
+                    Try::Failed
+                } else {
+                    Try::Missing
+                }
             }
         }
     }
@@ -982,16 +990,26 @@ impl StreamMatcher {
         let mut tried: Vec<(String, String)> = [exclude, wrong].concat();
         // Plugins whose stream the player could not open go last.
         let mut failed_plugins: Vec<String> = Vec::new();
+        // Known or good matches whose source did not answer in time.
+        let unanswered = std::sync::Mutex::new(Vec::<(String, String)>::new());
+        let no_answer = |p: &str, r: &str| {
+            let mut list = unanswered.lock().unwrap_or_else(|e| e.into_inner());
+            list.push((p.to_string(), r.to_string()));
+        };
         let mut last_plugins: Vec<String> = exclude.iter().map(|(p, _)| p.clone()).collect();
         if let Some((plugin, source_ref, _)) = &pick {
             if !excluded(plugin, source_ref) {
                 tried.push((plugin.clone(), source_ref.clone()));
-                if let Try::Got(s) = self.try_source(track, plugin, source_ref, quality).await {
-                    info!(
-                        "start timing: matcher resolved (saved pick) ms={} plugin={plugin}",
-                        started.elapsed().as_millis()
-                    );
-                    return Ok(s);
+                match self.try_source(track, plugin, source_ref, quality).await {
+                    Try::Got(s) => {
+                        info!(
+                            "start timing: matcher resolved (saved pick) ms={} plugin={plugin}",
+                            started.elapsed().as_millis()
+                        );
+                        return Ok(s);
+                    }
+                    Try::NoAnswer => no_answer(plugin, source_ref),
+                    _ => {}
                 }
                 warn!(plugin = %plugin, source_ref = %source_ref, "saved pick failed, falling back");
             }
@@ -1012,6 +1030,10 @@ impl StreamMatcher {
                         );
                         return Ok(s);
                     }
+                    Try::NoAnswer => {
+                        no_answer(&plugin, &source_ref);
+                        self.forget(&track.id);
+                    }
                     _ => self.forget(&track.id),
                 }
             }
@@ -1026,6 +1048,15 @@ impl StreamMatcher {
             .await
             .unwrap_or_default();
         let skipped = direct_link_skips(&all_links, &order, &tried, &last_plugins);
+        let sure = |l: &&ProviderLink| {
+            order.contains(&l.plugin_id) && l.confidence >= DIRECT_LINK_CONFIDENCE
+        };
+        let resting_links: Vec<(String, String)> = all_links
+            .iter()
+            .filter(sure)
+            .filter(|l| cooled.contains(&l.plugin_id))
+            .map(|l| (l.plugin_id.clone(), l.provider_ref.clone()))
+            .collect();
         let mut links: Vec<ProviderLink> = all_links
             .into_iter()
             .filter(|l| {
@@ -1075,6 +1106,10 @@ impl StreamMatcher {
                     }
                     Try::Missing => {}
                     Try::Failed => failed_plugins.push(l.plugin_id.clone()),
+                    Try::NoAnswer => {
+                        no_answer(&l.plugin_id, &l.provider_ref);
+                        failed_plugins.push(l.plugin_id.clone());
+                    }
                 }
             }
         }
@@ -1128,7 +1163,34 @@ impl StreamMatcher {
             }
         }
         let this = self;
-        for queue in [primary, fallback, weak, weak_cooled] {
+        let any_weak = !weak.is_empty() || !weak_cooled.is_empty();
+        for (n, queue) in [primary, fallback, weak, weak_cooled]
+            .into_iter()
+            .enumerate()
+        {
+            // A weak match is often another song. Before one plays, the links
+            // known to be right get one more chance: their source only did
+            // not answer in time, or was resting.
+            if n == 2 && any_weak {
+                let mut again =
+                    std::mem::take(&mut *unanswered.lock().unwrap_or_else(|e| e.into_inner()));
+                for l in &resting_links {
+                    if !tried.contains(l) {
+                        tried.push(l.clone());
+                        again.push(l.clone());
+                    }
+                }
+                for (plugin, source_ref) in again {
+                    info!("start timing: matcher asks {plugin} again before a weak match");
+                    if let Try::Got(s) = this.try_source(track, &plugin, &source_ref, quality).await
+                    {
+                        if pick.is_none() {
+                            self.remember(&track.id, &plugin, &source_ref);
+                        }
+                        return Ok(s);
+                    }
+                }
+            }
             let mut i = 0;
             while i < queue.len() {
                 let eligible =
@@ -1170,6 +1232,12 @@ impl StreamMatcher {
                                 Try::Got(s) => Some(Ok(s)),
                                 Try::Missing => None,
                                 Try::Failed => Some(Err(())),
+                                Try::NoAnswer => {
+                                    if c.score >= GOOD_MATCH {
+                                        no_answer(&c.plugin_id, &c.source_ref);
+                                    }
+                                    Some(Err(()))
+                                }
                             }
                         })
                         .collect(),

@@ -213,7 +213,9 @@ pub(crate) fn judge(track: &Track, c: &ProviderTrack) -> Option<f32> {
     let sure = by >= 0.8 && near && !other_version && title >= if known { 0.9 } else { 1.0 };
 
     let length = crate::score::length_score(track.duration_ms, c.duration_ms);
-    let own_score = 0.5 * title + 0.3 * by + 0.2 * length;
+    // The plain song is a weak stand-in for a live or acoustic one.
+    let missing = (flags & !version_flags(&c.title)).count_ones() as i32;
+    let own_score = (0.5 * title + 0.3 * by + 0.2 * length) * 0.75f32.powi(missing);
     let best = score(track, c).max(if title >= 0.5 { own_score } else { 0.0 });
     Some(if sure {
         best.max(MIN_AUTO_SCORE)

@@ -130,3 +130,51 @@ async fn a_cooling_source_is_still_the_last_resort() {
     let s = m.resolve(&track(1), StreamQuality::High).await.unwrap();
     assert_eq!(s.plugin_id, TEST_SOURCE);
 }
+
+#[tokio::test]
+async fn a_known_link_of_a_resting_source_goes_before_a_weak_match() {
+    let (b, m, _now) = setup().await;
+    let song = |id: &str, title: &str, secs: u64| ProviderTrack {
+        id: id.into(),
+        title: title.into(),
+        artists: vec![ProviderArtistRef {
+            id: None,
+            name: "uMgqashiyo Ndlovu".into(),
+            mbid: None,
+        }],
+        duration_ms: Some(secs * 1000),
+        ..Default::default()
+    };
+    let t = b
+        .catalog
+        .ingest_track(&ProviderTrackRef {
+            plugin_id: data::PLUGIN_MUSICBRAINZ.into(),
+            track: song("mb-ukufa", "Ukufa (Live)", 290),
+        })
+        .await
+        .unwrap();
+    b.store
+        .link_provider(&ProviderLink {
+            entity_type: EntityType::Track,
+            plugin_id: TEST_SOURCE.into(),
+            provider_ref: "src-t5".into(),
+            entity_id: t.id.clone(),
+            match_method: MatchMethod::Fuzzy,
+            confidence: 0.7,
+        })
+        .await
+        .unwrap();
+    b.runtime.add_upload(DEEZER, song("weak", "Ukufa", 298));
+    break_first_source(&b, &m, &track(0)).await;
+    let found = m.candidates(&t).await.unwrap();
+    let weak = found.iter().find(|c| c.source_ref == "weak");
+    let weak = weak.unwrap_or_else(|| panic!("{found:?}")).score;
+    assert!((0.5..0.75).contains(&weak), "{weak}");
+
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.source_ref, "src-t5");
+    // Really gone: then the weak match is better than nothing.
+    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Timeout);
+    let s = m.resolve(&t, StreamQuality::High).await.unwrap();
+    assert_eq!(s.source_ref, "weak");
+}
