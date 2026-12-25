@@ -26,6 +26,12 @@ class _RepoBackend extends FakeBackend {
     calls.add('update:$id');
     return plugins.first;
   }
+
+  @override
+  Future<List<api.InstalledPlugin>> updateAllPlugins() async {
+    calls.add('updateAll');
+    return [plugins.first];
+  }
 }
 
 void main() {
@@ -52,6 +58,24 @@ void main() {
     await t.pump(const Duration(milliseconds: 50));
     expect(b.calls, contains('update:harbor'));
     await t.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('two updates: one button for both, and it says when one failed', (t) async {
+    t.view.physicalSize = const Size(1080, 4000);
+    t.view.devicePixelRatio = 2.7;
+    addTearDown(t.view.reset);
+    api.AvailablePlugin newer(String id) => api.AvailablePlugin(
+      repoUrl: 'https://r/repo.json', id: id, name: id, version: '2.0.0', kinds: const [api.PluginKind.source], installedVersion: '1.0.0', updateAvailable: true);
+    final b = _RepoBackend()..avail = [newer('harbor'), newer('quay')];
+    await t.pumpWidget(host(const SourcesPage(), b));
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await t.tap(find.byKey(const Key('updateAllPlugins')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(b.calls, contains('updateAll'));
+    expect(find.text('Updated 1 of 2. Try the rest again.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
   });
 
   test('settings health counts only source plugins', () {

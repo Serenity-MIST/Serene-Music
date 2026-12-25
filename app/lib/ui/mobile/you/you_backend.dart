@@ -209,6 +209,8 @@ class YouBackend {
       api.installPlugin(repoUrl: repoUrl, pluginId: id);
   Future<api.InstalledPlugin> updatePlugin(String id) =>
       api.updatePlugin(pluginId: id);
+  /// Those that were updated; one that fails is left out.
+  Future<List<api.InstalledPlugin>> updateAllPlugins() => api.updateAllPlugins();
   Future<void> uninstallPlugin(String id) => api.uninstallPlugin(pluginId: id);
   Future<List<api.PluginSettingValue>> pluginSettings(String id) =>
       api.pluginSettings(pluginId: id);

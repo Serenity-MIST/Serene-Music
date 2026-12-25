@@ -15,13 +15,13 @@ import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
 
-void refreshSources(WidgetRef ref) {
-  ref.invalidate(installedPluginsProvider);
-  ref.invalidate(reposProvider);
-  ref.invalidate(availablePluginsProvider);
-  ref.invalidate(sourceHealthProvider);
-  ref.invalidate(betterPicksProvider);
-  ref.invalidate(needsKeyInfoProvider);
+void refreshSources(ProviderContainer all) {
+  all.invalidate(installedPluginsProvider);
+  all.invalidate(reposProvider);
+  all.invalidate(availablePluginsProvider);
+  all.invalidate(sourceHealthProvider);
+  all.invalidate(betterPicksProvider);
+  all.invalidate(needsKeyInfoProvider);
 }
 
 /// A row subtitle that wraps to two lines before it is cut.
@@ -102,14 +102,15 @@ class _RepoUrlPillState extends ConsumerState<RepoUrlPill> {
     if (url.isEmpty || _busy) return;
     final b = ref.read(youBackendProvider);
     setState(() => _busy = true);
+    final all = providersOf(context);
     final ok = await guarded(context, () async {
       await b.addRepo(url);
       await b.refreshRepos();
     }, done: 'Repo added');
+    refreshSources(all);
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) _url.clear();
-    refreshSources(ref);
   }
 
   @override
@@ -191,6 +192,7 @@ class AvailableGroup extends ConsumerWidget {
         return k(a).compareTo(k(b));
       });
     if (rows.isEmpty) return const SizedBox.shrink();
+    final newer = rows.where((a) => a.installedVersion != null).length;
     final b = ref.read(youBackendProvider);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       DataLabel(label),
@@ -204,16 +206,15 @@ class AvailableGroup extends ConsumerWidget {
                 ? 'v${a.installedVersion} to v${a.version}'
                 : (a.description ?? 'v${a.version}')),
             trailing: a.installedVersion == null
-                ? DataTag('Install', key: ValueKey('install:${a.id}'), tone: DataTagTone.ink, onTap: () => guarded(context, () async {
-                    await b.installPlugin(a.repoUrl, a.id);
-                    refreshSources(ref);
-                  }, done: '${a.name} installed'))
-                : DataTag('Update', key: ValueKey('update:${a.id}'), tone: DataTagTone.ink, onTap: () => guarded(context, () async {
-                    await b.updatePlugin(a.id);
-                    refreshSources(ref);
-                  }, done: '${a.name} updated')),
+                ? DataTag('Install', key: ValueKey('install:${a.id}'), tone: DataTagTone.ink, onTap: () => _change(context, () => b.installPlugin(a.repoUrl, a.id), '${a.name} installed'))
+                : DataTag('Update', key: ValueKey('update:${a.id}'), tone: DataTagTone.ink, onTap: () => _change(context, () => b.updatePlugin(a.id), '${a.name} updated')),
           ),
       ]),
+      if (newer > 1)
+        Padding(
+          padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapInside)),
+          child: _UpdateAll(count: newer),
+        ),
     ]);
   }
 }
@@ -251,4 +252,48 @@ class _PendingRow extends StatelessWidget {
       ]),
     );
   }
+}
+
+Future<void> _change(BuildContext context, Future<void> Function() run, String done) async {
+  final all = providersOf(context);
+  await guarded(context, run, done: done);
+  refreshSources(all);
+}
+
+/// Updates every plugin with a newer version in one go.
+class _UpdateAll extends ConsumerStatefulWidget {
+  const _UpdateAll({required this.count});
+  final int count;
+  @override
+  ConsumerState<_UpdateAll> createState() => _UpdateAllState();
+}
+
+class _UpdateAllState extends ConsumerState<_UpdateAll> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final all = providersOf(context);
+    final b = ref.read(youBackendProvider);
+    final asked = widget.count;
+    await guarded(context, () async {
+      final done = (await b.updateAllPlugins()).length;
+      if (!mounted) return;
+      // The ones that failed stay listed with their own Update button.
+      showSereneMessage(context, done < asked ? 'Updated $done of $asked. Try the rest again.' : 'Updated $done plugins');
+    });
+    if (mounted) setState(() => _busy = false);
+    refreshSources(all);
+  }
+
+  @override
+  Widget build(BuildContext context) => SecondaryButton(
+    key: const Key('updateAllPlugins'),
+    label: _busy ? 'Updating...' : 'Update all',
+    icon: SereneIcons.refresh,
+    outlined: true,
+    expand: true,
+    onPressed: _busy ? null : _run,
+  );
 }
