@@ -2,6 +2,8 @@
 /// `ref.invalidate(...)` the provider they changed.
 library;
 
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' show BuildContext, DatePickerEntryMode, DateTimeRange, showDateRangePicker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -172,13 +174,22 @@ final localFoldersProvider = FutureProvider.autoDispose<List<api.LocalFolder>>(
   (ref) => _synced(ref).localFolders(),
 );
 
+/// Reads a provider again in 5 seconds, for as long as a page shows it.
+void readAgain(Ref ref) {
+  final t = Timer(const Duration(seconds: 5), ref.invalidateSelf);
+  ref.onDispose(t.cancel);
+}
+
 final installedPluginsProvider =
     FutureProvider.autoDispose<List<api.InstalledPlugin>>(
       (ref) => _synced(ref).installedPlugins(),
     );
 final sourceHealthProvider =
     FutureProvider.autoDispose<List<api.SourceHealth>>(
-      (ref) => _synced(ref).sourceHealth(),
+      (ref) {
+        readAgain(ref);
+        return _synced(ref).sourceHealth();
+      },
     );
 final reposProvider = FutureProvider.autoDispose<List<api.RepoInfo>>(
   (ref) => _synced(ref).listRepos(),

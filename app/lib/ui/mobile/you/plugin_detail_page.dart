@@ -17,7 +17,10 @@ final _pluginSettingsProvider = FutureProvider.autoDispose.family<List<api.Plugi
   (ref, id) => ref.watch(youBackendProvider).pluginSettings(id),
 );
 final _pluginLogsProvider = FutureProvider.autoDispose.family<List<api.PluginLogLine>, String>(
-  (ref, id) => ref.watch(youBackendProvider).pluginLogs(id),
+  (ref, id) {
+    readAgain(ref);
+    return ref.watch(youBackendProvider).pluginLogs(id);
+  },
 );
 
 /// One plugin: on/off, its own settings, recent log lines, remove.

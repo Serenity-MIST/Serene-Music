@@ -191,7 +191,7 @@ String builtInLine(api.InstalledPlugin p) {
     _ => null,
   };
   if (known != null) return known;
-  final d = p.description?.split(RegExp(r'(?<=[.!?])s')).first.trim();
+  final d = p.description?.split(RegExp(r'(?<=[.!?])\s')).first.trim();
   return d == null || d.isEmpty ? 'v${p.version}' : d;
 }
 
