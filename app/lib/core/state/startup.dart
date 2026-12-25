@@ -15,11 +15,13 @@ import '../bridge/bridge.dart' as api;
 import '../car/car_services.dart';
 import '../device/device_info.dart';
 import '../device/device_key.dart';
+import '../device/device_links.dart' show appLog;
 import '../device/download_keeper.dart';
 import '../device/native_bridge.dart';
 import '../device/resume_watch.dart';
 import '../device/screen_up.dart';
 import '../player/player_providers.dart';
+import '../player/player_types.dart';
 import '../player/serene_player.dart';
 import 'audio_settings_provider.dart';
 import 'conditions.dart';
@@ -88,7 +90,7 @@ Future<void> runStartup(
     if (await _guard('alarm launch check', alarm.consumeAlarmLaunch) ?? false) {
       await _alarmPlayback(player);
     }
-  });
+  }, onStop: () => _stopAlarm(player));
   final fromAlarm =
       await _guard(
         'alarm launch check',
@@ -192,7 +194,8 @@ AlarmPlan planAlarm(Map<String, String?> settings) {
 
 /// Plays [plan]: sets the alarm volume, fades in, plays the target (the saved
 /// queue if nothing was chosen or the chosen item can't be played), and puts
-/// [normalVolume] back once playback stops. Everything is injectable.
+/// [normalVolume] back once playback has stopped for [settle] (changing songs also
+/// stops for a moment). Everything is injectable.
 Future<void> runAlarmPlan(
   AlarmPlan plan, {
   required Future<void> Function(String trackId) playTrack,
@@ -202,7 +205,27 @@ Future<void> runAlarmPlan(
   required Future<void> Function(double v) setVolume,
   required Stream<bool> playing,
   double normalVolume = 1.0,
+  Duration settle = Duration.zero,
 }) async {
+  // Give the person's own volume back when playback is paused or stopped. Listening starts
+  // before the music does, or a quick start would be missed.
+  var wasPlaying = false;
+  Timer? stopping;
+  late StreamSubscription<bool> sub;
+  sub = playing.listen((p) {
+    stopping?.cancel();
+    if (p) {
+      wasPlaying = true;
+    } else if (wasPlaying) {
+      void restore() {
+        sub.cancel();
+        _guard('restore volume', () => setVolume(normalVolume));
+      }
+
+      settle == Duration.zero ? restore() : stopping = Timer(settle, restore);
+    }
+  });
+
   await _guard('alarm volume', () => setVolume(plan.volume));
   // Start the ramp at silence before any audio loads.
   final fade = _guard('fade in', () => fadeIn(Duration(seconds: plan.fadeSeconds)));
@@ -222,27 +245,88 @@ Future<void> runAlarmPlan(
         false;
   }
   if (!started) await _guard('alarm resume', resume);
-
-  // Give the person's own volume back when playback is paused or stopped.
-  var wasPlaying = false;
-  late StreamSubscription<bool> sub;
-  sub = playing.listen((p) {
-    if (p) {
-      wasPlaying = true;
-    } else if (wasPlaying) {
-      sub.cancel();
-      _guard('restore volume', () => setVolume(normalVolume));
-    }
-  });
   await fade;
+}
+
+/// True once music is really heard (the place in the song moves on), false when that
+/// hasn't happened within [within].
+Future<bool> heardWithin(Stream<PlayerSnapshot> snapshots, Duration within) async {
+  Duration? from;
+  try {
+    await snapshots.firstWhere((s) {
+      if (!s.playing || s.buffering) {
+        from = null;
+        return false;
+      }
+      final start = from ??= s.position;
+      // Another song: count again from its start.
+      if (s.position < start) from = s.position;
+      return s.position - from! >= const Duration(milliseconds: 500);
+    }).timeout(within);
+    return true;
+  } on TimeoutException {
+    return false;
+  } on StateError {
+    return false; // the player is gone
+  }
+}
+
+/// An alarm must be heard. No sound after a while (no internet, a source that is down):
+/// a downloaded song instead, then the phone's own alarm sound until music does play.
+/// [stopped] says that the person has stopped the alarm.
+Future<void> makeSureAlarmIsHeard({
+  required Future<bool> Function(Duration within) heard,
+  required Future<List<String>> Function() downloaded,
+  required Future<void> Function(List<String> trackIds) play,
+  required Future<void> Function() ring,
+  required Future<void> Function() hideRing,
+  required Future<void> Function() pause,
+  required bool Function() stopped,
+}) async {
+  if (await heard(const Duration(seconds: 20)) || stopped()) return;
+  final ids = await _guard('alarm downloads', downloaded) ?? const [];
+  if (stopped()) return;
+  if (ids.isNotEmpty) {
+    appLog('[alarm] no sound yet: playing downloaded songs');
+    await _guard('alarm download', () => play(ids));
+    if (await heard(const Duration(seconds: 15)) || stopped()) return;
+  }
+  appLog('[alarm] no sound yet: ringing with the phone\'s own sound');
+  await _guard('alarm ring', ring);
+  final music = await heard(const Duration(minutes: 5));
+  if (stopped()) return;
+  // Still nothing: music must not burst in an hour later.
+  await _guard('alarm handover', music ? hideRing : pause);
+}
+
+/// Goes up with every alarm and every Stop, so an older one knows it is over.
+int _alarmRun = 0;
+
+Future<void> _stopAlarm(SerenePlayer player) async {
+  _alarmRun++;
+  await _guard('alarm stop', player.pause);
 }
 
 /// Wake-up alarm: plays what the Alarm page chose, at its volume and fade.
 Future<void> _alarmPlayback(SerenePlayer player) async {
+  final run = ++_alarmRun;
   final settings = <String, String?>{};
   for (final k in const ['alarm_song', 'alarm_fade', 'alarm_volume']) {
     settings[k] = await _guard<String?>('alarm setting $k', () => api.getDeviceSetting(key: k));
   }
+  if (run != _alarmRun) return;
+  unawaited(makeSureAlarmIsHeard(
+    heard: (within) => heardWithin(player.snapshots, within),
+    downloaded: () async {
+      final done = [for (final d in await api.listDownloads(status: api.DownloadStatus.done)) d.trackId]..shuffle();
+      return done.take(50).toList();
+    },
+    play: (ids) => api.playTracks(trackIds: ids, startIndex: 0, shuffle: false),
+    ring: () => const SereneNative().call<void>('alarmRing'),
+    hideRing: () => const SereneNative().call<void>('alarmHide'),
+    pause: player.pause,
+    stopped: () => run != _alarmRun,
+  ));
   await runAlarmPlan(
     planAlarm(settings),
     playTrack: (id) => api.playTracks(trackIds: [id], startIndex: 0, shuffle: false),
@@ -251,5 +335,7 @@ Future<void> _alarmPlayback(SerenePlayer player) async {
     fadeIn: player.fadeIn,
     setVolume: player.setUserVolume,
     playing: player.snapshots.map((s) => s.playing).distinct(),
+    normalVolume: player.snapshot.volume,
+    settle: const Duration(seconds: 3),
   );
 }

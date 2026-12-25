@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -26,7 +27,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.lang.ref.WeakReference
 
 class MainActivity : AudioServiceActivity() {
-    private var alarmLaunch = false
+    /** Opened over the lock screen by the alarm; taken back once the person leaves. */
+    private var overLockScreen = false
+    private var hadFocus = false
     private var pendingNotificationResult: MethodChannel.Result? = null
     private var alarmChannel: MethodChannel? = null
     private var deviceChannel: MethodChannel? = null
@@ -35,8 +38,16 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened again from the recent apps, or rebuilt by Android: the old alarm or sign-in
+        // link comes along once more and must not run a second time.
+        val again = savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (again) return
         handleAlarmIntent(intent)
         initialLink = sereneLink(intent)
+        // The music can keep Dart running while the screen is gone; it asked at its own start,
+        // so tell it to ask again.
+        if (alarmWaiting) alarmChannel?.invokeMethod("alarmFired", null)
+        if (initialLink != null) deviceChannel?.invokeMethod("linkWaiting", null)
     }
 
     private fun sereneLink(intent: Intent?): String? {
@@ -48,19 +59,51 @@ class MainActivity : AudioServiceActivity() {
         super.onNewIntent(intent)
         handleAlarmIntent(intent)
         // App already running: tell Dart now (it only checks at start-up otherwise).
-        if (alarmLaunch) alarmChannel?.invokeMethod("alarmFired", null)
+        if (alarmWaiting) alarmChannel?.invokeMethod("alarmFired", null)
         // Sign-in link opened while the app is running.
         sereneLink(intent)?.let { deviceChannel?.invokeMethod("onLink", it) }
     }
 
     private fun handleAlarmIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(AlarmReceiver.EXTRA_ALARM, false) == true) {
-            alarmLaunch = true
+            // The notification and the direct open both carry the same alarm.
+            val rangAt = intent.getLongExtra(AlarmReceiver.EXTRA_AT, 0L)
+            if (rangAt != 0L && rangAt == handledAlarm) return
+            handledAlarm = rangAt
+            alarmWaiting = true
+            overLockScreen = true
+            hadFocus = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 setShowWhenLocked(true)
                 setTurnScreenOn(true)
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hadFocus = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Only the alarm may show Serene over the lock screen. A stop before it was ever seen
+        // belongs to the screen waking up.
+        if (overLockScreen && hadFocus) {
+            overLockScreen = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(false)
+                setTurnScreenOn(false)
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        // "The screen is hidden" is no shortage, but Flutter takes it for one and throws all
+        // covers away. Serene frees them itself after two minutes away.
+        @Suppress("DEPRECATION")
+        if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        super.onTrimMemory(level)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -149,12 +192,24 @@ class MainActivity : AudioServiceActivity() {
         networkDropReceiver = null
         pendingListen?.success(null)
         pendingListen = null
+        // A question still open can't be answered any more: Dart must not wait for ever.
+        pendingAudioResult?.success("denied")
+        pendingAudioResult = null
+        pendingNotificationResult?.success(false)
+        pendingNotificationResult = null
         if (NativeBridge.screen?.get() === this) NativeBridge.screen = null
         super.onDestroy()
     }
 
     companion object {
         private const val NETWORK_DROP_ACTION = "music.serene.debug.NETWORK_DROP"
+
+        /** The alarm opened Serene and its music hasn't been started yet. */
+        @Volatile
+        var alarmWaiting = false
+
+        /** When the alarm handled last rang. */
+        private var handledAlarm = 0L
     }
 
     private fun onAlarmCall(call: MethodCall, result: MethodChannel.Result) {
@@ -169,7 +224,8 @@ class MainActivity : AudioServiceActivity() {
                     result.error("no_exact_permission", "Exact alarms are not allowed", null)
                     return
                 }
-                SereneAlarm.schedule(this, atMs, call.argument<String>("label") ?: "Serene alarm")
+                SereneAlarm.schedule(this, atMs, call.argument<String>("label") ?: "Serene alarm",
+                    call.argument<Int>("minutes"), call.argument<List<Int>>("days") ?: emptyList())
                 result.success(null)
             }
             "cancel" -> {
@@ -181,8 +237,8 @@ class MainActivity : AudioServiceActivity() {
                 result.success(if (n == null) null else mapOf("atMs" to n.first, "label" to n.second))
             }
             "consumeAlarmLaunch" -> {
-                val was = alarmLaunch
-                alarmLaunch = false
+                val was = alarmWaiting
+                alarmWaiting = false
                 result.success(was)
             }
             "openExactAlarmSettings" -> {

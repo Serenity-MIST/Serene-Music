@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api;
+import 'package:serene_music/core/player/player_types.dart';
 import 'package:serene_music/core/state/startup.dart';
 
 class _Calls {
@@ -99,5 +100,58 @@ void main() {
     expect(planAlarm({'alarm_volume': '5'}).volume, 0.05);
     expect(planAlarm({}).volume, 0.7);
     expect(api.ContextType.mix, isNotNull);
+  });
+
+  test('a song that starts at once still gives the normal volume back', () async {
+    final playing = StreamController<bool>.broadcast(sync: true);
+    final volumes = <double>[];
+    await runAlarmPlan(
+      planAlarm({'alarm_song': _j('t1'), 'alarm_volume': '0.4'}),
+      playTrack: (_) async => playing.add(true),
+      playContext: (_, _) async {},
+      resume: () async => null,
+      fadeIn: (_) async {},
+      setVolume: (v) async => volumes.add(v),
+      playing: playing.stream,
+      normalVolume: 0.8,
+    );
+    playing.add(false);
+    expect(volumes, [0.4, 0.8]);
+  });
+
+  test('sound counts only once the place in the song moves on', () async {
+    PlayerSnapshot at(int ms, {bool playing = true, bool buffering = false}) =>
+        PlayerSnapshot(position: Duration(milliseconds: ms), playing: playing, buffering: buffering);
+    const wait = Duration(milliseconds: 20);
+    expect(await heardWithin(Stream.fromIterable([at(0), at(200), at(900)]), wait), isTrue);
+    // Resumed at 60 s but never moving: silent.
+    expect(await heardWithin(Stream.fromIterable([at(60000), at(60000)]), wait), isFalse);
+    expect(await heardWithin(Stream.fromIterable([at(0, buffering: true), at(9000, playing: false)]), wait), isFalse);
+    expect(await heardWithin(const Stream<PlayerSnapshot>.empty(), wait), isFalse);
+  });
+
+  group('an alarm nobody hears', () {
+    Future<List<String>> run(List<bool> heard, {List<String> saved = const ['d1'], bool Function()? stopped}) async {
+      final log = <String>[];
+      final answers = [...heard];
+      await makeSureAlarmIsHeard(
+        heard: (_) async => answers.removeAt(0),
+        downloaded: () async => saved,
+        play: (ids) async => log.add('play $ids'),
+        ring: () async => log.add('ring'),
+        hideRing: () async => log.add('hide'),
+        pause: () async => log.add('pause'),
+        stopped: stopped ?? () => false,
+      );
+      return log;
+    }
+
+    test('music that plays is left alone', () async => expect(await run([true]), isEmpty));
+    test('a downloaded song is next', () async => expect(await run([false, true]), ['play [d1]']));
+    test('then the phone rings until the music comes', () async {
+      expect(await run([false, false, true]), ['play [d1]', 'ring', 'hide']);
+      expect(await run([false, false], saved: const []), ['ring', 'pause']);
+    });
+    test('Stop ends it', () async => expect(await run([false], stopped: () => true), isEmpty));
   });
 }

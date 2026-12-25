@@ -27,6 +27,7 @@ import 'diagnostics/crash_log.dart';
 import 'diagnostics/slow_watch.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
+import 'ui/mobile/you/alarm_settings.dart' show alarmProvider;
 import 'ui/mobile/you/sync_page.dart' show refreshSync;
 import 'ui/mobile/you/update_providers.dart';
 
@@ -154,6 +155,7 @@ Future<void> _afterBoot(ProviderContainer container) async {
             container.read(sereneAlarmProvider).requestNotificationPermission,
           ),
           () => startConditions(container),
+          () => _watchAlarm(container),
           () => refreshReposAgain(),
           () => container.read(updateProvider.notifier).autoCheck(),
         ],
@@ -162,6 +164,13 @@ Future<void> _afterBoot(ProviderContainer container) async {
   } catch (e, s) {
     reportCrash(e, s);
   }
+}
+
+/// Now, and on every return to the app (a ringing alarm opens it too).
+Future<void> _watchAlarm(ProviderContainer container) async {
+  Future<void> check() => container.read(alarmProvider.notifier).check();
+  AppLifecycleListener(onResume: () => unawaited(check()));
+  await check();
 }
 
 /// Logs home_data_ready once the two queries Home shows first have loaded.

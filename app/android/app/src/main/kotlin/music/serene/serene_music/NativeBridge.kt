@@ -49,6 +49,12 @@ object NativeBridge {
         if (c == null) result?.notImplemented() else c.invokeMethod(method, args, result)
     }
 
+    /** Tells Dart that Stop was tapped on the alarm (alarm.dart listens on this channel). */
+    fun alarmStop() {
+        val e = FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId()) ?: return
+        MethodChannel(e.dartExecutor.binaryMessenger, "music.serene/alarm").invokeMethod("alarmStop", null)
+    }
+
     /** Runs slow work off the main thread and answers on it (a Result must be used there). */
     fun background(result: MethodChannel.Result, work: () -> Any?) {
         Thread {
@@ -105,6 +111,14 @@ object NativeBridge {
                 }
                 "nightSchedule" -> {
                     NightJob.schedule(app, call.argument<Boolean>("on") ?: false)
+                    result.success(null)
+                }
+                "alarmRing" -> {
+                    AlarmReceiver.show(app, "Serene alarm", System.currentTimeMillis(), loud = true)
+                    result.success(null)
+                }
+                "alarmHide" -> {
+                    AlarmReceiver.hide(app)
                     result.success(null)
                 }
                 "nightReady" -> {
