@@ -355,7 +355,7 @@ pub(crate) enum Try {
     Got(ResolvedStream),
     /// The source answered but can't play it.
     Missing,
-    /// The call failed.
+    /// The source itself is in trouble: no use asking it for another upload.
     Failed,
 }
 
@@ -390,9 +390,10 @@ impl StreamMatcher {
                 Try::Missing
             }
             Err(e) => {
+                let hard = is_hard_error(&e);
                 let cooled_ms = if is_no_answer(&e) {
                     self.cooldowns.no_answer(plugin, (self.clock)())
-                } else if is_hard_error(&e) {
+                } else if hard {
                     self.cooldowns.fail(plugin, (self.clock)())
                 } else {
                     0
@@ -402,7 +403,8 @@ impl StreamMatcher {
                     cooled_ms / 1000
                 );
                 warn!(plugin, source_ref, error = %e, "resolveStream failed");
-                Try::Failed
+                // One refused video says nothing about the source's others.
+                if hard { Try::Failed } else { Try::Missing }
             }
         }
     }

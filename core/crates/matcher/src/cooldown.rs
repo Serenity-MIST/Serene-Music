@@ -43,6 +43,10 @@ pub(crate) fn is_no_answer(e: &SereneError) -> bool {
 /// opposed to "this song isn't there")?
 pub(crate) fn is_hard_error(e: &SereneError) -> bool {
     let text = e.to_string().to_ascii_lowercase();
+    // An age limit is about this one song, though it reads like a bot wall.
+    if text.contains("confirm your age") || text.contains("age-restricted") {
+        return false;
+    }
     let by_text = [
         "login_required",
         "not a bot",
@@ -182,6 +186,10 @@ mod tests {
         )));
         assert!(is_hard_error(&SereneError::Network("x".into())));
         assert!(!is_hard_error(&plugin(PluginErrorCode::NotFound, "gone")));
+        assert!(!is_hard_error(&plugin(
+            PluginErrorCode::Auth,
+            "LOGIN_REQUIRED: Sign in to confirm your age"
+        )));
         assert!(!is_hard_error(&plugin(
             PluginErrorCode::BadResponse,
             "no audio formats"
