@@ -1000,8 +1000,8 @@ class SerenePlayer implements EqOutput, MixHost {
       final atGoodPart = _goodStartFor == track.id || (_dj?.active ?? false);
       _skip.settle();
       _currentStream = stream;
-      _currentLufs = _lufsOf(track, stream);
-      _logNormalise(_currentLufs);
+      // The volume chosen when the song began stays: no jump while it plays.
+      _currentLufs ??= _lufsOf(track, stream);
       _emit(
         _snap.copyWith(
           track: () => track,
@@ -1236,12 +1236,18 @@ class SerenePlayer implements EqOutput, MixHost {
     _currentStream = stream;
     _openedUrl = media.uri;
     _expectFrom(pos);
+    // Another recording can be louder; the same one keeps its volume.
+    final before = _currentStream;
+    if (_currentLufs == null ||
+        before?.pluginId != stream.pluginId ||
+        before?.sourceRef != stream.sourceRef) {
+      _currentLufs = stream.loudnessLufs ?? _currentLufs;
+    }
     _preloaded = null;
     _recovering = null;
     _failureReported = false;
     _endedReported = false;
     _lastPosition = pos;
-    _currentLufs = stream.loudnessLufs ?? _currentLufs;
     _emit(
       _snap.copyWith(
         position: pos,

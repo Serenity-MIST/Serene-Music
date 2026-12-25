@@ -8,16 +8,21 @@ import 'dart:math' as math;
 /// Loudness every song is nudged towards when normalisation is on.
 const double kTargetLufs = -14.0;
 
+/// What a song of unknown loudness is taken for (most new music is about this
+/// loud), so it does not stand out above the levelled ones.
+const double kTypicalLufs = -10.0;
+
 /// Gain limits for normalisation, in dB.
 const double kMinGainDb = -12.0;
 const double kMaxGainDb = 6.0;
 
 /// Linear gain (1.0 = unchanged) that moves a song of [lufs] loudness to
 /// [kTargetLufs], clamped to [kMinGainDb]..[kMaxGainDb]. Returns 1.0 when
-/// normalisation is off or the loudness is unknown.
+/// normalisation is off; an unknown loudness counts as [kTypicalLufs].
 double normalisationGain({required double? lufs, required bool enabled}) {
-  if (!enabled || lufs == null || lufs.isNaN || lufs.isInfinite) return 1.0;
-  final db = (kTargetLufs - lufs).clamp(kMinGainDb, kMaxGainDb).toDouble();
+  if (!enabled) return 1.0;
+  final known = lufs != null && lufs.isFinite ? lufs : kTypicalLufs;
+  final db = (kTargetLufs - known).clamp(kMinGainDb, kMaxGainDb).toDouble();
   return math.pow(10, db / 20).toDouble();
 }
 
@@ -29,15 +34,15 @@ enum NormaliseMode {
   /// The song's loudness is known: the volume gain moves it to [kTargetLufs].
   gain,
 
-  /// No loudness known yet: played as it is (no filter: a levelling filter
-  /// would delay the start of the song).
-  none,
+  /// No loudness known yet: turned down like a song of [kTypicalLufs] (no
+  /// filter: a levelling filter would delay the start of the song).
+  guess,
 }
 
 NormaliseMode normaliseModeFor({required bool enabled, required double? lufs}) {
   if (!enabled) return NormaliseMode.off;
   final known = lufs != null && !lufs.isNaN && !lufs.isInfinite;
-  return known ? NormaliseMode.gain : NormaliseMode.none;
+  return known ? NormaliseMode.gain : NormaliseMode.guess;
 }
 
 /// The one log line per song saying which mode is used.
@@ -45,7 +50,8 @@ String normaliseLogLine(NormaliseMode mode, double? lufs) => switch (mode) {
   NormaliseMode.off => '[player] normalise: off',
   NormaliseMode.gain =>
     '[player] normalise: lufs ${lufs!.toStringAsFixed(1)} → gain x${normalisationGain(lufs: lufs, enabled: true).toStringAsFixed(2)}',
-  NormaliseMode.none => '[player] normalise: none (no loudness yet)',
+  NormaliseMode.guess =>
+    '[player] normalise: no loudness yet → gain x${normalisationGain(lufs: null, enabled: true).toStringAsFixed(2)}',
 };
 
 /// Remembers the `af` value mpv has, so it is only set when it changes
@@ -69,12 +75,15 @@ class AfTracker {
 
 /// Final player volume (0..1): user volume x normalisation gain x fades.
 /// Capped at 1.0 because the player's own range tops out there.
+///
+/// mpv cubes the volume it is given (half the slider sounds like half), while
+/// [normGain] is a plain gain: its cube root goes in, so it comes out right.
 double computeVolume({
   required double userVolume,
   double normGain = 1.0,
   double fadeFactor = 1.0,
 }) {
-  final v = userVolume.clamp(0.0, 1.0) * normGain * fadeFactor.clamp(0.0, 1.0);
+  final v = userVolume.clamp(0.0, 1.0) * math.pow(normGain, 1 / 3) * fadeFactor.clamp(0.0, 1.0);
   return v.clamp(0.0, 1.0).toDouble();
 }
 
