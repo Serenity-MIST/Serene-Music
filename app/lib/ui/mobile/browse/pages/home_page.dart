@@ -17,6 +17,7 @@ import '../../you/music_folders.dart' show MusicFoldersPage;
 import '../../you/sources_page.dart';
 import '../../you/stats_page.dart' show StatsPage;
 import '../../you/you_common.dart' show pushYou;
+import '../actions.dart' show openRecent;
 import '../data.dart';
 import '../helpers.dart';
 import '../nav.dart';
@@ -148,7 +149,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
             cover: imageFor(r.artworkUrl) == null ? paintedCoverFor(r.artworkUrl, r.contextId, liked: r.contextType == ContextType.liked) : null,
             art: r.contextType == ContextType.playlist ? PlaylistCover(id: r.contextId, coverUrl: r.artworkUrl, size: SereneFit.realDp(context, SereneSizes.rowCover), grey: false, shadow: false) : null,
             playing: _isCurrent(now, r.contextType, r.contextId),
-            onTap: () => openContext(context, r.contextType, r.contextId),
+            onTap: () => openRecent(context, ref, r),
           ),
       ];
     }
@@ -319,7 +320,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
         if (prefs.any((p) => p.hidden && shelves.containsKey(p.id))) {
           body.add(Padding(
             padding: EdgeInsets.only(top: dp(40)),
-            child: HomeQuietPill(label: 'Some shelves are hidden · Show all', onTap: () => ref.read(homeShelvesProvider.notifier).reset()),
+            child: HomeQuietPill(label: 'Some shelves are hidden · Show all', onTap: () => ref.read(homeShelvesProvider.notifier).showAll()),
           ));
         }
       case 1:
@@ -387,7 +388,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
                 downloaded: _isDone(counts, r.contextId),
                 heroTag: CoverHero.tag(r.contextId),
                 keyValue: 'home-played-${r.contextType.name}-${r.contextId}',
-                onTap: () => openContext(context, r.contextType, r.contextId),
+                onTap: () => openRecent(context, ref, r),
               ),
           ]));
         }
@@ -508,7 +509,7 @@ class _OfflineHome extends ConsumerWidget {
         artworkUrl: r.artworkUrl,
         liked: liked,
         downloaded: true,
-        onTap: () => openContext(context, r.contextType, r.contextId),
+        onTap: () => openRecent(context, ref, r),
       ));
     }
     if (!likedShown && (counts[likedCountKey]?.any ?? false)) {
@@ -539,6 +540,8 @@ class _OfflineHome extends ConsumerWidget {
     }
 
     final items = readyMixes.length + tiles.length;
+    // Still counting, or it failed: not the same as having nothing.
+    final counting = ref.watch(downloadCountsProvider);
     return ListView(
       padding: EdgeInsets.only(bottom: dp(40)),
       children: [
@@ -550,7 +553,18 @@ class _OfflineHome extends ConsumerWidget {
             const Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: OfflinePill(label: "Offline · showing what's on this phone")),
           ]),
         ),
-        if (items == 0)
+        if (items == 0 && !counting.hasValue)
+          Padding(
+            padding: const EdgeInsets.only(top: 40),
+            child: counting.hasError
+                ? ErrorState(
+                    title: "Couldn't look at your downloads",
+                    message: 'Try again in a moment.',
+                    onRetry: () => ref.invalidate(downloadCountsProvider),
+                  )
+                : const PageLoading(),
+          )
+        else if (items == 0)
           const Padding(
             padding: EdgeInsets.only(top: 40),
             child: EmptyState(

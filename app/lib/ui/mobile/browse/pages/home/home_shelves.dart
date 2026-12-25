@@ -145,6 +145,9 @@ class HomeShelvesNotifier extends Notifier<List<HomeShelfPref>> {
     _set(list);
   }
 
+  /// Shows the hidden shelves again; the order stays.
+  void showAll() => _set([for (final p in state) p.withHidden(false)]);
+
   /// Back to the default layout at once; the store holds '[]' (which reads as the default).
   void reset() {
     _touched = true;
