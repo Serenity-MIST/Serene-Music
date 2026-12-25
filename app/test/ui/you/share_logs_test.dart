@@ -144,6 +144,28 @@ void main() {
       }
     });
 
+    test("a restart inside the same process shows, with what Android's side saw", () async {
+      File('${logs.path}/app-log.txt').writeAsStringSync([
+        '16:26:00.000 [day] 2026-12-24',
+        '16:32:29.000 [app] lifecycle detached',
+        '16:33:06.000 [app] log started',
+        '16:33:06.100 [app] start 2 in the same process: Android had closed the app but not its process',
+      ].join('\n'));
+      File('${logs.path}/phone-log.txt').writeAsStringSync([
+        '16:32:29.500 [day] 2026-12-24',
+        '16:32:29.500 [phone] Dart side 1a is closed, process 41 goes on',
+        '16:38:08.000 [phone-error] crash in Android code on thread main',
+        '    java.lang.IllegalStateException: mail me@example.com',
+      ].join('\n'));
+      final f = await buildLogBundle(appVersion: '1', coreVersion: '1', device: 'x', sources: const [], logsDir: logs, outDir: out, flush: () async {});
+      final t = f.readAsStringSync();
+      expect(t, contains('16:33:06.000: App started again inside the same process**'));
+      final closed = t.indexOf('16:32:29.500 [phone] Dart side 1a is closed');
+      expect(closed, greaterThan(t.indexOf('App started again')), reason: 'under the start, as what came before');
+      expect(t, contains('Crash** — [phone-error] crash in Android code'));
+      expect(t, isNot(contains('me@example.com')));
+    });
+
     test('summary, closes and crashes, grouped problems and categories', () async {
       File('${logs.path}/core-log.txt').writeAsStringSync([
         '08:00:00.000  INFO serene_api::core_api: core started ms=900',

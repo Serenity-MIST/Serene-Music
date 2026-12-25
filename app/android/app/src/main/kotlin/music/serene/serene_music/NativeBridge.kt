@@ -35,6 +35,7 @@ object NativeBridge {
         if (engine?.get() === to && channel != null) return
         val app = context.applicationContext
         engine = WeakReference(to)
+        PhoneLog.watch(context, to)
         channel = MethodChannel(to.dartExecutor.binaryMessenger, CHANNEL).also {
             it.setMethodCallHandler { call, result -> onCall(app, call, result) }
         }

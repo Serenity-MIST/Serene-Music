@@ -17,6 +17,9 @@ const logBundleMaxBytesPerFile = 8 * 1024 * 1024;
 /// What the core (logging.rs) calls its older half.
 const _oldCoreLog = 'core-log.1.txt';
 
+/// What Android's side writes (PhoneLog.kt).
+const _phoneLog = 'phone-log.txt';
+
 /// Android's own reports of native crashes and freezes (CrashTrace.kt).
 const crashTracePrefix = 'native-crash-';
 const _maxTraces = 5;
@@ -28,6 +31,8 @@ const logBundleFileNames = <String>[
   coreLogFileName,
   '$appLogFileName.1',
   appLogFileName,
+  '$_phoneLog.1',
+  _phoneLog,
 ];
 
 /// Reads the last [maxBytes] of [name] in the logs folder, or null if it is missing.
@@ -132,7 +137,8 @@ Future<File> buildLogBundle({
       } catch (_) {}
     }
     final rotated = name == _oldCoreLog || name.endsWith('.1');
-    if (bytes == null && rotated) continue;
+    final isPhone = name.startsWith(_phoneLog);
+    if (bytes == null && (rotated || isPhone)) continue;
     out
       ..writeln()
       ..writeln('===== $name${bytes == null ? '' : ' (from $from)'} =====');
@@ -146,9 +152,11 @@ Future<File> buildLogBundle({
       final nl = text.indexOf('\n');
       text = '(earlier lines left out to keep this small)\n${nl >= 0 ? text.substring(nl + 1) : text}';
     }
+    // The other files are blanked as they are written.
+    if (isPhone) text = red(text);
     out.write(text);
     if (!text.endsWith('\n')) out.writeln();
-    final key = isCore ? 'core' : 'app';
+    final key = isCore ? 'core' : (isPhone ? 'phone' : 'app');
     texts[key] = '${texts[key] ?? ''}$text\n';
   }
 
@@ -176,7 +184,7 @@ Future<File> buildLogBundle({
     },
     sources: [for (final s in sources) red(s)],
     core: parseLog(texts['core'] ?? '', 'core'),
-    app: parseLog(texts['app'] ?? '', 'app'),
+    app: mergeByTime(parseLog(texts['app'] ?? '', 'app'), parseLog(texts['phone'] ?? '', 'app')),
   );
   final reports = StringBuffer(md);
   if (traces.isNotEmpty) reports.writeln("\n## Android's crash reports");

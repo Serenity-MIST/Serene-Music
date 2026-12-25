@@ -50,7 +50,7 @@ final _innerTags = RegExp(r'^(?:\[([^\]]+)\] ?)+');
 String categoryOf(String source, String text) {
   final s = '$source $text'.toLowerCase();
   bool has(List<String> words) => words.any(s.contains);
-  if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked'])) {
+  if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked', 'in the same process', '[phone', 'mpv_guard'])) {
     return 'Crashes and app closes';
   }
   if (source.contains('slow')) return 'Slow moments';
@@ -131,6 +131,20 @@ List<LogEntry> parseLog(String text, String file) {
   return out;
 }
 
+/// Puts what Android's side wrote between the app's own lines, by time. Lines
+/// without a day stay where they are.
+List<LogEntry> mergeByTime(List<LogEntry> app, List<LogEntry> phone) {
+  final out = <LogEntry>[];
+  var p = 0;
+  for (final e in app) {
+    while (e.day.isNotEmpty && p < phone.length && phone[p].stamp.compareTo(e.stamp) <= 0) {
+      out.add(phone[p++]);
+    }
+    out.add(e);
+  }
+  return out..addAll(phone.skip(p));
+}
+
 /// The same problem with its numbers and ids taken out, to count repeats.
 String problemKey(String text) => text
     .split('\n')
@@ -191,7 +205,8 @@ String formatLogMarkdown({
     final crash = e.level == 'ERROR' && e.category == 'Crashes and app closes';
     if (!start && !exit && !crash) continue;
     any = true;
-    final title = start ? 'App started' : (exit ? 'Android closed the app' : 'Crash');
+    final again = start && app.skip(i + 1).take(8).any((x) => x.text.contains('in the same process'));
+    final title = again ? 'App started again inside the same process' : start ? 'App started' : (exit ? 'Android closed the app' : 'Crash');
     b.writeln('- **${e.stamp}: $title** ${start ? '' : '— ${_md(e.text.split('\n').first)}'}');
     if (start && i > 0) {
       final before = app.sublist((i - 6).clamp(0, i), i).where((x) => !x.text.startsWith('[day]'));
