@@ -11,6 +11,10 @@ use serde::Serialize;
 use serene_types::*;
 use std::collections::HashSet;
 
+/// Catalogues that give every artist one id: two ids are two people. (A video
+/// site has several channels for one artist, so its ids say nothing.)
+const ONE_ID_PER_ARTIST: [&str; 3] = ["serene.deezer", "serene.itunes", "serene.musicbrainz"];
+
 /// An existing entry a provider item was matched to.
 pub(crate) struct Found<T> {
     pub entity: T,
@@ -115,7 +119,12 @@ impl CatalogService {
         a: &ProviderArtist,
     ) -> Result<Option<Found<Artist>>> {
         if let Some(id) = self.linked(EntityType::Artist, plugin_id, &a.id).await? {
-            if let Some(entity) = self.library.artist(&id).await? {
+            let entity = self.library.artist(&id).await?;
+            let entity = match entity {
+                Some(e) if self.linked_by_name_only(plugin_id, a, &e.id).await? => None,
+                e => e,
+            };
+            if let Some(entity) = entity {
                 return Ok(Some(Found {
                     entity,
                     method: MatchMethod::Manual,
@@ -135,10 +144,25 @@ impl CatalogService {
                 }));
             }
         }
-        for entity in self.library.find_artist_by_name(&a.name).await? {
+        let mut named = self.library.find_artist_by_name(&a.name).await?;
+        if named.len() > 1 {
+            // Several people of this name: the one with the most songs here first.
+            let mut counted = Vec::new();
+            for e in named {
+                let songs = self.library.artist_tracks(&e.id, 200).await?.len();
+                counted.push((songs, e));
+            }
+            counted.sort_by_key(|(songs, _)| std::cmp::Reverse(*songs));
+            named = counted.into_iter().map(|(_, e)| e).collect();
+        }
+        for entity in named {
             // Same name but two different MusicBrainz ids: different people.
             let theirs = entity.mbid.as_deref().and_then(normalise_mbid);
             if mbid.is_some() && theirs.is_some() && mbid != theirs {
+                continue;
+            }
+            let known = self.other_ids(plugin_id, &a.id, &entity.id).await?;
+            if !known.is_empty() && !self.shares_music(a, &entity.id).await? {
                 continue;
             }
             return Ok(Some(Found {
@@ -149,6 +173,111 @@ impl CatalogService {
             }));
         }
         Ok(None)
+    }
+
+    /// The links of an artist to other ids of the same catalogue: with one,
+    /// this artist is somebody else of the same name.
+    async fn other_ids(
+        &self,
+        plugin_id: &str,
+        provider_ref: &str,
+        id: &SereneId,
+    ) -> Result<Vec<ProviderLink>> {
+        if provider_ref.trim().is_empty() || !ONE_ID_PER_ARTIST.contains(&plugin_id) {
+            return Ok(Vec::new());
+        }
+        let mut links = self.library.provider_links(EntityType::Artist, id).await?;
+        links.retain(|l| l.plugin_id == plugin_id && l.provider_ref != provider_ref);
+        Ok(links)
+    }
+
+    /// Joined earlier only because the names are the same, while the page
+    /// belongs to another id of this catalogue.
+    async fn linked_by_name_only(
+        &self,
+        plugin_id: &str,
+        a: &ProviderArtist,
+        id: &SereneId,
+    ) -> Result<bool> {
+        let others = self.other_ids(plugin_id, &a.id, id).await?;
+        if !others.iter().any(|l| l.confidence >= 1.0) {
+            return Ok(false);
+        }
+        let by_name = self
+            .library
+            .provider_links(EntityType::Artist, id)
+            .await?
+            .iter()
+            .any(|l| {
+                l.plugin_id == plugin_id
+                    && l.provider_ref == a.id
+                    && l.match_method == MatchMethod::Fuzzy
+                    && l.confidence < 1.0
+            });
+        Ok(by_name && !self.shares_music(a, id).await?)
+    }
+
+    /// One person can have two ids by mistake: the same album or song on both
+    /// tells.
+    async fn shares_music(&self, a: &ProviderArtist, id: &SereneId) -> Result<bool> {
+        let albums: HashSet<String> = a
+            .albums
+            .iter()
+            .flatten()
+            .map(|x| normalise(&x.title))
+            .collect();
+        let songs: HashSet<String> = a
+            .top_tracks
+            .iter()
+            .flatten()
+            .map(|x| normalise(&x.title))
+            .collect();
+        if !albums.is_empty() {
+            let own = self.library.artist_albums(id).await?;
+            if own.iter().any(|x| albums.contains(&normalise(&x.title))) {
+                return Ok(true);
+            }
+        }
+        if !songs.is_empty() {
+            let own = self.library.artist_tracks(id, 200).await?;
+            if own.iter().any(|x| songs.contains(&normalise(&x.title))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// A stored song or album credited to somebody else of the same name moves
+    /// to the right one, once the catalogue says who it is. True when changed.
+    async fn right_people(
+        &self,
+        plugin_id: &str,
+        refs: &[ProviderArtistRef],
+        credits: &mut [ArtistCredit],
+    ) -> Result<bool> {
+        if !ONE_ID_PER_ARTIST.contains(&plugin_id) {
+            return Ok(false);
+        }
+        let mut changed = false;
+        for r in refs {
+            let Some(rid) = r.id.as_deref().filter(|i| !i.trim().is_empty()) else {
+                continue;
+            };
+            let name = normalise(&r.name);
+            let Some(c) = credits.iter_mut().find(|c| normalise(&c.name) == name) else {
+                continue;
+            };
+            let theirs = self.other_ids(plugin_id, rid, &c.artist_id).await?;
+            if theirs.is_empty() {
+                continue;
+            }
+            let right = self.ingest_artist_ref_inner(plugin_id, r).await?;
+            if right.id != c.artist_id {
+                c.artist_id = right.id;
+                changed = true;
+            }
+        }
+        Ok(changed)
     }
 
     pub(crate) async fn ingest_artist_inner(
@@ -418,7 +547,15 @@ impl CatalogService {
                 if a.id.trim().is_empty() {
                     data.push((plugin_id.to_string(), item));
                 }
-                self.finish_album(f.entity, &data, false, &prio).await?
+                let mut entity = f.entity;
+                let moved = self
+                    .right_people(plugin_id, &a.artists, &mut entity.artists)
+                    .await?;
+                let out = self.finish_album(entity, &data, false, &prio).await?;
+                if moved {
+                    self.library.upsert_album(&out).await?;
+                }
+                out
             }
             None => {
                 let artists = self.artist_credits(plugin_id, &a.artists, &a.title).await?;
@@ -662,6 +799,9 @@ impl CatalogService {
                         display_names(&all.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
                     base.artists = all;
                 }
+                let moved = self
+                    .right_people(plugin_id, &t.artists, &mut base.artists)
+                    .await?;
                 if !f.via_link {
                     self.store_link(
                         EntityType::Track,
@@ -682,6 +822,9 @@ impl CatalogService {
                     data.push((plugin_id.to_string(), item));
                 }
                 let mut out = self.finish_track(base, &data, false, &prio).await?;
+                if moved {
+                    self.library.upsert_track(&out).await?;
+                }
                 if let Some((n, d)) = own_numbers {
                     if out.track_number != n || out.disc_number != d {
                         out.track_number = n;
