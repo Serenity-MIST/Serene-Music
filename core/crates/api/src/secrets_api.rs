@@ -13,6 +13,67 @@ const KDF_SETTING: &str = "secrets.kdf";
 /// "Lock now". Never the passphrase itself.
 pub(crate) const KEPT: &str = "secrets.kept";
 
+/// Device setting (never syncs): the old passphrase, encrypted with this
+/// phone's own key, only while the saved keys are being encrypted again. If
+/// that is cut off, the rest is done at the next start.
+pub(crate) const CHANGING: &str = "secrets.changing";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Changing {
+    old_params: st::KdfParams,
+    old_passphrase: keys::Sealed,
+}
+
+/// Encrypt every saved key that is still under the old passphrase with the
+/// new one.
+async fn renew_saved_keys(s: &Services, old: &st::KdfParams, pass: &str) -> anyhow::Result<()> {
+    for plugin in s.plugin_store.plugins().await? {
+        let pid = plugin.manifest.id;
+        for (key, (value, is_secret)) in s.plugin_store.plugin_settings(&pid).await? {
+            if !is_secret {
+                continue;
+            }
+            let Ok(blob) = serde_json::from_value::<st::EncryptedBlob>(value) else {
+                tracing::warn!(plugin = %pid, %key, "secret setting is not an encrypted blob; left as is");
+                continue;
+            };
+            if s.secrets.decrypt(&blob).is_ok() {
+                continue; // done before it was cut off
+            }
+            // One the old passphrase never opened must not stop the others.
+            let fresh = match s.secrets.reencrypt(&blob, old, pass) {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::warn!(plugin = %pid, %key, error = %e, "a saved key stays under its old passphrase");
+                    continue;
+                }
+            };
+            s.plugin_store
+                .set_plugin_setting(&pid, &key, &serde_json::to_value(&fresh)?, true)
+                .await?;
+        }
+    }
+    keys::reencrypt(s, old, pass).await
+}
+
+/// A passphrase change that was cut off: do the rest.
+async fn finish_change(s: &Services) -> anyhow::Result<()> {
+    let saved = s.library.device_setting(CHANGING).await?;
+    let Some(saved) = saved.filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    if let Ok(c) = serde_json::from_value::<Changing>(saved)
+        && let Some(pass) = keys::open(&c.old_passphrase)
+    {
+        crate::logging::add_secret(&pass);
+        renew_saved_keys(s, &c.old_params, &pass).await?;
+        tracing::info!("finished a passphrase change that was cut off");
+    }
+    Ok(s.library
+        .set_device_setting(CHANGING, &serde_json::Value::Null)
+        .await?)
+}
+
 /// Keep this phone unlocked over restarts. Without the phone's own key (secure
 /// storage not ready) it stays unlocked for this run only.
 async fn keep(s: &Services) {
@@ -70,6 +131,7 @@ pub(crate) async fn recall(s: &Services) -> anyhow::Result<()> {
     if let Some(key) = &key {
         crate::logging::add_secret(key);
         if s.secrets.unlock_with_kept_key(key).await? {
+            finish_change(s).await?;
             reload_plugins_with_keys(s).await;
             return Ok(());
         }
@@ -130,6 +192,9 @@ pub async fn unlock_secrets(passphrase: String) -> anyhow::Result<()> {
     let s = state::services()?;
     s.secrets.unlock(&passphrase).await?;
     keep(&s).await;
+    if let Err(e) = finish_change(&s).await {
+        tracing::warn!(error = %e, "finishing a passphrase change failed");
+    }
     if let Err(e) = s.sources.load_all().await {
         tracing::warn!(error = %e, "reloading plugins after unlock failed");
     }
@@ -164,34 +229,29 @@ pub async fn change_passphrase(
             .map_err(|e| anyhow::anyhow!("storage error: bad {KDF_SETTING} setting: {e}"))?,
         None => anyhow::bail!("invalid input: no passphrase has been set up yet"),
     };
-    s.secrets
-        .change_passphrase(&old_passphrase, &new_passphrase)
-        .await?;
-    keep(s).await;
-    for plugin in s.plugin_store.plugins().await? {
-        let pid = plugin.manifest.id;
-        for (key, (value, is_secret)) in s.plugin_store.plugin_settings(&pid).await? {
-            if !is_secret {
-                continue;
-            }
-            let Ok(blob) = serde_json::from_value::<st::EncryptedBlob>(value) else {
-                tracing::warn!(plugin = %pid, %key, "secret setting is not an encrypted blob; left as is");
-                continue;
-            };
-            // One the old passphrase never opened must not stop the others.
-            let fresh = match s.secrets.reencrypt(&blob, &old_params, &old_passphrase) {
-                Ok(b) => b,
-                Err(e) => {
-                    tracing::warn!(plugin = %pid, %key, error = %e, "a saved key stays under its old passphrase");
-                    continue;
-                }
-            };
-            s.plugin_store
-                .set_plugin_setting(&pid, &key, &serde_json::to_value(&fresh)?, true)
-                .await?;
-        }
+    if let Ok(old_passphrase) = keys::seal(&old_passphrase) {
+        let changing = Changing {
+            old_params: old_params.clone(),
+            old_passphrase,
+        };
+        let changing = serde_json::to_value(&changing)?;
+        s.library.set_device_setting(CHANGING, &changing).await?;
     }
-    crate::ai::keys::reencrypt(s, &old_params, &old_passphrase).await?;
+    let changed = s
+        .secrets
+        .change_passphrase(&old_passphrase, &new_passphrase)
+        .await;
+    if let Err(e) = changed {
+        s.library
+            .set_device_setting(CHANGING, &serde_json::Value::Null)
+            .await?;
+        return Err(e.into());
+    }
+    keep(s).await;
+    renew_saved_keys(s, &old_params, &old_passphrase).await?;
+    s.library
+        .set_device_setting(CHANGING, &serde_json::Value::Null)
+        .await?;
     core.sync_soon();
     Ok(())
 }

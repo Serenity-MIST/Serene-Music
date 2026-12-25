@@ -475,6 +475,9 @@ pub(crate) async fn reencrypt(
     }
     let copies: BTreeMap<String, Sealed> = device(s, COPIES).await?;
     for e in &mut account {
+        if s.secrets.decrypt(&e.blob).is_ok() {
+            continue; // done before the change was cut off
+        }
         // One the old passphrase never opened must not stop the others.
         let fresh = s
             .secrets

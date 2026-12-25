@@ -761,3 +761,42 @@ fn json_is_found_in_a_wordy_answer() {
     assert!(json_in("no").is_none());
     assert!(json_in("} {").is_none());
 }
+
+#[tokio::test]
+async fn a_passphrase_change_that_was_cut_off_is_finished_at_the_next_start() {
+    use serene_types::traits::Secrets;
+    let _l = LOCK.lock().await;
+    let (core, _server) = setup().await;
+    let (s, lib) = (&core.services, core.services.library.clone());
+    secrets_api::set_up_secrets("correct horse".into())
+        .await
+        .unwrap();
+    let mut k = new_key(AiProvider::Gemini, "gemini-secret-1111");
+    k.online = true;
+    ai_add_key(k).await.unwrap();
+    // The app closed right after the new passphrase was saved.
+    let changing = json!({
+        "old_params": lib.setting("secrets.kdf").await.unwrap().unwrap(),
+        "old_passphrase": keys::seal("correct horse").unwrap(),
+    });
+    lib.set_device_setting(secrets_api::CHANGING, &changing)
+        .await
+        .unwrap();
+    serene_types::fakes::FakeSecrets::new(lib.clone())
+        .change_passphrase("correct horse", "battery staple")
+        .await
+        .unwrap();
+    s.secrets.lock();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    secrets_api::unlock_secrets("battery staple".into())
+        .await
+        .unwrap();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    assert!(!ai_keys().await.unwrap()[0].locked);
+    let left = lib.device_setting(secrets_api::CHANGING).await.unwrap();
+    assert!(left.unwrap().is_null(), "the old passphrase is not kept");
+}
