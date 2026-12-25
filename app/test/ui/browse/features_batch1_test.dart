@@ -56,7 +56,8 @@ class Fx extends HomeExtrasBackend {
   @override
   Future<void> setSkipped(String playlistId, String trackId, bool s) async => calls.add('skip:$playlistId:$trackId:$s');
   @override
-  Future<List<SmartRule>?> smartRules(String id) async => rules;
+  Future<List<SmartRule>?> smartRules(String id) async => broken ? throw StateError('x') : rules;
+  bool broken = false;
   @override
   Future<List<Track>> smartTracks(String id) async => smartList;
   @override
@@ -92,7 +93,7 @@ void main() {
       expect(const RuleDraft(RuleKind.genre, text: ' Jazz ').toRule(), const SmartRule(field: SmartRuleField.genre, value: 'Jazz'));
     });
 
-    test('saved rules read back, and unknown ones are left alone', () {
+    test('saved rules read back, and one not changed is saved as it was', () {
       for (final d in [
         const RuleDraft(RuleKind.liked),
         const RuleDraft(RuleKind.notPlayedMonths, n: 3),
@@ -100,11 +101,19 @@ void main() {
         const RuleDraft(RuleKind.genre, text: 'Rock'),
         const RuleDraft(RuleKind.rating, n: 4),
       ]) {
-        final back = RuleDraft.fromRule(d.toRule())!;
+        final back = RuleDraft.fromRule(d.toRule());
         expect(back.kind, d.kind);
         expect(back.toRule(), d.toRule());
       }
-      expect(RuleDraft.fromRule(const SmartRule(field: SmartRuleField.artist, value: 'Mara')), isNull);
+      for (final r in const [
+        SmartRule(field: SmartRuleField.artist, value: 'Mara'),
+        SmartRule(field: SmartRuleField.playedWithinDays, value: '10'),
+      ]) {
+        expect(RuleDraft.fromRule(r).toRule(), r);
+      }
+      final changed = RuleDraft.fromRule(const SmartRule(field: SmartRuleField.playedWithinDays, value: '10')).withN(2);
+      expect(changed.toRule().value, '60');
+      expect(changed.label, 'Played in the last 2 months');
       expect(const RuleDraft(RuleKind.notPlayedMonths, n: 3).label, 'Not played in 3 months');
       expect(const RuleDraft(RuleKind.underMinutes, n: 1).label, 'Under 1 minute');
     });
@@ -233,6 +242,17 @@ void main() {
       await t.tap(find.text('Save rules'));
       await t.pump(const Duration(milliseconds: 500));
       expect(fx.calls, ['update:p1:1']);
+    });
+
+    testWidgets('rules that could not be read cannot be saved over', (t) async {
+      final fx = Fx(rules: const [SmartRule(field: SmartRuleField.liked, value: '')])..broken = true;
+      await pump(t, fx, const SmartPlaylistPage(playlistId: 'p1'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Save rules'), findsNothing);
+      fx.broken = false;
+      await t.tap(find.text('Try again'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Liked songs'), findsOneWidget);
     });
 
     testWidgets('an ordinary playlist has no rules tag', (t) async {

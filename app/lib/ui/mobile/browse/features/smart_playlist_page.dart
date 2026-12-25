@@ -33,11 +33,11 @@ class SmartPlaylistPage extends ConsumerStatefulWidget {
 
 class _SmartPlaylistPageState extends ConsumerState<SmartPlaylistPage> {
   final _rules = <RuleDraft>[];
-
-  /// Saved rules this editor has no screen for: kept as they are.
-  final _kept = <SmartRule>[];
   String _name = '';
   bool _loading = false;
+
+  /// The saved rules couldn't be read. Saving now would wipe them.
+  bool _failed = false;
   bool _saving = false;
   int? _count;
 
@@ -50,16 +50,25 @@ class _SmartPlaylistPageState extends ConsumerState<SmartPlaylistPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
     final backend = ref.read(homeExtrasBackendProvider);
     try {
       final saved = await backend.smartRules(widget.playlistId!) ?? const <SmartRule>[];
+      _rules.clear();
       for (final r in saved) {
-        final d = RuleDraft.fromRule(r);
-        d == null ? _kept.add(r) : _rules.add(d);
+        _rules.add(RuleDraft.fromRule(r));
       }
-      _count = (await backend.smartTracks(widget.playlistId!)).length;
-    } catch (_) {/* start empty; saving still works */}
+    } catch (_) {
+      _failed = true;
+    }
+    if (!_failed) {
+      try {
+        _count = (await backend.smartTracks(widget.playlistId!)).length;
+      } catch (_) {/* only the number is missing */}
+    }
     if (mounted) setState(() => _loading = false);
   }
 
@@ -84,7 +93,7 @@ class _SmartPlaylistPageState extends ConsumerState<SmartPlaylistPage> {
   /// A dialog to set the number (big minus and plus) or the genre. Null when closed.
   Future<RuleDraft?> _editRule(RuleDraft start) async {
     if (start.needsText) {
-      final text = await promptName(context, title: 'Genre', hint: 'For example Jazz', action: 'Done', initial: start.text);
+      final text = await promptName(context, title: RuleDraft.kindName(start.kind), hint: start.kind == RuleKind.artist ? 'Part of the name' : 'For example Jazz', action: 'Done', initial: start.text);
       if (text == null || text.trim().isEmpty) return null;
       return start.withText(text);
     }
@@ -120,7 +129,7 @@ class _SmartPlaylistPageState extends ConsumerState<SmartPlaylistPage> {
   Future<void> _save() async {
     if (_saving) return;
     final nav = Navigator.of(context);
-    final all = [for (final r in _rules) r.toRule(), ..._kept];
+    final all = [for (final r in _rules) r.toRule()];
     if (all.isEmpty) {
       showToast(context, 'Add at least one rule first.');
       return;
@@ -170,6 +179,8 @@ class _SmartPlaylistPageState extends ConsumerState<SmartPlaylistPage> {
         Expanded(
           child: _loading
               ? const PageLoading()
+              : _failed
+              ? EmptyState(title: 'Couldn’t load the rules', message: 'They are still saved.', primaryLabel: 'Try again', onPrimary: _load)
               : ListView(
                   padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(24), SereneSpace.gutter, dp(40)),
                   children: [
