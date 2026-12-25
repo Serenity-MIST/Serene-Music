@@ -55,7 +55,7 @@ class DownloadsPage extends ConsumerWidget {
             fraction: (cap ?? _capScaleMb) / _capScaleMb,
             fillTo: usage == null ? 0 : usage.mobileBytesThisMonth / 1e6 / _capScaleMb,
             used: usage == null ? '0 GB' : formatDataGb(usage.mobileBytesThisMonth),
-            usedRest: ' used this month',
+            usedRest: ' downloaded this month',
             end: 'then waits for Wi-Fi',
             onChanged: (f) {
               final mb = (f * _capScaleMb / 100).round() * 100;

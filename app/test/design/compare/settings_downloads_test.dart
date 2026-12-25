@@ -19,7 +19,7 @@ class DownloadsMock extends StatelessWidget {
           Padding(padding: EdgeInsets.only(top: dp(14), left: dp(4)), child: Text('What this phone keeps, and when. Rules stay on this phone.', style: SereneType.meta)),
           ChoiceRow(title: 'Download over', compact: true, titleTop: dp(24), segHeight: dp(78), options: const ['Wi-Fi only', 'Wi-Fi and mobile data'], selected: 1, onChanged: (_) {}),
           gap(20),
-          SliderRow(compact: true, title: 'Monthly mobile data cap', valueLabel: '2 GB', value: 0.4, used: 0.12, onChanged: (_) {}, footStart: amberFoot('0.6 GB', ' used this month'), footEnd: Text('then waits for Wi-Fi', style: SereneType.meta)),
+          SliderRow(compact: true, title: 'Monthly mobile data cap', valueLabel: '2 GB', value: 0.4, used: 0.12, onChanged: (_) {}, footStart: amberFoot('0.6 GB', ' downloaded this month'), footEnd: Text('then waits for Wi-Fi', style: SereneType.meta)),
           gap(20),
           SettingsGroup(children: [ToggleRow(compact: true, icon: SereneIcons.sparkles, title: 'Smart downloads', subtitle: 'Keeps what you play lately on this phone', value: true, onChanged: (_) {})]),
           const GroupLabel('What counts', compact: true, top: 22 / 2.7),
