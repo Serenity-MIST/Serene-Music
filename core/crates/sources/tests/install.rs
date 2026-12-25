@@ -308,12 +308,12 @@ async fn update_all_returns_only_updated_plugins() {
         .install(&h.repo_url, "serene.itunes")
         .await
         .unwrap();
-    h.served.bump("serene.itunes", "0.1.1");
+    h.served.bump("serene.itunes", "9.0.0");
     h.served.mount(&h.server).await;
     let updated = h.sources.update_all().await.unwrap();
     assert_eq!(updated.len(), 1);
     assert_eq!(updated[0].manifest.id, "serene.itunes");
-    assert_eq!(updated[0].manifest.version, "0.1.1");
+    assert_eq!(updated[0].manifest.version, "9.0.0");
     // Enabled plugin was reloaded with the new manifest.
     let loaded = h.runtime.loaded();
     assert_eq!(
@@ -322,7 +322,7 @@ async fn update_all_returns_only_updated_plugins() {
             .find(|m| m.id == "serene.itunes")
             .unwrap()
             .version,
-        "0.1.1"
+        "9.0.0"
     );
 }
 
