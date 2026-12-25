@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../diagnostics/app_log.dart';
+import '../../diagnostics/pc_watch.dart';
 import '../mobile/browse/browse.dart';
 import '../mobile/browse/pages/album_page.dart';
 import '../mobile/browse/pages/artist_page.dart';
@@ -37,6 +38,18 @@ class PcRoute extends PageRouteBuilder<Object?> {
   final Widget page;
   final PcPlace place;
   final String? id;
+
+  /// Off for a page far behind you: its pictures and lists are let go, and Back
+  /// builds it again at the same place.
+  bool _keep = true;
+  @override
+  bool get maintainState => _keep;
+
+  void _setKeep(bool on) {
+    if (_keep == on) return;
+    _keep = on;
+    changedInternalState();
+  }
 }
 
 /// The PC page for a page the shared code opens. [from] is the page it was opened
@@ -67,6 +80,7 @@ enum PcPanel { none, queue, lyrics }
 class PcNav extends ChangeNotifier {
   PcNav() {
     observer = _Watch(this);
+    PcWatch.pages = () => pages;
   }
 
   final key = GlobalKey<NavigatorState>();
@@ -76,6 +90,16 @@ class PcNav extends ChangeNotifier {
 
   /// More pages than this behind you are dropped, oldest first.
   static const _most = 20;
+
+  /// Pages kept ready: the one you see and those just behind it.
+  static const _ready = 4;
+
+  /// Pages that can be built again from what is stored. The others may hold
+  /// something typed.
+  static const _rebuilds = {PcPlace.home, PcPlace.library, PcPlace.liked, PcPlace.downloads, PcPlace.playlist, PcPlace.album, PcPlace.artist, PcPlace.profile};
+
+  /// How many pages are behind you, and how many of them hold memory.
+  (int, int) get pages => (_routes.length, _routes.where((r) => r._keep).length);
 
   PcRoute? get here => _routes.lastOrNull;
   bool get canBack => nowPlaying || _routes.length > 1;
@@ -93,6 +117,7 @@ class PcNav extends ChangeNotifier {
     if (nowPlaying == on) return;
     nowPlaying = on;
     AppLog.line('nav', on ? 'now playing' : 'now playing closed');
+    PcWatch.instance?.page(on ? 'Now playing' : here?.settings.name ?? 'PcHome');
     notifyListeners();
   }
 
@@ -127,7 +152,15 @@ class PcNav extends ChangeNotifier {
     _push(PcRoute(r.page, r.place, r.id));
   }
 
-  void _changed() => WidgetsBinding.instance.addPostFrameCallback((_) => notifyListeners());
+  void _changed() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    for (var i = 0; i < _routes.length; i++) {
+      final r = _routes[i];
+      // The last Library stays: it knows what you typed and how it is sorted.
+      final lastLibrary = r.place == PcPlace.library && !_routes.skip(i + 1).any((o) => o.place == PcPlace.library);
+      r._setKeep(i >= _routes.length - _ready || lastLibrary || !_rebuilds.contains(r.place));
+    }
+    notifyListeners();
+  });
 }
 
 class _Watch extends NavigatorObserver {
@@ -138,6 +171,7 @@ class _Watch extends NavigatorObserver {
     if (route is! PcRoute) return;
     nav._routes.add(route);
     AppLog.line('nav', 'open ${route.settings.name}');
+    PcWatch.instance?.page(route.settings.name!);
     nav._changed();
   }
 
@@ -146,6 +180,7 @@ class _Watch extends NavigatorObserver {
     if (route is! PcRoute) return;
     nav._routes.remove(route);
     nav._forward.add(route);
+    if (nav.here case final PcRoute r) PcWatch.instance?.page(r.settings.name!);
     nav._changed();
   }
 

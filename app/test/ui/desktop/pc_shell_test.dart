@@ -98,6 +98,29 @@ void main() {
     expect(nav(t).here!.place, PcPlace.liked);
   });
 
+  testWidgets('pages far behind let go of their memory, and Back brings them again where they were', (t) async {
+    final songs = [for (var i = 0; i < 80; i++) track('t$i', 'Song $i')];
+    await pumpShell(t, data: FakeData(lists: [fakePlaylist('p1', 'Early train')], tracks: songs, liked: {for (final s in songs) s.id}));
+    nav(t).open(const PcLiked());
+    await settle(t);
+    ScrollPosition place() => t.stateList<ScrollableState>(find.descendant(of: find.byType(PcLiked), matching: find.byType(Scrollable))).map((s) => s.position).firstWhere((p) => p.axis == Axis.vertical);
+    place().jumpTo(900);
+    await settle(t);
+    for (final page in const [PcLibrary(), PcPlaylist('p1'), PcSearch(), PcProfile(), PcDownloads()]) {
+      nav(t).open(page);
+      await settle(t);
+    }
+    expect(find.byType(PcLiked, skipOffstage: false), findsNothing);
+    expect(find.byType(PcSearch, skipOffstage: false), findsOneWidget);
+    expect(nav(t).pages, (7, 5)); // Library knows what was typed, so it stays
+    for (var i = 0; i < 5; i++) {
+      nav(t).back();
+      await settle(t);
+    }
+    expect(nav(t).here!.place, PcPlace.liked);
+    expect(place().pixels, 900);
+  });
+
   testWidgets('opening the page you are on does nothing', (t) async {
     await pumpShell(t);
     await t.tap(find.text('Liked Songs').first);
