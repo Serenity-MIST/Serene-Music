@@ -2,7 +2,7 @@
 //! the best-scoring candidates from the enabled sources.
 
 use crate::StreamMatcher;
-use crate::cooldown::is_hard_error;
+use crate::cooldown::{is_hard_error, is_no_answer};
 use crate::score::MIN_AUTO_SCORE;
 use crate::uploads::{judge, rate, wordings};
 use crate::wrong::wrong_uploads;
@@ -390,7 +390,9 @@ impl StreamMatcher {
                 Try::Missing
             }
             Err(e) => {
-                let cooled_ms = if is_hard_error(&e) {
+                let cooled_ms = if is_no_answer(&e) {
+                    self.cooldowns.no_answer(plugin, (self.clock)())
+                } else if is_hard_error(&e) {
                     self.cooldowns.fail(plugin, (self.clock)())
                 } else {
                     0

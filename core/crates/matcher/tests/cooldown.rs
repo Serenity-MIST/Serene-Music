@@ -67,7 +67,8 @@ async fn setup() -> (FakeBundle, StreamMatcher, Arc<AtomicI64>) {
 async fn break_first_source(b: &FakeBundle, m: &StreamMatcher, t: &Track) {
     let s = m.resolve(t, StreamQuality::High).await.unwrap();
     assert_eq!(s.plugin_id, TEST_SOURCE);
-    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
+    b.runtime
+        .fail_plugin(TEST_SOURCE, PluginErrorCode::RateLimited);
     let s = m.resolve(t, StreamQuality::High).await.unwrap();
     assert_eq!(s.plugin_id, DEEZER, "the next source takes over");
     b.runtime.heal_plugin(TEST_SOURCE);
@@ -102,7 +103,8 @@ async fn a_good_stream_resets_the_cool_down_ladder() {
         TEST_SOURCE
     );
     // Fails again: 10 minutes again, not 20.
-    b.runtime.fail_plugin(TEST_SOURCE, PluginErrorCode::Network);
+    b.runtime
+        .fail_plugin(TEST_SOURCE, PluginErrorCode::RateLimited);
     assert_eq!(
         m.resolve(&t, StreamQuality::High).await.unwrap().plugin_id,
         DEEZER
@@ -124,7 +126,7 @@ async fn a_cooling_source_is_still_the_last_resort() {
     let (b, m, _now) = setup().await;
     break_first_source(&b, &m, &track(0)).await;
     // The only other source goes down too: the cooling one is tried anyway.
-    b.runtime.fail_plugin(DEEZER, PluginErrorCode::Network);
+    b.runtime.fail_plugin(DEEZER, PluginErrorCode::RateLimited);
     let s = m.resolve(&track(1), StreamQuality::High).await.unwrap();
     assert_eq!(s.plugin_id, TEST_SOURCE);
 }
