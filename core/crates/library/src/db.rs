@@ -169,6 +169,7 @@ impl SqliteStore {
         conn.pragma_update(None, "synchronous", "NORMAL").db()?;
         migrate(&mut conn)?;
         let device_id = load_or_make_device_id(&conn)?;
+        keep_changes_newest(&conn, &device_id)?;
         // Opened after the migrations and WAL are in place. If it can't be
         // opened, reads simply use the main connection.
         let ro = file.and_then(|p| {
@@ -248,6 +249,37 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", number).db()?;
         tx.commit().db()?;
         tracing::info!(migration = number, "applied database migration");
+    }
+    Ok(())
+}
+
+/// Sync keeps the row with the later `updated_at`. When another device's clock
+/// runs ahead, a change made here would look older than the row it changes and
+/// be thrown away. So a row changed on this device always gets a later time
+/// than it had. Rows from other devices carry their own `updated_by` and are
+/// left as they are. (Temporary triggers: they belong to this connection.)
+fn keep_changes_newest(conn: &Connection, device: &DeviceId) -> Result<()> {
+    let me = device.as_str().replace('\'', "''");
+    for (table, key) in wire::SYNCED_TABLES {
+        let stamped: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info(?1) \
+                 WHERE name IN ('updated_at', 'updated_by')",
+                [table],
+                |r| r.get(0),
+            )
+            .db()?;
+        if stamped < 2 {
+            continue;
+        }
+        let same_row: Vec<String> = key.iter().map(|k| format!("{k} = NEW.{k}")).collect();
+        conn.execute_batch(&format!(
+            "CREATE TEMP TRIGGER newest_{table} AFTER UPDATE OF updated_at ON main.{table} \
+             WHEN NEW.updated_at <= OLD.updated_at AND NEW.updated_by = '{me}' BEGIN \
+             UPDATE {table} SET updated_at = OLD.updated_at + 1 WHERE {}; END;",
+            same_row.join(" AND ")
+        ))
+        .db()?;
     }
     Ok(())
 }
