@@ -86,7 +86,15 @@ pub(crate) async fn run(
     init_json: &str,
 ) -> String {
     let out = match serde_json::from_str::<FetchInit>(init_json) {
-        Ok(init) => fetch(sh, client, url, init).await,
+        Ok(init) => {
+            let mut in_the_way = sh.in_the_way.subscribe();
+            tokio::select! {
+                r = fetch(sh, client, url, init) => r,
+                _ = in_the_way.wait_for(|v| *v) => {
+                    Err(HostErr::new("timeout", "nobody waits for this answer any more"))
+                }
+            }
+        }
         Err(e) => Err(HostErr::new(
             "bad_request",
             format!("invalid fetch options: {e}"),

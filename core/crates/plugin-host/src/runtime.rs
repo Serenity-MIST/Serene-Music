@@ -38,6 +38,8 @@ struct QueueTx {
 /// (`resolveStream`) goes ahead of everything else, so a song being started
 /// never waits behind a line of background searches. Each queue is in order.
 struct QueueRx {
+    /// Taken from `first` while another call was running (see `urgent`).
+    held: Option<Call>,
     first: mpsc::UnboundedReceiver<Call>,
     rest: mpsc::UnboundedReceiver<Call>,
 }
@@ -51,6 +53,7 @@ fn call_queue() -> (QueueTx, QueueRx) {
             rest: rest_tx,
         },
         QueueRx {
+            held: None,
             first: first_rx,
             rest: rest_rx,
         },
@@ -72,14 +75,27 @@ impl QueueRx {
     /// unloaded and both queues are empty.
     async fn next(&mut self) -> Option<Call> {
         loop {
-            let call = tokio::select! {
-                biased;
-                Some(c) = self.first.recv() => c,
-                Some(c) = self.rest.recv() => c,
-                else => return None,
+            let call = match self.held.take() {
+                Some(c) => c,
+                None => tokio::select! {
+                    biased;
+                    Some(c) = self.first.recv() => c,
+                    Some(c) = self.rest.recv() => c,
+                    else => return None,
+                },
             };
             if !call.reply.is_closed() {
                 return Some(call);
+            }
+        }
+    }
+
+    /// Resolves once a song waits for its stream.
+    async fn urgent(&mut self) {
+        while self.held.as_ref().is_none_or(|c| c.reply.is_closed()) {
+            match self.first.recv().await {
+                Some(c) => self.held = Some(c),
+                None => std::future::pending().await,
             }
         }
     }
@@ -330,7 +346,7 @@ fn worker(
                 function,
                 args_json,
                 started,
-                reply: reply_to,
+                reply: mut reply_to,
                 ..
             } = call;
             if started.send(()).is_err() {
@@ -340,7 +356,9 @@ fn worker(
             let ran = Instant::now();
             let deadline =
                 ran + Duration::from_millis(shared.manifest.effective_timeout_ms() as u64);
-            let outcome = AssertUnwindSafe(handle_call(
+            shared.in_the_way.send_replace(false);
+            let outcome = {
+            let mut run = std::pin::pin!(AssertUnwindSafe(handle_call(
                 &shared,
                 &sources,
                 &client,
@@ -349,8 +367,20 @@ fn worker(
                 args_json,
                 deadline,
             ))
-            .catch_unwind()
-            .await;
+            .catch_unwind());
+            let left_and_in_the_way = async {
+                reply_to.closed().await;
+                rx.urgent().await;
+            };
+            tokio::select! {
+                biased;
+                o = &mut run => o,
+                _ = left_and_in_the_way => {
+                    tracing::info!("start timing: plugin call cut short, a song waits plugin={id} fn={function}");
+                    shared.in_the_way.send_replace(true);
+                    run.await
+                }
+            }};
             log_call(&shared, function, queued_ms, ran.elapsed(), &outcome);
             let reply = match outcome {
                 Ok(r) => r,
@@ -502,6 +532,7 @@ impl PluginRuntime for QuickJsRuntime {
             logs: self.logs_for(&id),
             settings_json: Mutex::new(Arc::new(settings_json)),
             deadline: Deadline::new(),
+            in_the_way: tokio::sync::watch::Sender::new(false),
             stats: crate::shared::CallStats::default(),
             host_failures: Mutex::new(Default::default()),
             host_timeouts: Mutex::new(Default::default()),

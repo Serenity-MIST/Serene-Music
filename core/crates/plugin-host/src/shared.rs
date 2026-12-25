@@ -63,6 +63,9 @@ pub(crate) struct Shared {
     /// Current `host.settings` as JSON.
     pub settings_json: Mutex<Arc<String>>,
     pub deadline: Deadline,
+    /// True while the call running now is only in the way: its caller left
+    /// and a song waits for its stream. Its requests end at once.
+    pub in_the_way: tokio::sync::watch::Sender<bool>,
     /// Network time of the call running now (see [`CallStats`]).
     pub stats: CallStats,
     /// Hosts that just failed hard (5xx, bot wall, too busy, hanging). Lets a

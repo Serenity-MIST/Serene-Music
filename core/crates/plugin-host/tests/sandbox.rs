@@ -628,3 +628,17 @@ async fn waiting_for_a_turn_has_its_own_limit() {
     assert!(message.contains("turn"), "{message}");
     slow.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn a_search_nobody_waits_for_is_cut_short_when_a_song_waits() {
+    let (rt, _server) = waiter(Duration::from_secs(5), |_| {}).await;
+    let slow = ask(&rt, "search", "slow");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    slow.abort();
+    let started = std::time::Instant::now();
+    ask(&rt, "resolveStream", "").await.unwrap().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2), "{started:?}");
+    // The plugin kept what it remembers.
+    let out = ask(&rt, "search", "last").await.unwrap().unwrap();
+    assert_eq!(out["tracks"][0]["id"], "slow,stream,last");
+}
