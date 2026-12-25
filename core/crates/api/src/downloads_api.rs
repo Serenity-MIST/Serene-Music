@@ -197,7 +197,7 @@ pub async fn relay_url(stream: ResolvedStream) -> anyhow::Result<String> {
         loudness_lufs: stream.loudness_lufs,
         quality: stream.quality.into(),
     };
-    Ok(state::services()?.downloads.relay_url(&stream).await?)
+    Ok(crate::player::open_relay(&state::core()?, stream).await?)
 }
 
 /// Space used by downloads and mobile data used this month. Used by: Settings > Storage.

@@ -1601,6 +1601,60 @@ pub(crate) async fn drop_cached_stream(
     }
 }
 
+/// How long a refused link may hold up the song while another is looked up.
+const NEW_LINK_WAIT: Duration = Duration::from_secs(5);
+
+/// The address the player opens for `stream`. A link its source refuses is
+/// replaced here, before the player tries it: the same source is asked for a
+/// new link, then the other sources. (The refused link used to be opened
+/// anyway, and the song started 8 to 14 s late.)
+pub(crate) async fn open_relay(core: &Arc<Core>, stream: st::ResolvedStream) -> st::Result<String> {
+    let s = &core.services;
+    let first = s.downloads.relay_url(&stream).await?;
+    if !s.downloads.take_refused_link(&stream.track_id) {
+        return Ok(first);
+    }
+    let replaced = async {
+        let track = s.catalog.track(&stream.track_id).await.ok()??;
+        let mut old = stream.clone();
+        let mut refused = Vec::new();
+        for _ in 0..2 {
+            drop_cached_stream(s.plugin_store.as_ref(), &old).await;
+            core.prepared.lock().remove(&track.id);
+            // First any source (the same one has a new link ready), then not
+            // the ones that refused.
+            let new = if refused.is_empty() {
+                s.matcher.resolve(&track, stream.quality).await
+            } else {
+                let q = stream.quality;
+                s.matcher.resolve_excluding(&track, q, &refused).await
+            }
+            .ok()?;
+            let url = s.downloads.relay_url(&new).await.ok()?;
+            if !s.downloads.take_refused_link(&track.id) {
+                return Some((new, url));
+            }
+            refused.push((new.plugin_id.clone(), new.source_ref.clone()));
+            old = new;
+        }
+        None
+    };
+    let Ok(Some((new, url))) = tokio::time::timeout(NEW_LINK_WAIT, replaced).await else {
+        tracing::warn!(track = %stream.track_id, "link refused, no other in time");
+        return Ok(first); // the player reports it and the core looks further
+    };
+    tracing::info!(track = %new.track_id, plugin = %new.plugin_id, "link refused, playing another");
+    let mut p = core.player.lock();
+    if let Some(cur) = p
+        .current_stream
+        .as_mut()
+        .filter(|c| c.track_id == new.track_id)
+    {
+        *cur = new;
+    }
+    Ok(url)
+}
+
 /// Smallest file that can be a whole song (anything under this is a stub).
 const MIN_PHONE_COPY_BYTES: u64 = 64 * 1024;
 

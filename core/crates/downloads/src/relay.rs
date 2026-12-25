@@ -1244,10 +1244,11 @@ impl DownloadManager {
             _ => {
                 tracing::warn!("relay: upstream error track={id} server answered {status}");
                 // 408 and 429 are "try later", not a refused link.
-                if (400..500).contains(&status) && !matches!(status, 408 | 429) {
-                    if !old.as_ref().is_some_and(|s| s.still_plays()) {
-                        self.relay.refused().insert(id);
-                    }
+                if (400..500).contains(&status)
+                    && !matches!(status, 408 | 429)
+                    && !old.as_ref().is_some_and(|s| s.still_plays())
+                {
+                    self.relay.refused().insert(id);
                 }
                 return instead();
             }
