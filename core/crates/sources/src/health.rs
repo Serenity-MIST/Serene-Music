@@ -32,8 +32,9 @@ pub(crate) const STREAM_MAX_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Is this a "the plugin doesn't have this function" error? Those are the
 /// core's own mistake, never the source's: they count as neither a call nor a failure.
+/// So is a call that never got its turn behind the plugin's other calls.
 pub(crate) fn is_unsupported(error: Option<&str>) -> bool {
-    error.is_some_and(|e| e.contains("(Unsupported)"))
+    error.is_some_and(|e| e.contains("(Unsupported)") || e.ends_with("for its turn"))
 }
 
 /// Playing matters most: judge the status again from the newest stream

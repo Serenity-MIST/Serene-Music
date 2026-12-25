@@ -261,7 +261,8 @@ impl Sources {
         };
         let getting =
             |e: SereneError| SereneError::Network(format!("{GETTING_SOURCES}: {plugin_id} ({e})"));
-        let index = self.index_or_fetch(&repo).await.map_err(getting)?;
+        // Fresh when it can be: an old list no longer matches the files.
+        let index = self.fresh_or_cached(&repo).await.map_err(getting)?;
         let entry = index
             .plugins
             .iter()
