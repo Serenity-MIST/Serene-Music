@@ -251,7 +251,7 @@ class SereneMusicApp extends StatelessWidget {
     theme: sereneTheme(),
     // Fit the 1080 px mockup width to this phone's real width (design/fit.dart).
     // The sign-in message sits inside the fit and the launch gate (sign_in_link_messenger.dart).
-    builder: (context, child) => wrapSignInLinkApp(onSignedIn: refreshSync, child: child!),
+    builder: (context, child) => wrapSignInLinkApp(onSignedIn: (ref) => refreshSync(ProviderScope.containerOf(ref.context, listen: false)), child: child!),
     home: const AppShell(),
   );
 }

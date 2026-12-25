@@ -60,9 +60,10 @@ class CrashLogPage extends ConsumerWidget {
               await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], subject: 'Serene crash log'));
             })),
             SereneChip(label: 'Clear', onTap: () async {
+              final all = providersOf(context);
               if (!await _confirmClear(context)) return;
               await log!.clear();
-              ref.invalidate(crashEntriesProvider);
+              all.invalidate(crashEntriesProvider);
             }),
           ]),
           SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
