@@ -119,4 +119,32 @@ void main() {
     await _save(t);
     expect(data.calls, ['folder:$_id:fo-work']);
   });
+
+  testWidgets('Close asks first when something was changed, and not when nothing was', (t) async {
+    await _open(t, MockBrowseData());
+    Future<void> close() async {
+      await t.tap(_byTip('Close'));
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    await t.enterText(find.byType(TextField).first, 'Quiet mornings');
+    await t.pump();
+    await close();
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    await t.tap(find.text('Leave'));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    expect(find.text('Edit playlist'), findsNothing);
+
+    await t.tap(find.text('open'));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    await close();
+    expect(find.text('Leave without saving?'), findsNothing);
+    expect(find.text('Edit playlist'), findsNothing);
+  });
 }
