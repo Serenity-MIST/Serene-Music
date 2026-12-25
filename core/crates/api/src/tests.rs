@@ -4222,3 +4222,142 @@ async fn a_link_refused_ahead_of_time_is_replaced_before_the_song_plays() {
     player::save_ahead(&core, &track).await;
     assert!(!ready());
 }
+
+// ----- 1.1.2: playing ------------------------------------------------------------
+
+#[tokio::test]
+async fn a_newer_tap_stops_the_song_being_loaded() {
+    let _l = LOCK.lock().await;
+    let (_core, _cm) = fresh_counting(2_000, None);
+    let began = std::time::Instant::now();
+    let tap = |id: &'static str| tokio::spawn(player::play_tracks(ids(&[id]), 0, None, false));
+    let first = tap(data::TRACK_01);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let second = tap(data::TRACK_02);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    player::play_tracks(ids(&[data::TRACK_03]), 0, None, false)
+        .await
+        .unwrap();
+    assert!(
+        began.elapsed() < Duration::from_millis(3_500),
+        "only the last song is loaded, took {:?}",
+        began.elapsed()
+    );
+    first.await.unwrap().unwrap();
+    second.await.unwrap().unwrap();
+    assert_eq!(
+        queue_ids(&player::queue_state().await.unwrap()),
+        ids(&[data::TRACK_03])
+    );
+}
+
+#[tokio::test]
+async fn a_tap_that_cannot_play_does_not_stop_the_song_being_loaded() {
+    let _l = LOCK.lock().await;
+    let (core, _cm) = fresh_counting(300, None);
+    let playing = tokio::spawn(player::play_tracks(ids(&[data::TRACK_01]), 0, None, false));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(player::play_tracks(vec![], 0, None, false).await.is_err());
+    assert!(player::skip_to(99).await.is_err());
+    playing.await.unwrap().unwrap();
+    assert!(core.player.lock().current_stream.is_some());
+}
+
+/// The next song the player was told to hold: `None` = hold none.
+async fn told_to_hold(rx: &mut broadcast::Receiver<PlaybackUpdate>) -> Option<String> {
+    let u = next_of(rx, PlaybackUpdateKind::Preload).await;
+    u.track.map(|t| t.id)
+}
+
+#[tokio::test]
+async fn the_player_never_holds_a_song_that_must_not_come_next() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let mut rx = player::subscribe().unwrap();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    let next = Some(data::TRACK_02.to_string());
+    assert_eq!(told_to_hold(&mut rx).await, next);
+    player::set_repeat_count(Some(2)).await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, None, "played again first");
+    player::set_repeat_count(None).await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, next);
+    player::set_sleep_timer_end_of_track().await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, None, "the music stops first");
+    player::cancel_sleep_timer().await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, next);
+    // Taken out of the queue.
+    let q = player::queue_state().await.unwrap();
+    player::remove_from_queue(q.items[1].uid.clone())
+        .await
+        .unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, None);
+}
+
+#[tokio::test]
+async fn a_report_about_the_old_song_never_skips_the_new_one() {
+    let _l = LOCK.lock().await;
+    let (_core, _cm) = fresh_counting(300, None);
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    // The song ends while another call holds the player, and a tap comes first.
+    let core = state::core().unwrap();
+    let busy = core.player_lock.lock().await;
+    let ended = tokio::spawn(player::report_player_state(
+        PlayerStatus::Ended,
+        222_000,
+        Some(222_000),
+    ));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let tap = tokio::spawn(player::play_tracks(
+        ids(&[data::TRACK_02, data::TRACK_03]),
+        0,
+        None,
+        false,
+    ));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(busy);
+    ended.await.unwrap().unwrap();
+    tap.await.unwrap().unwrap();
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+}
+
+#[tokio::test]
+async fn play_after_the_end_of_the_queue_starts_the_song_again() {
+    let _l = LOCK.lock().await;
+    fresh();
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    player::report_player_state(PlayerStatus::Ended, 222_000, Some(222_000))
+        .await
+        .unwrap();
+    assert_eq!(player::queue_state().await.unwrap().position_ms, 0);
+}
+
+#[tokio::test]
+async fn a_refused_link_is_replaced_before_the_player_opens_it() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _l = LOCK.lock().await;
+    let spy = spy_install().await;
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    let core = state::core().unwrap();
+    let mut old = core.player.lock().current_stream.clone().unwrap();
+    old.url = "https://example.com/refused".into();
+    core.player.lock().current_stream = Some(old.clone());
+    spy.refuse.store(1, SeqCst);
+    let url = player::open_relay(&core, old.clone()).await.unwrap();
+    assert_ne!(url, old.url);
+    let now = core.player.lock().current_stream.clone().unwrap();
+    assert_eq!(now.url, url, "the core knows what plays");
+    // Refused every time: the player gets the first link and reports it.
+    spy.refuse.store(100, SeqCst);
+    assert_eq!(
+        player::open_relay(&core, old.clone()).await.unwrap(),
+        old.url
+    );
+}

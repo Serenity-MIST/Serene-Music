@@ -105,7 +105,13 @@ pub(crate) struct PlayerSession {
     pub(crate) listen: Option<Listen>,
     pub(crate) private_session: bool,
     pub(crate) sleep: Option<SleepState>,
-    /// Position at the last saved playback state (to save every ~15 s).
+    /// The play request being answered (set by [`Core::lock_for_tap`]).
+    pub(crate) tap: Option<u64>,
+    /// The next song the player was given and holds.
+    pub(crate) preloaded: Option<st::SereneId>,
+    /// The song waits for the connection to come back.
+    pub(crate) waiting_for_network: bool,
+    /// Position at the last saved playback state (to save every minute).
     pub(crate) last_saved_position_ms: u64,
     /// Streams of the current song the player could not open
     /// (`(plugin_id, source_ref)`); cleared for each new song.
@@ -536,10 +542,21 @@ pub(crate) fn update(kind: m::PlaybackUpdateKind) -> m::PlaybackUpdate {
 impl Core {
     /// The person asked for a song: anything loading the song from last
     /// time stops and lets this through.
-    pub(crate) fn note_play_request(&self) {
-        self.play_requests
+    pub(crate) fn note_play_request(&self) -> u64 {
+        let n = self
+            .play_requests
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.play_request_notify.notify_waiters();
+        n + 1
+    }
+
+    /// Notes a tap and waits for its turn. A tap that came later while this one
+    /// waited makes this one give way as soon as it starts loading.
+    pub(crate) async fn lock_for_tap(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        let tap = self.note_play_request();
+        let guard = self.player_lock.lock().await;
+        self.player.lock().tap = Some(tap);
+        guard
     }
 
     /// Resolves once a play request newer than `seen` arrives.
