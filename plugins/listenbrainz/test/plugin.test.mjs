@@ -131,3 +131,11 @@ test("albums give nothing", async () => {
   assert.deepEqual(await p.call("related", { type: "album", id: "x", title: "After Hours", artist: "The Weeknd" }), {});
   assert.equal(seen.length, 0);
 });
+
+test("a remaster suffix does not hide the song", async () => {
+  const seen = fakeNet(labs);
+  const p = await load();
+  const r = await p.call("related", { type: "track", id: "", title: "Blinding Lights - Remastered 2009", artist: "The Weeknd", limit: 4 });
+  assert.doesNotMatch(seen[0].u.search, /remaster/i);
+  assert.ok(r.tracks.length > 0);
+});
