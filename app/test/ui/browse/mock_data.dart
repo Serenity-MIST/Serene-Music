@@ -217,6 +217,12 @@ class MockContent {
 
 /// [BrowseData] that answers with [MockContent]. Mutations are recorded in [calls].
 class MockBrowseData implements BrowseData {
+  @override
+  Future<void> startRadio(RadioSeedKind kind, String id) async => calls.add('radio:${kind.name}:$id');
+  @override
+  Future<void> playRecent(RecentItem item) async => calls.add('recent:${item.contextId}');
+  @override
+  Future<void> removeDownloads(List<String> trackIds) async => calls.add('removeDownloads:${trackIds.length}');
   MockBrowseData({this.playlist03 = false});
 
   /// Use board 03's playlist (description, 38 of 38 kept by Smart downloads, a hidden song).

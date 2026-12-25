@@ -118,7 +118,25 @@ bool playsOffline(Iterable<Track> tracks, Set<String> downloaded) =>
 /// No limit: a core call that wants a number gets one no library reaches.
 const _everything = 1000000;
 
+/// Plays something from "Recently played" again: a list as a whole, a radio from
+/// its seed, a single song by itself.
+Future<void> playRecentItem(RecentItem r) async {
+  switch (r.contextType) {
+    case ContextType.radio:
+      final i = r.contextId.indexOf(':');
+      final kind = i < 0 ? null : RadioSeedKind.values.asNameMap()[r.contextId.substring(0, i)];
+      if (kind == null) throw StateError('unknown radio');
+      await b.startRadio(seedKind: kind, seedId: r.contextId.substring(i + 1));
+    case ContextType.search || ContextType.local || ContextType.other:
+      await b.playTracks(trackIds: [r.contextId], startIndex: 0, context: PlayContext(contextType: r.contextType, title: r.title), shuffle: false);
+    default:
+      await b.playContext(contextType: r.contextType, contextId: r.contextId, shuffle: false);
+  }
+}
+
 abstract class BrowseData {
+  Future<void> startRadio(RadioSeedKind kind, String id);
+  Future<void> playRecent(RecentItem item);
   // Listening and plays (Home pill, Artist page)
   Future<WeekListening?> weekListening();
   Future<int> artistPlays(String artistId);
@@ -128,7 +146,9 @@ abstract class BrowseData {
   Future<Map<String, DownloadCount>> downloadCounts();
 
   /// Songs the user hid ("Hidden" tag, greyed in place).
+  /// Hidden songs and blocked artists.
   Future<Set<String>> hiddenTrackIds();
+  Future<void> removeDownloads(List<String> trackIds);
 
   /// Downloaded songs that Smart downloads keeps (the rest were saved by hand).
   Future<Set<String>> smartDownloadedIds();
@@ -302,9 +322,20 @@ class BridgeBrowseData implements BrowseData {
   }
 
   @override
+  Future<void> startRadio(RadioSeedKind kind, String id) => b.startRadio(seedKind: kind, seedId: id);
+  @override
+  Future<void> playRecent(RecentItem item) => playRecentItem(item);
+  @override
+  Future<void> removeDownloads(List<String> trackIds) async {
+    for (final id in trackIds) {
+      await b.removeDownload(trackId: id);
+    }
+  }
+
+  @override
   Future<Set<String>> hiddenTrackIds() async => {
     for (final h in await b.hiddenItems())
-      if (h.entityType == EntityType.track) h.entityId,
+      if (h.entityType == EntityType.track || h.entityType == EntityType.artist) h.entityId,
   };
 
   @override
