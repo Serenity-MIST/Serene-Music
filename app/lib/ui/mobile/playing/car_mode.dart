@@ -84,7 +84,13 @@ class CarModePage extends ConsumerWidget {
     final s = snapshotOf(ref);
     final t = s.track;
     final backend = ref.read(playingBackendProvider);
-    void run(Future<void> Function() f) => f().catchError((_) {});
+    Future<void> run(Future<void> Function() f) async {
+      try {
+        await f();
+      } catch (e) {
+        if (context.mounted) showSereneMessage(context, e is NothingToPlay ? e.why : "Couldn't play that.");
+      }
+    }
     return SereneScaffold(
       tint: tintFor(t),
       calm: true,
@@ -122,11 +128,11 @@ class CarModePage extends ConsumerWidget {
           ),
           SizedBox(height: dp(60)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            _CarButton(label: 'Previous', size: 230, icon: PIcons.previous, iconPx: 96, onTap: backend.previous),
+            _CarButton(label: 'Previous', size: 230, icon: PIcons.previous, iconPx: 96, onTap: () => run(backend.previous)),
             SizedBox(width: dp(60)),
-            _CarButton(label: s.playing ? 'Pause' : 'Play', size: 300, icon: s.playing ? PIcons.pause : PIcons.play, iconPx: 130, solid: true, onTap: backend.playPause),
+            _CarButton(label: s.playing ? 'Pause' : 'Play', size: 300, icon: s.playing ? PIcons.pause : PIcons.play, iconPx: 130, solid: true, onTap: () => run(backend.playPause)),
             SizedBox(width: dp(60)),
-            _CarButton(label: 'Next', size: 230, icon: PIcons.next, iconPx: 96, onTap: backend.next),
+            _CarButton(label: 'Next', size: 230, icon: PIcons.next, iconPx: 96, onTap: () => run(backend.next)),
           ]),
           SizedBox(height: dp(80)),
           Row(children: [

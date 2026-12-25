@@ -18,8 +18,15 @@ import 'package:serene_music/core/state/sleep_timer_provider.dart';
 import 'package:serene_music/core/images/cover_image.dart' show sereneCoverImage;
 import 'package:serene_music/design/design.dart';
 
+import '../browse/data.dart' show playRecentItem;
 import 'covers.dart';
 export 'covers.dart' show CoverLook, lookFor;
+
+/// A shortcut had nothing to play; [why] is for the person.
+class NothingToPlay implements Exception {
+  const NothingToPlay(this.why);
+  final String why;
+}
 
 /// Core calls used by the Playing screens.
 abstract class PlayingBackend {
@@ -216,9 +223,15 @@ class CorePlayingBackend implements PlayingBackend {
 
   @override
   Future<void> playRecent() async {
-    final r = await api.recentlyPlayed(limit: 1);
-    if (r.isEmpty) return;
-    await api.playContext(contextType: r.first.contextType, contextId: r.first.contextId, shuffle: false);
+    final r = await api.recentlyPlayed(limit: 8);
+    if (r.isEmpty) throw const NothingToPlay('Nothing played yet.');
+    for (final item in r) {
+      try {
+        return await playRecentItem(item);
+      } catch (_) {
+        if (item == r.last) rethrow;
+      }
+    }
   }
 
   @override
@@ -229,7 +242,7 @@ class CorePlayingBackend implements PlayingBackend {
   @override
   Future<void> playDailyMix() async {
     final m = await api.dailyMixes(force: false);
-    if (m.isEmpty) return;
+    if (m.isEmpty) throw const NothingToPlay('No mixes yet. They build up as you listen.');
     await api.playContext(contextType: api.ContextType.mix, contextId: m.first.id, shuffle: false);
   }
 
