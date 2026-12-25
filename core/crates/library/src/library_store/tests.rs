@@ -2123,3 +2123,167 @@ async fn hidden_edited_pinned_and_downloaded_go_along_with_a_merge() {
     let edits = s.overrides(EntityType::Track, &sid("keep")).await.unwrap();
     assert_eq!(edits.len(), 1);
 }
+
+#[tokio::test]
+async fn songs_saved_under_a_merged_artist_or_album_show_on_the_one_left() {
+    let s = store();
+    let dup = put_artist(&s, "dup", "Same Name").await;
+    let keep = put_artist(&s, "keep", "Same Name").await;
+    for id in ["al-dup", "al-keep"] {
+        s.upsert_album(&Album {
+            id: sid(id),
+            title: "Alb".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    }
+    s.merge_entities(EntityType::Artist, &dup.id, &keep.id)
+        .await
+        .unwrap();
+    s.merge_entities(EntityType::Album, &sid("al-dup"), &sid("al-keep"))
+        .await
+        .unwrap();
+    let mut t = track("t1", "Song", &dup);
+    t.album_id = Some(sid("al-dup"));
+    s.upsert_track(&t).await.unwrap();
+    assert_eq!(s.artist_tracks(&keep.id, 10).await.unwrap().len(), 1);
+    assert_eq!(s.album_tracks(&sid("al-keep")).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_artist_page_counts_the_plays_of_merged_songs() {
+    let s = store();
+    let a = put_artist(&s, "a", "Artist").await;
+    for id in ["t1", "t2", "imported"] {
+        put_track(&s, id, id, &a).await;
+    }
+    s.record_play(&event("e1", "t1", 1000, false, None))
+        .await
+        .unwrap();
+    s.merge_entities(EntityType::Track, &sid("imported"), &sid("t2"))
+        .await
+        .unwrap();
+    for id in ["e2", "e3"] {
+        s.record_play(&event(id, "imported", 2000, false, None))
+            .await
+            .unwrap();
+    }
+    assert_eq!(s.artist_tracks(&a.id, 1).await.unwrap()[0].id, sid("t2"));
+}
+
+#[tokio::test]
+async fn a_second_merge_changes_nothing_and_sync_cannot_undo_the_first() {
+    use serene_types::traits::SyncStore;
+    let s = store();
+    let a = put_artist(&s, "a", "Artist").await;
+    for id in ["t1", "t2", "t3"] {
+        put_track(&s, id, id, &a).await;
+    }
+    s.merge_entities(EntityType::Track, &sid("t1"), &sid("t2"))
+        .await
+        .unwrap();
+    s.like_track(&sid("t2")).await.unwrap();
+    s.merge_entities(EntityType::Track, &sid("t1"), &sid("t3"))
+        .await
+        .unwrap();
+    assert_eq!(s.track(&sid("t1")).await.unwrap().unwrap().id, sid("t2"));
+    assert!(s.is_liked(&sid("t2")).await.unwrap());
+
+    // Another device that hasn't heard of the merge changed the song later.
+    let mut row = s
+        .read(|c| crate::wire::row_to_wire(c, "tracks", &json!({"id": "t1"})))
+        .unwrap()
+        .unwrap();
+    row["merged_into"] = serde_json::Value::Null;
+    row["updated_at"] = json!(now_ms() + 60_000);
+    row["updated_by"] = json!("other");
+    s.apply_remote("tracks", &[row]).await.unwrap();
+    assert_eq!(s.track(&sid("t1")).await.unwrap().unwrap().id, sid("t2"));
+}
+
+#[tokio::test]
+async fn a_song_that_is_gone_does_not_stop_the_others() {
+    let s = store();
+    let a = put_artist(&s, "a", "Artist").await;
+    put_track(&s, "t1", "One", &a).await;
+    put_track(&s, "t2", "Two", &a).await;
+    let pl = s.create_playlist("P", None).await.unwrap();
+    let ids = [sid("t1"), sid("ghost"), sid("t2")];
+    let added = s
+        .add_to_playlist(&pl.id, &ids, InsertAt::End)
+        .await
+        .unwrap();
+    assert_eq!(added.len(), 2);
+    let only_ghost = s.add_to_playlist(&pl.id, &ids[1..2], InsertAt::End).await;
+    assert!(only_ghost.is_err());
+}
+
+#[tokio::test]
+async fn a_song_moves_between_two_that_share_a_place() {
+    let s = store();
+    let a = put_artist(&s, "a", "Artist").await;
+    let mut ids = Vec::new();
+    for id in ["t1", "t2", "t3", "t4"] {
+        put_track(&s, id, id, &a).await;
+        ids.push(sid(id));
+    }
+    let pl = s.create_playlist("P", None).await.unwrap();
+    s.add_to_playlist(&pl.id, &ids, InsertAt::End)
+        .await
+        .unwrap();
+    // Two devices added at the same time: the first three share one place.
+    s.write(|ctx| {
+        ctx.tx
+            .execute(
+                "UPDATE playlist_items SET position = '5' WHERE track_id <> 't4'",
+                [],
+            )
+            .db()?;
+        Ok(())
+    })
+    .unwrap();
+    let shown = s.playlist_items(&pl.id).await.unwrap();
+    let want = [0, 3, 1, 2].map(|i| shown[i].id.clone());
+    s.move_playlist_item(&shown[3].id, InsertAt::After(shown[0].id.clone()))
+        .await
+        .unwrap();
+    let now = s.playlist_items(&pl.id).await.unwrap();
+    assert_eq!(now.iter().map(|i| i.id.clone()).collect::<Vec<_>>(), want);
+}
+
+#[test]
+fn big_lists_are_not_read_through_for_one_row() {
+    let s = store();
+    let plan = |sql: &str| {
+        s.read(|c| {
+            let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).db()?;
+            let rows = st
+                .query_map([], |r| r.get::<_, String>(3))
+                .db()?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .db()?;
+            Ok(rows.join("; "))
+        })
+        .unwrap()
+    };
+    for (sql, index) in [
+        (
+            "DELETE FROM sync_outbox WHERE table_name = 'a' AND row_key_json = 'b'",
+            "sync_outbox_row",
+        ),
+        (
+            "SELECT max(started_at) FROM play_events WHERE private = 0 \
+             AND context_type = 'playlist' AND context_id = 'x'",
+            "play_events_context",
+        ),
+        (
+            "SELECT id FROM play_events WHERE started_at >= 1 AND started_at < 2 \
+             AND private = 0 ORDER BY started_at, id",
+            "play_events_time",
+        ),
+    ] {
+        let got = plan(sql);
+        assert!(got.contains(index), "{sql}: {got}");
+    }
+}

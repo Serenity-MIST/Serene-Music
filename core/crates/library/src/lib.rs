@@ -11,6 +11,7 @@ mod art_guard;
 mod db;
 mod device_store;
 mod library_store;
+mod place_keys;
 mod plugin_store;
 mod sync_store;
 pub mod wire;

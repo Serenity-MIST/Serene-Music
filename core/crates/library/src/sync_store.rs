@@ -403,6 +403,9 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
                 if table == "tracks" && *c == "loudness_lufs" {
                     // Another device that never measured it must not wipe ours.
                     format!("{c} = COALESCE(excluded.{c}, {table}.{c})")
+                } else if *c == "merged_into" {
+                    // A device that hasn't heard of a merge must not undo it.
+                    format!("{c} = COALESCE(excluded.{c}, {table}.{c})")
                 } else {
                     format!("{c} = excluded.{c}")
                 }

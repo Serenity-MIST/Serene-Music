@@ -36,6 +36,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
         include_str!("../migrations/0006_history_import_pending.sql"),
     ),
     (7, include_str!("../migrations/0007_import_songs.sql")),
+    (8, include_str!("../migrations/0008_indexes.sql")),
 ];
 
 /// `device_settings` key holding this install's id.
@@ -111,19 +112,27 @@ impl Ctx<'_> {
         let key_json = key.to_string();
         if op != OutboxOp::Insert {
             self.tx
-                .execute(
+                .prepare_cached(
                     "DELETE FROM sync_outbox WHERE table_name = ?1 AND row_key_json = ?2 \
                      AND op IN ('upsert', 'delete')",
-                    params![table, key_json],
                 )
+                .db()?
+                .execute(params![table, key_json])
                 .db()?;
         }
         self.tx
-            .execute(
+            .prepare_cached(
                 "INSERT INTO sync_outbox (table_name, row_key_json, op, payload_json, created_at) \
                  VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![table, key_json, op_str(op), payload.to_string(), self.now],
             )
+            .db()?
+            .execute(params![
+                table,
+                key_json,
+                op_str(op),
+                payload.to_string(),
+                self.now
+            ])
             .db()?;
         Ok(())
     }
@@ -167,6 +176,7 @@ impl SqliteStore {
                 .db()?;
         }
         conn.pragma_update(None, "synchronous", "NORMAL").db()?;
+        conn.set_prepared_statement_cache_capacity(128);
         migrate(&mut conn)?;
         let device_id = load_or_make_device_id(&conn)?;
         keep_changes_newest(&conn, &device_id)?;

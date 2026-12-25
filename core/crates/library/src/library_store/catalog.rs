@@ -261,6 +261,12 @@ impl SqliteStore {
                     return Err(not_found(format!("album {al}")));
                 }
             }
+            // Saved under the ones that are left after a merge, or the song
+            // would be missing from their pages.
+            let album = match &t.album_id {
+                Some(al) => survivor(ctx.tx, "albums", al.as_str())?.or(Some(al.0.clone())),
+                None => None,
+            };
             let created = if t.created_at == 0 { ctx.now } else { t.created_at };
             ctx.tx
                 .execute(
@@ -284,7 +290,7 @@ impl SqliteStore {
                         t.id.as_str(),
                         t.title,
                         t.artist_display,
-                        t.album_id.as_ref().map(|a| a.as_str()),
+                        album,
                         t.album_title,
                         t.duration_ms.map(|v| v as i64),
                         isrc,
@@ -308,6 +314,7 @@ impl SqliteStore {
                 .execute("DELETE FROM track_artists WHERE track_id = ?1", [t.id.as_str()])
                 .db()?;
             for (i, a) in t.artists.iter().enumerate() {
+                let artist = survivor(ctx.tx, "artists", a.artist_id.as_str())?;
                 ctx.tx
                     .execute(
                         "INSERT INTO track_artists (track_id, position, artist_id, role) \
@@ -315,7 +322,7 @@ impl SqliteStore {
                         params![
                             t.id.as_str(),
                             i as i64,
-                            a.artist_id.as_str(),
+                            artist.as_deref().unwrap_or(a.artist_id.as_str()),
                             if a.featured { "featured" } else { "main" }
                         ],
                     )
@@ -369,10 +376,15 @@ impl SqliteStore {
                 .execute("DELETE FROM album_artists WHERE album_id = ?1", [a.id.as_str()])
                 .db()?;
             for (i, c) in a.artists.iter().enumerate() {
+                let artist = survivor(ctx.tx, "artists", c.artist_id.as_str())?;
                 ctx.tx
                     .execute(
                         "INSERT INTO album_artists (album_id, position, artist_id) VALUES (?1, ?2, ?3)",
-                        params![a.id.as_str(), i as i64, c.artist_id.as_str()],
+                        params![
+                            a.id.as_str(),
+                            i as i64,
+                            artist.as_deref().unwrap_or(c.artist_id.as_str())
+                        ],
                     )
                     .db()?;
             }
@@ -447,7 +459,9 @@ impl SqliteStore {
                 c,
                 "WHERE t.deleted = 0 AND t.merged_into IS NULL \
                    AND t.id IN (SELECT track_id FROM track_artists WHERE artist_id = ?1) \
-                 ORDER BY (SELECT count(*) FROM play_events pe WHERE pe.track_id = t.id AND pe.private = 0) DESC, \
+                 ORDER BY (SELECT count(*) FROM play_events pe WHERE pe.track_id = t.id AND pe.private = 0) \
+                     + (SELECT count(*) FROM tracks m JOIN play_events pe ON pe.track_id = m.id \
+                        WHERE m.merged_into = t.id AND pe.private = 0) DESC, \
                    t.title, t.id LIMIT ?2",
                 params![artist_id.as_str(), i64::from(limit)],
             )
@@ -556,6 +570,10 @@ impl SqliteStore {
             let from = from.as_str();
             if !live_exists(conn, table, from)? {
                 return Err(not_found(format!("{table} {from}")));
+            }
+            // Merged before: its plays, likes and places have moved already.
+            if survivor(conn, table, from)?.is_some_and(|s| s != from) {
+                return Ok(());
             }
             let target = survivor(conn, table, into.as_str())?
                 .ok_or_else(|| not_found(format!("{table} {into}")))?;

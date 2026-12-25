@@ -446,18 +446,18 @@ impl SqliteStore {
         include_private: bool,
     ) -> Result<Vec<PlayEvent>> {
         self.read_only(|c| {
+            // Plain bounds and a fixed `private = 0`: only then is the index used.
+            let shared = if include_private { "" } else { "AND private = 0" };
             let mut stmt = c
-                .prepare_cached(
+                .prepare_cached(&format!(
                     "SELECT id, track_id, device_id, started_at, seconds_played, track_duration_ms, \
                        completed, skipped, private, context_type, context_id, plugin_id, tz_offset_min \
-                     FROM play_events \
-                     WHERE (?1 IS NULL OR started_at >= ?1) AND (?2 IS NULL OR started_at < ?2) \
-                       AND (?3 OR private = 0) \
-                     ORDER BY started_at, id",
-                )
+                     FROM play_events WHERE started_at >= ?1 AND started_at < ?2 {shared} \
+                     ORDER BY started_at, id"
+                ))
                 .db()?;
             let list = stmt
-                .query_map(params![range.from, range.to, include_private], event_from_row)
+                .query_map(params![range.from.unwrap_or(i64::MIN), range.to.unwrap_or(i64::MAX)], event_from_row)
                 .db()?
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .db()?;
