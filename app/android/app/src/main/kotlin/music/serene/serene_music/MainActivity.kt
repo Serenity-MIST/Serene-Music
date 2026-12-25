@@ -37,6 +37,11 @@ class MainActivity : AudioServiceActivity() {
     private var initialLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Opened again from the recent apps: a widget tap or shortcut must not run twice either
+        // (its plugin reads the intent inside super.onCreate).
+        if (savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            intent.removeExtra(WidgetKit.TAP)
+        }
         super.onCreate(savedInstanceState)
         // Opened again from the recent apps, or rebuilt by Android: the old alarm or sign-in
         // link comes along once more and must not run a second time.

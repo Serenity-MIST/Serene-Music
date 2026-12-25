@@ -13,10 +13,10 @@ import java.io.File
  * Pinned items. Core writes pins_widget.json into the app files folder
  * ({"pins":[{"kind","id","title","subtitle","art"}]}); this shows up to 4
  * (2 when the widget is small). Missing or empty file: the "Pin playlists in
- * Library" frame. Any tap opens the app.
+ * Library" frame. A tap on a pin opens it (a song plays), elsewhere the app.
  */
 class PinsWidget : AppWidgetProvider() {
-    private class Pin(val title: String, val subtitle: String?, val art: String?)
+    private class Pin(val kind: String, val id: String, val title: String, val subtitle: String?, val art: String?)
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         for (id in ids) draw(context, manager, id)
@@ -35,7 +35,7 @@ class PinsWidget : AppWidgetProvider() {
                 val o = arr.optJSONObject(i) ?: continue
                 val title = o.optString("title", "")
                 if (title.isEmpty()) continue
-                out.add(Pin(title, o.optString("subtitle", "").ifEmpty { null }, o.optString("art", "").ifEmpty { null }))
+                out.add(Pin(o.optString("kind"), o.optString("id"), title, o.optString("subtitle", "").ifEmpty { null }, o.optString("art", "").ifEmpty { null }))
             }
             out
         }
@@ -69,6 +69,7 @@ class PinsWidget : AppWidgetProvider() {
                 v.setViewVisibility(row, if (p == null) View.GONE else View.VISIBLE)
                 if (p == null) return@forEachIndexed
                 v.setTextViewText(texts.first, p.title)
+                v.setOnClickPendingIntent(row, WidgetKit.tap(ctx, "open|${p.kind}|${p.id}"))
                 v.setTextViewText(texts.second, p.subtitle ?: "")
                 v.setViewVisibility(texts.second, if (p.subtitle == null) View.GONE else View.VISIBLE)
                 // Round art only from a local file path; otherwise a calm empty disc.
