@@ -108,6 +108,7 @@ pub async fn set_plugin_enabled(plugin_id: String, enabled: bool) -> anyhow::Res
         .sources
         .set_enabled(&plugin_id, enabled)
         .await?;
+    core.prepared.lock().clear();
     core.changed();
     if enabled {
         state::warm_sources_in_background(&core);
@@ -181,6 +182,8 @@ pub async fn source_order() -> anyhow::Result<Vec<String>> {
 pub async fn set_source_order(plugin_ids: Vec<String>) -> anyhow::Result<()> {
     let core = state::core()?;
     core.services.sources.set_source_order(plugin_ids).await?;
+    // Links got ready in the old order.
+    core.prepared.lock().clear();
     core.changed();
     Ok(())
 }
