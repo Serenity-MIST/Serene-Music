@@ -124,14 +124,6 @@ Future<ImportHistoryResult> importListeningHistory({required String path}) =>
 Future<Playlist> importM3U({required String path}) =>
     RustLib.instance.api.crateLibraryToolsApiImportM3U(path: path);
 
-/// Watch a folder for playlist files: `Some(path)` remembers the folder
-/// (an empty string forgets it) and `None` uses the remembered one. Every
-/// .m3u / .m3u8 in it that has not been imported yet (or changed since) is
-/// imported. Returns the new playlists. Call it with `None` at start-up.
-/// Used by: Settings > Local files, app start.
-Future<List<Playlist>> watchPlaylistFolder({String? path}) =>
-    RustLib.instance.api.crateLibraryToolsApiWatchPlaylistFolder(path: path);
-
 /// Local songs sorted by path: all of them with `None`, otherwise only the
 /// files inside that folder, subfolders included. Used by: Local music, folder view.
 Future<List<LocalTrack>> localTracks({String? folderPath}) => RustLib

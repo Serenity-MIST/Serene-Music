@@ -1997,7 +1997,7 @@ async fn plays_left_waiting_by_1_0_1_move_into_the_history() {
 }
 
 #[tokio::test]
-async fn import_m3u_and_watch_folder() {
+async fn import_m3u_file() {
     let _l = LOCK.lock().await;
     fresh();
     let dir = temp_dir("m3u");
@@ -2017,44 +2017,7 @@ async fn import_m3u_and_watch_folder() {
             .is_err()
     );
 
-    // Folder watching imports each file once.
-    let watched = temp_dir("watch");
-    std::fs::write(
-        watched.join("A.m3u8"),
-        "#EXTINF:1,Nova Lights - Neon Tides\nx.mp3\n",
-    )
-    .unwrap();
-    std::fs::write(watched.join("notes.txt"), "no").unwrap();
-    let made = library_tools_api::watch_playlist_folder(Some(watched.to_string_lossy().into()))
-        .await
-        .unwrap();
-    assert_eq!(made.len(), 1);
-    assert!(
-        library_tools_api::watch_playlist_folder(None)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    std::fs::write(
-        watched.join("B.m3u"),
-        "#EXTINF:1,Nova Lights - Neon Tides\ny.mp3\n",
-    )
-    .unwrap();
-    assert_eq!(
-        library_tools_api::watch_playlist_folder(None)
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!(
-        library_tools_api::watch_playlist_folder(Some(String::new()))
-            .await
-            .unwrap()
-            .is_empty()
-    );
     let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&watched);
 }
 
 #[tokio::test]
