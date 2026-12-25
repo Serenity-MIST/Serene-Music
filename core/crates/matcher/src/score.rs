@@ -17,6 +17,14 @@ const W_LENGTH: f32 = 0.2;
 const LEN_FULL_MS: u64 = 3_000;
 /// Zero length marks from this difference.
 const LEN_ZERO_MS: u64 = 30_000;
+/// Lengths this close say it is the same recording.
+const LEN_CLOSE_MS: u64 = 10_000;
+/// Below this the artist is somebody else, whatever the title says.
+const OTHER_ARTIST_BELOW: f32 = 0.5;
+/// Below this, and without a close length, it is another song.
+const OTHER_TITLE_BELOW: f32 = 0.8;
+/// Such a match can be chosen by hand, but never plays by itself.
+const CHOICE_ONLY: f32 = MIN_AUTO_SCORE - 0.01;
 /// With the same ISRC, lengths further apart than this drop the ISRC bonus.
 const ISRC_LEN_WILD_MS: u64 = 30_000;
 
@@ -109,6 +117,13 @@ pub(crate) fn artist_match(artist: &str, c: &ProviderTrack) -> f32 {
     best
 }
 
+/// Names in two scripts ("Hikaru Utada", "宇多田ヒカル") say nothing about
+/// each other.
+fn comparable(artist: &str, names: &[String]) -> bool {
+    let latin = |s: &str| s.chars().any(|c| c.is_ascii_alphabetic());
+    names.iter().any(|n| latin(n) == latin(artist))
+}
+
 /// Score a source's song against a catalog song, 0.0..=1.0 (pure).
 ///
 /// - Same ISRC: `0.95 + 0.05 × weighted` (unless lengths are over 30 s apart,
@@ -118,6 +133,8 @@ pub(crate) fn artist_match(artist: &str, c: &ProviderTrack) -> f32 {
 /// - Version mismatch: each version tag only the candidate has (live, remix,
 ///   acoustic, instrumental, karaoke, cover, sped up, slowed, nightcore,
 ///   demo) scales the score by 0.45; each one only the track has scales it by 0.75.
+/// - Another artist, or a title that is only alike while the length does not
+///   say the same: never enough to play by itself (unless the ISRC agrees).
 pub fn score(track: &Track, c: &ProviderTrack) -> f32 {
     let artist = main_artist(track);
     let want_title = clean_title(&track.title);
@@ -154,6 +171,18 @@ pub fn score(track: &Track, c: &ProviderTrack) -> f32 {
     let missing = (tf & !cf).count_ones() as i32;
     weighted *= 0.45f32.powi(extra) * 0.75f32.powi(missing);
 
+    let close = matches!(
+        (track.duration_ms, c.duration_ms),
+        (Some(a), Some(b)) if a.abs_diff(b) <= LEN_CLOSE_MS
+    );
+    let somebody_else =
+        !artist.is_empty() && artist_score < OTHER_ARTIST_BELOW && comparable(&artist, &names);
+    let unproven = if somebody_else || (title < OTHER_TITLE_BELOW && !close) {
+        weighted.min(CHOICE_ONLY)
+    } else {
+        weighted
+    };
+
     let s = match (
         track.isrc.as_deref().and_then(normalise_isrc),
         c.isrc.as_deref().and_then(normalise_isrc),
@@ -169,8 +198,8 @@ pub fn score(track: &Track, c: &ProviderTrack) -> f32 {
                 0.95 + 0.05 * weighted
             }
         }
-        (Some(_), Some(_)) => weighted * 0.9,
-        _ => weighted,
+        (Some(_), Some(_)) => unproven * 0.9,
+        _ => unproven,
     };
     s.clamp(0.0, 1.0)
 }
@@ -232,6 +261,27 @@ mod tests {
     fn other_song_by_same_artist_is_low() {
         let s = score(&track(), &cand("Afterglow Avenue", "Nova Lights", 222_000));
         assert!(s < MIN_AUTO_SCORE, "{s}");
+    }
+
+    #[test]
+    fn the_same_title_by_somebody_else_never_plays_by_itself() {
+        let mut t = track();
+        t.title = "Ukufa".into();
+        t.artists[0].name = "Mgqashiyo Ndlovu".into();
+        let s = score(&t, &cand("Ukufa", "Big Zulu", 222_000));
+        assert!(s < MIN_AUTO_SCORE, "{s}");
+        // Names in two scripts can't be compared: title and length decide.
+        t.artists[0].name = "\u{5b87}\u{591a}\u{7530}".into();
+        assert!(score(&t, &cand("Ukufa", "Utada", 222_000)) >= MIN_AUTO_SCORE);
+    }
+
+    #[test]
+    fn a_title_that_is_only_alike_needs_a_close_length() {
+        let c = |ms| cand("Neon Tide Lights", "Nova Lights", ms);
+        assert!(score(&track(), &c(290_000)) < MIN_AUTO_SCORE);
+        let mut t = track();
+        t.duration_ms = None;
+        assert!(score(&t, &c(222_000)) < MIN_AUTO_SCORE);
     }
 
     #[test]

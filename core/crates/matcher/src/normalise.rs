@@ -90,7 +90,7 @@ fn noise_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
         Regex::new(
-            r"(^| )(feat|ft|featuring|official|lyrics?|video|audio|visuali[sz]er|remaster|remastered|hd|hq|4k|explicit|clean|radio edit|album version|single version|mono|stereo|topic|prod)( |$)",
+            r"(^| )(feat|ft|featuring|official|lyrics?|video|audio|visuali[sz]er|remaster|remastered|hd|hq|4k|explicit|clean|radio edit|album version|single version|(main|original|album|single|radio) mix|(main|original) version|mono|stereo|topic|prod)( |$)",
         )
         .expect("noise regex")
     })
@@ -128,6 +128,14 @@ fn is_extra(text: &str) -> bool {
         || version_flags(&n) != 0
 }
 
+/// The same for what follows a dash, which may as well be the title itself:
+/// "Artist - Title ft. X", "Artist - Title (lyrics)".
+fn is_dash_extra(text: &str) -> bool {
+    let n = format!(" {}", normalise(text));
+    let n = feat_re().replace(&n, "").to_string();
+    is_extra(&tail_re().replace(&n, ""))
+}
+
 /// A title reduced to what identifies the song: normalised, with "(feat. X)",
 /// "- Remastered 2011", "[Official Video]", "lyrics" and version brackets
 /// removed. Falls back to the plain normalised title if nothing is left.
@@ -149,7 +157,7 @@ pub fn clean_title(raw: &str) -> String {
             .filter_map(|sep| s.rfind(sep).map(|i| (i, sep.len())))
             .max_by_key(|(i, _)| *i);
         match cut {
-            Some((i, _)) if is_extra(&s[i..]) => s.truncate(i),
+            Some((i, _)) if is_dash_extra(&s[i..]) => s.truncate(i),
             _ => break,
         }
     }
@@ -213,6 +221,17 @@ mod tests {
         assert_eq!(clean_title("Neon Tides ft. Someone"), "neon tides");
         assert_eq!(clean_title("Neon Tides (Live)"), "neon tides");
         assert_eq!(clean_title("Neon Tides (Pt. 2)"), "neon tides pt 2");
+        assert_eq!(clean_title("Khuza (Main Mix)"), "khuza");
+        assert_eq!(clean_title("Khuza - Original Mix"), "khuza");
+        assert_eq!(clean_title("Khuza (Summer Mix)"), "khuza summer mix");
+        // The title stands after the dash: only the extras go.
+        assert_eq!(clean_title("Nova - Neon Tides ft. X"), "nova neon tides");
+        assert_eq!(
+            clean_title("Nova - Neon Tides Official Video"),
+            "nova neon tides"
+        );
+        assert_eq!(clean_title("Neon - Live at Wembley"), "neon");
+        assert_eq!(clean_title("Neon - feat. Sable"), "neon");
     }
 
     #[test]
