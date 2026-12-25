@@ -3,14 +3,13 @@ package music.serene.serene_music
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import android.view.KeyEvent
 
 /** Quick settings tile: label is the song, active while playing, tap toggles play. No Flutter engine needed. */
 class PlayTileService : TileService() {
     override fun onStartListening() = refresh()
 
     override fun onClick() {
-        sendBroadcast(WidgetKit.mediaIntent(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+        sendBroadcast(WidgetKit.mediaIntent(this, WidgetKit.playKey(qsTile?.state == Tile.STATE_ACTIVE)))
         // Show the flip at once; the real state follows when the player reports back.
         val t = qsTile ?: return
         val now = t.state != Tile.STATE_ACTIVE

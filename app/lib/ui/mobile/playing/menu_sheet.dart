@@ -113,7 +113,8 @@ class _MenuSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = snapshotOf(ref).track;
     final sleep = ref.watch(sleepTimerStateProvider);
-    final sleepNote = sleep.active ? (sleep.endOfTrack ? 'End of song' : formatClock(sleep.remaining ?? Duration.zero)) : null;
+    final songsLeft = ref.watch(sleepSongsProvider);
+    final sleepNote = songsLeft != null ? sereneCount(songsLeft.toGo + 1, 'song') : sleep.active ? (sleep.endOfTrack ? 'End of song' : formatClock(sleep.remaining ?? Duration.zero)) : null;
     final backend = ref.read(playingBackendProvider);
     final lyrics = t == null ? null : ref.watch(lyricsProvider(t.id)).value;
     final canShareLyrics = t != null && lyrics != null && shareableLines(lyrics).isNotEmpty;
@@ -201,7 +202,7 @@ class _MenuRow extends StatelessWidget {
           button: true,
           label: label,
           child: PressableSurface(
-            height: dp(120),
+            height: fitText(context, dp(120)),
             color: SereneColors.surface,
             padding: EdgeInsets.symmetric(horizontal: dp(44)),
             onTap: onTap,

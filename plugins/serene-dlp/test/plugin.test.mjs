@@ -475,6 +475,22 @@ test("resolveStream asks as VISIONOS with the visitor id and picks AAC for norma
   assert.equal(seen.length, 3, "new quality: one player call, visitor id reused");
 });
 
+test("the loudness YouTube gives comes with the stream", async () => {
+  const reply = JSON.parse(fx("player-ok.json"));
+  for (const [audioConfig, want] of [
+    [{ loudnessDb: 5.5, perceptualLoudnessDb: -8.5 }, -8.5],
+    [{ loudnessDb: 5.5 }, -8.5],
+    [{ loudnessDb: "x" }, undefined],
+    [undefined, undefined],
+  ]) {
+    const body = JSON.stringify({ ...reply, playerConfig: { audioConfig } });
+    fakeNet((req) => (req.url === SW ? [200, fx("sw.js_data.txt")] : [200, body]));
+    const p = await load();
+    const s = await p.call("resolveStream", { id: ID, quality: "normal" });
+    assert.equal(s.loudnessLufs, want);
+  }
+});
+
 test("a refused link is replaced through another YouTube app", async () => {
   // Links about to expire are never cached, like one the core dropped because it failed.
   const soon = fx("player-ok.json").replaceAll(String(EXPIRE), String(Math.floor(Date.now() / 1000) + 600));
@@ -558,4 +574,33 @@ test("bad ids give no stream and make no requests", async () => {
     assert.equal(await p.call("resolveStream", { id }), null);
   }
   assert.equal(seen.length, 0);
+});
+
+test("searches are made for the country the app sends", async () => {
+  const seen = fakeNet((req) => bySearch(req, {}));
+  const p = await loadPlugin(PLUGIN, { log: () => {}, country: "ZA" });
+  await p.call("search", songQuery);
+  assert.equal(seen[0].body.context.client.gl, "ZA");
+});
+
+test("words of the song's own name don't make it another version", async () => {
+  const rows = [
+    ["LLLLLLLLLL1", "Long Live", "Nova", 300, "ATV", "album"],
+    ["LLLLLLLLLL2", "Long Live (Live at Wembley)", "Nova", 320, "ATV", "album"],
+    ["LLLLLLLLLL3", "Long Live (Some DJ Remix)", "Nova", 320, "ATV", "album"],
+  ];
+  fakeNet(bySide(rows, []));
+  const p = await load();
+  const r = await p.call("search", { title: "Long Live", artist: "Nova", types: ["track"], limit: 10 });
+  assert.deepEqual(r.tracks.map((t) => t.kind), ["official_audio", "live", "remix"]);
+});
+
+test("failed searches for other versions are an error, not 'none'", async () => {
+  fakeNet(() => [500, "{}"]);
+  const p = await load();
+  const q = { title: "Long Live", artist: "Nova", versions: true, types: ["track"] };
+  await assert.rejects(p.call("search", q));
+  const seen = fakeNet((req) => (req.url.startsWith(SEARCH) ? [200, musicReply([])] : undefined));
+  await p.call("search", q);
+  assert.equal(seen.length, 5, "the failure was not kept");
 });

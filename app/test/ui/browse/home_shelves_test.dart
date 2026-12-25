@@ -135,7 +135,8 @@ void main() {
       await tester.pump();
       await tester.scrollUntilVisible(find.text('Made for you'), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text('Made for you'), findsOneWidget);
-      expect(store.json, '[]'); // Show all resets to the default layout
+      expect(store.json, isNot(contains('true'))); // shown again, in the order they had
+      expect(store.json, contains('"id":"made"'));
     });
 
     testWidgets('move down swaps with the next shelf; first can not move up', (tester) async {

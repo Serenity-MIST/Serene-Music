@@ -77,14 +77,41 @@ impl SourceManager for Sources {
 
     async fn install(&self, repo_url: &str, plugin_id: &str) -> Result<InstalledPlugin> {
         let repo_url = repo_url.trim();
-        let index = self.index_or_fetch(repo_url).await?;
-        let entry = index
-            .plugins
-            .iter()
-            .find(|e| e.id == plugin_id)
-            .ok_or_else(|| SereneError::NotFound(format!("{plugin_id} is not in {repo_url}")))?;
+        let entry_of = |index: RepoIndex| {
+            index
+                .plugins
+                .into_iter()
+                .find(|e| e.id == plugin_id)
+                .ok_or_else(|| SereneError::NotFound(format!("{plugin_id} is not in {repo_url}")))
+        };
+        let kept = self.cached_index(repo_url);
+        let was_kept = kept.is_some();
+        let entry = match kept {
+            Some(i) => entry_of(i),
+            None => entry_of(self.fetch_repo(repo_url).await?),
+        };
+        let failed = match &entry {
+            Ok(e) => {
+                let _g = self.op_lock.lock().await;
+                match self.install_entry(repo_url, e).await {
+                    Err(e) if was_kept => e,
+                    done => return done,
+                }
+            }
+            Err(e) if was_kept => e.clone(),
+            Err(e) => return Err(e.clone()),
+        };
+        // The repo may have been updated since its list was read here: its
+        // files then no longer match. Read the list again, once.
+        let Ok(fresh) = self.fetch_repo(repo_url).await else {
+            return Err(failed);
+        };
+        let fresh = entry_of(fresh)?;
+        if entry.is_ok_and(|e| e == fresh) {
+            return Err(failed);
+        }
         let _g = self.op_lock.lock().await;
-        self.install_entry(repo_url, entry).await
+        self.install_entry(repo_url, &fresh).await
     }
 
     async fn install_from_dir(&self, dir: &str) -> Result<InstalledPlugin> {
@@ -99,6 +126,8 @@ impl SourceManager for Sources {
         };
         let index = self.fresh_or_cached(&repo).await?;
         let _g = self.op_lock.lock().await;
+        // Removed meanwhile: it must not come back.
+        let current = self.installed_plugin(plugin_id).await?;
         self.update_with(&current, &repo, &index).await
     }
 
@@ -115,19 +144,29 @@ impl SourceManager for Sources {
         }
         let _g = self.op_lock.lock().await;
         let mut out = Vec::new();
-        for p in installed {
+        let mut failed = None;
+        // Read again: one removed meanwhile must not come back.
+        for p in self.store.plugins().await? {
             let Some(repo) = p.repo_url.clone() else {
                 continue;
             };
             let Some(index) = self.cached_index(&repo) else {
                 continue;
             };
-            let after = self.update_with(&p, &repo, &index).await?;
-            if after.manifest.version != p.manifest.version {
-                out.push(after);
+            match self.update_with(&p, &repo, &index).await {
+                Ok(after) if after.manifest.version != p.manifest.version => out.push(after),
+                Ok(_) => {}
+                // One that fails doesn't stop the others; it stays listed.
+                Err(e) => {
+                    tracing::warn!(plugin = %p.manifest.id, error = %e, "plugin not updated");
+                    failed = Some(e);
+                }
             }
         }
-        Ok(out)
+        match failed {
+            Some(e) if out.is_empty() => Err(e),
+            _ => Ok(out),
+        }
     }
 
     async fn uninstall(&self, plugin_id: &str) -> Result<()> {

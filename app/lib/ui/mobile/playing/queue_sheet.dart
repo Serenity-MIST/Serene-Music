@@ -8,6 +8,7 @@ import 'package:serene_music/design/design.dart';
 
 import '../browse/actions.dart' show showAddToPlaylist;
 
+import '../../../core/player/player_providers.dart' show playerSnapshotProvider;
 import 'icons.dart';
 import 'parts.dart';
 import 'playing_backend.dart';
@@ -29,6 +30,26 @@ Future<void> showQueue(BuildContext context) {
     },
   ));
 }
+
+/// Runs a change of the queue; a failure is said, never silent.
+Future<void> _change(BuildContext context, WidgetRef ref, Future<void> Function() run) async {
+  try {
+    await run();
+  } catch (_) {
+    if (context.mounted) showSereneMessage(context, 'That didn\'t work. Try again.');
+  }
+  if (context.mounted) ref.invalidate(queueViewProvider);
+}
+
+/// "Repeat this song N times": how many are left. Asked again when another song
+/// starts and when this one starts over.
+final repeatsLeftProvider = FutureProvider.autoDispose<int?>((ref) {
+  ref.watch(playerSnapshotProvider.select((s) => s.value?.track?.id));
+  ref.listen(playerSnapshotProvider.select((s) => s.value?.position ?? Duration.zero), (was, now) {
+    if (was != null && now < was - const Duration(seconds: 2)) ref.invalidateSelf();
+  });
+  return ref.watch(playingBackendProvider).repeatsLeft();
+});
 
 /// The old name, kept so existing code and tests still find the queue.
 typedef QueueSheet = QueuePage;
@@ -60,14 +81,8 @@ class _QueuePageState extends ConsumerState<QueuePage> {
   _Pending? _pending;
   late final PlayingBackend _backend = ref.read(playingBackendProvider);
 
-  // "Repeat this song N times": how many repeats were asked for, and for which
-  // song. The core has no readable counter, so it is kept here and forgotten
-  // when another song starts.
-  int? _repeatN;
-  String? _repeatTrackId;
-
-  Future<void> _pickRepeatCount(String? trackId) async {
-    final current = _repeatN;
+  Future<void> _pickRepeatCount() async {
+    final current = ref.read(repeatsLeftProvider).value;
     final picked = await showSereneDialog<int>(
       context,
       semanticLabel: 'Repeat this song',
@@ -87,29 +102,31 @@ class _QueuePageState extends ConsumerState<QueuePage> {
     );
     if (picked == null || !mounted) return;
     final n = picked == 0 ? null : picked;
-    await _backend.setRepeatCount(n);
-    if (!mounted) return;
-    setState(() {
-      _repeatN = n;
-      _repeatTrackId = n == null ? null : trackId;
-    });
+    await _change(context, ref, () => _backend.setRepeatCount(n));
+    if (mounted) ref.invalidate(repeatsLeftProvider);
   }
 
   Future<void> _addSuggested(Track t) async {
-    await _backend.addToQueue([t.id]);
+    await _change(context, ref, () => _backend.addToQueue([t.id]));
     if (!mounted) return;
-    ref.invalidate(queueViewProvider);
     ref.invalidate(suggestedAfterQueueProvider);
   }
 
   void _remove(QueueEntry e) {
+    final data = ref.read(queueViewProvider).value;
+    final at = data == null ? -1 : data.upcoming.indexWhere((x) => x.uid == e.uid);
+    // The message stays when this page closes, and the song is gone by then.
+    final backend = _backend;
     _commit(); // an older message is settled when a new one replaces it
     setState(() {
       _hidden = {..._hidden, e.uid};
       // This is a timer (the undo window), not an animation.
       _pending = _Pending(e, Timer(_undoFor, _commit));
     });
-    showSereneMessage(context, 'Removed ${e.track.title}', action: 'Undo', onAction: _undo, duration: _undoFor);
+    showSereneMessage(context, 'Removed ${e.track.title}', action: 'Undo', onAction: () {
+      if (mounted && _pending?.entry.uid == e.uid) return _undo();
+      if (at >= 0) backend.putBackInQueue(e.track.id, data!.state.index + 1 + at).catchError((_) {});
+    }, duration: _undoFor);
   }
 
   void _undo() {
@@ -167,7 +184,6 @@ class _QueuePageState extends ConsumerState<QueuePage> {
     final data = view.value;
     final hasUpcoming = data != null && data.upcoming.isNotEmpty;
     double real(double v) => SereneFit.realDp(context, v);
-    void refresh() => ref.invalidate(queueViewProvider);
 
     Widget body;
     if (data == null) {
@@ -196,8 +212,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
       final cur = data.current;
       final dur = cur == null ? null : (durationOf(snap) ?? (cur.track.durationMs == null ? null : Duration(seconds: (cur.track.durationMs!.toInt() / 1000).round())));
       final gap = real(SereneSizes.gapGroup);
-      // The repeat count belongs to the song it was set on.
-      final repeatLeft = _repeatTrackId == cur?.track.id ? _repeatN : null;
+      final repeatLeft = ref.watch(repeatsLeftProvider).value;
       // Suggestions from the core, minus songs already in the queue; skipped when
       // the queue already shows its own radio group.
       final queued = {if (cur != null) cur.track.id, for (final e in up) e.track.id};
@@ -233,10 +248,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
             semanticLabel: 'Shuffle',
             icon: PIcons.shuffle,
             on: shuffle,
-            onTap: () async {
-              await backend.setShuffle(!shuffle);
-              refresh();
-            },
+            onTap: () => _change(context, ref, () => backend.setShuffle(!shuffle)),
           ),
           // Off, then all, then one, then off again.
           // Tap cycles off, all, one. Long-press asks how many times to repeat this song.
@@ -245,7 +257,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
                 ? null
                 : () {
                     SereneHaptics.confirm();
-                    _pickRepeatCount(cur.track.id);
+                    _pickRepeatCount();
                   },
             child: ModeToggle(
               semanticLabel: switch (repeat) { RepeatMode.all => 'Repeat all', RepeatMode.one => 'Repeat one', _ => 'Repeat' },
@@ -254,10 +266,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
               insideNumber: true,
               glyphScale: 1.3,
               on: repeat != RepeatMode.off || repeatLeft != null,
-              onTap: () async {
-                await backend.setRepeat(switch (repeat) { RepeatMode.off => RepeatMode.all, RepeatMode.all => RepeatMode.one, _ => RepeatMode.off });
-                refresh();
-              },
+              onTap: () => _change(context, ref, () => backend.setRepeat(switch (repeat) { RepeatMode.off => RepeatMode.all, RepeatMode.all => RepeatMode.one, _ => RepeatMode.off })),
             ),
           ),
           ModeToggle(
@@ -282,10 +291,7 @@ class _QueuePageState extends ConsumerState<QueuePage> {
               label: 'Clear',
               small: true,
               outlined: true,
-              onPressed: () async {
-                await backend.clearUpcoming();
-                refresh();
-              },
+              onPressed: () => _change(context, ref, backend.clearUpcoming),
             ),
           ]),
         ],
@@ -414,8 +420,7 @@ class _UpcomingListState extends ConsumerState<UpcomingList> {
           final p = at[_items[to - 1].uid] ?? 0;
           target = (at[e.uid] ?? 0) < p ? p : p + 1;
         }
-        await backend.moveInQueue(e.uid, target);
-        ref.invalidate(queueViewProvider);
+        await _change(context, ref, () => backend.moveInQueue(e.uid, target));
       },
       itemBuilder: (_, i) {
         final e = _items[i];
@@ -434,8 +439,7 @@ class _UpcomingListState extends ConsumerState<UpcomingList> {
               cb(e);
               return;
             }
-            await backend.removeFromQueue(e.uid);
-            ref.invalidate(queueViewProvider);
+            await _change(context, ref, () => backend.removeFromQueue(e.uid));
           },
           // The first rows come in one after another, once, on first show.
           child: SereneRise(
@@ -444,6 +448,10 @@ class _UpcomingListState extends ConsumerState<UpcomingList> {
               opacity: widget.dim ? 0.6 : 1,
               child: _Row(
                 track: e.track,
+                onTap: () {
+                  final at = widget.positions[e.uid];
+                  if (at != null) _change(context, ref, () => backend.skipTo(at));
+                },
                 // Long-press (not a trailing button) keeps the row as drawn on board 03.
                 onLongPress: () => showAddToPlaylist(context, ref, [e.track.id]),
                 handle: ReorderableDragStartListener(

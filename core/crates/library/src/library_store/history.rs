@@ -44,12 +44,7 @@ fn event_from_row(r: &Row) -> rusqlite::Result<PlayEvent> {
 type RecentDisplay = (String, Option<String>, Option<String>);
 
 /// What `recently_played` shows for one collapsed context.
-fn recent_display(
-    conn: &Connection,
-    ct: ContextType,
-    cid: &str,
-    track_id: &str,
-) -> Result<Option<RecentDisplay>> {
+fn recent_display(conn: &Connection, ct: ContextType, cid: &str) -> Result<Option<RecentDisplay>> {
     Ok(match ct {
         ContextType::Album => {
             load_album(conn, cid)?.map(|a| (a.title, Some(a.artist_display), a.artwork_url))
@@ -93,16 +88,27 @@ fn recent_display(
                     .ok()
                     .and_then(|v| v.get("artwork_urls")?.get(0)?.as_str().map(str::to_string));
                 Some((title, subtitle, art))
-            } else {
-                match load_track(conn, track_id)? {
-                    Some(t) if cid == track_id => {
-                        Some((t.title, Some(t.artist_display), t.artwork_url))
-                    }
-                    _ => Some((cid.to_string(), None, None)),
+            } else if let (ContextType::Radio, Some((kind, seed))) = (ct, cid.split_once(':')) {
+                let (name, art) = match kind {
+                    "track" => load_track(conn, seed)?.map(|t| (t.title, t.artwork_url)),
+                    "album" => load_album(conn, seed)?.map(|a| (a.title, a.artwork_url)),
+                    "artist" => load_artist(conn, seed)?.map(|a| (a.name, None)),
+                    _ => load_playlist(conn, seed)?.map(|p| (p.name, p.cover_url)),
                 }
+                .unwrap_or_else(|| ("Song".to_string(), None));
+                Some((format!("{name} Radio"), None, art))
+            } else {
+                load_track(conn, cid)?.map(|t| (t.title, Some(t.artist_display), t.artwork_url))
             }
         }
     })
+}
+
+fn mix_exists(conn: &Connection, id: &str) -> Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM mixes WHERE id = ?1")
+        .db()?
+        .exists([id])
+        .db()
 }
 
 fn queue_origin_default(s: &str) -> QueueOrigin {
@@ -446,18 +452,18 @@ impl SqliteStore {
         include_private: bool,
     ) -> Result<Vec<PlayEvent>> {
         self.read_only(|c| {
+            // Plain bounds and a fixed `private = 0`: only then is the index used.
+            let shared = if include_private { "" } else { "AND private = 0" };
             let mut stmt = c
-                .prepare_cached(
+                .prepare_cached(&format!(
                     "SELECT id, track_id, device_id, started_at, seconds_played, track_duration_ms, \
                        completed, skipped, private, context_type, context_id, plugin_id, tz_offset_min \
-                     FROM play_events \
-                     WHERE (?1 IS NULL OR started_at >= ?1) AND (?2 IS NULL OR started_at < ?2) \
-                       AND (?3 OR private = 0) \
-                     ORDER BY started_at, id",
-                )
+                     FROM play_events WHERE started_at >= ?1 AND started_at < ?2 {shared} \
+                     ORDER BY started_at, id"
+                ))
                 .db()?;
             let list = stmt
-                .query_map(params![range.from, range.to, include_private], event_from_row)
+                .query_map(params![range.from.unwrap_or(i64::MIN), range.to.unwrap_or(i64::MAX)], event_from_row)
                 .db()?
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .db()?;
@@ -501,6 +507,11 @@ impl SqliteStore {
                         let kept = survivor(c, "albums", &id)?.unwrap_or(id);
                         (ContextType::Album, kept)
                     }
+                    // Old mixes and sets made for one moment can't be opened again: the song stands
+                    // for them.
+                    (Some(ContextType::Mix), Some(id)) if !mix_exists(c, &id)? => {
+                        (ContextType::Other, track_id.clone())
+                    }
                     (Some(ct), Some(id)) if !id.is_empty() => (ct, id),
                     (Some(ct), _) => (ct, track_id.clone()),
                     (None, _) => (ContextType::Other, track_id.clone()),
@@ -508,8 +519,7 @@ impl SqliteStore {
                 if !seen.insert((ct, cid.clone())) {
                     continue;
                 }
-                let Some((title, subtitle, artwork_url)) = recent_display(c, ct, &cid, &track_id)?
-                else {
+                let Some((title, subtitle, artwork_url)) = recent_display(c, ct, &cid)? else {
                     continue;
                 };
                 out.push(RecentItem {

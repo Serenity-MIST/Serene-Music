@@ -171,7 +171,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(height: SereneSpace.screenTop),
-          const PageHeader(title: 'Search'),
+          PageHeader(title: 'Search', onBack: Navigator.canPop(context) ? () => Navigator.maybePop(context) : null),
           SizedBox(height: dp(24)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),

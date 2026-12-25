@@ -21,6 +21,8 @@ class SelectionTray extends ConsumerWidget {
     if (ids.isEmpty) return const SizedBox.shrink();
     final buttonH = kDialogButtonHeight / SereneFit.scaleOf(context); // 48 real dp
     final clear = ref.read(selectionProvider.notifier).clear;
+    final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
+    final canDownload = !ref.watch(isOfflineProvider) && ids.any((id) => !dl.contains(id));
 
     Future<void> queue() async {
       final picked = List<String>.of(ids);
@@ -88,7 +90,7 @@ class SelectionTray extends ConsumerWidget {
                       label: 'Download',
                       expand: true,
                       height: buttonH,
-                      onPressed: () => downloadPicked(context, ref, List<String>.of(ids)),
+                      onPressed: !canDownload ? null : () => downloadPicked(context, ref, List<String>.of(ids)),
                     ),
                   ),
                   SizedBox(width: dp(16)),

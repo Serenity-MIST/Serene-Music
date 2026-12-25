@@ -22,11 +22,15 @@ class SereneAlarm {
 
   static const channel = MethodChannel('music.serene/alarm');
 
-  Future<void> schedule(DateTime at, {String label = 'Serene alarm'}) async {
+  /// With [days] (1 = Monday ... 7 = Sunday) and [minutes] after midnight, Android sets the
+  /// next ring itself each time it rings, so the app needn't be opened in between.
+  Future<void> schedule(DateTime at, {String label = 'Serene alarm', int? minutes, Set<int> days = const {}}) async {
     try {
       await channel.invokeMethod<void>('schedule', {
         'atMs': at.millisecondsSinceEpoch,
         'label': label,
+        'minutes': ?minutes,
+        if (days.isNotEmpty) 'days': days.toList()..sort(),
       });
     } on PlatformException catch (e) {
       if (e.code == 'no_exact_permission') {
@@ -69,10 +73,12 @@ class SereneAlarm {
       channel.invokeMethod<void>('openFullScreenIntentSettings');
 
   /// Runs [handler] when the alarm fires while the app is already open
-  /// (Android calls `alarmFired` on this channel).
-  void onAlarmFired(Future<void> Function() handler) {
+  /// (Android calls `alarmFired` on this channel), and [onStop] when Stop is tapped on
+  /// the alarm's notification.
+  void onAlarmFired(Future<void> Function() handler, {Future<void> Function()? onStop}) {
     channel.setMethodCallHandler((call) async {
       if (call.method == 'alarmFired') await handler();
+      if (call.method == 'alarmStop') await onStop?.call();
       return null;
     });
   }

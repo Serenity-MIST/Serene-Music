@@ -119,6 +119,51 @@ pub async fn list_downloads(status: Option<DownloadStatus>) -> anyhow::Result<Ve
     ))
 }
 
+/// How much of one list is on the phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListOnPhone {
+    /// The playlist's id; empty for Liked Songs.
+    pub id: String,
+    pub saved: u32,
+    pub total: u32,
+}
+
+/// Every playlist and Liked Songs: how many songs, and how many of them play
+/// without internet. Used by: the counts on Home, Library and Search.
+pub async fn lists_on_phone() -> anyhow::Result<Vec<ListOnPhone>> {
+    let s = state::services()?;
+    let done: std::collections::HashSet<st::SereneId> = s
+        .downloads
+        .list(Some(st::DownloadStatus::Done))
+        .await?
+        .into_iter()
+        .map(|d| d.track_id)
+        .collect();
+    let count = |id: String, songs: Vec<&st::Track>| ListOnPhone {
+        id,
+        saved: songs
+            .iter()
+            .filter(|t| t.is_local || done.contains(&t.id))
+            .count() as u32,
+        total: songs.len() as u32,
+    };
+    let mut out = Vec::new();
+    for p in s.library.playlists().await? {
+        let items = s.library.playlist_items(&p.id).await?;
+        out.push(count(p.id.0, items.iter().map(|i| &i.track).collect()));
+    }
+    let all = st::Page {
+        limit: u32::MAX,
+        offset: 0,
+    };
+    let liked = s.library.liked_tracks(all).await?;
+    out.push(count(
+        String::new(),
+        liked.iter().map(|l| &l.track).collect(),
+    ));
+    Ok(out)
+}
+
 /// Songs being saved now or next in line, without the ones that wait for Wi-Fi
 /// or the charger. Used by: the "Saving songs" notification.
 pub async fn songs_saving() -> anyhow::Result<u32> {
@@ -197,7 +242,7 @@ pub async fn relay_url(stream: ResolvedStream) -> anyhow::Result<String> {
         loudness_lufs: stream.loudness_lufs,
         quality: stream.quality.into(),
     };
-    Ok(state::services()?.downloads.relay_url(&stream).await?)
+    Ok(crate::player::open_relay(&state::core()?, stream).await?)
 }
 
 /// Space used by downloads and mobile data used this month. Used by: Settings > Storage.
@@ -231,13 +276,14 @@ pub fn download_events(sink: StreamSink<DownloadEvent>) -> anyhow::Result<()> {
 
 /// Add a music folder on this device and scan it. Used by: Settings > Local files.
 pub async fn add_local_folder(path: String) -> anyhow::Result<LocalFolder> {
-    let s = state::services()?;
-    let folder = s.local_files.add_folder(&path).await?;
-    let local = s.local_files.clone();
+    let core = state::core()?;
+    let folder = core.services.local_files.add_folder(&path).await?;
+    let local = core.services.local_files.clone();
     state::runtime().spawn(async move {
         if let Err(e) = local.scan(Some(&path)).await {
             tracing::warn!(error = %e, "local folder scan failed");
         }
+        crate::changes_api::library_changed(&core);
     });
     Ok(folder.into())
 }
@@ -245,7 +291,10 @@ pub async fn add_local_folder(path: String) -> anyhow::Result<LocalFolder> {
 /// Remove a music folder (its songs stop playing from this device).
 /// Used by: Settings > Local files.
 pub async fn remove_local_folder(path: String) -> anyhow::Result<()> {
-    Ok(state::services()?.local_files.remove_folder(&path).await?)
+    let core = state::core()?;
+    core.services.local_files.remove_folder(&path).await?;
+    crate::changes_api::library_changed(&core);
+    Ok(())
 }
 
 /// Music folders added on this device. Used by: Settings > Local files.
@@ -258,9 +307,8 @@ pub async fn local_folders() -> anyhow::Result<Vec<LocalFolder>> {
 /// Scan one folder (or all when None) for new, changed and deleted files.
 /// Used by: Settings > Local files "Scan now".
 pub async fn scan_local_folders(path: Option<String>) -> anyhow::Result<ScanReport> {
-    Ok(state::services()?
-        .local_files
-        .scan(path.as_deref())
-        .await?
-        .into())
+    let core = state::core()?;
+    let report = core.services.local_files.scan(path.as_deref()).await?;
+    crate::changes_api::library_changed(&core);
+    Ok(report.into())
 }

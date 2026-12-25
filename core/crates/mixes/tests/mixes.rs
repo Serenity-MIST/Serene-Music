@@ -757,6 +757,19 @@ async fn snoozed_songs_leave_every_mix_until_they_end() {
     );
 }
 
+#[tokio::test]
+async fn a_song_hidden_today_leaves_the_mixes_already_made() {
+    use serene_types::EntityType;
+    use serene_types::traits::LibraryStore;
+    let b = FakeBundle::sample();
+    let svc = service(&b, false, vec![], sample_now());
+    let gone = svc.refresh_all().await.unwrap()[0].tracks[0].id.clone();
+    b.store.hide(EntityType::Track, &gone).await.unwrap();
+    for m in svc.all().await.unwrap() {
+        assert!(m.tracks.iter().all(|t| t.id != gone), "still in {}", m.id);
+    }
+}
+
 // -------------------------------------------------------------- skipped
 
 fn skip_event(track: &str, at: i64) -> PlayEvent {

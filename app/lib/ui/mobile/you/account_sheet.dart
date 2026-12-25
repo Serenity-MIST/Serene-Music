@@ -25,10 +25,11 @@ void Function(String tag, String message) accountLog = AppLog.line;
 /// What the Profile card and Sync and restore open: the sign-in panel when signed
 /// out, the small account sheet when signed in. Refreshes sync state when it closes.
 Future<void> showAccountSheet(BuildContext context, WidgetRef ref, {required api.AuthSession? session, bool create = false}) {
+  final all = providersOf(context);
   return showSereneSheet<void>(
     context,
     builder: (_) => AccountPanel(session: session, create: create),
-  ).then((_) => refreshSync(ref));
+  ).then((_) => refreshSync(all));
 }
 
 /// Supabase's default shortest password.
@@ -119,9 +120,11 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     setState(() => _busy = true);
     final nav = Navigator.of(context);
     final ok = await guarded(context, job, done: done);
+    // Closed by hand meanwhile: a pop would close the page under it.
+    if (!mounted) return;
     if (ok && close) {
       nav.pop();
-    } else if (mounted) {
+    } else {
       setState(() => _busy = false);
     }
   }
@@ -300,9 +303,11 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
   }
 
   Future<void> _signOut({bool everywhere = false}) async {
+    if (everywhere && !await confirmSheet(context, 'Sign out everywhere?', 'Every device on this account has to sign in again.', 'Sign out')) return;
+    if (!mounted) return;
     final nav = Navigator.of(context);
     final b = ref.read(youBackendProvider);
-    if (await guarded(context, everywhere ? b.signOutEverywhere : b.signOut, done: everywhere ? 'Signed out on every device' : 'Signed out on this device')) nav.pop();
+    if (await guarded(context, everywhere ? b.signOutEverywhere : b.signOut, done: everywhere ? 'Signed out on every device' : 'Signed out on this device') && mounted) nav.pop();
   }
 
   @override

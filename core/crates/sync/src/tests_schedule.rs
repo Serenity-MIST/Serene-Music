@@ -192,7 +192,7 @@ fn server_has_plays(fake: &FakeSupabase) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_play_starts_a_round_after_the_debounce_not_before() {
+async fn a_play_is_uploaded_after_the_debounce_without_a_full_round() {
     let w = world(true).await;
     let e = w.engine().clone();
     e.set_schedule(quick(700, 3_600_000, 30_000));
@@ -204,30 +204,32 @@ async fn a_play_starts_a_round_after_the_debounce_not_before() {
     play(&w.phone).await;
     e.notify_local_change();
     tokio::time::sleep(Duration::from_millis(250)).await;
-    assert_eq!(rounds(&e), before, "no round inside the debounce");
+    assert!(!server_has_plays(&w.fake), "nothing inside the debounce");
 
-    until("a round for the play", 8, || rounds(&e) > before).await;
-    until("the play on the server", 3, || server_has_plays(&w.fake)).await;
+    until("the play on the server", 8, || server_has_plays(&w.fake)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(w.phone.store.outbox_len().await.unwrap(), 0);
+    assert_eq!(rounds(&e), before, "nothing is downloaded for it");
     e.stop().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_burst_of_changes_shares_one_round() {
+async fn a_burst_of_changes_shares_one_upload() {
     let w = world(true).await;
     let e = w.engine().clone();
     e.set_schedule(quick(800, 3_600_000, 30_000));
     e.start().await.unwrap();
     settle(&e).await;
-    let before = rounds(&e);
     for _ in 0..5 {
         play(&w.phone).await;
         e.notify_local_change();
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
-    until("a round", 8, || rounds(&e) > before).await;
+    until("the plays on the server", 8, || server_has_plays(&w.fake)).await;
     tokio::time::sleep(Duration::from_millis(1_500)).await;
-    assert_eq!(rounds(&e), before + 1);
+    let sent = w._server.received_requests().await.unwrap();
+    let plays = |r: &&Request| r.method.as_str() == "POST" && r.url.path().contains("play_events");
+    assert_eq!(sent.iter().filter(plays).count(), 1);
     e.stop().await.unwrap();
 }
 
@@ -315,7 +317,12 @@ async fn a_device_that_is_still_syncing_hears_the_others() {
             .insert(("settings".into(), key.into()), row);
     };
     send("remote.command.dev-a.phone", now_ms());
-    send("remote.command.dev-a.old", now_ms() - 60_000);
+    send("remote.command.dev-a.old", now_ms() - 20_000);
+    // Done before Serene was closed.
+    send("remote.command.dev-a.pc", now_ms());
+    let done = json!({"remote.command.dev-a.pc": now_ms() + 1});
+    let lib = w.phone.store.clone();
+    lib.set_device_setting("remote.taken", &done).await.unwrap();
     // Every request takes long: the round is nowhere near its end.
     w.delay_ms.store(700, SeqCst);
     e.start().await.unwrap();

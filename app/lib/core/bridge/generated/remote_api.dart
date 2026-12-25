@@ -8,7 +8,7 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `action_name`, `fit_value`, `has_company`, `known_here`, `read_note`, `read_queue`, `read_state`, `repeat_name`, `state_json`
+// These functions are ignored because they are not marked as `pub`: `account_changed`, `action_name`, `fit_value`, `has_company`, `known_here`, `late`, `read_note`, `read_queue`, `read_repeat`, `read_state`, `repeat_name`, `say_goodbye`, `state_json`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// What the other devices do and ask, from now on. Subscribe once, at start.
@@ -24,14 +24,17 @@ Future<void> remoteReport({RemoteState? state}) =>
 Future<void> remoteHello() => RustLib.instance.api.crateRemoteApiRemoteHello();
 
 /// Ask `device_id` to do something. What `value` means is said at the action.
+/// `track_id`: only while that song is on there.
 Future<void> remoteCommand({
   required String deviceId,
   required RemoteAction action,
   required double value,
+  String? trackId,
 }) => RustLib.instance.api.crateRemoteApiRemoteCommand(
   deviceId: deviceId,
   action: action,
   value: value,
+  trackId: trackId,
 );
 
 /// Send this device's queue to `device_id`, which asked for it.
@@ -73,6 +76,12 @@ class RemoteEvent {
   final double value;
   final RemoteQueue? queue;
 
+  /// The song a command is about; None from an older Serene.
+  final String? trackId;
+
+  /// How long ago it was sent, when this device was not listening then.
+  final PlatformInt64 lateMs;
+
   const RemoteEvent({
     required this.kind,
     required this.deviceId,
@@ -81,6 +90,8 @@ class RemoteEvent {
     this.action,
     required this.value,
     this.queue,
+    this.trackId,
+    required this.lateMs,
   });
 
   @override
@@ -91,7 +102,9 @@ class RemoteEvent {
       state.hashCode ^
       action.hashCode ^
       value.hashCode ^
-      queue.hashCode;
+      queue.hashCode ^
+      trackId.hashCode ^
+      lateMs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -104,7 +117,9 @@ class RemoteEvent {
           state == other.state &&
           action == other.action &&
           value == other.value &&
-          queue == other.queue;
+          queue == other.queue &&
+          trackId == other.trackId &&
+          lateMs == other.lateMs;
 }
 
 enum RemoteEventKind {
@@ -120,6 +135,9 @@ enum RemoteEventKind {
   /// Its queue, asked for with [`RemoteAction::Handover`]; `queue` is None
   /// when its song isn't known here yet.
   queue,
+
+  /// Signed in or out here: what was known of other devices is over.
+  account,
 }
 
 /// The queue of another device, to go on with here.
@@ -128,14 +146,28 @@ class RemoteQueue {
   final int index;
   final PlatformInt64 positionMs;
 
+  /// It played when it sent this, so its place moves on.
+  final bool playing;
+  final bool shuffle;
+  final RepeatMode repeat;
+
   const RemoteQueue({
     required this.trackIds,
     required this.index,
     required this.positionMs,
+    required this.playing,
+    required this.shuffle,
+    required this.repeat,
   });
 
   @override
-  int get hashCode => trackIds.hashCode ^ index.hashCode ^ positionMs.hashCode;
+  int get hashCode =>
+      trackIds.hashCode ^
+      index.hashCode ^
+      positionMs.hashCode ^
+      playing.hashCode ^
+      shuffle.hashCode ^
+      repeat.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -144,7 +176,10 @@ class RemoteQueue {
           runtimeType == other.runtimeType &&
           trackIds == other.trackIds &&
           index == other.index &&
-          positionMs == other.positionMs;
+          positionMs == other.positionMs &&
+          playing == other.playing &&
+          shuffle == other.shuffle &&
+          repeat == other.repeat;
 }
 
 /// What a device is playing.
@@ -162,6 +197,9 @@ class RemoteState {
   final bool shuffle;
   final RepeatMode repeat;
 
+  /// Its song is still loading: the place stands still.
+  final bool loading;
+
   const RemoteState({
     required this.trackId,
     required this.title,
@@ -173,6 +211,7 @@ class RemoteState {
     required this.volume,
     required this.shuffle,
     required this.repeat,
+    required this.loading,
   });
 
   @override
@@ -186,7 +225,8 @@ class RemoteState {
       durationMs.hashCode ^
       volume.hashCode ^
       shuffle.hashCode ^
-      repeat.hashCode;
+      repeat.hashCode ^
+      loading.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -202,5 +242,6 @@ class RemoteState {
           durationMs == other.durationMs &&
           volume == other.volume &&
           shuffle == other.shuffle &&
-          repeat == other.repeat;
+          repeat == other.repeat &&
+          loading == other.loading;
 }

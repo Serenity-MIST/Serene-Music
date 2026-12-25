@@ -91,7 +91,45 @@ fn item_siblings(conn: &Connection, playlist: &str, exclude: &str) -> Result<Sib
 }
 
 fn append_key(siblings: &Siblings) -> String {
-    key_between(siblings.last().map(|x| x.1.as_str()), None)
+    next_key(siblings.last().map(|x| x.1.as_str()))
+}
+
+pub(super) fn next_key(last: Option<&str>) -> String {
+    keys_between(last, None, 1).remove(0)
+}
+
+/// `n` keys for new places at `at` among `sorted`. Rows that share a place
+/// (two devices added at the same time) first get places of their own, in the
+/// order they are shown, or nothing could go between them.
+fn places_at(
+    ctx: &Ctx,
+    table: &str,
+    sorted: &mut Siblings,
+    at: &InsertAt,
+    n: usize,
+) -> Result<Vec<String>> {
+    let (mut lo, mut hi) = insert_bounds(sorted, at)?;
+    if let (Some(l), true) = (lo.clone(), lo.is_some() && lo == hi) {
+        let first = sorted.partition_point(|x| x.1 < l);
+        let end = sorted.partition_point(|x| x.1 <= l);
+        let next = sorted.get(end).map(|x| x.1.clone());
+        let fresh = keys_between(Some(&l), next.as_deref(), end - first - 1);
+        for (row, position) in sorted[first + 1..end].iter_mut().zip(fresh) {
+            ctx.tx
+                .execute(
+                    &format!(
+                        "UPDATE {table} SET position = ?1, updated_at = ?2, updated_by = ?3 \
+                         WHERE id = ?4"
+                    ),
+                    params![position, ctx.now, ctx.device, row.0],
+                )
+                .db()?;
+            ctx.record_change(table, json!({"id": row.0}), OutboxOp::Upsert)?;
+            row.1 = position;
+        }
+        (lo, hi) = insert_bounds(sorted, at)?;
+    }
+    Ok(keys_between(lo.as_deref(), hi.as_deref(), n))
 }
 
 fn clean_name(name: &str, what: &str) -> Result<String> {
@@ -267,17 +305,29 @@ impl SqliteStore {
                 return Err(not_found(format!("playlist {id}")));
             }
             let mut tracks = Vec::with_capacity(track_ids.len());
+            let mut missing = None;
             for t in track_ids {
-                tracks.push(
-                    load_track(ctx.tx, t.as_str())?.ok_or_else(|| not_found(format!("track {t}")))?,
+                match load_track(ctx.tx, t.as_str())? {
+                    Some(track) => tracks.push(track),
+                    None => missing = Some(t),
+                }
+            }
+            if let Some(t) = missing {
+                // One song that is gone must not stop the others.
+                if tracks.is_empty() {
+                    return Err(not_found(format!("track {t}")));
+                }
+                tracing::warn!(
+                    left_out = track_ids.len() - tracks.len(),
+                    added = tracks.len(),
+                    "some songs are not in the library any more"
                 );
             }
             if tracks.is_empty() {
                 return Ok(Vec::new());
             }
-            let sorted = item_siblings(ctx.tx, id.as_str(), "")?;
-            let (lo, hi) = insert_bounds(&sorted, &at)?;
-            let keys = keys_between(lo.as_deref(), hi.as_deref(), tracks.len());
+            let mut sorted = item_siblings(ctx.tx, id.as_str(), "")?;
+            let keys = places_at(ctx, "playlist_items", &mut sorted, &at, tracks.len())?;
             let mut out = Vec::with_capacity(tracks.len());
             for (track, position) in tracks.into_iter().zip(keys) {
                 let item_id = SereneId::new();
@@ -352,9 +402,8 @@ impl SqliteStore {
                 .optional()
                 .db()?
                 .ok_or_else(|| not_found(format!("playlist item {item_id}")))?;
-            let sorted = item_siblings(ctx.tx, &playlist, item_id.as_str())?;
-            let (lo, hi) = insert_bounds(&sorted, &at)?;
-            let position = key_between(lo.as_deref(), hi.as_deref());
+            let mut sorted = item_siblings(ctx.tx, &playlist, item_id.as_str())?;
+            let position = places_at(ctx, "playlist_items", &mut sorted, &at, 1)?.remove(0);
             ctx.tx
                 .execute(
                     "UPDATE playlist_items SET position = ?1, updated_at = ?2, updated_by = ?3 WHERE id = ?4",
@@ -467,15 +516,15 @@ impl SqliteStore {
                 }
             }
             let parent = parent_id.map(|p| p.as_str());
-            let sib = folder_siblings(ctx.tx, parent, id.as_str())?;
-            let (lo, hi) = insert_bounds(&sib, &at)?;
+            let mut sib = folder_siblings(ctx.tx, parent, id.as_str())?;
+            let position = places_at(ctx, "folders", &mut sib, &at, 1)?.remove(0);
             ctx.tx
                 .execute(
                     "UPDATE folders SET parent_id = ?1, position = ?2, updated_at = ?3, updated_by = ?4 \
                      WHERE id = ?5",
                     params![
                         parent,
-                        key_between(lo.as_deref(), hi.as_deref()),
+                        position,
                         ctx.now,
                         ctx.device,
                         id.as_str()
@@ -557,15 +606,15 @@ impl SqliteStore {
                     return Err(not_found(format!("folder {f}")));
                 }
             }
-            let sib = playlist_siblings(ctx.tx, folder, id.as_str())?;
-            let (lo, hi) = insert_bounds(&sib, &at)?;
+            let mut sib = playlist_siblings(ctx.tx, folder, id.as_str())?;
+            let position = places_at(ctx, "playlists", &mut sib, &at, 1)?.remove(0);
             ctx.tx
                 .execute(
                     "UPDATE playlists SET folder_id = ?1, position = ?2, updated_at = ?3, updated_by = ?4 \
                      WHERE id = ?5",
                     params![
                         folder,
-                        key_between(lo.as_deref(), hi.as_deref()),
+                        position,
                         ctx.now,
                         ctx.device,
                         id.as_str()

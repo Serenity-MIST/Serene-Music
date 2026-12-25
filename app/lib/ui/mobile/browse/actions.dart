@@ -85,10 +85,36 @@ Future<void> playCollection(
 }
 
 Future<void> toggleLike(WidgetRef ref, Track t, bool liked) async {
-  await ref.read(browseDataProvider).setLiked(t.id, liked);
-  ref.invalidate(likedIdsProvider);
-  ref.invalidate(likedCountProvider);
-  ref.invalidate(likedTracksProvider);
+  final all = ProviderScope.containerOf(ref.context, listen: false);
+  await all.read(browseDataProvider).setLiked(t.id, liked);
+  all.invalidate(likedIdsProvider);
+  all.invalidate(likedCountProvider);
+  all.invalidate(likedTracksProvider);
+}
+
+/// Plays songs like this artist's, album's or playlist's.
+Future<void> playRadio(BuildContext context, WidgetRef ref, RadioSeedKind kind, String id) async {
+  try {
+    await ref.read(browseDataProvider).startRadio(kind, id);
+  } catch (_) {
+    SereneHaptics.reject();
+    if (context.mounted) showSereneMessage(context, "Couldn't start a radio from this.");
+  }
+}
+
+/// Opens the page of something played lately; songs and radio play at once.
+Future<void> openRecent(BuildContext context, WidgetRef ref, RecentItem r) async {
+  switch (r.contextType) {
+    case ContextType.radio || ContextType.search || ContextType.local || ContextType.other:
+      try {
+        await ref.read(browseDataProvider).playRecent(r);
+      } catch (_) {
+        SereneHaptics.reject();
+        if (context.mounted) showSereneMessage(context, "Couldn't play ${r.title}.");
+      }
+    default:
+      openContext(context, r.contextType, r.contextId);
+  }
 }
 
 /// Runs a download request. If the core wants mobile data confirmed, asks and
@@ -411,8 +437,16 @@ Future<void> showAddToPlaylist(
             onTap: () async {
               final name = await promptName(c, title: 'New playlist');
               if (name == null || name.isEmpty) return;
-              final p = await data.createPlaylist(name);
-              await data.addToPlaylist(p.id, trackIds);
+              final Playlist p;
+              try {
+                p = await data.createPlaylist(name);
+                await data.addToPlaylist(p.id, trackIds);
+              } catch (_) {
+                SereneHaptics.reject();
+                if (c.mounted) showSereneMessage(c, "Couldn't make the playlist.");
+                refreshBrowse(ref);
+                return;
+              }
               refreshBrowse(ref);
               if (c.mounted) Navigator.pop(c);
               SereneHaptics.confirm();

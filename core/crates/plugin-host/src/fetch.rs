@@ -1,7 +1,7 @@
 //! `host.fetch`: HTTPS only, manifest domain allow-list re-checked on every
 //! redirect hop, rate limit, retries on 429/503, per-request timeouts.
 
-use crate::shared::{CallStats, Shared};
+use crate::shared::{CallStats, HostDown, Shared};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
@@ -26,6 +26,8 @@ fn log_path(u: &Url) -> String {
 
 const MAX_REDIRECTS: u32 = 5;
 const MAX_RETRIES: u32 = 2;
+/// How long a server that is too busy, or hangs, is left alone.
+const BUSY_COOLDOWN: Duration = Duration::from_secs(60);
 const DEFAULT_TIMEOUT_MS: f64 = 10_000.0;
 
 pub(crate) struct HostErr {
@@ -84,7 +86,15 @@ pub(crate) async fn run(
     init_json: &str,
 ) -> String {
     let out = match serde_json::from_str::<FetchInit>(init_json) {
-        Ok(init) => fetch(sh, client, url, init).await,
+        Ok(init) => {
+            let mut in_the_way = sh.in_the_way.subscribe();
+            tokio::select! {
+                r = fetch(sh, client, url, init) => r,
+                _ = in_the_way.wait_for(|v| *v) => {
+                    Err(HostErr::new("timeout", "nobody waits for this answer any more"))
+                }
+            }
+        }
         Err(e) => Err(HostErr::new(
             "bad_request",
             format!("invalid fetch options: {e}"),
@@ -135,6 +145,8 @@ async fn fetch(
     let mut current = url.to_string();
     let mut redirects = 0u32;
     let mut retries = 0u32;
+    // With another server to ask, one short wait is enough.
+    let max_retries = if has_other_hosts(sh) { 1 } else { MAX_RETRIES };
 
     loop {
         let parsed = Url::parse(&current)
@@ -198,6 +210,10 @@ async fn fetch(
                 sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
                 CallStats::add(&sh.stats.fetch_ms, spent);
                 let err = map_err(e, &host, timeout);
+                // Cut short by the end of the call, it says little about the host.
+                if err.code == "timeout" && timeout >= req_timeout {
+                    note_host_timeout(sh, &host);
+                }
                 tracing::debug!(
                     "start timing: host.fetch plugin={} host={host} path={} err={} ms={} limiter_ms={}",
                     sh.manifest.id,
@@ -246,7 +262,7 @@ async fn fetch(
         }
 
         if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE)
-            && retries < MAX_RETRIES
+            && retries < max_retries
         {
             retries += 1;
             let asked = resp
@@ -289,6 +305,9 @@ async fn fetch(
         sh.stats.fetches.fetch_add(1, Ordering::Relaxed);
         CallStats::add(&sh.stats.fetch_ms, spent);
         let text = text.map_err(|e| map_err(e, &host, timeout))?;
+        if status == StatusCode::TOO_MANY_REQUESTS && has_other_hosts(sh) {
+            mark_down(sh, &host, "too many requests", BUSY_COOLDOWN);
+        }
         note_host_result(sh, &host, status, &text);
         tracing::debug!(
             "start timing: host.fetch plugin={} host={host} path={} status={} ms={} send_ms={send_ms} limiter_ms={} bytes={}",
@@ -312,6 +331,14 @@ async fn fetch(
 /// Does this answer say the host is down or refusing us (server error, or a
 /// bot wall that every request will hit for a while)?
 pub(crate) fn is_host_failure(status: u16, body: &str) -> bool {
+    // Trouble with this one video says nothing about the host.
+    let one_video = ["video unavailable", "private video", "confirm your age"];
+    if body.len() <= 4096 {
+        let b = body.to_ascii_lowercase();
+        if one_video.iter().any(|w| b.contains(w)) {
+            return false;
+        }
+    }
     if status >= 500 {
         return true;
     }
@@ -332,7 +359,7 @@ fn recent_failure(sh: &Shared, host: &str) -> Option<HostErr> {
         return None;
     }
     let mut map = sh.host_failures.lock();
-    let (at, why) = map.get(host)?;
+    let HostDown { at, why, cool } = map.get(host)?;
     match cool.checked_sub(at.elapsed()) {
         Some(left) if !left.is_zero() => Some(HostErr::new(
             "network",
@@ -348,6 +375,46 @@ fn recent_failure(sh: &Shared, host: &str) -> Option<HostErr> {
     }
 }
 
+/// Can this source plugin ask another server instead?
+fn has_other_hosts(sh: &Shared) -> bool {
+    sh.manifest.is_kind(serene_types::PluginKind::Source) && sh.manifest.domains.len() > 1
+}
+
+/// Leave `host` alone for `cool` (never longer than the configured time).
+fn mark_down(sh: &Shared, host: &str, why: &str, cool: Duration) {
+    let cool = cool.min(sh.config.host_failure_cooldown);
+    if cool.is_zero() || !sh.manifest.is_kind(serene_types::PluginKind::Source) {
+        return;
+    }
+    tracing::info!(
+        "start timing: host.fetch host marked down plugin={} host={host} why={why}",
+        sh.manifest.id
+    );
+    sh.host_failures.lock().insert(
+        host.to_string(),
+        HostDown {
+            at: Instant::now(),
+            why: why.to_string(),
+            cool,
+        },
+    );
+}
+
+/// A server that hangs twice in a row is skipped for a minute, instead of
+/// costing every next call its whole timeout.
+fn note_host_timeout(sh: &Shared, host: &str) {
+    let n = {
+        let mut map = sh.host_timeouts.lock();
+        let n = map.entry(host.to_string()).or_default();
+        *n += 1;
+        *n
+    };
+    if n >= 2 {
+        sh.host_timeouts.lock().remove(host);
+        mark_down(sh, host, "no answer twice", BUSY_COOLDOWN);
+    }
+}
+
 /// Remember a hard failure of `host`, or forget it after a good answer.
 fn note_host_result(sh: &Shared, host: &str, status: StatusCode, body: &str) {
     if sh.config.host_failure_cooldown.is_zero()
@@ -355,6 +422,7 @@ fn note_host_result(sh: &Shared, host: &str, status: StatusCode, body: &str) {
     {
         return;
     }
+    sh.host_timeouts.lock().remove(host);
     let mut map = sh.host_failures.lock();
     if is_host_failure(status.as_u16(), body) {
         let why = if status.as_u16() >= 500 {
@@ -366,7 +434,15 @@ fn note_host_result(sh: &Shared, host: &str, status: StatusCode, body: &str) {
             "start timing: host.fetch host marked down plugin={} host={host} why={why}",
             sh.manifest.id
         );
-        map.insert(host.to_string(), (Instant::now(), why));
+        let cool = sh.config.host_failure_cooldown;
+        map.insert(
+            host.to_string(),
+            HostDown {
+                at: Instant::now(),
+                why,
+                cool,
+            },
+        );
     } else if status.is_success() {
         map.remove(host);
     }

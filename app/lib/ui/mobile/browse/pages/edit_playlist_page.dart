@@ -48,6 +48,18 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
   String? _coverUrl;
 
   @override
+  void initState() {
+    super.initState();
+    // Typing decides whether Close asks first.
+    void typed() {
+      if (mounted && _loaded) setState(() {});
+    }
+
+    _name.addListener(typed);
+    _description.addListener(typed);
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     _description.dispose();
@@ -55,13 +67,42 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
   }
 
   void _init(Playlist p, List<PlaylistItem> items) {
-    _loaded = true;
     _playlist = p;
     _name.text = p.name;
     _description.text = p.description ?? '';
     _items = [...items];
     _folderId = p.folderId;
     _coverUrl = p.coverUrl;
+    _loaded = true;
+  }
+
+  /// Something here is not saved yet (the cover saves itself).
+  bool get _changed {
+    final p = _playlist;
+    if (p == null) return false;
+    final name = _name.text.trim();
+    return _removed.isNotEmpty ||
+        _moves.isNotEmpty ||
+        _folderId != p.folderId ||
+        (name.isNotEmpty && name != p.name) ||
+        _description.text.trim() != (p.description ?? '');
+  }
+
+  Future<void> _askClose() async {
+    final nav = Navigator.of(context);
+    final drop = await showSereneSheet<bool>(
+      context,
+      builder: (c) => SereneDialogScaffold(
+        title: 'Leave without saving?',
+        subtitle: 'Your changes to this playlist are lost.',
+        centered: false,
+        actions: [
+          SereneDialogAction('Keep editing', () => Navigator.pop(c, false)),
+          SereneDialogAction('Leave', () => Navigator.pop(c, true), kind: SereneDialogActionKind.secondary),
+        ],
+      ),
+    );
+    if (drop == true && mounted) nav.pop();
   }
 
   void _reorder(int from, int to) {
@@ -246,7 +287,12 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
       },
     );
 
-    return PageFrame(
+    return PopScope(
+      canPop: _saving || !_changed,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _askClose();
+      },
+      child: PageFrame(
       tint: tintFor(cover),
       child: ListView(
         padding: EdgeInsets.only(top: dp(30), bottom: dp(60)),
@@ -409,6 +455,7 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -468,7 +515,7 @@ class _Field extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       child: Container(
-        height: dp(110),
+        height: fitText(context, dp(110)),
         padding: EdgeInsets.symmetric(horizontal: dp(44)),
         decoration: const BoxDecoration(
           color: SereneColors.surface,
@@ -518,7 +565,7 @@ class _SongRow extends StatelessWidget {
       color: lifted ? SereneColors.amber : SereneColors.ink3,
     );
     return SizedBox(
-      height: SereneSpace.compactRowH,
+      height: fitText(context, SereneSpace.compactRowH),
       child: Row(
         children: [
           lifted

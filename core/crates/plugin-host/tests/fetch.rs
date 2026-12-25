@@ -434,3 +434,63 @@ async fn the_host_failure_memory_expires_and_ignores_metadata_plugins() {
     tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(call("t.src2", "/good").await["status"], 200);
 }
+
+/// A source with several servers leaves a busy one, and one that hangs twice,
+/// alone for a while; trouble with one video never counts.
+#[tokio::test]
+async fn a_busy_or_hanging_server_is_left_alone_but_not_for_one_video() {
+    let server = MockServer::start().await;
+    for (p, r) in [
+        (
+            "/busy",
+            ResponseTemplate::new(429).insert_header("retry-after", "0.01"),
+        ),
+        (
+            "/slow",
+            ResponseTemplate::new(200).set_delay(Duration::from_secs(5)),
+        ),
+        (
+            "/gone",
+            ResponseTemplate::new(500).set_body_string(r#"{"error":"Video unavailable"}"#),
+        ),
+        ("/good", ResponseTemplate::new(200).set_body_string("fine")),
+    ] {
+        Mock::given(path(p)).respond_with(r).mount(&server).await;
+    }
+    let hosts = ["a.example.test", "b.example.test", "c.example.test"];
+    let uri = server.uri();
+    let over: Vec<(&str, &str)> = hosts.iter().map(|h| (*h, uri.as_str())).collect();
+    let rt = rt(&over);
+    let mut src = inline(
+        "t.src3",
+        &hosts,
+        &["getTrack"],
+        r#"export async function getTrack(url) {
+             try {
+               const r = await host.fetch(url, { timeoutMs: 200 });
+               return { id: "x", title: "t", artists: [], status: r.status };
+             } catch (e) { return { id: "x", title: "t", artists: [], code: e.code }; }
+           }"#,
+    );
+    src.manifest.kinds = vec![PluginKind::Source];
+    rt.load(src).await.unwrap();
+    let get = |u: &'static str| {
+        let rt = rt.clone();
+        async move {
+            rt.call_raw("t.src3", "getTrack", vec![json!(format!("https://{u}"))])
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(get("a.example.test/busy").await["status"], 429);
+    assert_eq!(get("a.example.test/good").await["code"], "network");
+
+    assert_eq!(get("b.example.test/slow").await["code"], "timeout");
+    assert_eq!(get("b.example.test/good").await["status"], 200);
+    assert_eq!(get("b.example.test/slow").await["code"], "timeout");
+    assert_eq!(get("b.example.test/slow").await["code"], "timeout");
+    assert_eq!(get("b.example.test/good").await["code"], "network");
+
+    assert_eq!(get("c.example.test/gone").await["status"], 500);
+    assert_eq!(get("c.example.test/good").await["status"], 200);
+}

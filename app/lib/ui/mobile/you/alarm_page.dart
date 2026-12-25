@@ -85,8 +85,8 @@ class AlarmPage extends ConsumerWidget {
             SereneChip(
               label: 'Change',
               onTap: () async {
-                final picked = await showSereneSheet<api.Track>(context, builder: (_) => const _PickSong());
-                if (picked != null) await save(s.copyWith(songId: picked.id));
+                final picked = await showSereneSheet<({api.Track? song})>(context, builder: (_) => const _PickSong());
+                if (picked != null) await save(s.copyWith(songId: picked.song?.id));
               },
             ),
           ]),
@@ -243,7 +243,7 @@ class _LockPreview extends StatelessWidget {
   );
 }
 
-/// "Change": search for the song to wake up to.
+/// "Change": the last queue, or search for the song to wake up to.
 class _PickSong extends ConsumerStatefulWidget {
   const _PickSong();
   @override
@@ -289,12 +289,18 @@ class _PickSongState extends ConsumerState<_PickSong> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           FormField2(controller: _c, hint: 'Search for a song', onChanged: _search),
           if (_error != null) Padding(padding: EdgeInsets.all(dp(16)), child: Text(_error!, style: SereneType.meta)),
+          MediaRow(
+            title: 'Last played queue',
+            subtitle: 'Plays what you last had on',
+            cover: const SongCoverArt(track: null),
+            onTap: () => Navigator.of(context).pop((song: null)),
+          ),
           for (final t in _found)
             MediaRow(
               title: t.title,
               subtitle: t.artistDisplay,
               cover: SongCoverArt(track: t),
-              onTap: () => Navigator.of(context).pop(t),
+              onTap: () => Navigator.of(context).pop((song: t)),
             ),
         ]),
       ),

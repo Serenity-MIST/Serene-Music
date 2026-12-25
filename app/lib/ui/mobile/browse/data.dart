@@ -115,7 +115,28 @@ const likedCountKey = 'liked';
 bool playsOffline(Iterable<Track> tracks, Set<String> downloaded) =>
     tracks.any((t) => t.isLocal || downloaded.contains(t.id));
 
+/// No limit: a core call that wants a number gets one no library reaches.
+const _everything = 1000000;
+
+/// Plays something from "Recently played" again: a list as a whole, a radio from
+/// its seed, a single song by itself.
+Future<void> playRecentItem(RecentItem r) async {
+  switch (r.contextType) {
+    case ContextType.radio:
+      final i = r.contextId.indexOf(':');
+      final kind = i < 0 ? null : RadioSeedKind.values.asNameMap()[r.contextId.substring(0, i)];
+      if (kind == null) throw StateError('unknown radio');
+      await b.startRadio(seedKind: kind, seedId: r.contextId.substring(i + 1));
+    case ContextType.search || ContextType.local || ContextType.other:
+      await b.playTracks(trackIds: [r.contextId], startIndex: 0, context: PlayContext(contextType: r.contextType, title: r.title), shuffle: false);
+    default:
+      await b.playContext(contextType: r.contextType, contextId: r.contextId, shuffle: false);
+  }
+}
+
 abstract class BrowseData {
+  Future<void> startRadio(RadioSeedKind kind, String id);
+  Future<void> playRecent(RecentItem item);
   // Listening and plays (Home pill, Artist page)
   Future<WeekListening?> weekListening();
   Future<int> artistPlays(String artistId);
@@ -125,7 +146,9 @@ abstract class BrowseData {
   Future<Map<String, DownloadCount>> downloadCounts();
 
   /// Songs the user hid ("Hidden" tag, greyed in place).
+  /// Hidden songs and blocked artists.
   Future<Set<String>> hiddenTrackIds();
+  Future<void> removeDownloads(List<String> trackIds);
 
   /// Downloaded songs that Smart downloads keeps (the rest were saved by hand).
   Future<Set<String>> smartDownloadedIds();
@@ -270,40 +293,23 @@ class BridgeBrowseData implements BrowseData {
   }
 
   @override
-  Future<int> artistPlays(String artistId) async {
-    final top = await b.topArtists(period: const StatsPeriod(kind: StatsPeriodKind.allTime), limit: 500);
-    for (final a in top) {
-      if (a.artist.id == artistId) return a.plays;
-    }
-    return 0;
-  }
+  Future<int> artistPlays(String artistId) => b.artistPlayCount(artistId: artistId);
 
   @override
-  Future<Map<String, int>> trackPlays(List<String> trackIds) async {
-    final want = trackIds.toSet();
-    final top = await b.topTracks(period: const StatsPeriod(kind: StatsPeriodKind.allTime), limit: 1000);
-    return {for (final t in top) if (want.contains(t.track.id)) t.track.id: t.plays};
-  }
+  Future<Map<String, int>> trackPlays(List<String> trackIds) async => {
+    for (final p in await b.playCounts(trackIds: trackIds)) p.id: p.plays,
+  };
 
   @override
   Future<Map<String, DownloadCount>> downloadCounts() async {
     final dl = await downloadedIds();
     final out = <String, DownloadCount>{};
-    // The per-playlist and per-album calls run together, not one after another.
-    final lists = await b.playlists();
-    final itemsPerList = await Future.wait([for (final p in lists) b.playlistItems(playlistId: p.id)]);
-    for (var i = 0; i < lists.length; i++) {
-      final items = itemsPerList[i];
-      out[lists[i].id] = DownloadCount(
-        items.where((it) => dl.contains(it.track.id) || it.track.isLocal).length,
-        items.length,
-      );
+    for (final l in await b.listsOnPhone()) {
+      out[l.id.isEmpty ? likedCountKey : l.id] = DownloadCount(l.saved, l.total);
     }
     for (final m in await b.homeMixes()) {
       out[m.id] = DownloadCount(m.tracks.where((t) => dl.contains(t.id) || t.isLocal).length, m.tracks.length);
     }
-    final liked = await likedTracks();
-    out[likedCountKey] = DownloadCount(liked.where((t) => dl.contains(t.id) || t.isLocal).length, liked.length);
     // Albums: downloaded songs per album; the total comes from the library's song count.
     final perAlbum = <String, int>{};
     for (final t in await downloadedTracks()) {
@@ -316,9 +322,20 @@ class BridgeBrowseData implements BrowseData {
   }
 
   @override
+  Future<void> startRadio(RadioSeedKind kind, String id) => b.startRadio(seedKind: kind, seedId: id);
+  @override
+  Future<void> playRecent(RecentItem item) => playRecentItem(item);
+  @override
+  Future<void> removeDownloads(List<String> trackIds) async {
+    for (final id in trackIds) {
+      await b.removeDownload(trackId: id);
+    }
+  }
+
+  @override
   Future<Set<String>> hiddenTrackIds() async => {
     for (final h in await b.hiddenItems())
-      if (h.entityType == EntityType.track) h.entityId,
+      if (h.entityType == EntityType.track || h.entityType == EntityType.artist) h.entityId,
   };
 
   @override
@@ -427,22 +444,15 @@ class BridgeBrowseData implements BrowseData {
 
   @override
   Future<Set<String>> likedIds() async {
-    final liked = await b.likedTracks(limit: 5000, offset: 0);
+    final liked = await b.likedTracks(limit: _everything, offset: 0);
     return {for (final l in liked) l.track.id};
   }
 
   @override
-  Future<Set<String>> offlineReadyPlaylists() async {
-    final dl = await downloadedIds();
-    final out = <String>{};
-    for (final p in await b.playlists()) {
-      final items = await b.playlistItems(playlistId: p.id);
-      if (playsOffline(items.map((i) => i.track), dl)) {
-        out.add(p.id);
-      }
-    }
-    return out;
-  }
+  Future<Set<String>> offlineReadyPlaylists() async => {
+    for (final l in await b.listsOnPhone())
+      if (l.saved > 0 && l.id.isNotEmpty) l.id,
+  };
 
   @override
   Future<SearchView> search(String text, {required bool offline}) async {
@@ -515,20 +525,14 @@ class BridgeBrowseData implements BrowseData {
 
   @override
   Future<List<Track>> likedTracks() async => [
-    for (final l in await b.likedTracks(limit: 5000, offset: 0)) l.track,
+    for (final l in await b.likedTracks(limit: _everything, offset: 0)) l.track,
   ];
 
   @override
   Future<List<Track>> downloadedTracks() async {
     final items = await b.listDownloads(status: DownloadStatus.done);
-    final out = <Track>[];
-    for (final d in items) {
-      // A recently played cache song is not a download the person keeps (same rule as Settings).
-      if (isCacheDownload(d)) continue;
-      final t = await b.getTrack(trackId: d.trackId);
-      if (t != null) out.add(t);
-    }
-    return out;
+    // A recently played cache song is not a download the person keeps (same rule as Settings).
+    return b.getTracks(trackIds: [for (final d in items) if (!isCacheDownload(d)) d.trackId]);
   }
 
   @override

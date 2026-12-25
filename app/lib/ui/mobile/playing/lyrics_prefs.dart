@@ -34,9 +34,29 @@ String lyricsOffsetLabel(int offsetMs) {
   return '${offsetMs > 0 ? '+' : '−'}$secs s';
 }
 
+/// Writes a setting and tells the Settings page. The news about our own write
+/// is not read back: a second change could still be on its way.
+mixin _OwnWrites<T> on Notifier<T> {
+  int _writes = 0;
+  bool get _ours => _writes > 0;
+
+  Future<void> _write(String key, String json) async {
+    _writes++;
+    try {
+      await ref.read(playingBackendProvider).setDeviceSetting(key, json);
+      if (_writes == 1 && ref.mounted) {
+        ref.invalidate(deviceSettingProvider(key));
+        await ref.read(deviceSettingProvider(key).future).catchError((Object _) => null);
+      }
+    } finally {
+      _writes--;
+    }
+  }
+}
+
 /// A bool device setting that reads at once (the default) and corrects itself
 /// when the stored value arrives.
-abstract class _BoolSetting extends Notifier<bool> {
+abstract class _BoolSetting extends Notifier<bool> with _OwnWrites<bool> {
   String get key;
   bool get fallback;
   bool _written = false;
@@ -46,6 +66,7 @@ abstract class _BoolSetting extends Notifier<bool> {
     // The Settings page writes a setting and then invalidates this provider:
     // read the new value at once instead of at the next start.
     ref.listen(deviceSettingProvider(key), (_, _) {
+      if (_ours) return;
       _written = false;
       _load();
     });
@@ -65,7 +86,7 @@ abstract class _BoolSetting extends Notifier<bool> {
   Future<void> set(bool on) async {
     _written = true;
     state = on;
-    await ref.read(playingBackendProvider).setDeviceSetting(key, jsonEncode(on));
+    await _write(key, jsonEncode(on));
   }
 }
 
@@ -90,13 +111,14 @@ final lyricsPreviewProvider = NotifierProvider<_PreviewNotifier, bool>(_PreviewN
 final lyricsHighContrastProvider = NotifierProvider<_HighContrastNotifier, bool>(_HighContrastNotifier.new);
 
 /// #43: per-song timing offsets in ms, track id to offset.
-class LyricsOffsetsNotifier extends Notifier<Map<String, int>> {
+class LyricsOffsetsNotifier extends Notifier<Map<String, int>> with _OwnWrites<Map<String, int>> {
   bool _written = false;
 
   @override
   Map<String, int> build() {
     // "Reset" on the Settings page writes and invalidates this: re-read at once.
     ref.listen(deviceSettingProvider(lyricsOffsetsKey), (_, _) {
+      if (_ours) return;
       _written = false;
       _load();
     });
@@ -136,7 +158,7 @@ class LyricsOffsetsNotifier extends Notifier<Map<String, int>> {
       next[trackId] = v;
     }
     state = next;
-    await ref.read(playingBackendProvider).setDeviceSetting(lyricsOffsetsKey, jsonEncode(next));
+    await _write(lyricsOffsetsKey, jsonEncode(next));
   }
 }
 

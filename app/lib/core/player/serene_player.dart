@@ -26,6 +26,7 @@ import 'dj_voice.dart';
 import 'eq_controller.dart' show EqOutput, isAudioOutputError;
 import 'log_safe.dart';
 import 'moments_calls.dart';
+import 'mpv_guard.dart';
 import 'mpv_options.dart';
 import 'network_wait.dart';
 import 'open_target.dart';
@@ -36,6 +37,7 @@ import 'player_prefs.dart';
 import 'player_types.dart';
 import 'skip_preview.dart';
 import 'stale_event_gate.dart';
+import '../../diagnostics/app_log.dart' show AppLog;
 import 'track_preparer.dart' show TapClock;
 
 /// Shows the uploads that may be a song no source had a sure match for. The app
@@ -61,7 +63,9 @@ class SerenePlayer implements EqOutput, MixHost {
   /// Creates the player and subscribes to the core's playback events.
   /// `MediaKit.ensureInitialized()` must already have been called (bootstrap).
   static Future<SerenePlayer> create({mk.Player? player}) async {
-    final p = SerenePlayer._(player ?? mk.Player());
+    final own = player ?? mk.Player();
+    await MpvGuard.watch(own);
+    final p = SerenePlayer._(own);
     await p._init();
     return p;
   }
@@ -133,7 +137,7 @@ class SerenePlayer implements EqOutput, MixHost {
   AudioSettings? _audio;
   double? _currentLufs;
 
-  /// The `af` value mpv has (mono, balance, skip silence): set only on change.
+  /// The `af` value mpv has (mono): set only on change.
   final AfTracker _af = AfTracker();
 
   /// Filters this phone's mpv refused (never set again) and the one-reopen guard.
@@ -256,6 +260,24 @@ class SerenePlayer implements EqOutput, MixHost {
 
   /// When each NowPlaying arrived, before it waited in the event chain.
   final Expando<DateTime> _receivedAt = Expando<DateTime>('receivedAt');
+
+  /// The last NowPlaying that arrived: an older one still waiting its turn is
+  /// not opened any more.
+  PlaybackUpdate? _newestSong;
+  bool _outdated(PlaybackUpdate u) {
+    if (identical(u, _newestSong)) return false;
+    appLog('[player] a newer song came, this one is not opened');
+    return true;
+  }
+
+  /// The person (not a call or another app) paused or stopped the music.
+  void Function()? onPersonStopped;
+
+  /// Songs whose stream already gave way at its very start (see [_onIndexChanged]).
+  String? _brokeAtStart;
+
+  /// Playing, or it will as soon as the connection is back.
+  bool get wantsSound => _snap.playing || (_recovery.isWaiting && _wantPlay);
 
   /// Which probing options mpv has (local file or stream).
   final OpenOptionSwitcher _openOptions = OpenOptionSwitcher();
@@ -392,7 +414,10 @@ class SerenePlayer implements EqOutput, MixHost {
     _subs.add(
       core.playbackEvents().listen(
         (u) {
-          if (u.kind == PlaybackUpdateKind.nowPlaying) _receivedAt[u] = DateTime.now();
+          if (u.kind == PlaybackUpdateKind.nowPlaying) {
+            _receivedAt[u] = DateTime.now();
+            _newestSong = u;
+          }
           _eventChain = _eventChain
             .then((_) => _handle(u))
             .catchError(
@@ -443,6 +468,8 @@ class SerenePlayer implements EqOutput, MixHost {
     // With a preloaded entry media_kit moves on by itself (handled by the
     // index change); `completed` means the last entry finished.
     if (_book.currentId == null || _endedReported) return;
+    // The song failed and the core looks for another stream.
+    if (_failureReported) return;
     // The person pressed next: the core is already moving on.
     if (_skip.pending) return;
     if (!_gate.accept()) {
@@ -473,7 +500,7 @@ class SerenePlayer implements EqOutput, MixHost {
   /// (wait, never skip) or the song (tell the core, which tries another
   /// source or moves on). See [PlaybackRecovery].
   void _onStreamFailed(String why, {String? message, Duration? position}) {
-    if (_disposed || _book.currentId == null) return;
+    if (_disposed || _book.currentId == null || _failureReported) return;
     unawaited(_classifyAndRecover(why, message: message, position: position));
   }
 
@@ -484,15 +511,20 @@ class SerenePlayer implements EqOutput, MixHost {
   Future<void> _classifyAndRecover(String why, {String? message, Duration? position}) async {
     final m = (message ?? why).toLowerCase();
     final s = _currentStream;
+    // Asking takes seconds. The person may choose another song meanwhile, which
+    // must not be skipped or paused for this one.
+    final failed = (_book.currentId, _openedUrl, _gate.generation);
+    bool still() => !_disposed && !_skip.pending && failed == (_book.currentId, _openedUrl, _gate.generation);
     if (m.contains('failed to open') && s != null && !_recovery.isWaiting) {
       final status = await linkStatus(s.url, s.headers);
+      if (!still()) return;
       if (isRefusedLinkStatus(status)) {
         appLog('[player] the source refused this link (HTTP $status), trying another source');
         _reportFailure('link refused (HTTP $status)', position: position);
         return;
       }
     }
-    await _recovery.onFailure(message ?? why, why: why, position: position);
+    await _recovery.onFailure(message ?? why, why: why, position: position, still: still);
   }
 
   /// The HTTP status a link answers with for its first bytes, or null when
@@ -615,7 +647,17 @@ class SerenePlayer implements EqOutput, MixHost {
     final oldPosition = _lastPosition;
     final adv = _book.onIndexChanged(index);
     if (adv == null) return;
-    if (early && oldId != null && !_failureReported) {
+    if (_failureReported && oldId != null) {
+      // Not the end of the song: it failed, and mpv went on to the next one
+      // while the core looks for another stream. Silence until it is here.
+      _book.dropPendingEcho();
+      _recovering = (id: oldId, position: _wantedPlace ?? oldPosition);
+      _quietPause = _snap.playing;
+      unawaited(_player.pause());
+      return;
+    }
+    if (early && oldId != null) {
+      _book.dropPendingEcho();
       _dj?.abort('the stream broke', keepPlace: false);
       _djVoice?.stop();
       // The stream broke part-way (often while paused) and media_kit jumped
@@ -625,9 +667,14 @@ class SerenePlayer implements EqOutput, MixHost {
       _timing('stream broke at $oldPosition, reloading the song');
       // A dropped connection ends a stream early too: that waits (same song,
       // same position); a broken song goes to the core.
+      // Nothing heard yet: the link would not open. The same source gets one
+      // more go with a new link before all sources are searched again.
+      final atStart = _awaitingFirstSound || oldPosition < const Duration(milliseconds: 500);
+      final again = atStart && _brokeAtStart != oldId;
+      if (atStart) _brokeAtStart = oldId;
       _onStreamFailed(
         'stream broke part-way',
-        message: 'stream ended early',
+        message: again ? 'failed to open' : 'stream ended early',
         position: oldPosition,
       );
       return;
@@ -640,6 +687,8 @@ class SerenePlayer implements EqOutput, MixHost {
     );
     final next = _preloaded;
     _preloaded = null;
+    _brokeAtStart = null;
+    _currentStream = next?.stream ?? _currentStream;
     _openedUrl = _preloadedOpenedUrl;
     _preloadedOpenedUrl = null;
     _preloadedMedia = null;
@@ -677,12 +726,16 @@ class SerenePlayer implements EqOutput, MixHost {
       }
     }
     final id = _book.currentId;
-    if (id == null || _currentStream == null || _skip.pending) return;
-    if (!_filterReopen.shouldReopen(id)) {
-      appLog('[player] audio filter refused again, not reopening');
-      return;
-    }
-    await _reopenSameSong(id);
+    if (id == null) return;
+    // In line with the core's events, so it never opens over a newer song.
+    _eventChain = _eventChain.then((_) async {
+      if (_disposed || _book.currentId != id || _currentStream == null || _skip.pending) return;
+      if (!_filterReopen.shouldReopen(id)) {
+        appLog('[player] audio filter refused again, not reopening');
+        return;
+      }
+      await _reopenSameSong(id);
+    }).catchError((Object e) => _emit(_snap.copyWith(lastError: () => '$e')));
   }
 
   /// Opens the song now loaded again at the same position, with the same
@@ -846,6 +899,7 @@ class SerenePlayer implements EqOutput, MixHost {
       case PlaybackUpdateKind.sleepTimer:
         _onSleepTimer(u);
       case PlaybackUpdateKind.pause:
+        onPersonStopped?.call();
         _wantPlay = false;
         await _player.pause();
       case PlaybackUpdateKind.queueEnded:
@@ -959,8 +1013,9 @@ class SerenePlayer implements EqOutput, MixHost {
     if (_book.consumeAdvanceEcho(track.id)) {
       final atGoodPart = _goodStartFor == track.id || (_dj?.active ?? false);
       _skip.settle();
-      _currentLufs = _lufsOf(track, stream);
-      _logNormalise(_currentLufs);
+      _currentStream = stream;
+      // The volume chosen when the song began stays: no jump while it plays.
+      _currentLufs ??= _lufsOf(track, stream);
       _emit(
         _snap.copyWith(
           track: () => track,
@@ -976,6 +1031,8 @@ class SerenePlayer implements EqOutput, MixHost {
       _applyVolume();
       return;
     }
+
+    if (_outdated(u)) return;
 
     // While waiting for the connection, the song our own retry brought back
     // carries on; any other song means the person chose something else.
@@ -1007,6 +1064,13 @@ class SerenePlayer implements EqOutput, MixHost {
         _goodStartFor = track.id;
         appLog('[player] starting at the good part (${at.inSeconds} s)');
       }
+    }
+    if (_outdated(u)) return;
+    if (_brokeAtStart != track.id) _brokeAtStart = null;
+    if (autoplay && _softTimer != null) {
+      // A pause was still fading the last song out.
+      _endSoftRamp();
+      _fadeIn = 1.0;
     }
     _book.reset(track.id);
     _filterReopen.reset();
@@ -1082,7 +1146,13 @@ class SerenePlayer implements EqOutput, MixHost {
   Future<void> _onPreload(PlaybackUpdate u) async {
     final track = u.track;
     final stream = u.stream;
-    if (track == null || stream == null) return;
+    if (track == null || stream == null) {
+      // Nothing may follow by itself (taken out of the queue, "repeat this
+      // song", "stop after this song").
+      _preloadToken++;
+      await _dropPreloaded();
+      return;
+    }
     await _preload(track, stream, force: false);
   }
 
@@ -1177,6 +1247,13 @@ class SerenePlayer implements EqOutput, MixHost {
     final media = await _mediaFor(stream, start: pos);
     _book.reset(stream.trackId);
     _forgetWantedPlace();
+    // Another recording can be louder; the same one keeps its volume.
+    final before = _currentStream;
+    if (_currentLufs == null ||
+        before?.pluginId != stream.pluginId ||
+        before?.sourceRef != stream.sourceRef) {
+      _currentLufs = stream.loudnessLufs ?? _currentLufs;
+    }
     _currentStream = stream;
     _openedUrl = media.uri;
     _expectFrom(pos);
@@ -1185,7 +1262,6 @@ class SerenePlayer implements EqOutput, MixHost {
     _failureReported = false;
     _endedReported = false;
     _lastPosition = pos;
-    _currentLufs = stream.loudnessLufs ?? _currentLufs;
     _emit(
       _snap.copyWith(
         position: pos,
@@ -1272,7 +1348,10 @@ class SerenePlayer implements EqOutput, MixHost {
   }
 
   /// [instant]: no fade out (another app needs the microphone now).
-  Future<void> pause({bool instant = false}) async {
+  /// [byPerson]: false when a call or another app is the reason.
+  Future<void> pause({bool instant = false, bool byPerson = true}) async {
+    if (byPerson) onPersonStopped?.call();
+    if (_snap.playing) appLog('[player] pause at ${_lastPosition.inSeconds} s (${byPerson ? 'asked for' : 'another app or a call'})');
     _skip.notePause();
     _wantPlay = false;
     _stuckTimer?.cancel();
@@ -1281,6 +1360,8 @@ class SerenePlayer implements EqOutput, MixHost {
     if (!instant && soft > 0 && _snap.playing) {
       // Fade out first, then pause, then reset for the next play.
       await _softRamp(from: _fadeIn, to: 0.0, ms: soft);
+      // Play was pressed, or a song tapped, during the fade.
+      if (_wantPlay) return;
       await _player.pause();
       _fadeIn = 1.0;
       _applyVolume();
@@ -1291,19 +1372,24 @@ class SerenePlayer implements EqOutput, MixHost {
 
   /// Linear ramp of the play/pause fade factor.
   Future<void> _softRamp({required double from, required double to, required int ms}) {
-    _softTimer?.cancel();
-    final done = Completer<void>();
+    _endSoftRamp();
+    final done = _softDone = Completer<void>();
     final started = DateTime.now();
     _softTimer = Timer.periodic(const Duration(milliseconds: 20), (t) {
       final f = (DateTime.now().difference(started).inMilliseconds / ms).clamp(0.0, 1.0).toDouble();
       _fadeIn = from + (to - from) * f;
       _applyVolume();
-      if (f >= 1.0) {
-        t.cancel();
-        if (!done.isCompleted) done.complete();
-      }
+      if (f >= 1.0) _endSoftRamp();
     });
     return done.future;
+  }
+
+  Completer<void>? _softDone;
+  void _endSoftRamp() {
+    _softTimer?.cancel();
+    _softTimer = null;
+    _softDone?.complete();
+    _softDone = null;
   }
 
   /// Reads the device-setting switches again (call after Settings changes one).
@@ -1318,13 +1404,14 @@ class SerenePlayer implements EqOutput, MixHost {
 
   Future<void> playPause() => _snap.playing ? pause() : play();
 
-  Future<void> seek(Duration position) async {
+  /// [chosen]: the person picked the place, which teaches where the good part is.
+  Future<void> seek(Duration position, {bool chosen = true}) async {
     _awaitingFirstSound = false;
     _wantedPlace = null; // the person chose another place
     _dj?.abort('moved in the song', keepPlace: false);
     // Moving forward early in a song teaches where its good part is.
     final id = _book.currentId;
-    if (id != null && _lastPosition < const Duration(seconds: 20) && position > _lastPosition + const Duration(seconds: 2)) {
+    if (chosen && id != null && _lastPosition < const Duration(seconds: 20) && position > _lastPosition + const Duration(seconds: 2)) {
       unawaited(moments.noteSeek(id, _lastPosition, position));
     }
     await _player.seek(position);
@@ -1386,6 +1473,7 @@ class SerenePlayer implements EqOutput, MixHost {
   }
 
   Future<void> stop() async {
+    onPersonStopped?.call();
     _wantPlay = false;
     _recovery.cancel('stopped');
     _report(PlayerStatus.paused);
@@ -1396,7 +1484,7 @@ class SerenePlayer implements EqOutput, MixHost {
   // Volume and audio settings
   // ===========================================================================
 
-  /// Applies normalisation, mono and balance from the app's audio settings.
+  /// Applies normalisation and mono from the app's audio settings.
   Future<void> applyAudioSettings(AudioSettings s) async {
     _audio = s;
     await _syncChannels();
@@ -1429,14 +1517,13 @@ class SerenePlayer implements EqOutput, MixHost {
     return af.isEmpty || _unsupported.isEmpty;
   }
 
-  /// Sets mpv's `af` for mono, balance and skip silence, only when the wanted
+  /// Sets mpv's `af` for mono (phone) or the equaliser (PC), only when the wanted
   /// string differs from what mpv has.
   Future<void> _syncAf() async {
     final a = _audio;
     final platform = _player.platform;
     if (a == null || platform is! mk.NativePlayer) return;
     final change = _af.change(
-      // Balance and skip silence are ignored whatever was saved.
       _unsupported.strip(isDesktop ? _eqFilter : planAudioOutput(mono: a.mono).af),
     );
     if (change != null) await platform.setProperty('af', change);
@@ -1725,7 +1812,7 @@ class SerenePlayer implements EqOutput, MixHost {
     }
     await _prefsChanges.close();
     await _snapshots.close();
-    await _player.dispose();
+    await MpvGuard.close(_player);
   }
 
   /// A start-time / fallback line, written next to the core's own log
@@ -1733,6 +1820,7 @@ class SerenePlayer implements EqOutput, MixHost {
   static void _timing(String line) {
     final text = '[app] ${logSafe(line)}';
     debugPrint(text);
+    if (AppLog.file != null) return; // the app's own log has it
     getApplicationSupportDirectory()
         .then((dir) {
           final t = DateTime.now().toIso8601String().substring(11, 23);
@@ -1773,6 +1861,7 @@ class _PlayerDeck implements MixDeck {
 
   @override
   Future<void> prepare() async {
+    await MpvGuard.watch(_p);
     final platform = _p.platform;
     if (platform is mk.NativePlayer) {
       // The same care as the main player: no pictures, no side files, little memory.
@@ -1806,5 +1895,5 @@ class _PlayerDeck implements MixDeck {
   @override
   Duration get position => _p.state.position;
   @override
-  Future<void> dispose() => _p.dispose();
+  Future<void> dispose() => MpvGuard.close(_p);
 }

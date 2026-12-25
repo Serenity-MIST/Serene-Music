@@ -78,7 +78,6 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
   final _actionsKey = GlobalKey();
   final _rise = RiseOnce();
   bool? _following;
-  bool? _blocked;
   bool _showAll = false;
   late bool _menu = widget.initialMenuOpen;
 
@@ -95,13 +94,16 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
     final a = p.artist;
     final following = _following ?? p.following;
     final blocked =
-        _blocked ?? ref.watch(artistBlockedProvider(a.id)).value ?? false;
+        ref.watch(artistBlockedProvider(a.id)).value ?? false;
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final ctx = PlayContext(
       contextType: ContextType.artist,
       contextId: a.id,
       title: a.name,
     );
+    final savedAlbums = offline
+        ? {for (final t in ref.watch(downloadedTracksProvider).value ?? const <Track>[]) t.albumId}
+        : const <String?>{};
     final canPlay = p.topTracks.any((t) => trackPlayable(t, dl, offline));
     final plays = ref.watch(artistPlaysProvider(a.id)).value;
     final trackPlays = p.topTracks.isEmpty
@@ -194,20 +196,27 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
                 onTap: canPlay ? () => play(shuffle: true) : null,
               ),
               ArtistPill(
+                label: 'Radio',
+                icon: SereneIcons.radioWaves,
+                onTap: a.id.isEmpty || offline ? null : () => playRadio(context, ref, RadioSeedKind.artist, a.id),
+              ),
+              ArtistPill(
                 label: following ? 'Following' : 'Follow',
                 icon: following ? SereneIcons.check : SereneIcons.userAdd,
                 onTap: a.id.isEmpty
                     ? null
                     : () async {
+                        final all = ProviderScope.containerOf(context, listen: false);
                         setState(() => _following = !following);
                         if (!following) SereneHaptics.confirm();
                         try {
                           await ref
                               .read(browseDataProvider)
                               .setArtistFollowed(a.id, !following);
-                          ref.invalidate(libraryProvider);
+                          all.invalidate(libraryProvider);
+                          all.invalidate(artistPageProvider(a.id));
                         } catch (_) {
-                          setState(() => _following = following);
+                          if (mounted) setState(() => _following = following);
                           if (context.mounted) {
                             SereneHaptics.reject();
                             showSereneMessage(
@@ -245,6 +254,11 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
                       trailingText: trackPlays[p.topTracks[i].id] == null
                           ? ''
                           : '${trackPlays[p.topTracks[i].id]} ${trackPlays[p.topTracks[i].id] == 1 ? 'play' : 'plays'}',
+                      // The second line names the album, so it opens the album.
+                      onSubtitle: switch (p.topTracks[i]) {
+                        Track(albumTitle: _?, albumId: final id?) when id.isNotEmpty => () => openAlbum(context, id),
+                        _ => null,
+                      },
                       onPlay: () => playCollection(
                         context,
                         ref,
@@ -280,7 +294,7 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
                     image: imageFor(al.artworkUrl),
                     gradient: coverForNamed(al.artworkUrl, al.title, al.id),
                     coverSize: dp(100),
-                    unavailable: offline,
+                    unavailable: offline && !savedAlbums.contains(al.id),
                     onTap: () =>
                         pushSereneContainer(tile, AlbumPageView(al.id)),
                   ),
@@ -378,14 +392,13 @@ class _ArtistBodyState extends ConsumerState<_ArtistBody> {
                             icon: SereneIcons.block,
                             onTap: () async {
                               setState(() => _menu = false);
-                              final now = await setArtistBlocked(
+                              await setArtistBlocked(
                                 context,
                                 ref,
                                 id: a.id,
                                 name: a.name,
                                 block: !blocked,
                               );
-                              if (now != null) setState(() => _blocked = now);
                             },
                           ),
                           SizedBox(height: dp(14)),

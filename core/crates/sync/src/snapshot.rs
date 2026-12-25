@@ -194,7 +194,7 @@ impl SupabaseSync {
             label: "Snapshot restored".into(),
             fraction: 1.0,
         });
-        self.notify_local_change();
+        self.after_restore(&report).await?;
         Ok(report)
     }
 }

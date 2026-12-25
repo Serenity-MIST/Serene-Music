@@ -100,7 +100,7 @@ pub async fn set_setting(key: String, value_json: String) -> anyhow::Result<()> 
         .library
         .set_setting(&key, &parse_json(&value_json)?)
         .await?;
-    core.changed();
+    core.sync_soon();
     Ok(())
 }
 

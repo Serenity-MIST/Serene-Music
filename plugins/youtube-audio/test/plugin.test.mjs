@@ -125,15 +125,16 @@ test("resolveStream quality: low is smallest, high prefers Opus, video is never 
 test("resolveStream fails with a network error when every server is blocked", async () => {
   const seen = fakeNet((u) => (u.includes("/streams/") ? [500, fx("piped-bot-error.json")] : [500, '{"error":"Sign in to confirm you\'re not a bot"}']));
   const p = await load();
-  await assert.rejects(p.call("resolveStream", { id: ID, quality: "normal" }), (e) => e.code === "network" && /No YouTube server worked/.test(e.message));
-  assert.deepEqual(seen.map((u) => new URL(u).host), ["yt.chocolatemoo53.com", "api.piped.private.coffee", "pipedapi.ducks.party"]);
+  // Its own id: a late second request of an earlier test may still come in.
+  await assert.rejects(p.call("resolveStream", { id: "BLOCKED0000", quality: "normal" }), (e) => e.code === "network" && /No YouTube server worked/.test(e.message));
+  assert.deepEqual(seen.filter((u) => u.includes("BLOCKED0000")).map((u) => new URL(u).host), ["yt.chocolatemoo53.com", "api.piped.private.coffee", "pipedapi.ducks.party"]);
 });
 
-test("a removed video gives null without asking other servers", async () => {
+test("a removed video gives null without asking the third server", async () => {
   const seen = fakeNet(() => [404, '{"error":"This video is unavailable"}']);
   const p = await load();
-  assert.equal(await p.call("resolveStream", { id: ID, quality: "normal" }), null);
-  assert.equal(seen.length, 1);
+  assert.equal(await p.call("resolveStream", { id: "REMOVED0000", quality: "normal" }), null);
+  assert.equal(seen.filter((u) => u.includes("REMOVED0000")).length, 2);
 });
 
 test("bad ids give null without a request", async () => {
@@ -149,4 +150,12 @@ test("a chosen server is the only one used", async () => {
   const p = await load({ server: "piped:pipedapi.ducks.party" });
   await assert.rejects(p.call("search", songQuery));
   assert.deepEqual(seen.map((u) => new URL(u).host), ["pipedapi.ducks.party"]);
+});
+
+test("a server that hangs does not hold up the audio of another", async () => {
+  fakeNet((u) => (u.startsWith(PIPED1 + "/streams") ? [200, JSON.stringify({ audioStreams: [{ url: "https://p.example/a", mimeType: "audio/mp4", bitrate: 128000 }] })] : undefined));
+  const quick = globalThis.fetch;
+  globalThis.fetch = (url, init) => (String(url).startsWith(INV) ? new Promise(() => {}) : quick(url, init));
+  const p = await load();
+  assert.ok((await p.call("resolveStream", { id: ID, quality: "normal" })).url);
 });

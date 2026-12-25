@@ -63,7 +63,13 @@ const NOT_THE_SONG: &[&str] = &[
     "type beat",
 ];
 /// "mix" after one of these is a version of the song, not a DJ's mix.
-const SONG_MIXES: &[&str] = &["original mix", "radio mix", "album mix", "single mix"];
+const SONG_MIXES: &[&str] = &[
+    "original mix",
+    "main mix",
+    "radio mix",
+    "album mix",
+    "single mix",
+];
 
 /// Words an uploader adds around a song's name.
 const FILLER: &[&str] = &[
@@ -83,6 +89,7 @@ const FILLER: &[&str] = &[
     "song",
     "full",
     "original",
+    "main",
     "mix",
     "mp3",
     "mp4",
@@ -153,7 +160,12 @@ pub(crate) fn judge(track: &Track, c: &ProviderTrack) -> Option<f32> {
     for m in SONG_MIXES {
         said = said.replace(m, " ");
     }
-    if NOT_THE_SONG.iter().any(|w| has(&said, w) && !has(&own, w)) {
+    // "Little Mix" is an artist, not a mix.
+    let by = main_artist(track);
+    if NOT_THE_SONG
+        .iter()
+        .any(|w| has(&said, w) && !has(&own, w) && !has(&by, w))
+    {
         return None;
     }
     let flags = version_flags(&track.title);
@@ -201,7 +213,9 @@ pub(crate) fn judge(track: &Track, c: &ProviderTrack) -> Option<f32> {
     let sure = by >= 0.8 && near && !other_version && title >= if known { 0.9 } else { 1.0 };
 
     let length = crate::score::length_score(track.duration_ms, c.duration_ms);
-    let own_score = 0.5 * title + 0.3 * by + 0.2 * length;
+    // The plain song is a weak stand-in for a live or acoustic one.
+    let missing = (flags & !version_flags(&c.title)).count_ones() as i32;
+    let own_score = (0.5 * title + 0.3 * by + 0.2 * length) * 0.75f32.powi(missing);
     let best = score(track, c).max(if title >= 0.5 { own_score } else { 0.0 });
     Some(if sure {
         best.max(MIN_AUTO_SCORE)

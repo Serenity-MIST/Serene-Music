@@ -346,6 +346,28 @@ async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
 }
 
 #[tokio::test]
+async fn one_service_that_cannot_be_reached_does_not_stop_the_next_key() {
+    let _l = LOCK.lock().await;
+    let (_core, server) = setup().await;
+    gemini(
+        &server,
+        "gemini-secret-5555",
+        gemini_says(r#"{"action":"none","message":"Hi"}"#),
+    )
+    .await;
+    let mut dead = new_key(AiProvider::Other, "other-secret-9999");
+    dead.base_url = Some("https://127.0.0.1:9".into());
+    dead.model = Some("any".into());
+    let dead = ai_add_key(dead).await;
+    assert!(dead.is_ok(), "{dead:?}");
+    ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-5555"))
+        .await
+        .unwrap();
+    let r = ask_serene("hello".into(), false).await.unwrap();
+    assert_eq!(r.answered_by, "Gemini");
+}
+
+#[tokio::test]
 async fn a_model_without_the_quick_switch_is_asked_the_plain_way() {
     let _l = LOCK.lock().await;
     let (_core, server) = setup().await;
@@ -760,4 +782,43 @@ fn json_is_found_in_a_wordy_answer() {
     assert_eq!(json_in("Here: ```json\n{\"a\":1}\n``` ok").unwrap()["a"], 1);
     assert!(json_in("no").is_none());
     assert!(json_in("} {").is_none());
+}
+
+#[tokio::test]
+async fn a_passphrase_change_that_was_cut_off_is_finished_at_the_next_start() {
+    use serene_types::traits::Secrets;
+    let _l = LOCK.lock().await;
+    let (core, _server) = setup().await;
+    let (s, lib) = (&core.services, core.services.library.clone());
+    secrets_api::set_up_secrets("correct horse".into())
+        .await
+        .unwrap();
+    let mut k = new_key(AiProvider::Gemini, "gemini-secret-1111");
+    k.online = true;
+    ai_add_key(k).await.unwrap();
+    // The app closed right after the new passphrase was saved.
+    let changing = json!({
+        "old_params": lib.setting("secrets.kdf").await.unwrap().unwrap(),
+        "old_passphrase": keys::seal("correct horse").unwrap(),
+    });
+    lib.set_device_setting(secrets_api::CHANGING, &changing)
+        .await
+        .unwrap();
+    serene_types::fakes::FakeSecrets::new(lib.clone())
+        .change_passphrase("correct horse", "battery staple")
+        .await
+        .unwrap();
+    s.secrets.lock();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    secrets_api::unlock_secrets("battery staple".into())
+        .await
+        .unwrap();
+    lib.set_device_setting("ai.keys.copies", &json!({}))
+        .await
+        .unwrap();
+    assert!(!ai_keys().await.unwrap()[0].locked);
+    let left = lib.device_setting(secrets_api::CHANGING).await.unwrap();
+    assert!(left.unwrap().is_null(), "the old passphrase is not kept");
 }

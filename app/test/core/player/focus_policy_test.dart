@@ -188,6 +188,25 @@ void main() {
       expect(timer.released, isTrue);
     });
 
+    test('never while a call paused the music', () {
+      var call = true;
+      final t = ReleaseTimer(
+        hold: () => call,
+        onRelease: () => released++,
+        timerFactory: (after, fire) {
+          final t = _FakeTimer(fire);
+          timers.add(t);
+          return t;
+        },
+      )..onPlayingChanged(false);
+      timers.last.fire();
+      expect(released, 0);
+      expect(t.released, isFalse);
+      call = false;
+      timers.last.fire();
+      expect(released, 1);
+    });
+
     test('a play cancels it', () {
       timer.onPlayingChanged(false);
       final cameBack = timer.onPlayingChanged(true);

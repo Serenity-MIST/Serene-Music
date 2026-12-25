@@ -53,6 +53,8 @@ void main() {
 
   test('tells the core, and starts nothing unless asked to', () async {
     await w.start();
+    expect(did, ['car false'], reason: 'a drive left open is closed');
+    did.clear();
     await change({'My car'});
     await change({});
     expect(did, ['car true', 'car false']);
@@ -63,7 +65,7 @@ void main() {
     playedAgo(const Duration(hours: 5));
     await w.start();
     await change({'My car'});
-    expect(did, ['car true', 'resume']);
+    expect(did, ['car false', 'car true', 'resume']);
     await change({});
     did.clear();
     playedAgo(const Duration(hours: 7));
@@ -76,7 +78,7 @@ void main() {
     fresh = false;
     await w.start();
     await change({'My car'});
-    expect(did, ['car true', 'fresh', 'resume']);
+    expect(did, ['car false', 'car true', 'fresh', 'resume']);
   });
 
   test('never over other music, Serene itself, headphones or an old connection', () async {
@@ -102,7 +104,7 @@ void main() {
     await change({'My car'});
     await change({});
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(did, ['car true', 'car false']);
+    expect(did, ['car false', 'car true', 'car false']);
   });
 
   test('keeps the names it saw, and a newly marked car counts at once', () async {

@@ -13,6 +13,10 @@ class SereneNative {
 
   static const channel = MethodChannel('music.serene/native');
 
+  /// The phone's music volume was changed. Filled by the one handler of
+  /// [channel] (nightly.dart).
+  static final volumeKeys = StreamController<void>.broadcast();
+
   static bool get onAndroid => Platform.isAndroid;
 
   /// Calls Android. When Serene was started without its screen nobody has set

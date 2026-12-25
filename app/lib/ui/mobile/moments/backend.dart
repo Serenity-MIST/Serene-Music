@@ -2,8 +2,12 @@
 /// the screens read. None of them retries by itself.
 library;
 
+import 'dart:async';
+
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/state/library_changes_provider.dart' show playsChangedProvider;
 import '../../../core/bridge/bridge.dart' as api;
 import 'core_hooks.dart';
 
@@ -23,6 +27,7 @@ class MomentsBackend {
   Future<List<api.MemoryHit>> findByMemory(String text, int limit) => api.findByMemory(text: text, limit: limit);
   Future<int?> goodPartStart(String trackId) async => (await api.goodPartStart(trackId: trackId))?.toInt();
   Future<void> alwaysPlayFull(String trackId, bool on) => api.alwaysPlayFull(trackId: trackId, on_: on);
+  Future<bool> playsFull(String trackId) => api.playsFull(trackId: trackId);
   Future<List<api.DayScore>> playbackScores(int days) => api.playbackScores(days: days);
   Future<api.NightlyReport?> lastNightly() => api.lastNightly();
 }
@@ -64,23 +69,49 @@ Duration? _noRetry(int count, Object error) => null;
 
 /// What the big Play button will play now, and whether this is for the car.
 final justPlayProvider = FutureProvider.autoDispose<api.SongSet>((ref) async {
+  ref.watch(currentMomentKindProvider);
   final driving = await isDriving(ref);
   return ref.watch(momentsBackendProvider).justPlay(driving: driving, limit: momentLimit);
 }, retry: _noRetry);
 
+/// Which moment of the day it is. Looks at the clock every minute, and at once
+/// when Serene comes back on screen.
+final currentMomentKindProvider = NotifierProvider.autoDispose<CurrentMoment, api.MomentKind>(CurrentMoment.new);
+
+class CurrentMoment extends Notifier<api.MomentKind> {
+  @override
+  api.MomentKind build() {
+    void look() => state = momentFor(ref.read(momentsClockProvider)());
+    final every = Timer.periodic(const Duration(minutes: 1), (_) => look());
+    final back = AppLifecycleListener(onResume: look);
+    ref.onDispose(() {
+      every.cancel();
+      back.dispose();
+    });
+    return momentFor(ref.watch(momentsClockProvider)());
+  }
+}
+
 /// The mix for this moment of the day (or for driving).
 final currentMomentProvider = FutureProvider.autoDispose<(api.MomentKind, api.SongSet)>((ref) async {
-  final kind = momentFor(ref.watch(momentsClockProvider)(), driving: await isDriving(ref));
+  final now = ref.watch(currentMomentKindProvider);
+  final kind = await isDriving(ref) ? api.MomentKind.driving : now;
   return (kind, await ref.watch(momentsBackendProvider).momentMix(kind, momentLimit));
 }, retry: _noRetry);
 
 final timeMonthsProvider = FutureProvider.autoDispose<List<api.TimeMonth>>(
-  (ref) => ref.watch(momentsBackendProvider).timeMachineMonths(),
+  (ref) {
+    ref.watch(playsChangedProvider);
+    return ref.watch(momentsBackendProvider).timeMachineMonths();
+  },
   retry: _noRetry,
 );
 
 final playbackScoresProvider = FutureProvider.autoDispose<List<api.DayScore>>(
-  (ref) => ref.watch(momentsBackendProvider).playbackScores(14),
+  (ref) {
+    ref.watch(playsChangedProvider);
+    return ref.watch(momentsBackendProvider).playbackScores(14);
+  },
   retry: _noRetry,
 );
 
@@ -90,6 +121,12 @@ final lastNightlyProvider = FutureProvider.autoDispose<api.NightlyReport?>(
 );
 
 /// Where the playing song started for this person, when later than 0:00.
+/// Whether a song always starts at 0:00 because the person asked for it.
+final playsFullProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, id) => ref.watch(momentsBackendProvider).playsFull(id),
+  retry: _noRetry,
+);
+
 final goodPartProvider = FutureProvider.autoDispose.family<int?, String>(
   (ref, id) async {
     final ms = await ref.watch(momentsBackendProvider).goodPartStart(id);

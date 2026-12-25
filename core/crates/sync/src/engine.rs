@@ -16,11 +16,11 @@ use tokio::task::JoinHandle;
 const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Someone may be waiting for this device to answer.
-const LISTEN_BACKOFF_MAX: Duration = Duration::from_secs(15);
+const LISTEN_BACKOFF_MAX: Duration = Duration::from_secs(60);
 pub(crate) const TICK: Duration = Duration::from_secs(30);
 
-/// A local change (a play, a like, ...) starts a round after this wait, so a
-/// burst of changes shares one round.
+/// A local change (a play, a like, ...) is uploaded after this wait, so a
+/// burst of changes shares one upload.
 pub const DEBOUNCE: Duration = Duration::from_secs(8);
 /// A full round (upload and pull) at least this often while the app runs.
 pub const PERIOD: Duration = Duration::from_secs(300);
@@ -92,6 +92,10 @@ pub struct SupabaseSync {
     /// One upload/pull round at a time.
     pub(crate) round_lock: tokio::sync::Mutex<()>,
     pub(crate) session_lock: tokio::sync::Mutex<()>,
+    /// The refresh token the server has turned down for good.
+    pub(crate) dead_refresh: Mutex<Option<String>>,
+    /// One live note of a name at a time (see `do_send_live`).
+    pub(crate) live_send: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub(crate) me: Weak<SupabaseSync>,
     /// A catch-up round is already scheduled (see `pull_again_soon`).
     pub(crate) repull_pending: std::sync::atomic::AtomicBool,
@@ -154,6 +158,8 @@ impl SupabaseSync {
             task: Mutex::new(None),
             round_lock: tokio::sync::Mutex::new(()),
             session_lock: tokio::sync::Mutex::new(()),
+            dead_refresh: Mutex::new(None),
+            live_send: Mutex::new(HashMap::new()),
             me: me.clone(),
             repull_pending: std::sync::atomic::AtomicBool::new(false),
             data_dir: Mutex::new(None),
@@ -366,7 +372,7 @@ impl SupabaseSync {
             .await
             .ok()
             .flatten()
-            .is_none();
+            .is_none_or(|v| v.is_null());
         tracing::info!("sync round: start first={first}");
         self.covers_up.store(0, Relaxed);
         self.covers_down.store(0, Relaxed);
@@ -461,6 +467,9 @@ impl SupabaseSync {
             .upload_outbox(&api, &session.user_id, &HashSet::new())
             .await?;
         let pending = self.sync_store.outbox_len().await?;
+        if up.uploaded > 0 {
+            tracing::info!(uploaded = up.uploaded, "local changes uploaded");
+        }
         self.update_status(|s| {
             s.pending_changes = pending;
             if up.uploaded > 0 {
@@ -484,7 +493,7 @@ impl SupabaseSync {
         tokio::join!(self.keep_in_step(), self.keep_listening());
     }
 
-    /// Rounds: at the start, after local changes and every so often.
+    /// Rounds at the start and every so often; local changes go up in between.
     async fn keep_in_step(&self) {
         let mut backoff = BACKOFF_START;
         loop {
@@ -503,12 +512,26 @@ impl SupabaseSync {
                     self.note_error(&e);
                 }
             }
-            // Wait (a local change wakes us early), then catch up again.
-            tokio::select! {
-                _ = tokio::time::sleep(backoff) => {}
-                _ = self.wake.notified() => {}
-            }
+            self.wait_or_resume(backoff).await;
             backoff = (backoff * 2).min(BACKOFF_MAX);
+        }
+    }
+
+    /// Wait before the next try. Only the app coming back ends it early: a
+    /// local change (every player retry makes one) would undo the back-off,
+    /// and it goes up with the next round anyway.
+    async fn wait_or_resume(&self, wait: Duration) {
+        let over = tokio::time::sleep(wait);
+        tokio::pin!(over);
+        loop {
+            tokio::select! {
+                _ = &mut over => return,
+                _ = self.wake.notified() => {
+                    if self.resume_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                }
+            }
         }
     }
 
@@ -517,22 +540,24 @@ impl SupabaseSync {
         let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
         let period = self.schedule().period;
         let mut periodic = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-        // When the round for local changes is due (None = nothing waiting).
+        // When the upload of local changes is due (None = nothing waiting).
         let mut due: Option<tokio::time::Instant> = None;
         loop {
             tokio::select! {
                 _ = self.wake.notified() => {
-                    // A local change (or the app resuming): one full round after
-                    // a short wait, so a burst of plays shares it.
+                    // The app is back: a full round now. A local change only
+                    // needs an upload, after a short wait so a burst shares
+                    // it; what others change comes in live.
                     if self.resume_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        due = Some(tokio::time::Instant::now());
+                        due = None;
+                        self.round().await?;
                     } else if due.is_none() {
                         due = Some(tokio::time::Instant::now() + self.schedule().debounce);
                     }
                 }
                 _ = async { tokio::time::sleep_until(due.unwrap()).await }, if due.is_some() => {
                     due = None;
-                    self.round().await?;
+                    self.upload_only().await?;
                 }
                 _ = periodic.tick() => {
                     self.round().await?;

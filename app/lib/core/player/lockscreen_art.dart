@@ -13,6 +13,26 @@ import '../images/cover_image.dart';
 /// Width of the lock-screen copy (the brief asks for 512 to 1024 px).
 const lockscreenArtWidth = 768;
 
+/// Pictures kept; older ones go.
+const lockscreenArtKept = 100;
+
+/// Keeps the newest [lockscreenArtKept] pictures in [dir].
+Future<void> trimLockscreenArt(Directory dir) async {
+  try {
+    final files = <(DateTime, File)>[];
+    await for (final f in dir.list()) {
+      if (f is File) files.add(((await f.stat()).modified, f));
+    }
+    if (files.length <= lockscreenArtKept) return;
+    files.sort((a, b) => b.$1.compareTo(a.$1));
+    for (final (_, f) in files.skip(lockscreenArtKept)) {
+      await f.delete();
+    }
+  } catch (_) {
+    // Tried again at the next picture.
+  }
+}
+
 /// The cache file name for one cover and blur choice.
 String lockscreenArtName(String url, {required bool blur}) =>
     '${url.hashCode.toUnsigned(32).toRadixString(16)}${blur ? '-blur' : ''}.png';
@@ -63,6 +83,7 @@ Future<Uri?> lockscreenArt(String url, {bool blur = false}) async {
     if (png == null) return null;
     await dir.create(recursive: true);
     await out.writeAsBytes(png.buffer.asUint8List(), flush: true);
+    await trimLockscreenArt(dir);
     return out.uri;
   } catch (_) {
     return null;

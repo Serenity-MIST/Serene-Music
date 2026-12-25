@@ -49,6 +49,7 @@ class SongDownloadService : Service() {
             // reports a fault), then it sees this and stops itself.
             stopAsked = true
             if (running) c.stopService(Intent(c, SongDownloadService::class.java))
+            running = false // the next song must start it again, not only change the number
         }
 
         private fun notification(c: Context, left: Int): Notification {
@@ -88,9 +89,14 @@ class SongDownloadService : Service() {
     }
 
     // Android 14, then Android 15 and newer (6 hours a day): stop, or Android crashes the app.
-    override fun onTimeout(startId: Int) = stopSelf()
+    override fun onTimeout(startId: Int) = end()
 
-    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
+    override fun onTimeout(startId: Int, fgsType: Int) = end()
+
+    private fun end() {
+        running = false
+        stopSelf()
+    }
 
     override fun onDestroy() {
         running = false

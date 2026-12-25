@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/diagnostics/app_log.dart';
+import 'package:serene_music/diagnostics/device_events.dart';
 import 'package:serene_music/diagnostics/crash_log.dart';
 
 void main() {
@@ -257,5 +258,26 @@ void main() {
     AppLog.line('early', 'before start');
     await AppLog.start(dir: dir);
     expect(await text(), contains('[early] before start'));
+  });
+
+  test('a player line is written at once, and flushNow writes before it returns', () async {
+    await AppLog.start(dir: dir);
+    await AppLog.flush();
+    AppLog.line('dart', '[app] [player] pause at 3 s');
+    await Future<void>.delayed(const Duration(milliseconds: 60)); // less than a batch
+    expect(await text(), contains('pause at 3 s'));
+    AppLog.line('app', 'the last words');
+    AppLog.flushNow();
+    expect(File('${dir.path}/app-log.txt').readAsStringSync(), contains('the last words'));
+  });
+
+  test('a start inside the same process is told from a fresh one', () {
+    String stat(int pid, int began) => '$pid (serene (x) y) S ${List.filled(18, '0').join(' ')} $began 5 6';
+    final (first, kept) = sameProcessNote(stat(41, 900), '');
+    expect(first, isNull);
+    final (again, kept2) = sameProcessNote(stat(41, 900), kept);
+    expect(again, contains('start 2 in the same process'));
+    expect(sameProcessNote(stat(41, 900), kept2).$1, contains('start 3'));
+    expect(sameProcessNote(stat(41, 7000), kept2).$1, isNull, reason: 'the number was used again by a new process');
   });
 }

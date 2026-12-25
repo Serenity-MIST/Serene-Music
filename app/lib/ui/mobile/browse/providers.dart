@@ -12,16 +12,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart';
 import '../../../core/player/player_providers.dart' show playerSnapshotProvider;
 import '../../../core/state/conditions.dart' show networkKindFrom;
-import '../../../core/state/library_changes_provider.dart' show mixesChangedProvider, playsChangedProvider, syncedChangedProvider;
+import '../../../core/state/library_changes_provider.dart' show libraryChangedProvider, likesChangedProvider, mixesChangedProvider, playsChangedProvider, syncedChangedProvider;
+import '../../../core/state/downloads_changed.dart' show followDownloads;
 import '../playing/covers.dart' show lookFor;
 import 'album_totals.dart';
 import 'data.dart';
 import 'pages/artist/artist_lookup.dart' show artistLookupProvider;
 import 'pages/home/played_merge.dart' show mergePlayed;
 
-/// The data layer, re-read after a sync brings changes from another device.
+/// The data layer, read again after anything saved changed (here or on another device).
 BrowseData _data(Ref ref) {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return ref.watch(browseDataProvider);
 }
 
@@ -45,11 +46,23 @@ final isOfflineProvider = Provider<bool>(
   (ref) => ref.watch(networkKindProvider).value == NetworkKind.none,
 );
 
+/// The same for what a like changes.
+BrowseData _likes(Ref ref) {
+  ref.watch(likesChangedProvider);
+  return _data(ref);
+}
+
+/// The same for what a play changes.
+BrowseData _plays(Ref ref) {
+  ref.watch(playsChangedProvider);
+  return _data(ref);
+}
+
 final downloadedIdsProvider = FutureProvider<Set<String>>(
-  (ref) => _data(ref).downloadedIds(),
+  (ref) => followDownloads(ref, _data(ref).downloadedIds),
 );
 final likedIdsProvider = FutureProvider<Set<String>>(
-  (ref) => _data(ref).likedIds(),
+  (ref) => _likes(ref).likedIds(),
 );
 
 // Home
@@ -65,7 +78,7 @@ final playlistsProvider = FutureProvider<List<Playlist>>(
   (ref) => _data(ref).playlists(),
 );
 final offlineReadyPlaylistsProvider = FutureProvider<Set<String>>(
-  (ref) => _data(ref).offlineReadyPlaylists(),
+  (ref) => followDownloads(ref, _data(ref).offlineReadyPlaylists, every: const Duration(seconds: 5)),
 );
 
 // Search
@@ -97,13 +110,13 @@ final libraryProvider = FutureProvider.family<LibraryView, LibraryQuery>(
   (ref, q) => _data(ref).libraryView(q.sort, q.filter),
 );
 final likedCountProvider = FutureProvider<int>(
-  (ref) => _data(ref).likedCount(),
+  (ref) => _likes(ref).likedCount(),
 );
 final likedTracksProvider = FutureProvider<List<Track>>(
-  (ref) => _data(ref).likedTracks(),
+  (ref) => _likes(ref).likedTracks(),
 );
 final downloadedTracksProvider = FutureProvider<List<Track>>(
-  (ref) => _data(ref).downloadedTracks(),
+  (ref) => followDownloads(ref, _data(ref).downloadedTracks),
 );
 
 // Detail pages
@@ -124,9 +137,10 @@ final albumPageProvider = FutureProvider.family<AlbumPage?, String>((ref, id) as
   if (page != null) albumTotals.set(id, page.tracks.length);
   return page;
 });
-final artistPageProvider = FutureProvider.family<ArtistPage?, String>(
-  (ref, id) => _data(ref).artistPage(id),
-);
+final artistPageProvider = FutureProvider.family<ArtistPage?, String>((ref, id) {
+  ref.watch(syncedChangedProvider);
+  return ref.watch(browseDataProvider).artistPage(id);
+});
 final playlistProvider = FutureProvider.family<Playlist?, String>(
   (ref, id) => _data(ref).playlist(id),
 );
@@ -137,11 +151,6 @@ final playlistTracksProvider = FutureProvider.family<List<Track>, String>(
 /// Credits of a song (Credits sheet).
 final creditsProvider = FutureProvider.family<List<Credit>, String>(
   (ref, id) => ref.watch(browseDataProvider).credits(id),
-);
-
-/// Other versions of a song (Search "Other versions").
-final otherVersionsProvider = FutureProvider.family<List<TrackVersion>, String>(
-  (ref, id) => ref.watch(browseDataProvider).otherVersions(id),
 );
 
 /// The user's edits to a song, album or artist; key is `track:id`, `album:id` or `artist:id`.
@@ -156,6 +165,8 @@ final mixProvider = FutureProvider.family<Mix?, String>(
 
 /// Refresh everything that a like, save, download, hide or playlist edit can change.
 void refreshBrowse(WidgetRef ref) {
+  // The page is closed: the lists follow the library by themselves.
+  if (!ref.context.mounted) return;
   ref.invalidate(overridesProvider);
   ref.invalidate(downloadedIdsProvider);
   ref.invalidate(likedIdsProvider);
@@ -185,23 +196,25 @@ final weekListeningProvider = FutureProvider<WeekListening?>((ref) {
 /// (Home never waits for them; the badges fill in).
 final downloadCountsProvider = FutureProvider<Map<String, DownloadCount>>((ref) async {
   final data = ref.watch(browseDataProvider);
-  await WidgetsBinding.instance.endOfFrame;
-  return data.downloadCounts();
+  return followDownloads(ref, () async {
+    await WidgetsBinding.instance.endOfFrame;
+    return data.downloadCounts();
+  }, every: const Duration(seconds: 5));
 });
 final artistPlaysProvider = FutureProvider.family<int, String>(
-  (ref, id) => _data(ref).artistPlays(id),
+  (ref, id) => _plays(ref).artistPlays(id),
 );
 
 /// Plays per song for a list of ids joined with ',' (family keys must compare by value).
 final trackPlaysProvider = FutureProvider.family<Map<String, int>, String>(
-  (ref, ids) => _data(ref).trackPlays(ids.isEmpty ? const [] : ids.split(',')),
+  (ref, ids) => _plays(ref).trackPlays(ids.isEmpty ? const [] : ids.split(',')),
 );
 
 final hiddenTrackIdsProvider = FutureProvider<Set<String>>(
   (ref) => _data(ref).hiddenTrackIds(),
 );
 final smartDownloadedIdsProvider = FutureProvider<Set<String>>(
-  (ref) => _data(ref).smartDownloadedIds(),
+  (ref) => followDownloads(ref, _data(ref).smartDownloadedIds),
 );
 
 // Edit playlist

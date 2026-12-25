@@ -403,6 +403,9 @@ fn apply_rows(tx: &Transaction, table: &str, rows: &[Value]) -> Result<(u32, u32
                 if table == "tracks" && *c == "loudness_lufs" {
                     // Another device that never measured it must not wipe ours.
                     format!("{c} = COALESCE(excluded.{c}, {table}.{c})")
+                } else if *c == "merged_into" {
+                    // A device that hasn't heard of a merge must not undo it.
+                    format!("{c} = COALESCE(excluded.{c}, {table}.{c})")
                 } else {
                     format!("{c} = excluded.{c}")
                 }
@@ -1246,5 +1249,30 @@ mod tests {
         newest["loudness_lufs"] = json!(-7.0);
         s.apply_remote("tracks", &[newest]).await.unwrap();
         assert_eq!(stored_loudness(&s), Some(-7.0));
+    }
+
+    /// Another device's clock runs ahead: a change made here still wins.
+    #[tokio::test]
+    async fn a_change_made_here_is_newer_than_the_row_it_changes() {
+        use serene_types::traits::LibraryStore;
+        let s = store();
+        let ahead = now_ms() + 3_600_000;
+        let theirs = json!({"key": "a.b", "value_json": 1, "updated_at": ahead,
+                            "updated_by": "other", "deleted": false});
+        s.apply_remote("settings", std::slice::from_ref(&theirs))
+            .await
+            .unwrap();
+        s.set_setting("a.b", &json!(2)).await.unwrap();
+        let sent = s.outbox(10).await.unwrap().pop().unwrap().payload;
+        assert_eq!(sent["updated_at"], json!(ahead + 1));
+        // Their old row comes in again: ours stays. A newer one still wins.
+        s.apply_remote("settings", std::slice::from_ref(&theirs))
+            .await
+            .unwrap();
+        assert_eq!(s.setting("a.b").await.unwrap(), Some(json!(2)));
+        let mut newer = theirs;
+        newer["updated_at"] = json!(ahead + 5);
+        s.apply_remote("settings", &[newer]).await.unwrap();
+        assert_eq!(s.setting("a.b").await.unwrap(), Some(json!(1)));
     }
 }

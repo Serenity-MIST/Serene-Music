@@ -19,19 +19,6 @@ import 'you_common.dart';
 
 const _qualityNames = ['Low', 'Normal', 'High', 'Very high'];
 
-String balanceLabel(double b) {
-  final pct = (b.abs() * 100).round();
-  if (pct == 0) return 'Centre';
-  return b < 0 ? 'Left $pct%' : 'Right $pct%';
-}
-
-/// The balance as it is spoken: "Centred", "20 % left".
-String balanceSpoken(double b) {
-  final pct = (b.abs() * 100).round();
-  if (pct == 0) return 'Centred';
-  return b < 0 ? '$pct % left' : '$pct % right';
-}
-
 /// The alarm volume as it is spoken: "60 percent".
 String volumeSpoken(double v) => '${(v * 100).round()} percent';
 
@@ -346,9 +333,12 @@ class MkCollapse extends StatelessWidget {
 /// mockup's `.screen` (header row starts 30 px under the status bar, content
 /// follows straight after it with only the CSS margins).
 class MkPage extends StatelessWidget {
-  const MkPage({super.key, required this.title, required this.children, this.actions = const []});
+  const MkPage({super.key, required this.title, required this.children, this.actions = const [], this.rows = const []});
   final String title;
   final List<Widget> children;
+
+  /// Below [children]: a long list, each row made only when it scrolls into view.
+  final List<WidgetBuilder> rows;
   final List<Widget> actions;
 
   @override
@@ -358,10 +348,11 @@ class MkPage extends StatelessWidget {
       SizedBox(height: dp(30)),
       PageHeader(title: title, onBack: () => Navigator.of(context).maybePop(), actions: actions),
       Expanded(
-        child: ListView(
+        child: ListView.builder(
           scrollCacheExtent: jumpCacheExtent(context),
           padding: EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, dp(120)),
-          children: [for (var i = 0; i < children.length; i++) StaggerIn(index: i, child: children[i])],
+          itemCount: children.length + rows.length,
+          itemBuilder: (context, i) => i < children.length ? StaggerIn(index: i, child: children[i]) : rows[i - children.length](context),
         ),
       ),
     ]),

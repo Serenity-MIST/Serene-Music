@@ -215,7 +215,5 @@ void main() {
   });
 
   test('helpers', () {
-    expect(balanceLabel(0), 'Centre');
-    expect(balanceLabel(-0.5), 'Left 50%');
   });
 }

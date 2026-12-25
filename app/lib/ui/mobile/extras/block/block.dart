@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart' show EntityType;
 import '../../../../design/design.dart';
+import '../../browse/providers.dart' show hiddenTrackIdsProvider;
 import '../extras_data.dart';
 
 /// Whether an artist is blocked right now.
@@ -42,6 +43,12 @@ Future<bool?> setArtistBlocked(
   required String name,
   required bool block,
 }) async {
+  final all = ProviderScope.containerOf(context, listen: false);
+  void fresh() {
+    all.invalidate(artistBlockedProvider(id));
+    all.invalidate(hiddenTrackIdsProvider);
+  }
+
   final data = ref.read(extrasDataProvider);
   try {
     if (block) {
@@ -57,7 +64,7 @@ Future<bool?> setArtistBlocked(
     }
     return null;
   }
-  ref.invalidate(artistBlockedProvider(id));
+  fresh();
   if (context.mounted) {
     if (block) {
       showSereneMessage(
@@ -67,8 +74,10 @@ Future<bool?> setArtistBlocked(
         onAction: () async {
           try {
             await data.unhide(EntityType.artist, id);
-            ref.invalidate(artistBlockedProvider(id));
-          } catch (_) {}
+            fresh();
+          } catch (_) {
+            if (context.mounted) showSereneMessage(context, "Couldn't unblock $name.");
+          }
         },
       );
     } else {

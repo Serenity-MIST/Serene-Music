@@ -381,8 +381,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
       return;
     }
     setState(() => _seekSent = true);
-    await ref.read(playingBackendProvider).seek(total * p);
-    // Let go of the shown position even if the player never reports back.
+    // Let go of the shown position even if the player never reports back, or refused.
     Future<void>.delayed(const Duration(seconds: 2), () {
       if (mounted && _seekSent) {
         setState(() {
@@ -391,6 +390,11 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
         });
       }
     });
+    try {
+      await ref.read(playingBackendProvider).seek(total * p);
+    } catch (_) {
+      if (mounted) showSereneMessage(context, "Couldn't move in the song.");
+    }
   }
 
   @override
@@ -1076,10 +1080,13 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           label: 'Sleep timer',
           bg: SereneColors.amberSoft,
           onTap: () => showSereneSheet<void>(context, builder: (_) => const SleepSheet()),
-          onLongPress: () {
-            SereneHaptics.confirm();
-            ref.read(sleepControlProvider).plusFive();
-          },
+          // Five more minutes, when it counts minutes; songs are counted by themselves.
+          onLongPress: ref.watch(sleepTimerStateProvider).remaining == null
+              ? null
+              : () {
+                  SereneHaptics.confirm();
+                  ref.read(sleepControlProvider).plusFive();
+                },
         ),
       chip(3, sl ? 845 : 750, sl ? 170 : 220, label(PIcons.queue, 'Queue', SereneColors.ink80), label: 'Queue', onTap: () => showQueue(context)),
     ];
@@ -1645,7 +1652,7 @@ class _SyncedLyricsState extends ConsumerState<SyncedLyrics> with SingleTickerPr
       var y = 0.0;
       for (final line in widget.lines) {
         tops.add(y);
-        final tp = TextPainter(text: TextSpan(text: line.text, style: style), textDirection: TextDirection.ltr)..layout(maxWidth: c.maxWidth);
+        final tp = TextPainter(text: TextSpan(text: line.text, style: style), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))..layout(maxWidth: c.maxWidth);
         y += math.max(dp(180), tp.height + dp(36));
         tp.dispose();
       }

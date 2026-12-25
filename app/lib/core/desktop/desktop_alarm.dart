@@ -19,8 +19,9 @@ class DesktopAlarm extends SereneAlarm {
   bool _fired = false;
   Future<void> Function()? _handler;
 
+  /// The next of its [days] is set by `setPcAlarm` when it rang.
   @override
-  Future<void> schedule(DateTime at, {String label = 'Serene alarm'}) async {
+  Future<void> schedule(DateTime at, {String label = 'Serene alarm', int? minutes, Set<int> days = const {}}) async {
     _next = (at: at, label: label);
     _clock?.cancel();
     // Not one long timer: those stand still while the PC sleeps.
@@ -54,7 +55,7 @@ class DesktopAlarm extends SereneAlarm {
   }
 
   @override
-  void onAlarmFired(Future<void> Function() handler) => _handler = handler;
+  void onAlarmFired(Future<void> Function() handler, {Future<void> Function()? onStop}) => _handler = handler;
 
   @override
   Future<void> openExactAlarmSettings() async {}

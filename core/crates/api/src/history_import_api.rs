@@ -439,7 +439,7 @@ struct Saved {
 }
 
 /// Id of the name-only track of a song, the same on every phone.
-fn name_track_id(title: &str, artist: &str) -> st::SereneId {
+pub(crate) fn name_track_id(title: &str, artist: &str) -> st::SereneId {
     st::SereneId(import_event_id(-1, title, artist))
 }
 
@@ -693,6 +693,8 @@ async fn move_legacy_plays(core: &Core) -> anyhow::Result<()> {
 /// a lookup fails, such as with no network; a song simply not found is marked.
 /// The slow source: only asked once every other source has had a song.
 const SLOW_SOURCE: &str = "serene.musicbrainz";
+/// Stats are read again at most this often while songs are found.
+const STATS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 /// A source that could not answer rests this long before it gets songs again.
 const SOURCE_REST: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -710,6 +712,7 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
     let mut resting: HashMap<st::PluginId, std::time::Instant> = HashMap::new();
     let mut turn = 0usize;
     loop {
+        core.songs_have_loaded().await;
         let songs = lib.waiting_import_songs(LINK_BATCH).await?;
         if songs.is_empty() {
             return Ok(());
@@ -794,13 +797,30 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
         let mut found = futures::stream::select_all(streams);
         let mut errors = 0usize;
         let mut last_error = None;
-        let mut saved = 0u32;
-        while let Some((song, source, hit)) = found.next().await {
+        let mut told = std::time::Instant::now();
+        // A song being loaded goes first; the rest is asked for again after it.
+        let mut gave_way = false;
+        while let Some((song, source, hit)) = tokio::select! {
+            r = found.next() => r,
+            _ = core.a_song_loads() => {
+                gave_way = true;
+                None
+            }
+        } {
             match hit {
                 Ok(Some(track)) => {
-                    // Its own name-only track coming back is not a find.
+                    // The library may have joined the find with the name already
+                    // (it then has the source's link), or found it before.
+                    let now = lib.track(&song.track_id).await?.map(|t| t.id);
                     let status = if track.id == song.track_id {
-                        st::ImportSongStatus::NotFound
+                        let links = lib.provider_links(st::EntityType::Track, &track.id).await?;
+                        if links.is_empty() {
+                            st::ImportSongStatus::NotFound
+                        } else {
+                            st::ImportSongStatus::Found
+                        }
+                    } else if now.is_some_and(|n| n != song.track_id) {
+                        st::ImportSongStatus::Found
                     } else {
                         match lib
                             .merge_entities(st::EntityType::Track, &song.track_id, &track.id)
@@ -834,14 +854,17 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
                     last_error = Some(e);
                 }
             }
-            saved += 1;
-            // Stats follow along every 32 songs, not only at the end of a round.
-            if saved % 32 == 0 {
+            // Stats follow along, not only at the end of a round.
+            if told.elapsed() >= STATS_EVERY {
+                told = std::time::Instant::now();
                 crate::changes_api::plays_imported(core);
             }
         }
         core.changed();
         crate::changes_api::plays_imported(core);
+        if gave_way {
+            continue;
+        }
         // Every lookup failed (no internet): stop; it carries on next time.
         if errors == total {
             if let Some(e) = last_error {

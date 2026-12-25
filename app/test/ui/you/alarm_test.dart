@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:serene_music/core/alarm/alarm.dart';
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/alarm_page.dart';
 import 'package:serene_music/ui/mobile/you/alarm_settings.dart';
@@ -69,6 +71,62 @@ void main() {
     await settle(t);
     expect(b.settings['alarm_on'], 'false');
     expect(find.textContaining('Off · weekdays'), findsOneWidget);
+  });
+
+  group('the alarm Android holds', () {
+    late List<MethodCall> calls;
+    Map<String, Object?>? held;
+    setUp(() {
+      calls = [];
+      held = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SereneAlarm.channel, (c) async {
+        calls.add(c);
+        return c.method == 'next' ? held : null;
+      });
+    });
+    tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SereneAlarm.channel, null));
+
+    ProviderContainer open(MockupBackend b) {
+      final c = ProviderContainer(overrides: mockupOverrides(b));
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('gets the days, so it rings again without the app', () async {
+      final c = open(MockupBackend());
+      final s = await c.read(alarmProvider.future);
+      await c.read(alarmProvider.notifier).save(s.copyWith(on: true));
+      final set = calls.singleWhere((c) => c.method == 'schedule').arguments as Map;
+      expect(set['days'], [1, 2, 3, 4, 5]);
+      expect(set['minutes'], 7 * 60);
+    });
+
+    test('is set anew when it is gone', () async {
+      final c = open(MockupBackend());
+      await c.read(alarmProvider.notifier).check();
+      expect(calls.map((c) => c.method), ['next', 'schedule']);
+      // And left alone when it is right.
+      held = {'atMs': (calls.last.arguments as Map)['atMs'], 'label': 'x'};
+      calls.clear();
+      await c.read(alarmProvider.notifier).check();
+      expect(calls.map((c) => c.method), ['next']);
+    });
+
+    test('once means off after it rang', () async {
+      final b = MockupBackend()..settings['alarm_days'] = '[]';
+      final c = open(b);
+      await c.read(alarmProvider.notifier).check();
+      expect((await c.read(alarmProvider.future)).on, isFalse);
+      expect(b.settings['alarm_on'], 'false');
+    });
+
+    test('switched on and straight off stays off', () async {
+      final c = open(MockupBackend());
+      final s = await c.read(alarmProvider.future);
+      final n = c.read(alarmProvider.notifier);
+      await Future.wait([n.save(s.copyWith(on: true)), n.save(s.copyWith(on: false))]);
+      expect(calls.map((c) => c.method), ['cancel']);
+    });
   });
 }
 

@@ -72,8 +72,29 @@ impl SupabaseSync {
         self.progress("Restoring", 0.5);
         let report = self.sync_store.import_all(&data).await?;
         self.progress("Backup restored", 1.0);
-        self.notify_local_change();
+        self.after_restore(&report).await?;
         Ok(report)
+    }
+
+    /// Restored rows are in no queue: they reach the account with a new
+    /// upload of everything. The app is told like after a pull, so its
+    /// sources, mixes and counts follow at once.
+    pub(crate) async fn after_restore(&self, report: &RestoreReport) -> Result<()> {
+        let last = self.library.device_setting(SETTING_LAST_USER).await?;
+        if let Some(user) = last.as_ref().and_then(serde_json::Value::as_str) {
+            self.send_everything_again(user).await?;
+        }
+        let changed: Vec<_> = report.tables.iter().filter(|(_, n)| *n > 0).collect();
+        if !changed.is_empty() {
+            self.emit(SyncEvent::RemoteChanges {
+                tables: changed.iter().map(|(t, _)| t.clone()).collect(),
+                rows: changed.iter().map(|(_, n)| *n).sum(),
+            });
+        }
+        self.resume_pending
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.notify_local_change();
+        Ok(())
     }
 
     pub(crate) async fn do_restore_everything(&self) -> Result<RestoreReport> {

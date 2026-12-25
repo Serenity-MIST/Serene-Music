@@ -16,6 +16,7 @@
 // on title, artist and length.
 
 const MAX_PAGES = 60; // 100 + 60*100 songs is plenty for a playlist
+const API_PAGES = 120; // the API gives 50 at a time
 
 function listId(url) {
   const m = String(url).match(/[?&]list=([A-Za-z0-9_-]+)/);
@@ -26,7 +27,8 @@ function listId(url) {
       { code: "unsupported" },
     );
   }
-  if (/^RD/.test(m[1])) {
+  // RDCLAK… are YouTube Music's own playlists: fixed lists, unlike a mix.
+  if (/^RD(?!CLAK)/.test(m[1])) {
     throw Object.assign(new Error("This is an auto-generated YouTube Mix, not a saved playlist"), { code: "unsupported" });
   }
   return m[1];
@@ -34,7 +36,8 @@ function listId(url) {
 
 // ---- Title cleanup -----------------------------------------------------------
 
-const NOISE = /\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visuali[sz]er|mv)|lyric(?:s)?(?:\s*video)?|audio|video|hd|hq|4k|explicit|clean|visuali[sz]er|music\s*video|m\/v|mv)[^\)\]]*[\)\]]/gi;
+// Brackets that name another recording ("Clean Bandit Remix", "Official Live Video") stay.
+const NOISE = /\s*[\(\[](?![^\)\]]*\b(?:remix|mix|edit|live|acoustic|instrumental|cover)\b)(?:official\s*(?:(?:music|hd|hq|4k)\s*)*(?:video|audio|lyric(?:s)?\s*video|visuali[sz]er|mv)|lyric(?:s)?(?:\s*video)?|audio|video|hd|hq|4k|explicit|clean|visuali[sz]er|music\s*video|m\/v|mv)\b[^\)\]]*[\)\]]/gi;
 
 /** "Artist - Topic" -> "Artist", "ArtistVEVO" -> "Artist" */
 function cleanChannel(name) {
@@ -52,14 +55,19 @@ function cleanTitle(rawTitle, channel) {
   // "Artist - Song" / "Artist – Song" / "Artist — Song"
   const m = title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
   if (m && !/\s-\s*Topic$/i.test(channel || "")) {
-    artists = m[1].split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?)\s*/i).map((s) => s.trim()).filter(Boolean);
+    // "Lil Nas X" and "Tyler, The Creator" are one name: no text after the "x", and "the" after the comma.
+    const same = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    artists =
+      same(m[1]) === same(artistFromChannel)
+        ? [m[1].trim()]
+        : m[1].split(/\s*,(?!\s*the\b)\s*|\s+(?:&|x|feat\.?|ft\.?)\s+/i).map((s) => s.trim()).filter(Boolean);
     title = m[2].trim();
   }
   // Pull "feat. X" out of the title into the artist list.
-  const f = title.match(/\s*[\(\[]?\s*(?:feat\.?|ft\.?|featuring)\s+([^\)\]]+)[\)\]]?\s*$/i);
+  const f = title.match(/(?:\s*[\(\[]\s*|\s+)(?:feat\.?|ft\.?|featuring)\s+([^\)\]]+)[\)\]]?\s*$/i);
   if (f) {
     title = title.slice(0, f.index).trim();
-    for (const a of f[1].split(/\s*(?:,|&)\s*/)) if (a && !artists.includes(a.trim())) artists.push(a.trim());
+    for (const a of f[1].split(/\s*,(?!\s*the\b)\s*|\s+&\s+/i)) if (a && !artists.includes(a.trim())) artists.push(a.trim());
   }
   title = title.replace(/^["“](.+)["”]$/, "$1").trim();
   return { title: title || String(rawTitle || ""), artists };
@@ -119,11 +127,11 @@ async function viaApi(id, url, auth) {
 
   const items = [];
   let pageToken = "";
-  for (let i = 0; i < MAX_PAGES; i++) {
+  for (let i = 0; i < API_PAGES; i++) {
     const page = await g(`playlistItems?part=snippet,contentDetails&maxResults=50&playlistId=${id}${pageToken ? `&pageToken=${pageToken}` : ""}`);
     items.push(...(page.items ?? []));
-    if (!page.nextPageToken) break;
-    pageToken = page.nextPageToken;
+    pageToken = page.nextPageToken || "";
+    if (!pageToken) break;
   }
   const lengths = {};
   const ids = items.map((it) => it.contentDetails?.videoId).filter(Boolean);
@@ -150,8 +158,11 @@ async function viaApi(id, url, auth) {
     artwork: Object.values(thumbs).map((t) => ({ url: t.url, width: t.width, height: t.height })),
     sourceUrl: url,
     tracks,
-    complete: true,
-    warnings: skipped ? [`Skipped ${skipped} private or deleted video(s)`] : undefined,
+    complete: !pageToken,
+    warnings: [
+      ...(skipped ? [`Skipped ${skipped} private or deleted video(s)`] : []),
+      ...(pageToken ? [`Read the first ${items.length} songs; the playlist has more`] : []),
+    ],
   };
 }
 
@@ -285,13 +296,13 @@ export async function importPlaylist(url) {
   if (token) {
     result = await viaApi(id, url, { token });
   } else if (key) {
-    if (id === "LL") throw Object.assign(new Error("Liked videos are private: sign in with Google in this plugin's settings"), { code: "auth" });
+    if (id === "LL") throw Object.assign(new Error("Your liked videos are private, so they can't be read by a link. Put them in an unlisted playlist first"), { code: "auth" });
     result = await viaApi(id, url, { key });
   } else {
-    if (id === "LL") throw Object.assign(new Error("Liked videos are private: add an OAuth client and sign in with Google in this plugin's settings"), { code: "auth" });
+    if (id === "LL") throw Object.assign(new Error("Your liked videos are private, so they can't be read by a link. Put them in an unlisted playlist first"), { code: "auth" });
     result = await viaPage(id, url);
     result.warnings = [
-      "Read from YouTube's public page. For reliable imports, add a free YouTube Data API key in this plugin's settings (Google's official route).",
+      "Read from YouTube's public page.",
       ...(result.warnings ?? []),
     ];
   }

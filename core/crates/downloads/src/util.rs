@@ -59,6 +59,21 @@ pub(crate) fn ext_for_content_type(ct: &str) -> Option<&'static str> {
     })
 }
 
+/// The other way round; plain bytes for an unknown one.
+pub(crate) fn content_type_for_ext(ext: &str) -> &'static str {
+    match ext {
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "opus" => "audio/opus",
+        "wav" => "audio/wav",
+        "webm" => "audio/webm",
+        _ => "application/octet-stream",
+    }
+}
+
 /// The real container of an audio file, from its first bytes. `None` when the
 /// bytes are not a format we know (or the file can't be read).
 pub(crate) fn sniff_ext(path: &Path) -> Option<&'static str> {

@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/state/library_changes_provider.dart' show libraryChangedProvider;
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/bridge/bridge.dart' show Bookmark, Track;
 import 'package:serene_music/design/design.dart';
@@ -39,6 +40,7 @@ class CoreBookmarksBackend implements BookmarksBackend {
 final bookmarksBackendProvider = Provider<BookmarksBackend>((ref) => const CoreBookmarksBackend());
 
 final bookmarksProvider = FutureProvider.autoDispose.family<List<Bookmark>, String>((ref, trackId) async {
+  ref.watch(libraryChangedProvider);
   try {
     return await ref.read(bookmarksBackendProvider).list(trackId);
   } catch (_) {
@@ -84,6 +86,11 @@ class _BookmarksSheetState extends ConsumerState<BookmarksSheet> {
   }
 
   Future<void> _addHere() async {
+    // The next song may have started while this was open.
+    if (snapshotOf(ref).track?.id != widget.track.id) {
+      showSereneMessage(context, '${widget.track.title} is no longer playing.');
+      return;
+    }
     final pos = _pos;
     final label = _note.text.trim();
     SereneHaptics.confirm();
@@ -148,8 +155,13 @@ class _BookmarkRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final at = Duration(milliseconds: bookmark.positionMs.toInt());
     Future<void> remove() async {
-      await ref.read(bookmarksBackendProvider).remove(bookmark.id);
-      ref.invalidate(bookmarksProvider(trackId));
+      final all = ProviderScope.containerOf(context, listen: false);
+      try {
+        await all.read(bookmarksBackendProvider).remove(bookmark.id);
+      } catch (_) {
+        if (context.mounted) showSereneMessage(context, "Couldn't remove the bookmark.");
+      }
+      all.invalidate(bookmarksProvider(trackId));
     }
 
     return Dismissible(
@@ -170,6 +182,10 @@ class _BookmarkRow extends ConsumerWidget {
           shape: const RoundedRectangleBorder(),
           scale: false,
           onTap: () {
+            if (snapshotOf(ref).track?.id != trackId) {
+              showSereneMessage(context, 'Play this song first.');
+              return;
+            }
             ref.read(playingBackendProvider).seek(at);
             Navigator.of(context).maybePop();
           },

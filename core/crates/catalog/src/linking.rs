@@ -2,7 +2,9 @@
 //! Serene entry (no store access here).
 
 use crate::normalise::{TitleKey, normalise, title_key, title_similarity};
-use serene_types::{Album, MatchMethod, ProviderAlbum, ProviderArtistRef, ProviderTrack, Track};
+use serene_types::{
+    Album, AlbumType, MatchMethod, ProviderAlbum, ProviderArtistRef, ProviderTrack, Track,
+};
 
 /// Two lengths this close (ms) count as the same recording.
 pub const LENGTH_TOLERANCE_MS: u64 = 3000;
@@ -20,6 +22,8 @@ pub const CONF_NO_LENGTH: f32 = 0.7;
 pub struct TrackFacts {
     pub title: TitleKey,
     pub artist: String,
+    /// The first credit split apart ("A & B"), then the other credited names.
+    pub names: Vec<String>,
     pub duration_ms: Option<u64>,
 }
 
@@ -32,6 +36,7 @@ impl TrackFacts {
                 .first()
                 .map(|a| normalise(&a.name))
                 .unwrap_or_default(),
+            names: names_of(t.artists.iter().map(|a| a.name.as_str())),
             duration_ms: t.duration_ms.filter(|d| *d > 0),
         }
     }
@@ -45,6 +50,11 @@ impl TrackFacts {
         TrackFacts {
             title: title_key(&t.title, false),
             artist,
+            names: if t.artists.is_empty() {
+                names_of([t.artist_display.as_str()])
+            } else {
+                names_of(t.artists.iter().map(|a| a.name.as_str()))
+            },
             duration_ms: t.duration_ms.filter(|d| *d > 0),
         }
     }
@@ -53,14 +63,24 @@ impl TrackFacts {
 /// Fuzzy "same recording" score, or `None` when they are different songs.
 ///
 /// Needs an equal main artist and similar titles with the same version tags.
+/// "A & B" as one name and A as the first of two are the same, given the same
+/// title and both lengths.
 /// With both lengths, they must be within [`LENGTH_TOLERANCE_MS`]: score is
 /// 0.75..=0.95. If either length is missing, titles must be exactly equal and
 /// the score is [`CONF_NO_LENGTH`].
 pub fn fuzzy_track_score(a: &TrackFacts, b: &TrackFacts) -> Option<f32> {
-    if a.artist.is_empty() || a.artist != b.artist {
+    if a.artist.is_empty() || b.artist.is_empty() {
         return None;
     }
     let sim = title_similarity(&a.title, &b.title)?;
+    if a.artist != b.artist {
+        let joined = b.names.contains(&a.artist) && a.names.contains(&b.artist)
+            || credits_all(a, b)
+            || credits_all(b, a);
+        if !joined || sim < 1.0 || a.duration_ms.is_none() || b.duration_ms.is_none() {
+            return None;
+        }
+    }
     match (a.duration_ms, b.duration_ms) {
         (Some(x), Some(y)) => {
             let diff = x.abs_diff(y);
@@ -71,6 +91,15 @@ pub fn fuzzy_track_score(a: &TrackFacts, b: &TrackFacts) -> Option<f32> {
         }
         _ => (sim >= 1.0).then_some(CONF_NO_LENGTH),
     }
+}
+
+/// Is `a`'s artist several joined names, each one credited on `b`?
+fn credits_all(a: &TrackFacts, b: &TrackFacts) -> bool {
+    let parts = CREDIT_SPLIT
+        .split(&a.artist.replace(" and ", " & "))
+        .map(normalise)
+        .collect::<Vec<_>>();
+    parts.len() > 1 && parts.iter().all(|p| b.names.contains(p))
 }
 
 /// What the fuzzy matcher compares for one album.
@@ -86,6 +115,8 @@ pub struct AlbumFacts {
     pub track_count: Option<u32>,
     /// Release year, if known.
     pub year: Option<i32>,
+    /// Album, single, EP, ... if known.
+    pub kind: Option<AlbumType>,
 }
 
 static CREDIT_SPLIT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -150,6 +181,7 @@ impl AlbumFacts {
             names,
             track_count: a.track_count.filter(|n| *n > 0).or(held),
             year: year_of(a.release_date.as_deref()),
+            kind: a.album_type,
         }
     }
 
@@ -166,6 +198,7 @@ impl AlbumFacts {
             names: names_of(raw),
             track_count: a.track_count.filter(|n| *n > 0),
             year: year_of(a.release_date.as_deref()),
+            kind: a.album_type,
         }
     }
 }
@@ -223,6 +256,21 @@ pub fn edition_only_difference(a: &TitleKey, b: &TitleKey) -> bool {
     rest(a) == rest(b)
 }
 
+/// A single (3 songs or fewer) and the album of the same name (5 or more).
+/// A low count alone proves nothing: it may be the songs held so far.
+pub fn single_and_album(
+    a: (Option<AlbumType>, Option<u32>),
+    b: (Option<AlbumType>, Option<u32>),
+) -> bool {
+    let is = |s: (Option<AlbumType>, Option<u32>), l: (Option<AlbumType>, Option<u32>)| {
+        s.0 == Some(AlbumType::Single)
+            && s.1.is_some_and(|n| n <= 3)
+            && l.0.is_some_and(|t| t != AlbumType::Single)
+            && l.1.is_some_and(|n| n >= 5)
+    };
+    is(a, b) || is(b, a)
+}
+
 /// Fuzzy "same album" score (title + a shared main artist), 0.0..=0.9.
 ///
 /// Titles match when they are equal or very close with the same version tags.
@@ -231,6 +279,9 @@ pub fn edition_only_difference(a: &TitleKey, b: &TitleKey) -> bool {
 /// songs stays its own album. With no artist on either side only an exact
 /// title matches.
 pub fn fuzzy_album_score(a: &AlbumFacts, b: &AlbumFacts) -> Option<f32> {
+    if single_and_album((a.kind, a.track_count), (b.kind, b.track_count)) {
+        return None;
+    }
     let sim = match title_similarity(&a.title, &b.title) {
         Some(sim) => sim,
         None => {
@@ -268,6 +319,43 @@ pub fn classify_track(entity: &Track, t: &ProviderTrack) -> (MatchMethod, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joined_artists_are_the_same_song_only_when_all_are_credited() {
+        let one = pt("Khuza", "Kabza De Small & DJ Maphorisa", Some(300_000));
+        let mut two = pt("Khuza", "Kabza De Small", Some(301_000));
+        assert_eq!(score(&one, &two), None, "the second name is missing");
+        two.artists.push(ProviderArtistRef {
+            name: "DJ Maphorisa".into(),
+            ..Default::default()
+        });
+        assert!(score(&one, &two).is_some());
+        assert!(score(&two, &one).is_some());
+        two.duration_ms = None;
+        assert_eq!(score(&one, &two), None);
+    }
+
+    #[test]
+    fn a_single_is_not_the_album_of_the_same_name() {
+        let album = |kind, n| {
+            AlbumFacts::of_provider(&ProviderAlbum {
+                title: "Khuza".into(),
+                artists: vec![ProviderArtistRef {
+                    name: "Nova".into(),
+                    ..Default::default()
+                }],
+                track_count: n,
+                album_type: Some(kind),
+                ..Default::default()
+            })
+        };
+        use AlbumType::{Album, Single};
+        let long = album(Album, Some(12));
+        assert_eq!(fuzzy_album_score(&album(Single, Some(1)), &long), None);
+        assert_eq!(fuzzy_album_score(&long, &album(Single, Some(1))), None);
+        assert!(fuzzy_album_score(&album(Album, Some(1)), &long).is_some());
+        assert!(fuzzy_album_score(&album(Single, None), &long).is_some());
+    }
 
     fn pt(title: &str, artist: &str, dur: Option<u64>) -> ProviderTrack {
         ProviderTrack {

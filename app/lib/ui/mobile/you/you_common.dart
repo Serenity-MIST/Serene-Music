@@ -252,6 +252,10 @@ List<SereneSegment<int>> indexSegments(List<String> labels) => [for (var i = 0; 
 /// A length in ms as a [Duration] for display (data, not motion).
 Duration lengthFromMs(int ms) => Duration(microseconds: ms * 1000);
 
+/// Taken before a slow job: a page's own `ref` can't be used any more once the
+/// page is closed, and the lists still have to be read again then.
+ProviderContainer providersOf(BuildContext context) => ProviderScope.containerOf(context, listen: false);
+
 /// Runs [job], reports a failure as a message, returns true if it worked.
 Future<bool> guarded(BuildContext context, Future<void> Function() job, {String? done}) async {
   try {

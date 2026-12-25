@@ -312,6 +312,9 @@ class PlaylistLayout extends ConsumerWidget {
   /// Songs hidden by the user: shown in place, greyed and tagged.
   final Set<String> hiddenIds;
 
+  /// Hidden by itself, or by an artist who is blocked.
+  bool _isHidden(Track t) => hiddenIds.contains(t.id) || t.artists.any((a) => hiddenIds.contains(a.artistId));
+
   /// A real playlist: songs can be skipped in it (menu item, greyed rows).
   final bool skippable;
 
@@ -593,6 +596,7 @@ class PlaylistLayout extends ConsumerWidget {
                     offline: offline,
                     keptBy: keptBy,
                     onGetAll: offline ? null : () => onDownload!(context, ref),
+                    onRemove: tracks.every((t) => t.isLocal) ? null : () => _removeDownloads(context, ref, tracks),
                   ),
                 ),
               ],
@@ -617,7 +621,7 @@ class PlaylistLayout extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(
                       horizontal: SereneSpace.gutter,
                     ),
-                    child: hiddenIds.contains(shown[i].id)
+                    child: _isHidden(shown[i])
                         ? _HiddenRow(shown[i])
                         : SwipeSongRow(
                             track: shown[i],
@@ -642,6 +646,33 @@ class PlaylistLayout extends ConsumerWidget {
   }
 }
 
+/// Takes a list's songs off the phone, after asking.
+Future<void> _removeDownloads(BuildContext context, WidgetRef ref, List<Track> tracks) async {
+  final all = ProviderScope.containerOf(context, listen: false);
+  final ids = [for (final t in tracks) if (!t.isLocal) t.id];
+  final ok = await showSereneSheet<bool>(
+    context,
+    builder: (c) => SereneDialogScaffold(
+      title: 'Remove the downloads?',
+      subtitle: 'These ${sereneCount(ids.length, 'song')} leave this phone, also from other lists they are in. The playlist stays.',
+      centered: false,
+      actions: [
+        SereneDialogAction('Remove', () => Navigator.pop(c, true)),
+        SereneDialogAction('Keep them', () => Navigator.pop(c, false), kind: SereneDialogActionKind.secondary),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await all.read(browseDataProvider).removeDownloads(ids);
+    if (context.mounted) showSereneMessage(context, 'Removed from this phone');
+  } catch (_) {
+    if (context.mounted) showSereneMessage(context, "Couldn't remove all of them.");
+  }
+  all.invalidate(downloadedIdsProvider);
+  all.invalidate(downloadCountsProvider);
+}
+
 /// The download state pill: how much is on the phone, and how it is kept.
 class _DownloadCapsule extends StatelessWidget {
   const _DownloadCapsule({
@@ -649,11 +680,13 @@ class _DownloadCapsule extends StatelessWidget {
     required this.offline,
     required this.keptBy,
     required this.onGetAll,
+    required this.onRemove,
   });
   final DownloadCount count;
   final bool offline;
   final String? keptBy;
   final VoidCallback? onGetAll;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -720,7 +753,7 @@ class _DownloadCapsule extends StatelessWidget {
             ),
           ),
           if (all)
-            const SereneSwitch(value: true, onChanged: null)
+            SereneSwitch(value: true, onChanged: onRemove == null ? null : (_) => onRemove!())
           else if (getAll)
             SecondaryButton(
               label: 'Get all ${count.total}',
@@ -1035,11 +1068,41 @@ class MixPageView extends ConsumerWidget {
 }
 
 /// A search result playlist from a source: shown from the data already in hand.
-class RemotePlaylistPageView extends ConsumerWidget {
+class RemotePlaylistPageView extends ConsumerStatefulWidget {
   const RemotePlaylistPageView(this.playlist, {super.key});
   final RemotePlaylist playlist;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PlaylistLayout(
+  ConsumerState<RemotePlaylistPageView> createState() => _RemotePlaylistPageViewState();
+}
+
+/// Playlists saved from a source since the app started, so a second tap (also
+/// after opening it again) can't make a second copy.
+final _savedRemote = <String>{};
+
+class _RemotePlaylistPageViewState extends ConsumerState<RemotePlaylistPageView> {
+  RemotePlaylist get playlist => widget.playlist;
+  String get _key => '${playlist.pluginId}|${playlist.providerRef}';
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_savedRemote.contains(_key)) return showToast(context, 'Already in your library');
+    setState(() => _saving = true);
+    final all = ProviderScope.containerOf(context, listen: false);
+    try {
+      await all.read(browseDataProvider).saveRemotePlaylist(playlist);
+      _savedRemote.add(_key);
+      all.invalidate(playlistsProvider);
+      all.invalidate(libraryProvider);
+      if (mounted) showToast(context, 'Saved to your library');
+    } catch (_) {
+      if (mounted) showToast(context, "Couldn't save it.");
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => PlaylistLayout(
     id: playlist.providerRef,
     title: playlist.title,
     description: playlist.description,
@@ -1050,16 +1113,8 @@ class RemotePlaylistPageView extends ConsumerWidget {
     ].join(' · '),
     tracks: playlist.tracks,
     ctx: PlayContext(contextType: ContextType.search, title: playlist.title),
-    saved: false,
+    saved: _savedRemote.contains(_key),
     savedLabels: const ('Save to library', 'Saved'),
-    onToggleSaved: () async {
-      try {
-        await ref.read(browseDataProvider).saveRemotePlaylist(playlist);
-        refreshBrowse(ref);
-        if (context.mounted) showToast(context, 'Saved to your library');
-      } catch (_) {
-        if (context.mounted) showToast(context, "Couldn't save it.");
-      }
-    },
+    onToggleSaved: _save,
   );
 }

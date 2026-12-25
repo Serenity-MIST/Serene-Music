@@ -180,7 +180,7 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
           appVersion: ref.read(appVersionProvider),
           coreVersion: core,
           sources: sources,
-          device: ref.read(logDeviceLineProvider)(),
+          device: await ref.read(logDeviceLineProvider)(),
           logsDir: ref.read(logsDirOverrideProvider),
           supportDir: ref.read(logSupportDirOverrideProvider),
           flush: ref.read(logFlushProvider),

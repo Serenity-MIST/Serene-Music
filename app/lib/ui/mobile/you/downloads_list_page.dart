@@ -80,7 +80,7 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
     final yes = await showSereneSheet<bool>(
       context,
       builder: (ctx) => SheetScaffold(
-        title: 'Remove ${smart.length} smart downloads?',
+        title: 'Remove ${smart.length} smart download${smart.length == 1 ? '' : 's'}?',
         subtitle: 'Songs you downloaded yourself stay. The rules can bring smart ones back.',
         child: Row(children: [
           Expanded(child: SecondaryButton(label: 'Keep them', onPressed: () => Navigator.of(ctx).pop(false))),
@@ -116,14 +116,18 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
     const labels = ['Recent', 'Largest', 'Oldest'];
     double r(double v) => SereneFit.realDp(context, v);
 
-    Widget group(DownloadGroup g, String title, List<api.DownloadItem> rows) {
-      if (rows.isEmpty) return const SizedBox.shrink();
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(height: r(SereneSizes.gapSectionTop)),
-        Text('$title · ${rows.length}', key: Key('group:${g.name}'), style: SereneType.section),
-        SizedBox(height: r(SereneSizes.gapSectionBottom)),
+    // A flat list of rows, each made when it is scrolled to: there can be thousands.
+    List<WidgetBuilder> group(DownloadGroup g, String title) {
+      final rows = [for (final d in all) if (downloadGroupOf(d) == g) d];
+      if (rows.isEmpty) return const [];
+      return [
+        (_) => Padding(
+          padding: EdgeInsets.only(top: r(SereneSizes.gapSectionTop), bottom: r(SereneSizes.gapSectionBottom)),
+          child: Text('$title · ${rows.length}', key: Key('group:${g.name}'), style: SereneType.section),
+        ),
         for (final d in _sorted(rows))
-          MkCollapse(
+          (_) => MkCollapse(
+            key: ValueKey('download:${d.trackId}'),
             gone: _gone.contains(d.trackId),
             child: _Row(
               d,
@@ -136,11 +140,18 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
               onRetry: () => _retry(d.trackId),
             ),
           ),
-      ]);
+      ];
     }
+
+    final rows = [
+      ...group(DownloadGroup.mine, 'You downloaded'),
+      ...group(DownloadGroup.smart, 'Smart and recently played'),
+      ...group(DownloadGroup.failed, 'Failed'),
+    ];
 
     return MkPage(
       title: 'Downloads',
+      rows: rows,
       children: [
         SizedBox(height: r(SereneSizes.gapGroup)),
         _Summary(usage: usage, free: free, limitMb: limitMb),
@@ -175,16 +186,12 @@ class _DownloadsListPageState extends ConsumerState<DownloadsListPage> {
           SerenePillButton(kind: ButtonKind.amber, label: 'Remove ${_picked.length} song${_picked.length == 1 ? '' : 's'}', expand: true, onPressed: () => _remove(_picked.toList())),
           SizedBox(height: r(SereneSizes.gapGroup)),
         ],
-        asyncBody<List<api.DownloadItem>>(items, (list) {
-          List<api.DownloadItem> of(DownloadGroup g) => [for (final d in list) if (downloadGroupOf(d) == g) d];
-          final mine = of(DownloadGroup.mine), smart = of(DownloadGroup.smart), failed = of(DownloadGroup.failed);
-          if (mine.isEmpty && smart.isEmpty && failed.isEmpty) return const SereneEmptyState(message: 'No downloads yet. Find something to keep.');
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            group(DownloadGroup.mine, 'You downloaded', mine),
-            group(DownloadGroup.smart, 'Smart and recently played', smart),
-            group(DownloadGroup.failed, 'Failed', failed),
-          ]);
-        }, onRetry: () => ref.invalidate(downloadsListProvider)),
+        if (rows.isEmpty)
+          asyncBody<List<api.DownloadItem>>(
+            items,
+            (_) => const SereneEmptyState(message: 'No downloads yet. Find something to keep.'),
+            onRetry: () => ref.invalidate(downloadsListProvider),
+          ),
       ],
     );
   }

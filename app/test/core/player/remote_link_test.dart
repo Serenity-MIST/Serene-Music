@@ -20,17 +20,17 @@ import '../../ui/browse/fakes.dart' show FakeData, pumpBrowseOverrides, track;
 class _Device {
   _Device(this.id, this.net) {
     net.add(this);
-    link = RemoteLink(RemoteLinkHost(
+    host = RemoteLinkHost(
       events: () => inbox.stream,
       report: (s) async {
         reports.add(s);
         _toOthers(_event(api.RemoteEventKind.changed, state: s));
       },
       hello: () async => _toOthers(_event(api.RemoteEventKind.hello)),
-      command: (to, a, v) async {
+      command: (to, a, v, song) async {
         if (offline) throw StateError('no connection');
         final d = net.firstWhere((d) => d.id == to);
-        if (!d.deaf) d.inbox.add(_event(api.RemoteEventKind.command, action: a, value: v));
+        if (!d.deaf) d.inbox.add(_event(api.RemoteEventKind.command, action: a, value: v, trackId: song));
       },
       now: () => snap,
       snapshots: snaps.stream,
@@ -40,17 +40,19 @@ class _Device {
       previous: () async => set(snap.copyWith(track: () => track('t0', 'Before'))),
       volume: () async => volume,
       setVolume: (v) async => volume = v,
+      volumeKeys: keys.stream,
       seek: (to) async => set(snap.copyWith(position: to)),
       setShuffle: (on) async => set(snap.copyWith(queue: () => _mode(shuffle: on))),
       setRepeat: (m) async => set(snap.copyWith(queue: () => _mode(repeat: m))),
       sendQueue: (to, q) async => net.firstWhere((d) => d.id == to).inbox.add(
-        api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: id, deviceName: 'The $id', value: 0, queue: q),
+        api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: id, deviceName: 'The $id', value: 0, queue: q, lateMs: 0),
       ),
       take: (q) async => taken = q,
       private: () async => private,
       log: log.add,
       clock: () => clock,
-    ));
+    );
+    link = RemoteLink(host);
   }
 
   final String id;
@@ -58,8 +60,10 @@ class _Device {
   final inbox = StreamController<api.RemoteEvent>.broadcast(sync: true);
   final snaps = StreamController<PlayerSnapshot>.broadcast(sync: true);
   final reports = <api.RemoteState?>[];
+  final keys = StreamController<void>.broadcast(sync: true);
   final log = <String>[];
-  late final RemoteLink link;
+  late final RemoteLinkHost host;
+  late RemoteLink link;
   PlayerSnapshot snap = const PlayerSnapshot();
   double volume = 0.5;
   bool private = false, offline = false, deaf = false;
@@ -80,8 +84,8 @@ class _Device {
     snaps.add(s);
   }
 
-  api.RemoteEvent _event(api.RemoteEventKind kind, {api.RemoteState? state, api.RemoteAction? action, double value = 0}) =>
-      api.RemoteEvent(kind: kind, deviceId: id, deviceName: 'The $id', state: state, action: action, value: value);
+  api.RemoteEvent _event(api.RemoteEventKind kind, {api.RemoteState? state, api.RemoteAction? action, double value = 0, String? trackId}) =>
+      api.RemoteEvent(kind: kind, deviceId: id, deviceName: 'The $id', state: state, action: action, value: value, trackId: trackId, lateMs: 0);
 
   void _toOthers(api.RemoteEvent e) {
     for (final d in net) {
@@ -233,9 +237,109 @@ void main() {
     expect(error, isA<DeviceSilent>());
     expect(phone.taken, isNull);
     // A queue nobody asked for does nothing.
-    phone.inbox.add(const api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: 'pc', deviceName: 'pc', value: 0, queue: api.RemoteQueue(trackIds: ['x'], index: 0, positionMs: 0)));
+    phone.inbox.add(const api.RemoteEvent(kind: api.RemoteEventKind.queue, deviceId: 'pc', deviceName: 'pc', value: 0, lateMs: 0, queue: api.RemoteQueue(trackIds: ['x'], index: 0, positionMs: 0, playing: true, shuffle: false, repeat: api.RepeatMode.off)));
     await t.pump(wait);
     expect(phone.taken, isNull);
+  });
+
+  linkTest('a private session hides the song that plays at once', (t) async {
+    pc.private = true;
+    await pc.link.privateChanged();
+    expect(phone.link.others.value, isEmpty);
+    pc.private = false;
+    await pc.link.privateChanged();
+    expect(phone.link.others.value.single.state.title, 'First');
+  });
+
+  linkTest('a closed device stops showing after two and a half minutes', (t) async {
+    pc.link.dispose();
+    phone.clock = phone.clock.add(const Duration(minutes: 2));
+    await t.pump(const Duration(minutes: 1));
+    expect(phone.link.others.value, hasLength(1));
+    phone.clock = phone.clock.add(const Duration(seconds: 40));
+    await t.pump(const Duration(seconds: 95));
+    expect(phone.link.others.value, isEmpty);
+    pc.link = RemoteLink(pc.host); // for the clean-up
+  });
+
+  linkTest('signing in or out forgets what was known of the others', (t) async {
+    phone.inbox.add(const api.RemoteEvent(kind: api.RemoteEventKind.account, deviceId: '', deviceName: '', value: 0, lateMs: 0));
+    expect(phone.link.others.value, isEmpty);
+    await t.pump(wait);
+    expect(phone.link.others.value, hasLength(1), reason: 'asked again');
+  });
+
+  linkTest('a place chosen for a song that is over does nothing', (t) async {
+    final d = phone.link.others.value.single;
+    pc.snap = pc.snap.copyWith(track: () => track('t9', 'Ninth'), position: Duration.zero);
+    await phone.link.send(d, api.RemoteAction.seek, value: 90000);
+    await t.pump(wait);
+    expect(pc.snap.position, Duration.zero);
+    expect(phone.link.others.value.single.state.title, 'Ninth');
+  });
+
+  linkTest('volume keys and a loading song show on the other device', (t) async {
+    OtherDevice seen() => phone.link.others.value.single;
+    phone.set(PlayerSnapshot(track: track('p1', 'Mine')));
+    await t.pump(wait);
+    pc.volume = 0.9;
+    pc.keys.add(null);
+    await t.pump(wait);
+    expect(seen().state.volume, 0.9);
+    pc.set(pc.snap.copyWith(buffering: true));
+    await t.pump(wait);
+    phone.clock = phone.clock.add(const Duration(seconds: 9));
+    expect(seen().positionAt(phone.clock), Duration.zero);
+  });
+
+  group('taking over a queue', () {
+    late PlayerSnapshot snap;
+    late StreamController<PlayerSnapshot> snaps;
+    late List<String> did;
+    late bool fails;
+    api.QueueState queue(List<String> ids) => api.QueueState(
+      items: [for (final id in ids) api.QueueItem(uid: 'u$id', trackId: id, origin: api.QueueOrigin.context)],
+      index: 0, shuffle: false, repeat: api.RepeatMode.off, positionMs: 0, updatedAt: 0,
+    );
+    void set(PlayerSnapshot s) => snaps.add(snap = s);
+    setUp(() {
+      snaps = StreamController.broadcast();
+      did = [];
+      fails = false;
+      snap = PlayerSnapshot(track: track('own', 'Own'), queue: queue(['own', 'own2']), position: const Duration(seconds: 40));
+    });
+    TakeOverHost host({String? soundsAs}) => TakeOverHost(
+      now: () => snap,
+      snapshots: snaps.stream,
+      playTracks: (ids, i, _) async {
+        did.add('play ${ids[i]}');
+        if (fails && ids[i] != 'own') return;
+        final id = ids[i] == 'own' ? 'own' : soundsAs ?? ids[i];
+        set(PlayerSnapshot(track: track(id, id), queue: queue(ids), playing: true, duration: const Duration(minutes: 3)));
+      },
+      pause: () async { did.add('pause'); set(snap.copyWith(playing: false)); },
+      seek: (to) async => did.add('seek ${to.inSeconds}'),
+      setShuffle: (on) async => did.add('shuffle $on'),
+      setRepeat: (m) async => did.add('repeat ${m.name}'),
+    );
+    const q = api.RemoteQueue(trackIds: ['a', 'b'], index: 0, positionMs: 60000, playing: false, shuffle: true, repeat: api.RepeatMode.all);
+
+    test('the place, repeat and shuffle come along', () async {
+      await takeOver(host(), q);
+      expect(did, ['play a', 'repeat all', 'shuffle true', 'seek 60']);
+    });
+
+    test('a song that was skipped here counts, from its start', () async {
+      await takeOver(host(soundsAs: 'b'), q);
+      expect(did, ['play a', 'repeat all', 'shuffle true']);
+    });
+
+    test('nothing sounds: the own queue is back, paused as it was', () async {
+      fails = true;
+      await expectLater(takeOver(host(), q, wait: const Duration(milliseconds: 20)), throwsA(isA<TimeoutException>()));
+      expect(did, ['play a', 'pause', 'play own', 'pause', 'repeat off', 'seek 40']);
+      expect(snap.playing, isFalse);
+    });
   });
 
   Future<void> shell(WidgetTester t, {bool playsHere = false}) async {
@@ -318,6 +422,15 @@ void main() {
     await t.tap(find.text('Play here instead'));
     await t.pump(wait);
     expect(phone.taken?.trackIds, ['t1']);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
+
+  linkTest('a device that went quiet before Serene was opened is not asked about', (t) async {
+    phone.clock = phone.clock.add(const Duration(minutes: 2));
+    await shell(t);
+    expect(find.text('Keep playing there'), findsNothing);
+    expect(find.byKey(const Key('deviceStrip')), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 10));
   });

@@ -7,6 +7,15 @@ import android.app.Application
 class SereneApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        RecordingWatch.start(this)
+        try {
+            PhoneLog.start(this)
+        } catch (_: Throwable) {
+            // The log is an extra.
+        }
+        try {
+            WidgetKit.nothingPlays(this)
+        } catch (_: Throwable) {
+            // The widget is an extra.
+        }
     }
 }

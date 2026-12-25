@@ -28,9 +28,39 @@ Future<String?> deviceModelLine() async {
   }
 }
 
+/// Says when this is not a fresh start: Android closed the app's Dart side and
+/// started it again inside the same process. [stat] is `/proc/self/stat`,
+/// [before] what the last start kept; returns the line (null for a fresh
+/// process) and what to keep now.
+(String?, String) sameProcessNote(String stat, String before) {
+  // The name in brackets may hold spaces; the start time is field 22.
+  final rest = stat.substring(stat.lastIndexOf(')') + 1).trim().split(RegExp(r'\s+'));
+  final process = '${stat.split(' ').first} ${rest[19]}';
+  final had = before.trim().split('/');
+  final n = had.first == process && had.length == 2 ? (int.tryParse(had[1]) ?? 1) + 1 : 1;
+  return (
+    n == 1 ? null : 'start $n in the same process: Android had closed the app but not its process',
+    '$process/$n',
+  );
+}
+
+Future<void> _logSameProcess() async {
+  final dir = AppLog.directory;
+  if (dir == null) return;
+  try {
+    final kept = File('${dir.path}/last-start.txt');
+    final before = await kept.exists() ? await kept.readAsString() : '';
+    final (note, now) = sameProcessNote(await File('/proc/self/stat').readAsString(), before);
+    AppLog.line('app', 'process ${now.split(' ').first}');
+    if (note != null) AppLog.line('app', note);
+    await kept.writeAsString(now, flush: true);
+  } catch (_) {}
+}
+
 /// Logs the phone model and every app close Android remembers that is newer than the
 /// last one logged. Run once at start.
 Future<void> logPhoneAndExitReasons() async {
+  await _logSameProcess();
   final model = await deviceModelLine();
   if (model != null) AppLog.line('app', 'phone $model');
   try {
@@ -73,6 +103,7 @@ String exitReasonText(Map<Object?, Object?> e) {
     'while $importance',
     if (kb > 0) 'memory ${(kb / 1024).round()} MB',
     if (desc.isNotEmpty) '($desc)',
+    if (e['trace'] is String) 'Android\'s report is in ${e['trace']}',
   ].join(', ');
 }
 

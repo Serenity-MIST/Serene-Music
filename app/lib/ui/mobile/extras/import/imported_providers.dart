@@ -3,12 +3,14 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/state/library_changes_provider.dart' show libraryChangedProvider;
 import '../../../../core/bridge/bridge.dart' as b;
 import '../../../../core/bridge/bridge.dart' show ImportedPlaylistInfo, UpdateResult;
 
 /// The Serene playlist already imported from this link, or null. The link alone is
 /// enough for the core to find it, so the plugin id is left empty.
 final importedForLinkProvider = FutureProvider.family<ImportedPlaylistInfo?, String>((ref, url) async {
+  ref.watch(libraryChangedProvider);
   try {
     return await b.importedPlaylistFor(pluginId: '', url: url);
   } catch (_) {

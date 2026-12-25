@@ -1,4 +1,4 @@
-/// Audio settings (qualities, data saver, normalisation, mono, balance).
+/// Audio settings (qualities, data saver, normalisation, mono).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -17,7 +17,6 @@ AudioSettings copyAudioSettings(
   bool? dataSaver,
   bool? normalisation,
   bool? mono,
-  double? balance,
 }) => AudioSettings(
   wifiQuality: wifiQuality ?? s.wifiQuality,
   mobileQuality: mobileQuality ?? s.mobileQuality,
@@ -25,14 +24,14 @@ AudioSettings copyAudioSettings(
   dataSaver: dataSaver ?? s.dataSaver,
   normalisation: normalisation ?? s.normalisation,
   mono: mono ?? s.mono,
-  balance: (balance ?? s.balance).clamp(-1.0, 1.0).toDouble(),
+  balance: s.balance, // no longer used, kept as saved
 );
 
 class AudioSettingsNotifier extends AsyncNotifier<AudioSettings> {
   @override
   Future<AudioSettings> build() => api.audioSettings();
 
-  /// Saves to the core, then tells the player (normalisation, mono, balance).
+  /// Saves to the core, then tells the player (normalisation, mono).
   Future<void> save(AudioSettings settings) async {
     await api.setAudioSettings(settings: settings);
     state = AsyncData(settings);
@@ -59,8 +58,6 @@ class AudioSettingsNotifier extends AsyncNotifier<AudioSettings> {
   Future<void> setNormalisation(bool v) =>
       _edit((s) => copyAudioSettings(s, normalisation: v));
   Future<void> setMono(bool v) => _edit((s) => copyAudioSettings(s, mono: v));
-  Future<void> setBalance(double v) =>
-      _edit((s) => copyAudioSettings(s, balance: v));
 }
 
 final audioSettingsProvider =

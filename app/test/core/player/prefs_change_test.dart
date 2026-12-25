@@ -26,7 +26,7 @@ void main() {
     });
 
     test('other switches change nothing in the notification', () {
-      final d = notificationPrefsDelta(const PlayerPrefs(), const PlayerPrefs(fadeMs: 150, skipSilence: true, pauseOnCall: false));
+      final d = notificationPrefsDelta(const PlayerPrefs(), const PlayerPrefs(fadeMs: 150, pauseOnCall: false));
       expect(d.any, isFalse);
     });
 

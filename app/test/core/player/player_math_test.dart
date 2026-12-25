@@ -5,10 +5,12 @@ import 'package:serene_music/core/player/player_math.dart';
 
 void main() {
   group('normalisationGain', () {
-    test('1.0 when off or unknown', () {
+    test('1.0 when off, an unknown one counts as typical', () {
       expect(normalisationGain(lufs: -20, enabled: false), 1.0);
-      expect(normalisationGain(lufs: null, enabled: true), 1.0);
-      expect(normalisationGain(lufs: double.nan, enabled: true), 1.0);
+      final typical = normalisationGain(lufs: kTypicalLufs, enabled: true);
+      expect(typical, lessThan(1.0));
+      expect(normalisationGain(lufs: null, enabled: true), typical);
+      expect(normalisationGain(lufs: double.nan, enabled: true), typical);
     });
     test('quiet song is raised, loud song lowered', () {
       expect(
@@ -36,9 +38,14 @@ void main() {
   group('computeVolume', () {
     test('multiplies the three factors', () {
       expect(
-        computeVolume(userVolume: 0.8, normGain: 0.5, fadeFactor: 0.5),
+        computeVolume(userVolume: 0.8, normGain: 0.125, fadeFactor: 0.5),
         closeTo(0.2, 1e-9),
       );
+    });
+    test('the gain is right after mpv cubes the volume', () {
+      final gain = normalisationGain(lufs: -9, enabled: true);
+      final heard = math.pow(computeVolume(userVolume: 1, normGain: gain), 3);
+      expect(20 * math.log(heard) / math.ln10, closeTo(-5, 1e-6));
     });
     test('never above 1 or below 0', () {
       expect(computeVolume(userVolume: 1, normGain: 2), 1.0);
@@ -61,15 +68,6 @@ void main() {
       expect(sleepFadeFactor(remainingMs: -5, windowMs: 10000), 0.0);
       expect(sleepFadeFactor(remainingMs: 0, windowMs: 0), 0.0);
       expect(sleepFadeFactor(remainingMs: 100, windowMs: 0), 1.0);
-    });
-  });
-
-  group('buildAudioFilter (always no filter)', () {
-    test('empty whatever is set', () {
-      expect(buildAudioFilter(mono: false, balance: 0), '');
-      expect(buildAudioFilter(mono: false, balance: 0.5), '');
-      expect(buildAudioFilter(mono: true, balance: -0.25), '');
-      expect(buildAudioFilter(mono: true, balance: 1, skipSilence: true), '');
     });
   });
 

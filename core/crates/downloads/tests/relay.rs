@@ -606,7 +606,10 @@ async fn a_complete_file_stays_temporary_until_the_play_counts() {
     assert!(part_of(&env, T02).exists());
     assert!(row(&env, T02).await.is_none());
     assert!(!env.file_of(T02, "mp3").exists());
-    assert_eq!(env.mgr.storage().await.unwrap().cache_bytes, 0);
+    // No saved song yet, but the room it takes is told.
+    let u = env.mgr.storage().await.unwrap();
+    assert_eq!(u.files, 0);
+    assert!(u.cache_bytes >= data.len() as u64, "{}", u.cache_bytes);
     let seen = events_for(&mut ev).await;
     assert!(
         !seen.iter().any(|e| matches!(
@@ -809,4 +812,126 @@ async fn the_window_keeps_three_songs_back_and_deletes_the_fourth() {
         &data[..]
     );
     assert_eq!(upstream_starts(&env).await, before, "fetched again");
+}
+
+// ----- 1.1.2 ---------------------------------------------------------------------
+
+/// Another source for the same song.
+fn other_source(env: &Env, id: &str, at: &str) -> ResolvedStream {
+    ResolvedStream {
+        url: format!("{}{at}", env.server.uri()),
+        source_ref: "another".into(),
+        ..stream(env, id)
+    }
+}
+
+#[tokio::test]
+async fn a_dead_new_link_never_costs_the_copy_already_saved() {
+    let env = env().await;
+    let data = pattern(MIB);
+    serve_ranged(&env, T02, data.clone(), 0, None).await;
+    let url = env.mgr.relay_url(&stream(&env, T02)).await.unwrap();
+    wait_complete(&env, T02, MIB).await;
+    // The new source's link is refused: the saved copy plays, nothing is "refused".
+    Mock::given(path("/dead"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&env.server)
+        .await;
+    let dead = other_source(&env, T02, "/dead");
+    assert_eq!(env.mgr.relay_url(&dead).await.unwrap(), url);
+    assert!(!env.mgr.take_refused_link(&sid(T02)));
+    assert_eq!(get(&url, None).await.bytes().await.unwrap(), data);
+}
+
+#[tokio::test]
+async fn a_new_source_that_answers_replaces_the_old_copy() {
+    let env = env().await;
+    serve_ranged(&env, T02, pattern(MIB), 0, None).await;
+    let url = env.mgr.relay_url(&stream(&env, T02)).await.unwrap();
+    wait_complete(&env, T02, MIB).await;
+    let new = vec![7u8; MIB + 9];
+    Mock::given(path("/new"))
+        .respond_with(Ranged {
+            data: Arc::new(new.clone()),
+            delay: Duration::ZERO,
+            ok_requests: None,
+            seen: AtomicUsize::new(0),
+        })
+        .mount(&env.server)
+        .await;
+    assert_eq!(
+        env.mgr
+            .relay_url(&other_source(&env, T02, "/new"))
+            .await
+            .unwrap(),
+        url
+    );
+    assert_eq!(get(&url, None).await.bytes().await.unwrap(), new);
+}
+
+#[tokio::test]
+async fn a_slow_song_does_not_hold_up_another() {
+    let env = env().await;
+    serve_ranged(&env, T02, pattern(MIB), 3_000, None).await;
+    serve_ranged(&env, T10, pattern(MIB), 0, None).await;
+    let (mgr, slow) = (env.mgr.clone(), stream(&env, T02));
+    let waiting = tokio::spawn(async move { mgr.relay_url(&slow).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let began = std::time::Instant::now();
+    env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
+    assert!(began.elapsed() < Duration::from_millis(1_500));
+    waiting.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_song_saved_whole_before_plays_without_its_source() {
+    let env = env().await;
+    let data = pattern(MIB + 3);
+    std::fs::write(part_of(&env, T02), &data).unwrap();
+    let map = serde_json::json!({
+        "source_ref": format!("ref-{T02}"), "total": data.len(), "have": "11111",
+    });
+    std::fs::write(
+        env.dir.path().join(format!("{T02}.relaymap")),
+        map.to_string(),
+    )
+    .unwrap();
+    // Nothing is served: like being offline.
+    let url = env.mgr.relay_url(&stream(&env, T02)).await.unwrap();
+    let r = get(&url, None).await;
+    assert_eq!(r.headers()["content-type"], "audio/mpeg");
+    assert_eq!(r.bytes().await.unwrap(), data);
+    assert!(upstream_starts(&env).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_new_link_to_another_version_never_mixes_the_two() {
+    let env = env().await;
+    // Two pieces come, then the link dies.
+    serve_ranged(&env, T10, pattern(8 * MIB), 0, Some(2)).await;
+    let url = env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
+    until("the first link died", || async {
+        upstream_starts(&env).await.len() >= 3
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let other = vec![9u8; 7 * MIB];
+    Mock::given(path("/again"))
+        .respond_with(Ranged {
+            data: Arc::new(other.clone()),
+            delay: Duration::ZERO,
+            ok_requests: None,
+            seen: AtomicUsize::new(0),
+        })
+        .mount(&env.server)
+        .await;
+    let again = ResolvedStream {
+        url: format!("{}/again", env.server.uri()),
+        ..stream(&env, T10)
+    };
+    env.mgr.relay_url(&again).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The sizes differ, so the player's next try starts afresh.
+    env.mgr.relay_url(&again).await.unwrap();
+    assert_eq!(get(&url, None).await.bytes().await.unwrap(), other);
 }

@@ -117,7 +117,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   // While the next period loads the last one stays, so numbers and bars glide to the new values.
                   child: fresh == null && _last != null && stats.isLoading
                       ? _content(_last!)
-                      : asyncBody<api.StatsSummary>(stats, _content, loading: SizedBox(height: dp(600)), onRetry: () => ref.invalidate(statsProvider(statsPeriodKinds[_period.clamp(0, statsPeriodKinds.length - 1)]))),
+                      : asyncBody<api.StatsSummary>(stats, _content, loading: SizedBox(height: dp(600)), onRetry: () {
+                          ref.invalidate(statsProvider);
+                          ref.invalidate(statsRangeProvider);
+                        }),
                 ),
               ],
             ),

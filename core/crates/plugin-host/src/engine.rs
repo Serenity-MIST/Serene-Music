@@ -19,7 +19,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const PRELUDE: &str = include_str!("prelude.js");
-const BRIDGE_MAX_WAIT: Duration = Duration::from_secs(30);
+/// The cache only saves work: a busy database must not hold up the plugin.
+const BRIDGE_MAX_WAIT: Duration = Duration::from_secs(2);
 
 /// The module sources of one bundle (entry + other files), by normalised path.
 pub(crate) struct Sources {

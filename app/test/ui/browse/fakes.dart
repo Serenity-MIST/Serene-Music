@@ -83,6 +83,12 @@ class FakeData implements BrowseData {
 
   final played = <String>[];
   final calls = <String>[];
+  @override
+  Future<void> startRadio(RadioSeedKind kind, String id) async => calls.add('radio:${kind.name}:$id');
+  @override
+  Future<void> playRecent(RecentItem item) async => calls.add('recent:${item.contextId}');
+  @override
+  Future<void> removeDownloads(List<String> trackIds) async => calls.add('removeDownloads:${trackIds.join(',')}');
   bool? lastOffline;
 
   Future<T> _r<T>(T v) async {

@@ -79,7 +79,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         PendingSourcesGroup(plugins: plugins.value ?? const <api.InstalledPlugin>[]),
         const RepoUrlPill(),
         if (!onlyPending) DataLabel('Installed${plugins.value == null ? '' : ' · ${sources.length}'}'),
-        if (!onlyPending) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(sources, health, available, needsKey), onRetry: () => refreshSources(ref)),
+        if (!onlyPending) asyncBody<List<api.InstalledPlugin>>(plugins, (_) => _installed(sources, health, available, needsKey), onRetry: () => refreshSources(providersOf(context))),
         if (!onlyPending) ...[
           if (sources.any((p) => p.enabled && !needsKey.contains(p.id)))
             Padding(
@@ -126,23 +126,29 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                 leading: const DataIcon(SereneIcons.link),
                 title: rp.name ?? rp.url,
                 subtitleWidget: wrapSub('${rp.url}${rp.lastFetchedAt == null ? '' : ' · ${timeAgo(rp.lastFetchedAt!.toInt())}'}'),
-                trailing: DataTag('Remove', tone: DataTagTone.ghost, onTap: () => guarded(context, () async {
-                  await _b.removeRepo(rp.url);
-                  refreshSources(ref);
-                })),
+                trailing: DataTag('Remove', tone: DataTagTone.ghost, onTap: () => _removeRepo(rp)),
               ),
             DataItem(
               leading: const DataIcon(SereneIcons.refresh),
               title: 'Refresh repos',
-              onTap: () => guarded(context, () async {
-                await _b.refreshRepos();
-                refreshSources(ref);
-              }, done: 'Repos refreshed'),
+              onTap: () async {
+                final all = providersOf(context);
+                await guarded(context, _b.refreshRepos, done: 'Repos refreshed');
+                refreshSources(all);
+              },
             ),
           ]),
         ],
       ],
     );
+  }
+
+  Future<void> _removeRepo(api.RepoInfo rp) async {
+    if (!await confirmSheet(context, 'Remove this repo?', 'Plugins from it stay, but get no more updates.', 'Remove')) return;
+    if (!mounted) return;
+    final all = providersOf(context);
+    await guarded(context, () => _b.removeRepo(rp.url));
+    refreshSources(all);
   }
 
   Widget _installed(List<api.InstalledPlugin> sources, List<api.SourceHealth> health, List<api.AvailablePlugin> available, Set<String> needsKey) {
@@ -185,7 +191,9 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
           final ids = [for (final p in sources) p.id];
           ids.insert(to, ids.removeAt(from));
           setState(() => _order = ids);
-          await guarded(context, () => _b.setSourceOrder(ids));
+          final ok = await guarded(context, () => _b.setSourceOrder(ids));
+          // Not saved: show the order that still counts.
+          if (!ok && mounted) setState(() => _order = null);
         },
         children: [
           for (var i = 0; i < sources.length; i++)
@@ -235,9 +243,10 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         return;
       }
       String? installed;
+      final all = providersOf(context);
       final ok = await guarded(context, () async {
         installed = (await _b.installPlugin(from.repoUrl, from.id)).id;
-        refreshSources(ref);
+        refreshSources(all);
       }, done: '${p.name} installed');
       if (!ok || installed == null || !context.mounted) return;
       id = installed;

@@ -38,14 +38,19 @@ class _RestoreNewDevicePageState extends ConsumerState<RestoreNewDevicePage> {
     if (!await confirmSheet(context, 'Restore everything?', 'Sources, settings, library and where you left off come back from your account.', 'Restore everything')) return;
     if (!mounted) return;
     setState(() => _busy = true);
-    final ok = await guarded(context, () async => showSereneMessage(context, describeRestore(await ref.read(youBackendProvider).restoreEverything())));
+    final all = providersOf(context);
+    final b = ref.read(youBackendProvider);
+    final ok = await guarded(context, () async {
+      final r = await b.restoreEverything();
+      if (mounted) showSereneMessage(context, describeRestore(r));
+    });
     if (mounted) {
       setState(() {
         _busy = false;
         if (ok) _restored = true;
       });
     }
-    refreshSync(ref);
+    refreshSync(all);
   }
 
   @override

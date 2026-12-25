@@ -138,19 +138,6 @@ void main() {
     await _capture(t, 'queue');
   });
 
-  testWidgets('alarm', (t) async {
-    final build = alarmPageBuilder;
-    if (build == null) {
-      markTestSkipped('AlarmPage does not exist yet; see optional_screens.dart');
-      return;
-    }
-    _setView(t);
-    final f = _backend()..settings.addAll(alarmSettingFixtures());
-    f.alarm = (at: DateTime(2026, 12, 8, 7), label: 'Alarm');
-    await _show(t, build(), f, lyricsSnap());
-    await _capture(t, 'alarm');
-  });
-
   testWidgets('menu', (t) async {
     final open = openPlayingMenu;
     if (open == null) {

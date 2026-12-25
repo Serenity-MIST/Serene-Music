@@ -107,7 +107,6 @@ class AlarmNotifier extends AsyncNotifier<AlarmSettings> {
   /// Saves [next], then sets or cancels the platform alarm. Returns an error
   /// message for the page to show, or null.
   Future<String?> save(AlarmSettings next) async {
-    final prev = state.value;
     state = AsyncData(next);
     final b = _b;
     await b.setDeviceSetting(_kOn, jsonEncode(next.on));
@@ -116,10 +115,29 @@ class AlarmNotifier extends AsyncNotifier<AlarmSettings> {
     await b.setDeviceSetting(_kSong, jsonEncode(next.songId));
     await b.setDeviceSetting(_kFade, jsonEncode(next.fade));
     await b.setDeviceSetting(_kVolume, jsonEncode(next.volume));
-    return _apply(next, prev);
+    return _apply(next);
   }
 
-  Future<String?> _apply(AlarmSettings s, AlarmSettings? prev) async {
+  /// Looks at the alarm again when the app is opened: one that Android no longer holds (an
+  /// update, "force stop") is set anew, and one meant to ring once is off after it rang.
+  Future<void> check() async {
+    try {
+      final s = await future;
+      if (!s.on) return;
+      final set = await ref.read(sereneAlarmProvider).next();
+      if (!identical(state.value, s)) return; // changed meanwhile
+      if (s.days.isEmpty && set == null) {
+        state = AsyncData(s.copyWith(on: false));
+        await _b.setDeviceSetting(_kOn, 'false');
+      } else if (s.days.isNotEmpty && set?.at != nextRing(ref.read(alarmNowProvider)(), s)) {
+        await _apply(s);
+      }
+    } catch (e) {
+      debugPrint('alarm check failed: $e');
+    }
+  }
+
+  Future<String?> _apply(AlarmSettings s) async {
     final alarm = ref.read(sereneAlarmProvider);
     try {
       if (!s.on) {
@@ -127,7 +145,9 @@ class AlarmNotifier extends AsyncNotifier<AlarmSettings> {
         return null;
       }
       final song = s.songId == null ? null : (await _trackOf(s.songId!))?.title;
-      await alarm.schedule(nextRing(ref.read(alarmNowProvider)(), s), label: song ?? 'Serene alarm');
+      // Switched off or changed while the song's name was looked up: that save decides.
+      if (!identical(state.value, s)) return null;
+      await alarm.schedule(nextRing(ref.read(alarmNowProvider)(), s), label: song ?? 'Serene alarm', minutes: s.minutes, days: s.days);
       return null;
     } on AlarmPermissionException catch (e) {
       // The phone refuses exact alarms: leave it off rather than pretend.

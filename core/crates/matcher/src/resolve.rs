@@ -2,7 +2,7 @@
 //! the best-scoring candidates from the enabled sources.
 
 use crate::StreamMatcher;
-use crate::cooldown::is_hard_error;
+use crate::cooldown::{is_hard_error, is_no_answer};
 use crate::score::MIN_AUTO_SCORE;
 use crate::uploads::{judge, rate, wordings};
 use crate::wrong::wrong_uploads;
@@ -355,8 +355,10 @@ pub(crate) enum Try {
     Got(ResolvedStream),
     /// The source answered but can't play it.
     Missing,
-    /// The call failed.
+    /// The source itself is in trouble: no use asking it for another upload.
     Failed,
+    /// It never answered (a poor signal): says nothing about the song.
+    NoAnswer,
 }
 
 impl StreamMatcher {
@@ -390,7 +392,10 @@ impl StreamMatcher {
                 Try::Missing
             }
             Err(e) => {
-                let cooled_ms = if is_hard_error(&e) {
+                let hard = is_hard_error(&e);
+                let cooled_ms = if is_no_answer(&e) {
+                    self.cooldowns.no_answer(plugin, (self.clock)())
+                } else if hard {
                     self.cooldowns.fail(plugin, (self.clock)())
                 } else {
                     0
@@ -400,7 +405,14 @@ impl StreamMatcher {
                     cooled_ms / 1000
                 );
                 warn!(plugin, source_ref, error = %e, "resolveStream failed");
-                Try::Failed
+                // One refused video says nothing about the source's others.
+                if is_no_answer(&e) {
+                    Try::NoAnswer
+                } else if hard {
+                    Try::Failed
+                } else {
+                    Try::Missing
+                }
             }
         }
     }
@@ -569,7 +581,12 @@ impl StreamMatcher {
             .collect();
         let artist = cx.q.artist.clone().unwrap_or_default();
         for round in wordings(&track.title, &artist) {
-            let searches = round.into_iter().map(|text| {
+            // Every source by itself: a slow one used to take the finds of all
+            // the others with it.
+            let each = round
+                .into_iter()
+                .flat_map(|text| cx.order.iter().map(move |id| (text.clone(), id.clone())));
+            let searches = each.map(|(text, id)| {
                 let q = ProviderSearchQuery {
                     text: Some(text),
                     album: None,
@@ -580,7 +597,7 @@ impl StreamMatcher {
                     ..cx.q.clone()
                 };
                 async move {
-                    let search = self.sources.search_all(&q, Some(cx.order.clone()));
+                    let search = self.sources.search_all(&q, Some(vec![id]));
                     tokio::time::timeout(WIDER_SEARCH_MAX, search).await
                 }
             });
@@ -706,7 +723,6 @@ impl StreamMatcher {
             .unwrap_or_default();
         for link in links.into_iter().filter(|l| {
             order.contains(&l.plugin_id)
-                && !search_failed.contains(&l.plugin_id)
                 && !wrong
                     .iter()
                     .any(|(p, r)| *p == l.plugin_id && *r == l.provider_ref)
@@ -718,6 +734,12 @@ impl StreamMatcher {
                 c.score = c.score.max(link.confidence);
                 continue;
             }
+            // Its source could not even search: a last resort, after all others.
+            let score = if search_failed.contains(&link.plugin_id) {
+                link.confidence.min(MIN_AUTO_SCORE)
+            } else {
+                link.confidence.clamp(0.0, 1.0)
+            };
             let name = names
                 .get(&link.plugin_id)
                 .cloned()
@@ -743,7 +765,7 @@ impl StreamMatcher {
                     artist_display: track.artist_display.clone(),
                     album_title: track.album_title.clone(),
                     duration_ms: track.duration_ms,
-                    score: link.confidence.clamp(0.0, 1.0),
+                    score,
                     label,
                     picked,
                 },
@@ -968,16 +990,26 @@ impl StreamMatcher {
         let mut tried: Vec<(String, String)> = [exclude, wrong].concat();
         // Plugins whose stream the player could not open go last.
         let mut failed_plugins: Vec<String> = Vec::new();
+        // Known or good matches whose source did not answer in time.
+        let unanswered = std::sync::Mutex::new(Vec::<(String, String)>::new());
+        let no_answer = |p: &str, r: &str| {
+            let mut list = unanswered.lock().unwrap_or_else(|e| e.into_inner());
+            list.push((p.to_string(), r.to_string()));
+        };
         let mut last_plugins: Vec<String> = exclude.iter().map(|(p, _)| p.clone()).collect();
         if let Some((plugin, source_ref, _)) = &pick {
             if !excluded(plugin, source_ref) {
                 tried.push((plugin.clone(), source_ref.clone()));
-                if let Try::Got(s) = self.try_source(track, plugin, source_ref, quality).await {
-                    info!(
-                        "start timing: matcher resolved (saved pick) ms={} plugin={plugin}",
-                        started.elapsed().as_millis()
-                    );
-                    return Ok(s);
+                match self.try_source(track, plugin, source_ref, quality).await {
+                    Try::Got(s) => {
+                        info!(
+                            "start timing: matcher resolved (saved pick) ms={} plugin={plugin}",
+                            started.elapsed().as_millis()
+                        );
+                        return Ok(s);
+                    }
+                    Try::NoAnswer => no_answer(plugin, source_ref),
+                    _ => {}
                 }
                 warn!(plugin = %plugin, source_ref = %source_ref, "saved pick failed, falling back");
             }
@@ -998,6 +1030,10 @@ impl StreamMatcher {
                         );
                         return Ok(s);
                     }
+                    Try::NoAnswer => {
+                        no_answer(&plugin, &source_ref);
+                        self.forget(&track.id);
+                    }
                     _ => self.forget(&track.id),
                 }
             }
@@ -1012,6 +1048,15 @@ impl StreamMatcher {
             .await
             .unwrap_or_default();
         let skipped = direct_link_skips(&all_links, &order, &tried, &last_plugins);
+        let sure = |l: &&ProviderLink| {
+            order.contains(&l.plugin_id) && l.confidence >= DIRECT_LINK_CONFIDENCE
+        };
+        let resting_links: Vec<(String, String)> = all_links
+            .iter()
+            .filter(sure)
+            .filter(|l| cooled.contains(&l.plugin_id))
+            .map(|l| (l.plugin_id.clone(), l.provider_ref.clone()))
+            .collect();
         let mut links: Vec<ProviderLink> = all_links
             .into_iter()
             .filter(|l| {
@@ -1061,6 +1106,10 @@ impl StreamMatcher {
                     }
                     Try::Missing => {}
                     Try::Failed => failed_plugins.push(l.plugin_id.clone()),
+                    Try::NoAnswer => {
+                        no_answer(&l.plugin_id, &l.provider_ref);
+                        failed_plugins.push(l.plugin_id.clone());
+                    }
                 }
             }
         }
@@ -1093,11 +1142,17 @@ impl StreamMatcher {
         }
         let mut cands = cands;
         cands.sort_by_key(|c| last_plugins.contains(&c.plugin_id)); // stable
-        // Cooling sources only get their turn when nothing else is left.
-        let (primary, fallback): (Vec<_>, Vec<_>) = cands
+        // Cooling sources wait for the good matches of the others, but a weak
+        // match (often another recording) does not go before their good ones.
+        let (good, weak): (Vec<_>, Vec<_>) = cands
             .into_iter()
             .filter(|c| c.score >= MIN_AUTO_SCORE)
-            .partition(|c| !cooled.contains(&c.plugin_id));
+            .partition(|c| c.score >= GOOD_MATCH);
+        let healthy = |v: Vec<StreamCandidate>| -> (Vec<_>, Vec<_>) {
+            v.into_iter().partition(|c| !cooled.contains(&c.plugin_id))
+        };
+        let (primary, fallback) = healthy(good);
+        let (weak, weak_cooled) = healthy(weak);
         if !primary.is_empty() {
             let mut skipped: Vec<&str> = fallback.iter().map(|c| c.plugin_id.as_str()).collect();
             skipped.dedup();
@@ -1108,7 +1163,34 @@ impl StreamMatcher {
             }
         }
         let this = self;
-        for queue in [primary, fallback] {
+        let any_weak = !weak.is_empty() || !weak_cooled.is_empty();
+        for (n, queue) in [primary, fallback, weak, weak_cooled]
+            .into_iter()
+            .enumerate()
+        {
+            // A weak match is often another song. Before one plays, the links
+            // known to be right get one more chance: their source only did
+            // not answer in time, or was resting.
+            if n == 2 && any_weak {
+                let mut again =
+                    std::mem::take(&mut *unanswered.lock().unwrap_or_else(|e| e.into_inner()));
+                for l in &resting_links {
+                    if !tried.contains(l) {
+                        tried.push(l.clone());
+                        again.push(l.clone());
+                    }
+                }
+                for (plugin, source_ref) in again {
+                    info!("start timing: matcher asks {plugin} again before a weak match");
+                    if let Try::Got(s) = this.try_source(track, &plugin, &source_ref, quality).await
+                    {
+                        if pick.is_none() {
+                            self.remember(&track.id, &plugin, &source_ref);
+                        }
+                        return Ok(s);
+                    }
+                }
+            }
             let mut i = 0;
             while i < queue.len() {
                 let eligible =
@@ -1150,6 +1232,12 @@ impl StreamMatcher {
                                 Try::Got(s) => Some(Ok(s)),
                                 Try::Missing => None,
                                 Try::Failed => Some(Err(())),
+                                Try::NoAnswer => {
+                                    if c.score >= GOOD_MATCH {
+                                        no_answer(&c.plugin_id, &c.source_ref);
+                                    }
+                                    Some(Err(()))
+                                }
                             }
                         })
                         .collect(),

@@ -63,6 +63,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       setState(() {
         _plays..clear()..addAll(first);
         _hasMore = first.length >= historyPageSize;
+        _more = false;
         _error = null;
         _loading = false;
       });
@@ -92,7 +93,6 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       if (!mounted || gen != _gen) return;
       setState(() {
         _more = false;
-        _hasMore = false;
       });
       showSereneMessage(context, plainError(e));
     }

@@ -210,6 +210,22 @@ class AppLog {
     } catch (_) {}
   }
 
+  static const _atOnce = ['[player]', '[dj]', '[eq]', '[app] lifecycle', '[app-exit]'];
+
+  /// Writes what is queued before returning: for the moment the Dart side ends.
+  static void flushNow() {
+    final f = _file;
+    if (f == null || _buf.isEmpty) return;
+    final bytes = utf8.encode(_buf.join());
+    _buf.clear();
+    try {
+      f.writeAsBytesSync(bytes, mode: FileMode.append);
+      _size += bytes.length;
+    } catch (_) {
+      _writeFailures++;
+    }
+  }
+
   static String? _day;
 
   static void _add(String body) {
@@ -226,6 +242,11 @@ class AppLog {
     final text = body.trimRight().replaceAll('\n', '\n    ');
     if (_buf.length >= _maxPending) _buf.removeAt(0);
     _buf.add('$stamp $text\n');
+    if (_file != null && _atOnce.any(text.contains)) {
+      // The lines that matter most when the app dies a moment later.
+      unawaited(flush());
+      return;
+    }
     if (_file != null && _timer == null) _timer = Timer(_batch, () => unawaited(flush()));
   }
 
@@ -355,12 +376,9 @@ class AppLog {
 class _Lifecycle with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached ||
-        state == AppLifecycleState.hidden) {
-      AppLog.line('app', 'lifecycle ${state.name}');
-      unawaited(AppLog.flush());
-    }
+    if (state == AppLifecycleState.inactive) return;
+    AppLog.line('app', 'lifecycle ${state.name}');
+    if (state == AppLifecycleState.detached) AppLog.flushNow();
   }
 }
 

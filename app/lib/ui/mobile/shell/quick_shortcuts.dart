@@ -14,6 +14,14 @@ abstract final class QuickShortcut {
   static const liked = 'liked';
   static const resume = 'resume';
   static const calm = 'calm';
+
+  /// From the home-screen widgets (WidgetKit.kt): `open|kind|id` shows a pin,
+  /// `play|kind|id` plays a list again.
+  static ({bool play, String kind, String id})? widgetTap(String type) {
+    final p = type.split('|');
+    if (p.length != 3 || !const {'open', 'play'}.contains(p[0])) return null;
+    return (play: p[0] == 'play', kind: p[1], id: p[2]);
+  }
 }
 
 /// Registers the four shortcuts and calls [onShortcut] with the type when one is used.

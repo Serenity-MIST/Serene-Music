@@ -60,6 +60,7 @@ class _TuneSheetState extends ConsumerState<TuneSheet> {
     final t = widget.track;
     final m = ref.read(momentsBackendProvider);
     final why = ref.watch(_whyProvider(t.id));
+    final always = ref.watch(playsFullProvider(t.id)).value ?? false;
     final startedLater = ref.watch(goodPartProvider(t.id)).value != null;
     return SheetScaffold(
       title: "Change what's next",
@@ -106,8 +107,25 @@ class _TuneSheetState extends ConsumerState<TuneSheet> {
                 ? null
                 : () => _do(() async {
                     await m.alwaysPlayFull(t.id, true);
+                    ref.invalidate(playsFullProvider(t.id));
                     ref.invalidate(goodPartProvider(t.id));
                     return 'This song now always starts at 0:00.';
+                  }),
+          ),
+        ],
+        if (always) ...[
+          SizedBox(height: dp(16)),
+          SecondaryButton(
+            key: const Key('stopFull'),
+            label: 'Stop always playing it in full',
+            expand: true,
+            onPressed: _busy
+                ? null
+                : () => _do(() async {
+                    await m.alwaysPlayFull(t.id, false);
+                    ref.invalidate(playsFullProvider(t.id));
+                    ref.invalidate(goodPartProvider(t.id));
+                    return 'This song can start at its good part again.';
                   }),
           ),
         ],

@@ -34,12 +34,12 @@ String weekdayDateTime(int ms) {
   return '${days[d.weekday - 1]} ${d.day} ${months[d.month - 1]}, ${two(d.hour)}:${two(d.minute)}';
 }
 
-void refreshSync(WidgetRef ref) {
-  ref.invalidate(syncStatusProvider);
-  ref.invalidate(authSessionProvider);
-  ref.invalidate(weeklyBackupsProvider);
-  ref.invalidate(snapshotsProvider);
-  ref.invalidate(devicesProvider);
+void refreshSync(ProviderContainer all) {
+  all.invalidate(syncStatusProvider);
+  all.invalidate(authSessionProvider);
+  all.invalidate(weeklyBackupsProvider);
+  all.invalidate(snapshotsProvider);
+  all.invalidate(devicesProvider);
 }
 
 /// Sync and restore: live state, what syncs, backups, export and
@@ -59,12 +59,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   Future<void> _syncNow() async {
     if (_syncing) return;
     setState(() => _syncing = true);
+    final all = providersOf(context);
     await guarded(context, () async {
       final r = await _b.syncNow();
       if (mounted) showSereneMessage(context, 'Sent ${r.uploaded}, received ${r.downloaded}');
     });
     if (mounted) setState(() => _syncing = false);
-    refreshSync(ref);
+    refreshSync(all);
   }
 
   String _line(api.SyncStatus? s, List<api.Device> devices, String? thisDevice, {required bool signedIn}) {
@@ -136,8 +137,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             leading: const DataIcon(SereneIcons.camera),
             title: 'Make a backup now',
             onTap: () async {
+              final all = providersOf(context);
               await guarded(context, _b.snapshotNow, done: 'Backup made');
-              refreshSync(ref);
+              refreshSync(all);
             },
           ),
           DataItem(leading: const DataIcon(SereneIcons.importTray), title: 'Import backup file', onTap: _import),
@@ -148,8 +150,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               title: 'Sign out',
               subtitle: session.email,
               onTap: () async {
+                final all = providersOf(context);
                 await guarded(context, _b.signOut, done: 'Signed out');
-                refreshSync(ref);
+                refreshSync(all);
               },
             ),
         ]),
@@ -189,8 +192,12 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         DataTag('Roll back', tone: DataTagTone.ghost, onTap: () async {
           if (!await confirmSheet(context, 'Roll back?', 'This replaces what is on this $deviceWord with the $date backup.', 'Roll back')) return;
           if (!mounted) return;
-          await guarded(context, () async => showSereneMessage(context, describeRestore(await _b.restoreSnapshot(s.id))));
-          refreshSync(ref);
+          final all = providersOf(context);
+          await guarded(context, () async {
+            final r = await _b.restoreSnapshot(s.id);
+            if (mounted) showSereneMessage(context, describeRestore(r));
+          });
+          refreshSync(all);
         }),
       ]),
     );
@@ -205,11 +212,12 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   Future<void> _import() async {
     if (!await confirmSheet(context, 'Import backup?', 'This replaces what is on this $deviceWord with the backup file.', 'Import')) return;
     if (!mounted) return;
+    final all = providersOf(context);
     await guarded(context, () async {
-      final path = await _b.backupPath();
-      showSereneMessage(context, describeRestore(await _b.importBackup(path)));
+      final r = await _b.importBackup(await _b.backupPath());
+      if (mounted) showSereneMessage(context, describeRestore(r));
     });
-    refreshSync(ref);
+    refreshSync(all);
   }
 
   void _signInSheet(bool create) => showAccountSheet(context, ref, session: null, create: create);

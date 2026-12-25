@@ -71,20 +71,35 @@ class SereneAudioHandler extends BaseAudioHandler
       final liked = await isTrackLiked(trackId: id);
       if (id != _pubTrackId || liked == _liked) return;
       _liked = liked;
-      playbackState.add(_toState(_player.snapshot));
+      _republish();
     } catch (_) {}
   }
 
-  /// Cover for the lock screen as a local file; replaces the link when ready.
+  /// Cover for the lock screen as a local file (from the saved covers when it
+  /// is there). Only ever a file: audio_service would download a link by
+  /// itself, past our cover cache, and log an error for each try offline.
   Future<void> _loadArt(Track track) async {
     final art = track.artworkUrl;
     if (art == null) return;
-    final uri = await lockscreenArt(
-      art,
-      blur: _player.prefs.lockscreenCoverBlur,
-    );
-    if (uri == null || track.id != _pubTrackId) return;
-    mediaItem.add(_toMediaItem(track, _pubDuration).copyWith(artUri: uri));
+    final blur = _player.prefs.lockscreenCoverBlur;
+    final uri = await lockscreenArt(art, blur: blur);
+    // Another song, cover or blur choice came meanwhile: that one's load wins.
+    if (uri == null || track.id != _pubTrackId || art != _pubArt) return;
+    if (blur != _player.prefs.lockscreenCoverBlur) return;
+    _localArt = uri;
+    mediaItem.add(_toMediaItem(track, _pubDuration, uri));
+  }
+
+  /// The current song's cover file, once [_loadArt] has made it. Later updates
+  /// (the song's real length) keep it.
+  Uri? _localArt;
+
+  /// The same state again with a new heart. Not while the session is let go:
+  /// that would take the media button back from the app that is playing.
+  void _republish() {
+    final s = _player.snapshot;
+    if (!shouldPublishState(released: _released, playing: s.playing)) return;
+    playbackState.add(_toState(s));
   }
 
   final SerenePlayer _player;
@@ -101,9 +116,7 @@ class SereneAudioHandler extends BaseAudioHandler
     _appliedPrefs = now;
     if (!d.any) return;
     final track = _player.snapshot.track;
-    if (d.likeButtonChanged && !_released) {
-      playbackState.add(_toState(_player.snapshot));
-    }
+    if (d.likeButtonChanged) _republish();
     if (d.coverBlurChanged && track != null && track.id == _pubTrackId) {
       unawaited(_loadArt(track));
     }
@@ -131,6 +144,7 @@ class SereneAudioHandler extends BaseAudioHandler
     if (track?.id != _pubTrackId) {
       _pubTrackId = track?.id;
       _pubArt = track?.artworkUrl;
+      _localArt = null;
       _pubTitle = track?.title;
       _pubDuration = s.duration;
       mediaItem.add(track == null ? null : _toMediaItem(track, s.duration));
@@ -140,26 +154,27 @@ class SereneAudioHandler extends BaseAudioHandler
         unawaited(_player.reloadPrefs().then((_) {
           unawaited(_refreshLiked());
           unawaited(_loadArt(track));
-          playbackState.add(_toState(_player.snapshot));
+          _republish();
         }));
       }
     } else if (track != null &&
         (track.artworkUrl != _pubArt || track.title != _pubTitle)) {
       // The core found a better cover or title for this song.
+      if (track.artworkUrl != _pubArt) _localArt = null;
       _pubArt = track.artworkUrl;
       _pubTitle = track.title;
-      mediaItem.add(_toMediaItem(track, s.duration));
+      mediaItem.add(_toMediaItem(track, s.duration, _localArt));
       unawaited(_loadArt(track));
     } else if (track != null &&
         s.duration != null &&
         s.duration != _pubDuration) {
       // The real length from the player beats the catalogue's guess.
       _pubDuration = s.duration;
-      mediaItem.add(_toMediaItem(track, s.duration));
+      mediaItem.add(_toMediaItem(track, s.duration, _localArt));
     }
     if (!identical(s.queue, _pubQueue)) {
       _pubQueue = s.queue;
-      queue.add(_toQueue(s.queue, track));
+      unawaited(_publishQueue(s.queue));
     }
 
     // Position the notification would show by now if nothing changed.
@@ -200,7 +215,7 @@ class SereneAudioHandler extends BaseAudioHandler
     );
   }
 
-  /// Start from a media button only if nobody else is playing.
+  /// Start from a car or headset button only if nobody else is playing.
   Future<void> _playIfFree(String from) async {
     if (!mayStartAutomatically(
       otherMusicActive: await otherMusicActive(_player),
@@ -245,8 +260,7 @@ class SereneAudioHandler extends BaseAudioHandler
     name: 'like',
   );
 
-  static MediaItem _toMediaItem(Track t, [Duration? playing]) {
-    final art = t.artworkUrl;
+  static MediaItem _toMediaItem(Track t, [Duration? playing, Uri? art]) {
     return MediaItem(
       id: t.id,
       title: t.title,
@@ -255,20 +269,40 @@ class SereneAudioHandler extends BaseAudioHandler
       duration:
           playing ??
           (t.durationMs == null ? null : Duration(milliseconds: t.durationMs!)),
-      artUri: art == null ? null : Uri.tryParse(art),
+      artUri: art,
     );
   }
 
-  /// The queue only knows track ids, so only the current song has details.
-  static List<MediaItem> _toQueue(QueueState? q, Track? current) {
-    if (q == null) return const [];
-    return [
-      for (final item in q.items)
-        if (current != null && item.trackId == current.id)
-          _toMediaItem(current)
-        else
-          MediaItem(id: item.trackId, title: item.trackId),
-    ];
+  /// Songs of the queue the system and the car are given: this one and what
+  /// comes after it.
+  static const _queueShown = 100;
+
+  /// Where the published queue starts in the real one.
+  int _queueFrom = 0;
+
+  /// The queue only knows song ids: the names are looked up first, so a car
+  /// never shows codes.
+  Future<void> _publishQueue(QueueState? q) async {
+    if (q == null || q.items.isEmpty) {
+      queue.add(const []);
+      return;
+    }
+    try {
+      final view = await queueView(limit: _queueShown);
+      if (!identical(q, _pubQueue)) return; // a newer one is on its way
+      final songs = [?view.current, ...view.upcoming];
+      final titles = {for (final e in songs) e.uid: e.track};
+      _queueFrom = q.index;
+      queue.add([
+        for (final i in q.items.skip(q.index).take(songs.length))
+          switch (titles[i.uid]) {
+            final t? => _toMediaItem(t),
+            null => MediaItem(id: i.trackId, title: 'Song'),
+          },
+      ]);
+    } catch (_) {
+      // The last list stays.
+    }
   }
 
   // --- controls ------------------------------------------------------------
@@ -278,8 +312,10 @@ class SereneAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> play() {
+    // A tap on the notification, lock screen, widget or tile: a person asks, so it plays,
+    // also over another app. Car and headset buttons come in through [click].
     _button('play');
-    return _playIfFree('media button');
+    return _player.play();
   }
 
   @override
@@ -307,7 +343,7 @@ class SereneAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> skipToQueueItem(int index) => _player.skipTo(index);
+  Future<void> skipToQueueItem(int index) => _player.skipTo(_queueFrom + index);
 
   @override
   Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
@@ -317,12 +353,14 @@ class SereneAudioHandler extends BaseAudioHandler
     final next = !_liked;
     // Show the new heart at once; undo it if the core says no.
     _liked = next;
-    playbackState.add(_toState(_player.snapshot));
+    _republish();
     try {
       await (next ? likeTrack(trackId: id) : unlikeTrack(trackId: id));
     } catch (_) {
-      _liked = !next;
-      playbackState.add(_toState(_player.snapshot));
+      if (id == _pubTrackId) {
+        _liked = !next;
+        _republish();
+      }
     }
     return null;
   }
@@ -332,6 +370,12 @@ class SereneAudioHandler extends BaseAudioHandler
     _button('stop');
     await _player.stop();
     await super.stop();
+    // Stay gone until the next play: a like or a late event would otherwise
+    // bring the notification back.
+    if (!_player.snapshot.playing) {
+      _released = true;
+      _pubPlaying = null;
+    }
   }
 
   // --- Android Auto: lists, taps and spoken searches ------------------------

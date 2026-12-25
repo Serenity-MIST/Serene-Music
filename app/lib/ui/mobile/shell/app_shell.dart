@@ -2,10 +2,12 @@
 /// own Navigator so pages keep the mini player and nav in view.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/bridge/bridge.dart' show Track;
+import '../../../core/bridge/bridge.dart' show ContextType, Track;
 import '../../../core/player/player_providers.dart';
 import '../../../core/player/serene_player.dart' show openSongChoices;
 import '../../../design/design.dart';
@@ -139,12 +141,60 @@ class _AppShellState extends ConsumerState<AppShell> {
       case QuickShortcut.resume:
         ref.read(serenePlayerProvider).play();
       case QuickShortcut.calm:
-        if (ref.read(shellHasTrackProvider)) openCalm(context);
+        unawaited(_calm());
+      default:
+        final tap = QuickShortcut.widgetTap(type);
+        if (tap != null) unawaited(_widgetTap(tap.play, tap.kind, tap.id));
+    }
+  }
+
+  /// Right after a start the saved song is still being loaded: give it a moment.
+  Future<void> _calm() async {
+    for (var i = 0; i < 20 && mounted && !ref.read(shellHasTrackProvider); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!mounted) return;
+    if (ref.read(shellHasTrackProvider)) {
+      openCalm(context);
+    } else {
+      showSereneMessage(context, 'Play a song first, then open Calm mode.');
+    }
+  }
+
+  /// A pin or "last played" was tapped on the home screen.
+  Future<void> _widgetTap(bool play, String kind, String id) async {
+    try {
+      final list = ContextType.values.where((t) => t.name == kind).firstOrNull;
+      if (kind == 'song') {
+        await ref.read(browseDataProvider).playTracks([id], 0, null, false);
+      } else if (play && list != null) {
+        await ref.read(browseDataProvider).playContext(list, id, shuffle: false);
+      } else if (play) {
+        await ref.read(serenePlayerProvider).play();
+      } else {
+        _openTab(2);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final c = _keys[2].currentContext;
+          if (c == null || !c.mounted) return;
+          switch (kind) {
+            case 'playlist':
+              openPlaylist(c, id);
+            case 'album':
+              openAlbum(c, id);
+            case 'artist':
+              openArtist(c, id);
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted) showSereneMessage(context, "Couldn't start playback.");
     }
   }
 
   /// Shows tab [i] at its first page.
   void _openTab(int i) {
+    // Now Playing and other full-screen pages lie on top of the tabs.
+    Navigator.of(context).popUntil((r) => r.isFirst);
     _keys[i].currentState?.popUntil((r) => r.isFirst);
     setState(() => _index = i);
   }

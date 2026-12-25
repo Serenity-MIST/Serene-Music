@@ -7,7 +7,7 @@ use serene_types as st;
 /// Lyrics for a song (timed lines when available, else plain text), or None
 /// if no provider has them. Used by: Now Playing lyrics view.
 pub async fn lyrics_for_track(track_id: String) -> anyhow::Result<Option<Lyrics>> {
-    let s = state::services()?;
+    let s = state::services_with_plugins().await?;
     let Some(track) = s
         .catalog
         .track(&st::SereneId::from(track_id.as_str()))

@@ -98,14 +98,15 @@ class _ProviderPrioritySheetState extends ConsumerState<ProviderPrioritySheet> {
 
   Future<void> _done(api.ProviderPriority p) async {
     final nav = Navigator.of(context);
+    final all = providersOf(context);
     if (_edits.isNotEmpty) {
       final perField = [
         for (final f in p.perField) if (!_edits.containsKey(f.field)) f,
         for (final e in _edits.entries) api.FieldPriority(field: e.key, order: e.value),
       ];
       final ok = await guarded(context, () => ref.read(youBackendProvider).setProviderPriority(api.ProviderPriority(defaultOrder: p.defaultOrder, perField: perField)));
-      ref.invalidate(providerPriorityProvider);
-      if (!ok) return;
+      all.invalidate(providerPriorityProvider);
+      if (!ok || !mounted) return;
     }
     nav.pop();
   }

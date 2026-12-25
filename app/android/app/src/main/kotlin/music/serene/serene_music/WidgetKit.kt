@@ -1,6 +1,7 @@
 package music.serene.serene_music
 
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -36,6 +37,13 @@ object WidgetKit {
     fun int(ctx: Context, key: String, def: Int): Int =
         (ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all[key] as? Number)?.toInt() ?: def
 
+    /**
+     * The key for the play button: a tap by a person starts Serene also while another app plays.
+     * audio_service uses "mute" for the notification's own Play, which a car or headset never sends.
+     */
+    fun playKey(playing: Boolean): Int =
+        if (playing) KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE else KeyEvent.KEYCODE_MUTE
+
     /** A broadcast that presses a media key on the player. */
     fun mediaPending(ctx: Context, keyCode: Int): PendingIntent =
         PendingIntent.getBroadcast(ctx, keyCode, mediaIntent(ctx, keyCode), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -49,6 +57,27 @@ object WidgetKit {
     fun openApp(ctx: Context): PendingIntent {
         val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()
         return PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** quick_actions hands this extra to Dart (quick_shortcuts.dart), like an app-icon shortcut. */
+    const val TAP = "some unique action key"
+
+    /** Opens the app and does [action]: "open|kind|id" or "play|kind|id". */
+    fun tap(ctx: Context, action: String): PendingIntent {
+        val i = (ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent())
+            .putExtra(TAP, action)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(ctx, action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** Serene was closed by Android while it played: nothing plays when it starts again. */
+    fun nothingPlays(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.all["np_playing"] != true) return
+        prefs.edit().putBoolean("np_playing", false).apply()
+        val manager = AppWidgetManager.getInstance(ctx) ?: return
+        val ids = manager.getAppWidgetIds(ComponentName(ctx, NowPlayingWidget::class.java))
+        if (ids.isNotEmpty()) NowPlayingWidget().onUpdate(ctx, manager, ids)
     }
 
     /** The cover file as a round bitmap of about [px] pixels, or null. */

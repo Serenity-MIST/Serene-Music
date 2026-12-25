@@ -57,6 +57,7 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
     final chosen = path;
     if (!await _musicAccess()) return;
     if (!mounted) return;
+    final all = providersOf(context);
     final ok = await guarded(context, () async {
       await _b.addLocalFolder(chosen);
       final r = await _b.scanLocalFolders();
@@ -64,14 +65,15 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
       final done = r.filesSeen > 0 && r.added + r.updated + r.removed == 0;
       if (mounted) showSereneMessage(context, done ? 'Folder added' : describeScan(r));
     });
-    if (ok || mounted) ref.invalidate(localFoldersProvider);
+    if (ok || mounted) all.invalidate(localFoldersProvider);
   }
 
   Future<void> _remove(api.LocalFolder f) async {
     if (!await confirmSheet(context, 'Remove this folder?', 'The files on your $deviceWord are not touched.', 'Remove')) return;
     if (!mounted) return;
+    final all = providersOf(context);
     await guarded(context, () => _b.removeLocalFolder(f.path), done: 'Folder removed');
-    ref.invalidate(localFoldersProvider);
+    all.invalidate(localFoldersProvider);
   }
 
   Future<void> _rescan() async {
@@ -82,12 +84,13 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
       return;
     }
     if (!mounted) return;
+    final all = providersOf(context);
     await guarded(context, () async {
       final r = await _b.scanLocalFolders();
       if (mounted) showSereneMessage(context, describeScan(r));
     });
     if (mounted) setState(() => _scanning = false);
-    ref.invalidate(localFoldersProvider);
+    all.invalidate(localFoldersProvider);
   }
 
   @override

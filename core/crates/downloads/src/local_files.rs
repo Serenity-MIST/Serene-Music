@@ -268,6 +268,22 @@ impl LocalScanner {
             .map(|f| (f.path.clone(), f))
             .collect();
         let mut seen: HashSet<String> = HashSet::new();
+        // Songs whose file is no longer where it was: a new file with the same
+        // size and tags is one of them, renamed or moved.
+        let here: HashSet<String> = walked
+            .files
+            .iter()
+            .map(|(p, _, _)| p.to_string_lossy().into_owned())
+            .collect();
+        let mut gone: Vec<&LocalFile> = if walked.incomplete {
+            Vec::new()
+        } else {
+            existing
+                .values()
+                .filter(|f| !here.contains(&f.path))
+                .collect()
+        };
+        let mut moved: HashSet<String> = HashSet::new();
         for (path, size, mtime) in walked.files {
             let path_str = path.to_string_lossy().into_owned();
             report.files_seen += 1;
@@ -298,6 +314,12 @@ impl LocalScanner {
                 }
                 continue;
             }
+            let old = old.or_else(|| {
+                let i = gone.iter().position(|g| g.size == size && g.tags == tags)?;
+                let was = gone.swap_remove(i);
+                moved.insert(was.path.clone());
+                Some(was)
+            });
             let track_id = self
                 .save_track(
                     &path,
@@ -329,7 +351,9 @@ impl LocalScanner {
         if !walked.incomplete {
             for path in existing.keys().filter(|p| !seen.contains(*p)) {
                 self.devices.remove_local_file(path).await?;
-                report.removed += 1;
+                if !moved.contains(path) {
+                    report.removed += 1;
+                }
             }
         }
         self.devices

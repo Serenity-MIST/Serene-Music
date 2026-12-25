@@ -6,6 +6,9 @@
 //! 10 minutes; each further one in a row doubles that, up to an hour. One
 //! good stream clears it. Kept in memory only (a restart gives every source a
 //! fresh chance).
+//!
+//! No answer at all (a timeout, a network error) is as often the phone's own
+//! lost signal as the source's fault, so that only cools for half a minute.
 
 use serene_types::{PluginErrorCode, SereneError, UnixMs};
 use std::collections::HashMap;
@@ -16,10 +19,34 @@ pub(crate) const BASE_MS: i64 = 10 * 60 * 1000;
 /// The longest cool-down.
 pub(crate) const MAX_MS: i64 = 60 * 60 * 1000;
 
+/// The cool-down after no answer at all.
+pub(crate) const NO_ANSWER_MS: i64 = 30 * 1000;
+
+/// Did the source not answer at all (see [`NO_ANSWER_MS`])?
+pub(crate) fn is_no_answer(e: &SereneError) -> bool {
+    let text = e.to_string().to_ascii_lowercase();
+    let answered = ["http ", "status 5", "login_required", "not a bot"]
+        .iter()
+        .any(|m| text.contains(m));
+    !answered
+        && matches!(
+            e,
+            SereneError::Network(_)
+                | SereneError::Plugin {
+                    code: PluginErrorCode::Timeout | PluginErrorCode::Network,
+                    ..
+                }
+        )
+}
+
 /// Does this `resolveStream` error mean the source itself is in trouble (as
 /// opposed to "this song isn't there")?
 pub(crate) fn is_hard_error(e: &SereneError) -> bool {
     let text = e.to_string().to_ascii_lowercase();
+    // An age limit is about this one song, though it reads like a bot wall.
+    if text.contains("confirm your age") || text.contains("age-restricted") {
+        return false;
+    }
     let by_text = [
         "login_required",
         "not a bot",
@@ -67,6 +94,15 @@ impl Cooldowns {
             .min(MAX_MS);
         map.insert(id.to_string(), (now + ms, streak));
         ms
+    }
+
+    /// No answer at `now`: cool the source for a moment, never less than it
+    /// already was. Returns for how long (ms).
+    pub fn no_answer(&self, id: &str, now: UnixMs) -> i64 {
+        let mut map = self.lock();
+        let e = map.entry(id.to_string()).or_insert((0, 0));
+        e.0 = e.0.max(now + NO_ANSWER_MS);
+        e.0 - now
     }
 
     /// A good stream: the source is trusted again.
@@ -120,6 +156,22 @@ mod tests {
     }
 
     #[test]
+    fn lost_signal_only_blocks_a_source_for_a_moment() {
+        let plugin = |code, msg: &str| SereneError::plugin("serene.x", code, msg);
+        assert!(is_no_answer(&SereneError::Network("dns".into())));
+        assert!(is_no_answer(&plugin(PluginErrorCode::Timeout, "slow")));
+        assert!(!is_no_answer(&plugin(PluginErrorCode::Network, "HTTP 503")));
+        assert!(!is_no_answer(&plugin(PluginErrorCode::RateLimited, "x")));
+        let c = Cooldowns::default();
+        for now in [0, 40_000, 80_000] {
+            assert_eq!(c.no_answer("a", now), 30_000, "never grows");
+        }
+        // A real block stays, and its ladder is not moved.
+        assert_eq!(c.fail("a", 80_000), BASE_MS);
+        assert_eq!(c.no_answer("a", 80_000), BASE_MS);
+    }
+
+    #[test]
     fn hard_errors_are_told_from_missing_songs() {
         let plugin = |code, msg: &str| SereneError::plugin("serene.x", code, msg);
         assert!(is_hard_error(&plugin(PluginErrorCode::Timeout, "slow")));
@@ -134,6 +186,10 @@ mod tests {
         )));
         assert!(is_hard_error(&SereneError::Network("x".into())));
         assert!(!is_hard_error(&plugin(PluginErrorCode::NotFound, "gone")));
+        assert!(!is_hard_error(&plugin(
+            PluginErrorCode::Auth,
+            "LOGIN_REQUIRED: Sign in to confirm your age"
+        )));
         assert!(!is_hard_error(&plugin(
             PluginErrorCode::BadResponse,
             "no audio formats"

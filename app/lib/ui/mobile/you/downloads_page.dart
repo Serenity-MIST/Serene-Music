@@ -44,11 +44,12 @@ class DownloadsPage extends ConsumerWidget {
         const DownloadingNowSection(),
         const MkSubtitle('What this $deviceWord keeps, and when. Rules stay on this $deviceWord.', top: 14),
         if (!isPc) const MkLabel('Download over', top: 24, bottom: 10),
-        if (!isPc) SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
+        // On Wi-Fi only there is no cap to show: a search for it points here.
+        if (!isPc) SettingAnchor(id: mobile ? 'downloads.over' : 'downloads.cap', child: SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
           segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
-        )),
+        ))),
         if (mobile && !isPc) ...[
           SizedBox(height: isDesktop ? px(20) : dp(20)),
           SettingAnchor(id: 'downloads.cap', child: _LimitBlock(
@@ -57,7 +58,7 @@ class DownloadsPage extends ConsumerWidget {
             fraction: (cap ?? _capScaleMb) / _capScaleMb,
             fillTo: usage == null ? 0 : usage.mobileBytesThisMonth / 1e6 / _capScaleMb,
             used: usage == null ? '0 GB' : formatDataGb(usage.mobileBytesThisMonth),
-            usedRest: ' used this month',
+            usedRest: ' downloaded this month',
             end: 'then waits for Wi-Fi',
             onChanged: (f) {
               final mb = (f * _capScaleMb / 100).round() * 100;
@@ -85,7 +86,7 @@ class DownloadsPage extends ConsumerWidget {
         if (smart != null) SettingAnchor(id: 'downloads.storage', child: _StorageBlock(settings: smart)),
         SizedBox(height: isDesktop ? px(20) : dp(20)),
         MkGroup(children: [
-          SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
+          SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', subtitle: 'Smart downloads only', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
           SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this $deviceWord · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
         ]),
       ];

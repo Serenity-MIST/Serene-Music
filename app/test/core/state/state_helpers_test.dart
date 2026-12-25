@@ -19,7 +19,7 @@ void main() {
     expect(networkKindFrom([ConnectivityResult.vpn]), NetworkKind.other);
   });
 
-  test('copyAudioSettings changes one field and clamps balance', () {
+  test('copyAudioSettings changes one field', () {
     const s = AudioSettings(
       wifiQuality: StreamQuality.high,
       mobileQuality: StreamQuality.normal,
@@ -29,11 +29,9 @@ void main() {
       mono: false,
       balance: 0,
     );
-    final a = copyAudioSettings(s, mono: true, balance: 3);
+    final a = copyAudioSettings(s, mono: true);
     expect(a.mono, true);
-    expect(a.balance, 1.0);
     expect(a.wifiQuality, StreamQuality.high);
-    expect(copyAudioSettings(s, balance: -2).balance, -1.0);
   });
 
   test('repeat cycles off, all, one', () {

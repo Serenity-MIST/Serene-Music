@@ -643,7 +643,29 @@ async fn backup_export_import_round_trip() {
     let c = bundle(false, "dev-c");
     let ec = engine_for(&c);
     assert_eq!(c.store.row_count("tracks"), 0);
+    // Signed in before: the restored rows go up in a new upload of everything.
+    c.store
+        .set_device_setting(crate::SETTING_LAST_USER, &json!("user-1"))
+        .await
+        .unwrap();
+    c.store
+        .set_sync_state("full_push.v1.user-1", &json!(1))
+        .await
+        .unwrap();
+    let mut events = ec.events();
     let report = ec.import_backup(file.to_str().unwrap()).await.unwrap();
+    let flag = c.store.sync_state("full_push.v1.user-1").await.unwrap();
+    assert!(flag.is_none_or(|v| v.is_null()));
+    let told = async {
+        while let Some(ev) = events.next().await {
+            if matches!(ev, SyncEvent::RemoteChanges { .. }) {
+                return true;
+            }
+        }
+        false
+    };
+    let told = tokio::time::timeout(Duration::from_secs(2), told).await;
+    assert_eq!(told, Ok(true), "the app is told");
     assert!(report.tables.iter().any(|(t, n)| t == "tracks" && *n > 0));
     assert_eq!(c.store.row_count("tracks"), a.store.row_count("tracks"));
     assert_eq!(c.store.row_count("likes"), a.store.row_count("likes"));
@@ -1153,6 +1175,85 @@ fn confirmation_links_parse() {
             .to_lowercase()
             .contains("sign-in link is not valid")
     );
+}
+
+/// A renewal the server turned down for good is not asked for again, and a
+/// new sign-in works at once.
+#[tokio::test]
+async fn a_sign_in_that_ended_is_not_tried_for_ever() {
+    let server = MockServer::start().await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let mut stored = e.read_session().await.unwrap().unwrap();
+    stored.expires_at = now_ms() - 1;
+    e.write_session(Some(&stored)).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error_code": "refresh_token_not_found",
+            "msg": "Invalid Refresh Token: Refresh Token Not Found"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    for _ in 0..3 {
+        let err = e.fresh_session().await.unwrap_err();
+        assert!(err.to_string().contains("Sign in again"), "{err}");
+    }
+    let mut new = stored_session(now_ms() - 1);
+    new.refresh_token = "refresh-2".into();
+    new.expires_at = now_ms() + 3_600_000;
+    e.write_session(Some(&new)).await.unwrap();
+    assert!(e.fresh_session().await.unwrap().is_some());
+}
+
+/// A phone clock that is hours off must not renew the sign-in at every call.
+#[test]
+fn a_session_lasts_by_this_phones_clock() {
+    let s = crate::auth::parse_auth_response(&json!({
+        "access_token": "a", "refresh_token": "r", "expires_in": 3600,
+        "expires_at": now_ms() / 1000 - 7200, "user": {"id": "u"}
+    }))
+    .unwrap();
+    assert!(!s.needs_refresh());
+}
+
+/// The next account gets everything, and not the last one's name and picture.
+#[tokio::test]
+async fn another_account_starts_without_the_old_name_and_gets_everything() {
+    use crate::{PROFILE_AVATAR_KEY, PROFILE_NAME_KEY};
+    let server = MockServer::start().await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let dir = temp_avatar("switch");
+    e.set_data_dir(dir.clone());
+    std::fs::write(dir.join("avatar.png"), b"x").unwrap();
+    for (k, v) in [
+        (crate::SETTING_LAST_USER, "user-1"),
+        (PROFILE_NAME_KEY, "Old Name"),
+        (PROFILE_AVATAR_KEY, "avatar.png"),
+    ] {
+        b.store.set_device_setting(k, &json!(v)).await.unwrap();
+    }
+    b.store
+        .set_sync_state("full_push.v1.user-2", &json!(1))
+        .await
+        .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/auth/v1/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "a", "refresh_token": "r", "expires_in": 3600,
+            "user": {"id": "user-2", "email": "b@x.com"}
+        })))
+        .mount(&server)
+        .await;
+    e.sign_in("b@x.com", "pw").await.unwrap();
+    let name = b.store.device_setting(PROFILE_NAME_KEY).await.unwrap();
+    assert!(name.is_none_or(|v| v.is_null()));
+    assert!(!dir.join("avatar.png").exists());
+    let flag = b.store.sync_state("full_push.v1.user-2").await.unwrap();
+    assert!(flag.is_none_or(|v| v.is_null()), "sent again");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- profile: display name and picture ----

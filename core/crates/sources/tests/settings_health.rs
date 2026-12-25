@@ -5,11 +5,16 @@ use serene_types::traits::{PluginStore, Secrets, SourceManager};
 use serene_types::*;
 
 const YT: &str = "serene.youtube-import";
+const SPOTIFY: &str = "serene.spotify-import";
 
 async fn with_youtube() -> Harness {
+    with_plugin(YT).await
+}
+
+async fn with_plugin(id: &str) -> Harness {
     let h = Harness::new().await;
     h.sources.add_repo(&h.repo_url).await.unwrap();
-    h.sources.install(&h.repo_url, YT).await.unwrap();
+    h.sources.install(&h.repo_url, id).await.unwrap();
     h
 }
 
@@ -51,7 +56,7 @@ async fn secret_setting_is_encrypted_and_shown_as_placeholder() {
 
 #[tokio::test]
 async fn plain_settings_and_validation() {
-    let h = with_youtube().await;
+    let h = with_plugin(SPOTIFY).await;
     h.set_up_secrets().await;
     let manifest = h.sources.installed().await.unwrap()[0].manifest.clone();
     let plain = manifest
@@ -60,22 +65,22 @@ async fn plain_settings_and_validation() {
         .find(|s| s.setting_type == SettingType::String)
         .expect("a plain string setting");
     h.sources
-        .set_setting(YT, &plain.key, SettingValue::Text("abc".into()))
+        .set_setting(SPOTIFY, &plain.key, SettingValue::Text("abc".into()))
         .await
         .unwrap();
     assert_eq!(
-        h.sources.settings(YT).await.unwrap()[&plain.key],
+        h.sources.settings(SPOTIFY).await.unwrap()[&plain.key],
         SettingValue::Text("abc".into())
     );
     assert!(matches!(
         h.sources
-            .set_setting(YT, "no-such-key", SettingValue::Bool(true))
+            .set_setting(SPOTIFY, "no-such-key", SettingValue::Bool(true))
             .await,
         Err(SereneError::InvalidInput(_))
     ));
     assert!(matches!(
         h.sources
-            .set_setting(YT, &plain.key, SettingValue::Bool(true))
+            .set_setting(SPOTIFY, &plain.key, SettingValue::Bool(true))
             .await,
         Err(SereneError::InvalidInput(_))
     ));

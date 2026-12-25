@@ -82,7 +82,7 @@ class HomeCapsule extends StatelessWidget {
             child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: SereneShadows.coverSmall), child: art),
           ),
           // Names scroll (MOTION.md 11); the line keeps the height the plain text had.
-          Positioned(left: 0, right: 0, top: dp(304), child: SizedBox(height: _name.fontSize! * _name.height!, child: SereneMarquee(title, textAlign: TextAlign.center, style: nameStyle, scroll: true))),
+          Positioned(left: 0, right: 0, top: dp(304), child: SizedBox(height: fitText(context, _name.fontSize! * _name.height!), child: SereneMarquee(title, textAlign: TextAlign.center, style: nameStyle, scroll: true))),
           Positioned(left: dp(20), right: dp(20), top: dp(356), child: SubtitleLine(subtitle, downloaded: downloaded, center: true, gap: dp(10), style: _sub.copyWith(color: colors.sub))),
         ]),
       ),

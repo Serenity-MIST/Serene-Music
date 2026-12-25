@@ -117,6 +117,9 @@ void main() {
     await openPanel(t, session: _signedIn);
     await t.tap(find.byKey(const Key('signOutEverywhere')));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(b.calls, isNot(contains('signOutEverywhere')), reason: 'asked first');
+    await t.tap(find.text('Sign out').last);
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(b.calls, contains('signOutEverywhere'));
     expect(b.calls, isNot(contains('signOut')));
   });

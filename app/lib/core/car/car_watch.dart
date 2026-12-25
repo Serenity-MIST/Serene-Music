@@ -121,8 +121,16 @@ class CarWatch implements CarDevices {
     }
     final cars = (await _list(carDevicesKey)).toSet();
     final now = here.any(cars.contains);
-    if (now == _inCar || (_inCar == null && !now)) return;
+    if (now == _inCar) return;
+    final known = _inCar != null;
     _inCar = now;
+    if (!known && !now) {
+      // Closed in the car last time: that drive is over.
+      try {
+        await host.setInCar(false);
+      } catch (_) {}
+      return;
+    }
     // No names in the log: a car's name can hold a person's.
     host.log(now ? '[car] connected to the car' : '[car] the car is gone');
     try {

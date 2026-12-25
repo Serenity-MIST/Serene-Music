@@ -21,7 +21,7 @@ class _Source implements AutoSource {
   List<Track> offlineSongs = [];
   List<Named> artists = [], lists = [];
   Future<List<Track>> Function()? onlineAnswer;
-  bool hasFresh = true, broken = false;
+  bool hasFresh = true, broken = false, recents = false;
 
   @override
   Future<List<Track>> liked(int limit) async => broken ? throw StateError('x') : songs;
@@ -32,11 +32,16 @@ class _Source implements AutoSource {
   @override
   Future<List<Track>> downloads(int limit) async => songs;
   @override
+  Future<List<String>> downloadIds() async => [for (var i = 1; i <= 300; i++) '$i'];
+  @override
   Future<List<Mix>> mixes() async => const [];
   @override
   Future<Mix?> mix(String id) async => null;
   @override
-  Future<List<RecentItem>> recent(int limit) async => const [];
+  Future<List<RecentItem>> recent(int limit) async => [
+    for (final (type, id) in [(ContextType.album, 'a1'), (ContextType.search, '7')])
+      if (recents) RecentItem(contextType: type, contextId: id, title: id, lastPlayedAt: 0),
+  ];
   @override
   Future<({List<Track> tracks, List<Named> artists, List<Named> playlists})> offline(String text, int limit) async =>
       broken ? throw StateError('x') : (tracks: offlineSongs, artists: artists, playlists: lists);
@@ -94,6 +99,19 @@ void main() {
     expect(s.did, isEmpty);
     await b.play('context|album|a1');
     expect(s.did, ['context album a1']);
+  });
+
+  test('Recent: a list plays as a list, a song that was searched for plays alone', () async {
+    s.recents = true;
+    for (final i in await b.children(AutoBrowser.recent)) {
+      expect(await b.play(i.id), isTrue);
+    }
+    expect(s.did, ['context album a1', 'tracks [7] 0 null']);
+  });
+
+  test('all downloads play, not only the ones on the screen', () async {
+    await b.play('all|downloads');
+    expect(s.did.single, contains(' 299, 300] 0'));
   });
 
   test('a hundred at most, and a broken library is an empty list', () async {

@@ -35,7 +35,7 @@ class NowPlayingWidget : AppWidgetProvider() {
         if (cover != null) v.setImageViewBitmap(R.id.w_cover, cover) else v.setImageViewResource(R.id.w_cover, R.drawable.widget_cover_empty)
         v.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
         v.setContentDescription(R.id.w_play, if (playing) "Pause" else "Play")
-        v.setOnClickPendingIntent(R.id.w_play, WidgetKit.mediaPending(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+        v.setOnClickPendingIntent(R.id.w_play, WidgetKit.mediaPending(ctx, WidgetKit.playKey(playing)))
         v.setOnClickPendingIntent(R.id.w_next, WidgetKit.mediaPending(ctx, KeyEvent.KEYCODE_MEDIA_NEXT))
         v.setOnClickPendingIntent(R.id.w_root, WidgetKit.openApp(ctx))
         if (large) {

@@ -150,6 +150,9 @@ fn outcome<T>(
     }
 }
 
+/// Artists asked about in one call for new releases.
+const NEW_RELEASES_GROUP: usize = 15;
+
 impl CatalogService {
     /// Report one plugin call to source health.
     pub(crate) async fn record<T: Sync>(
@@ -1677,21 +1680,17 @@ impl CatalogService {
         for id in artist_ids {
             if let Some(row) = self.library.artist(id).await? {
                 let a = self.load_artist(row).await?;
-                refs.push(ProviderArtistRef {
-                    id: None,
-                    name: a.name,
-                    mbid: a.mbid,
-                });
+                let links = self
+                    .library
+                    .provider_links(EntityType::Artist, id)
+                    .await
+                    .unwrap_or_default();
+                refs.push((a, links));
             }
         }
         if refs.is_empty() {
             return Ok(Vec::new());
         }
-        let q = NewReleasesQuery {
-            artists: refs,
-            since: since.into(),
-            limit: Some(50),
-        };
         let rt = self.sources.runtime();
         let mut out: Vec<Album> = Vec::new();
         let mut seen = HashSet::new();
@@ -1700,17 +1699,38 @@ impl CatalogService {
             .plugins_providing(PluginFunction::NewReleases)
             .await?
         {
-            let started = Instant::now();
-            let res = rt.new_releases(&plugin, &q).await;
-            self.record(&plugin, PluginFunction::NewReleases, started, &res)
-                .await;
-            let albums = match res {
-                Ok(a) => a,
-                Err(e) => {
-                    tracing::warn!(plugin = %plugin, "new_releases skipped: {e}");
-                    continue;
+            // Each source with its own ids, a few artists at a time: a source only reads the
+            // first few it is given.
+            let asked: Vec<ProviderArtistRef> = refs
+                .iter()
+                .map(|(a, links)| ProviderArtistRef {
+                    id: links
+                        .iter()
+                        .find(|l| l.plugin_id == plugin)
+                        .map(|l| l.provider_ref.clone()),
+                    name: a.name.clone(),
+                    mbid: a.mbid.clone(),
+                })
+                .collect();
+            let mut albums = Vec::new();
+            for group in asked.chunks(NEW_RELEASES_GROUP) {
+                let q = NewReleasesQuery {
+                    artists: group.to_vec(),
+                    since: since.into(),
+                    limit: Some(50),
+                };
+                let started = Instant::now();
+                let res = rt.new_releases(&plugin, &q).await;
+                self.record(&plugin, PluginFunction::NewReleases, started, &res)
+                    .await;
+                match res {
+                    Ok(a) => albums.extend(a),
+                    Err(e) => {
+                        tracing::warn!(plugin = %plugin, "new_releases stopped: {e}");
+                        break;
+                    }
                 }
-            };
+            }
             for pa in albums {
                 let al = {
                     let _guard = self.ingest_lock.lock().await;

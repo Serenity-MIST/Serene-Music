@@ -4,9 +4,11 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -33,9 +35,30 @@ object NativeBridge {
         if (engine?.get() === to && channel != null) return
         val app = context.applicationContext
         engine = WeakReference(to)
+        PhoneLog.watch(context, to)
         channel = MethodChannel(to.dartExecutor.binaryMessenger, CHANNEL).also {
             it.setMethodCallHandler { call, result -> onCall(app, call, result) }
         }
+        watchVolume(app)
+    }
+
+    private var watchingVolume = false
+    private var lastVolume = -1
+
+    /** The volume keys: Dart tells the person's other devices. */
+    private fun watchVolume(app: Context) {
+        if (watchingVolume) return
+        watchingVolume = true
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        lastVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        app.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, object : ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) {
+                val now = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (now == lastVolume) return
+                lastVolume = now
+                channel?.invokeMethod("mediaVolumeChanged", null)
+            }
+        })
     }
 
     /** The engine that plays music, if it runs. */
@@ -47,6 +70,12 @@ object NativeBridge {
     fun toDart(method: String, args: Any?, result: MethodChannel.Result?) {
         val c = channel
         if (c == null) result?.notImplemented() else c.invokeMethod(method, args, result)
+    }
+
+    /** Tells Dart that Stop was tapped on the alarm (alarm.dart listens on this channel). */
+    fun alarmStop() {
+        val e = FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId()) ?: return
+        MethodChannel(e.dartExecutor.binaryMessenger, "music.serene/alarm").invokeMethod("alarmStop", null)
     }
 
     /** Runs slow work off the main thread and answers on it (a Result must be used there). */
@@ -105,6 +134,14 @@ object NativeBridge {
                 }
                 "nightSchedule" -> {
                     NightJob.schedule(app, call.argument<Boolean>("on") ?: false)
+                    result.success(null)
+                }
+                "alarmRing" -> {
+                    AlarmReceiver.show(app, "Serene alarm", System.currentTimeMillis(), loud = true)
+                    result.success(null)
+                }
+                "alarmHide" -> {
+                    AlarmReceiver.hide(app)
                     result.success(null)
                 }
                 "nightReady" -> {

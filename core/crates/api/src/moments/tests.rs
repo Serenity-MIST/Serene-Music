@@ -196,12 +196,13 @@ async fn hidden_snoozed_and_less_wanted_songs_give_way() {
     assert!(!ids.contains(&data::TRACK_01.to_string()));
     assert!(!ids.contains(&data::TRACK_06.to_string()));
     assert!(set.tracks.iter().all(|t| artist(t) != data::ARTIST_SABLE));
-    // Asked for less, twice: last in line, so out of a short set.
+    // Asked for less, twice: last in line, so out of a short set. (Not in one as
+    // long as 4: keeping songs of one artist apart may then need it.)
     for _ in 0..2 {
         api::suggest_less(data::TRACK_04.into()).await.unwrap();
     }
     for _ in 0..5 {
-        let set = api::just_play(false, 4).await.unwrap();
+        let set = api::just_play(false, 3).await.unwrap();
         assert!(!got(&set).contains(&data::TRACK_04.to_string()));
     }
     assert!(api::suggest_less("no-such-song".into()).await.is_err());
@@ -714,6 +715,7 @@ async fn the_good_part_follows_its_order_and_never_goes_far_in() {
         .await
         .unwrap();
     assert_eq!(start(data::TRACK_01).await.unwrap(), None);
+    assert!(api::plays_full(data::TRACK_01.into()).await.unwrap());
     api::always_play_full(data::TRACK_01.into(), false)
         .await
         .unwrap();
@@ -1057,8 +1059,32 @@ async fn saved_songs_are_listened_to_once() {
             .await
             .unwrap();
     }
+    // One already listened to by an older version, before loudness was kept.
+    let mut song = core
+        .services
+        .library
+        .track(&sid(data::TRACK_01))
+        .await
+        .unwrap()
+        .unwrap();
+    song.loudness_lufs = None;
+    core.services.library.upsert_track(&song).await.unwrap();
     assert_eq!(api::song_sound(data::TRACK_01.into()).await.unwrap(), None);
+    super::save_sounds(
+        &core,
+        [(data::TRACK_01.to_string(), Default::default())].into(),
+    )
+    .await
+    .unwrap();
     assert_eq!(api::analyse_saved_songs(5).await.unwrap(), 1);
+    let song = core
+        .services
+        .library
+        .track(&sid(data::TRACK_01))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(song.loudness_lufs.is_some_and(|l| l < 0.0), "{song:?}");
     // Read back from storage, not from memory.
     core.moments.lock().sounds = None;
     let s = api::song_sound(data::TRACK_01.into())

@@ -65,7 +65,7 @@ void main() {
 
     test('header, sources, logs in order, rotated copies first', () async {
       File('${logs.path}/core-log.txt').writeAsStringSync('core new\n');
-      File('${logs.path}/core-log.txt.1').writeAsStringSync('core old\n');
+      File('${logs.path}/core-log.1.txt').writeAsStringSync('core old\n');
       File('${logs.path}/app-log.txt').writeAsStringSync('app new\n');
       File('${logs.path}/app-log.txt.1').writeAsStringSync('app old\n');
       final t = await build();
@@ -76,7 +76,7 @@ void main() {
       final order = ['core old', 'core new', 'app old', 'app new'].map(t.indexOf).toList();
       expect(order.every((i) => i >= 0), isTrue);
       expect([...order]..sort(), order);
-      expect(t, contains('===== core-log.txt.1 (from ${logs.path}) ====='));
+      expect(t, contains('===== core-log.1.txt (from ${logs.path}) ====='));
       expect(t, contains('===== app-log.txt ('));
     });
 
@@ -84,12 +84,12 @@ void main() {
       final t = await build();
       expect(RegExp(r'===== core-log.txt =====\n\(not found\)').hasMatch(t), isTrue);
       expect(RegExp(r'===== app-log.txt =====\n\(not found\)').hasMatch(t), isTrue);
-      expect(t, isNot(contains('.txt.1')));
+      expect(t, allOf(isNot(contains('.txt.1')), isNot(contains('core-log.1.txt'))));
     });
 
     test('core log comes from the app support folder when the logs folder has none', () async {
       File('${support.path}/core-log.txt').writeAsStringSync('core from support\n');
-      File('${support.path}/core-log.txt.1').writeAsStringSync('core rotated support\n');
+      File('${support.path}/core-log.1.txt').writeAsStringSync('core rotated support\n');
       final t = await build();
       expect(t, contains('===== core-log.txt (from ${support.path}) ====='));
       expect(t, contains('core from support'));
@@ -103,6 +103,16 @@ void main() {
       expect(t, contains('core in logs'));
       expect(t, isNot(contains('core in support')));
       expect(t, contains('===== core-log.txt (from ${logs.path}) ====='));
+    });
+
+    test("Android's crash reports go in, the newest five", () async {
+      for (var i = 1; i <= 7; i++) {
+        File('${logs.path}/native-crash-100$i.txt').writeAsStringSync('signal: 11 (SIGSEGV) nr $i\n');
+      }
+      final t = await build();
+      expect(t, contains('===== native-crash-1007.txt ====='));
+      expect(t, contains('signal: 11 (SIGSEGV) nr 3'));
+      expect(t, isNot(contains('nr 2')));
     });
 
     test('header values and sources are redacted', () async {
@@ -132,6 +142,28 @@ void main() {
       for (final d in [logs, out]) {
         if (d.existsSync()) d.deleteSync(recursive: true);
       }
+    });
+
+    test("a restart inside the same process shows, with what Android's side saw", () async {
+      File('${logs.path}/app-log.txt').writeAsStringSync([
+        '16:26:00.000 [day] 2026-12-24',
+        '16:32:29.000 [app] lifecycle detached',
+        '16:33:06.000 [app] log started',
+        '16:33:06.100 [app] start 2 in the same process: Android had closed the app but not its process',
+      ].join('\n'));
+      File('${logs.path}/phone-log.txt').writeAsStringSync([
+        '16:32:29.500 [day] 2026-12-24',
+        '16:32:29.500 [phone] Dart side 1a is closed, process 41 goes on',
+        '16:38:08.000 [phone-error] crash in Android code on thread main',
+        '    java.lang.IllegalStateException: mail me@example.com',
+      ].join('\n'));
+      final f = await buildLogBundle(appVersion: '1', coreVersion: '1', device: 'x', sources: const [], logsDir: logs, outDir: out, flush: () async {});
+      final t = f.readAsStringSync();
+      expect(t, contains('16:33:06.000: App started again inside the same process**'));
+      final closed = t.indexOf('16:32:29.500 [phone] Dart side 1a is closed');
+      expect(closed, greaterThan(t.indexOf('App started again')), reason: 'under the start, as what came before');
+      expect(t, contains('Crash** — [phone-error] crash in Android code'));
+      expect(t, isNot(contains('me@example.com')));
     });
 
     test('summary, closes and crashes, grouped problems and categories', () async {
@@ -190,7 +222,7 @@ void main() {
       logsDirOverrideProvider.overrideWithValue(logs),
       logSupportDirOverrideProvider.overrideWithValue(out),
       logFlushProvider.overrideWithValue(() async {}),
-      logDeviceLineProvider.overrideWithValue(() => 'android · test'),
+      logDeviceLineProvider.overrideWithValue(() async => 'android · test'),
       appVersionProvider.overrideWithValue('1.2.3'),
     ];
 

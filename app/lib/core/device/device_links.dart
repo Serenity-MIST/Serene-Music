@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../bridge/bridge.dart';
 import '../desktop/desktop.dart';
 import 'device_info.dart';
+import '../../diagnostics/app_log.dart' show AppLog;
 import 'screen_up.dart';
 
 /// Result of asking for permission to read audio files.
@@ -77,7 +78,17 @@ void publishAppMessage(String text, {({String label, void Function() run})? acti
 void startSignInLinkListener() {
   if (_listening) return;
   _listening = true;
+  Future<String?> initialLink() => SereneDevice.channel.invokeMethod<String>('initialLink');
   SereneDevice.channel.setMethodCallHandler((call) async {
+    // The screen was opened by a link while the app already ran without it (music playing).
+    if (call.method == 'linkWaiting') {
+      final link = await initialLink();
+      if (link != null) {
+        appLog('sign-in link received (screen opened again)');
+        await _handleLink(link);
+      }
+      return;
+    }
     if (call.method == 'onLink' && call.arguments is String) {
       appLog('sign-in link received (while running)');
       await _handleLink(call.arguments as String);
@@ -92,7 +103,7 @@ void startSignInLinkListener() {
     try {
       final link = await askScreen(
         'sign-in link at start',
-        () => SereneDevice.channel.invokeMethod<String>('initialLink'),
+        initialLink,
         later: (link) async {
           appLog(link == null ? 'no sign-in link' : 'sign-in link received (screen opened)');
           if (link != null) await _handleLink(link);
@@ -116,8 +127,9 @@ void startSignInLinkListener() {
 /// append mode and trims it only once, at start-up, so neither overwrites
 /// the other.
 void appLog(String line) {
-  final text = '[app] $line';
+  final text = '[app] ${AppLog.redact(line)}';
   debugPrint(text);
+  if (AppLog.file != null) return; // the app's own log has it
   try {
     getApplicationSupportDirectory()
         .then((dir) {

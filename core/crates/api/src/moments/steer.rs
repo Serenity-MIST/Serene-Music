@@ -312,7 +312,7 @@ pub(crate) async fn less_like(core: &Core, track_id: &str) -> Result<()> {
         bail!("not found: song {track_id}");
     };
     serene_mixes::less::add_less(core.services.library.as_ref(), &t, st::now_ms()).await?;
-    core.changed();
+    core.sync_soon();
     Ok(())
 }
 

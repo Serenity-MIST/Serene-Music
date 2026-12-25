@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'tokens.dart';
@@ -121,3 +123,6 @@ class _FitScale extends InheritedWidget {
   @override
   bool updateShouldNotify(_FitScale old) => old.scale != scale;
 }
+
+/// [height] of a row that holds text: taller when the phone's text is set bigger.
+double fitText(BuildContext context, double height) => height * math.max(1, MediaQuery.textScalerOf(context).scale(100) / 100);

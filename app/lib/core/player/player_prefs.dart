@@ -9,7 +9,6 @@
 /// - `pause_on_call` (default true): pause for phone calls and other apps.
 /// - `pause_on_volume_zero` (default false): pause when the app volume is 0.
 /// - `duck_on_notification` (default true): lower the volume for a ping.
-/// - `skip_silence` (default false): trim silence at the start of a song.
 /// - `fade_ms` (default 0; 0/150/300/500): volume ramp on play and pause.
 /// - `notif_like_button` (default true): heart in the media notification.
 /// - `lockscreen_cover_blur` (default false): blurred cover on the lock screen.
@@ -28,7 +27,6 @@ class PlayerPrefs {
     this.pauseOnCall = true,
     this.pauseOnVolumeZero = false,
     this.duckOnNotification = true,
-    this.skipSilence = false,
     this.fadeMs = 0,
     this.notifLikeButton = true,
     this.lockscreenCoverBlur = false,
@@ -41,7 +39,6 @@ class PlayerPrefs {
   final bool pauseOnCall;
   final bool pauseOnVolumeZero;
   final bool duckOnNotification;
-  final bool skipSilence;
   final int fadeMs;
   final bool notifLikeButton;
   final bool lockscreenCoverBlur;
@@ -56,7 +53,6 @@ class PlayerPrefs {
       other.pauseOnCall == pauseOnCall &&
       other.pauseOnVolumeZero == pauseOnVolumeZero &&
       other.duckOnNotification == duckOnNotification &&
-      other.skipSilence == skipSilence &&
       other.fadeMs == fadeMs &&
       other.notifLikeButton == notifLikeButton &&
       other.lockscreenCoverBlur == lockscreenCoverBlur &&
@@ -65,7 +61,7 @@ class PlayerPrefs {
       other.djVoice == djVoice;
 
   @override
-  int get hashCode => Object.hash(resumeOnConnect, pauseOnCall, pauseOnVolumeZero, duckOnNotification, skipSilence, fadeMs, notifLikeButton, lockscreenCoverBlur, goodPartStart, djMixSeconds, djVoice);
+  int get hashCode => Object.hash(resumeOnConnect, pauseOnCall, pauseOnVolumeZero, duckOnNotification, fadeMs, notifLikeButton, lockscreenCoverBlur, goodPartStart, djMixSeconds, djVoice);
 
   /// Builds the prefs from raw setting values (JSON text or null).
   factory PlayerPrefs.fromRaw(String? Function(String key) raw) {
@@ -75,7 +71,6 @@ class PlayerPrefs {
       pauseOnCall: b('pause_on_call', true),
       pauseOnVolumeZero: b('pause_on_volume_zero', false),
       duckOnNotification: b('duck_on_notification', true),
-      skipSilence: b('skip_silence', false),
       fadeMs: parseFadeMs(raw('fade_ms')),
       notifLikeButton: b('notif_like_button', true),
       lockscreenCoverBlur: b('lockscreen_cover_blur', false),
@@ -90,7 +85,6 @@ class PlayerPrefs {
     'pause_on_call',
     'pause_on_volume_zero',
     'duck_on_notification',
-    'skip_silence',
     'fade_ms',
     'notif_like_button',
     'lockscreen_cover_blur',

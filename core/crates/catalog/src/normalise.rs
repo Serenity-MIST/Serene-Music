@@ -53,8 +53,21 @@ pub struct TitleKey {
     pub query: String,
 }
 
+/// "with Sable" credits somebody; "with Me" and "with the Lights On" are part
+/// of the song's name. `n` is normalised.
+fn credits_with(n: &str) -> bool {
+    const WORDS: [&str; 24] = [
+        "me", "you", "us", "him", "her", "them", "it", "myself", "yourself", "or", "the", "a",
+        "an", "my", "your", "our", "his", "their", "no", "somebody", "someone", "love", "that",
+        "this",
+    ];
+    n.strip_prefix("with ")
+        .and_then(|r| r.split(' ').next())
+        .is_some_and(|w| !WORDS.contains(&w))
+}
+
 fn is_noise(n: &str, album: bool) -> bool {
-    const PREFIXES: [&str; 6] = ["feat ", "ft ", "featuring ", "with ", "prod ", "produced "];
+    const PREFIXES: [&str; 5] = ["feat ", "ft ", "featuring ", "prod ", "produced "];
     const EXACT: [&str; 8] = [
         "feat",
         "ft",
@@ -66,6 +79,7 @@ fn is_noise(n: &str, album: bool) -> bool {
         "original version",
     ];
     PREFIXES.iter().any(|p| n.starts_with(p))
+        || credits_with(n)
         || EXACT.contains(&n)
         || n.contains("remaster")
         || (album && (n == "single" || n == "ep"))
@@ -114,7 +128,7 @@ pub fn featured_text(title: &str) -> String {
         if n.starts_with("feat ")
             || n.starts_with("ft ")
             || n.starts_with("featuring ")
-            || n.starts_with("with ")
+            || credits_with(&n)
         {
             found.push(n);
         }
@@ -146,9 +160,19 @@ pub fn split_feat_title(title: &str) -> Option<(String, Vec<String>)> {
     });
     let mut rest = without.trim().to_string();
     if let Some(c) = FEAT_TAIL.captures(&rest) {
-        raw.push(c[1].to_string());
+        // The names end where "(Remix)" or " - Live" starts: that still
+        // belongs to the title.
+        let tail = &c[1];
+        let end = tail
+            .find(['(', '[', '{'])
+            .into_iter()
+            .chain(DASH.find(tail).map(|m| m.start()))
+            .min()
+            .unwrap_or(tail.len());
         let cut = c.get(0).map_or(rest.len(), |m| m.start());
-        rest.truncate(cut);
+        let kept = format!("{} {}", &rest[..cut], &tail[end..]);
+        raw.push(tail[..end].to_string());
+        rest = kept;
     }
     let names: Vec<String> = raw
         .iter()
@@ -399,6 +423,16 @@ mod tests {
         );
         assert_eq!(split_feat_title("Song (Live)"), None);
         assert_eq!(split_feat_title("Song"), None);
+        assert_eq!(
+            split_feat_title("Song ft. A & B (Remix)"),
+            Some(("Song (Remix)".into(), vec!["A".into(), "B".into()]))
+        );
+        assert_eq!(
+            split_feat_title("Song ft. A - Live"),
+            Some(("Song - Live".into(), vec!["A".into()]))
+        );
+        assert_eq!(title_key("Stay (With Me)", false).version, vec!["with me"]);
+        assert!(title_key("Stay (with Sable)", false).version.is_empty());
         // idempotent
         assert_eq!(split_feat_title("Song (Live)"), None);
     }

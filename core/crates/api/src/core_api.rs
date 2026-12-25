@@ -101,9 +101,14 @@ pub async fn init_core(config: CoreConfig) -> anyhow::Result<()> {
         return Ok(());
     }
     let s = &core.services;
-    s.library
+    // Not worth stopping for: without what follows no source and no sync loads.
+    if let Err(e) = s
+        .library
         .register_device(&config.device_name, config.platform)
-        .await?;
+        .await
+    {
+        tracing::warn!(error = %e, "this device was not registered");
+    }
     if let Ok(Some(raw)) = s.library.device_setting(state::AUDIO_SETTINGS_KEY).await {
         if let Ok(audio) = crate::settings_api::audio_from_json(&raw) {
             *core.audio.write() = audio;

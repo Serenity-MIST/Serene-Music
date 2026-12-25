@@ -551,6 +551,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LikedTrack> dco_decode_list_liked_track(dynamic raw);
 
   @protected
+  List<ListOnPhone> dco_decode_list_list_on_phone(dynamic raw);
+
+  @protected
   List<LocalFolder> dco_decode_list_local_folder(dynamic raw);
 
   @protected
@@ -581,6 +584,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Mix> dco_decode_list_mix(dynamic raw);
 
   @protected
+  ListOnPhone dco_decode_list_on_phone(dynamic raw);
+
+  @protected
   List<OnThisDayItem> dco_decode_list_on_this_day_item(dynamic raw);
 
   @protected
@@ -589,6 +595,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Pin> dco_decode_list_pin(dynamic raw);
+
+  @protected
+  List<PlayCount> dco_decode_list_play_count(dynamic raw);
 
   @protected
   List<PlayRow> dco_decode_list_play_row(dynamic raw);
@@ -906,6 +915,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlayContext dco_decode_play_context(dynamic raw);
+
+  @protected
+  PlayCount dco_decode_play_count(dynamic raw);
 
   @protected
   PlayOrder dco_decode_play_order(dynamic raw);
@@ -1760,6 +1772,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LikedTrack> sse_decode_list_liked_track(SseDeserializer deserializer);
 
   @protected
+  List<ListOnPhone> sse_decode_list_list_on_phone(SseDeserializer deserializer);
+
+  @protected
   List<LocalFolder> sse_decode_list_local_folder(SseDeserializer deserializer);
 
   @protected
@@ -1796,6 +1811,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Mix> sse_decode_list_mix(SseDeserializer deserializer);
 
   @protected
+  ListOnPhone sse_decode_list_on_phone(SseDeserializer deserializer);
+
+  @protected
   List<OnThisDayItem> sse_decode_list_on_this_day_item(
     SseDeserializer deserializer,
   );
@@ -1808,6 +1826,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Pin> sse_decode_list_pin(SseDeserializer deserializer);
+
+  @protected
+  List<PlayCount> sse_decode_list_play_count(SseDeserializer deserializer);
 
   @protected
   List<PlayRow> sse_decode_list_play_row(SseDeserializer deserializer);
@@ -2209,6 +2230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlayContext sse_decode_play_context(SseDeserializer deserializer);
+
+  @protected
+  PlayCount sse_decode_play_count(SseDeserializer deserializer);
 
   @protected
   PlayOrder sse_decode_play_order(SseDeserializer deserializer);
@@ -3227,6 +3251,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_list_on_phone(
+    List<ListOnPhone> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_local_folder(
     List<LocalFolder> self,
     SseSerializer serializer,
@@ -3281,6 +3311,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_mix(List<Mix> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_on_phone(ListOnPhone self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_on_this_day_item(
     List<OnThisDayItem> self,
     SseSerializer serializer,
@@ -3294,6 +3327,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_pin(List<Pin> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_play_count(
+    List<PlayCount> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_play_row(List<PlayRow> self, SseSerializer serializer);
@@ -3816,6 +3855,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_play_context(PlayContext self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_play_count(PlayCount self, SseSerializer serializer);
 
   @protected
   void sse_encode_play_order(PlayOrder self, SseSerializer serializer);

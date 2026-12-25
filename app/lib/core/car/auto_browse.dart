@@ -33,6 +33,13 @@ class AutoSource {
     return t.whereType<Track>().toList();
   }
 
+  /// All of them, newest first.
+  Future<List<String>> downloadIds() async {
+    final d = await api.listDownloads(status: api.DownloadStatus.done);
+    d.sort((a, b) => (b.completedAt ?? b.requestedAt).compareTo(a.completedAt ?? a.requestedAt));
+    return [for (final i in d) i.trackId];
+  }
+
   Future<List<Mix>> mixes() => api.homeMixes();
   Future<Mix?> mix(String id) => api.getMix(mixId: id);
   Future<List<RecentItem>> recent(int limit) => api.recentlyPlayed(limit: limit);
@@ -123,7 +130,7 @@ class AutoBrowser {
       case recent:
         return [
           for (final r in await source.recent(autoListLimit))
-            MediaItem(id: 'context|${r.contextType.name}|${r.contextId}', title: r.title, displaySubtitle: r.subtitle),
+            MediaItem(id: _playsAsList(r.contextType) ? 'context|${r.contextType.name}|${r.contextId}' : 'song|$recent|${r.contextId}', title: r.title, displaySubtitle: r.subtitle),
         ];
     }
     final songs = await _songs(id);
@@ -133,9 +140,19 @@ class AutoBrowser {
     ];
   }
 
+  /// The core can play these lists again by themselves. Of the others (found by
+  /// a search, a file) Recent holds the song.
+  static bool _playsAsList(ContextType t) => switch (t) {
+    ContextType.album || ContextType.playlist || ContextType.artist || ContextType.liked || ContextType.mix => true,
+    _ => false,
+  };
+
+  /// Every song of a list, not only the ones that fit on the car's screen.
+  Future<List<String>> _ids(String list) async => list == downloads ? source.downloadIds() : [for (final t in await _songs(list)) t.id];
+
   /// The songs behind a list id.
   Future<List<Track>> _songs(String list) async {
-    if (list == liked) return source.liked(500);
+    if (list == liked) return source.liked(10000);
     if (list == downloads) return source.downloads(autoListLimit);
     if (list.startsWith('playlist:')) return source.playlist(list.substring(9));
     if (list.startsWith('mix:')) return (await source.mix(list.substring(4)))?.tracks ?? const [];
@@ -168,7 +185,7 @@ class AutoBrowser {
     }
     final single = parts.length == 3 && parts[0] == 'song';
     final list = parts.length > 1 ? parts[1] : id;
-    final ids = [for (final t in await _songs(list)) t.id];
+    final ids = await _ids(list);
     final at = single ? ids.indexOf(parts[2]) : 0;
     if (single && at < 0) {
       await source.playTracks([parts[2]], 0, null); // the list changed meanwhile

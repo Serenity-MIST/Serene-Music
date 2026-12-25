@@ -119,7 +119,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 
   /// The "+" pop-up: a new playlist, a smart playlist, a new folder, or bring one in from another app.
-  Future<void> _plusSheet() => showSereneSheet<void>(
+  Future<void> _plusSheet(bool offline) => showSereneSheet<void>(
     context,
     builder: (c) => SheetScaffold(
       title: 'Add to your library',
@@ -157,7 +157,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               _createFolder();
             },
           ),
-          NavRow(
+          if (!offline) NavRow(
             grouped: true,
             chevron: false,
             icon: SereneIcons.download,
@@ -263,6 +263,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     LibraryView v,
     List<Track> liked,
     List<Track> downloaded,
+    List<Track> local,
     List<RecentItem> played,
     LibraryItem Function(LibraryEntry, {String? note}) item,
   ) {
@@ -275,13 +276,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           verb: 'saved',
         ),
         QuickFilter.liked => albumsWithSongs(liked, v.items, verb: 'liked'),
-        QuickFilter.local => const <DerivedEntry>[],
+        QuickFilter.local => albumsWithSongs(local, v.items, verb: 'on this phone'),
       };
     } else if (_chip == _Chip.artists) {
       rows = switch (_quick) {
         QuickFilter.downloaded => artistsOfSongs(downloaded, v.items),
         QuickFilter.liked => artistsOfSongs(liked, v.items),
-        QuickFilter.local => const <DerivedEntry>[],
+        QuickFilter.local => artistsOfSongs(local, v.items),
         null => allLibraryArtists(
           followed: v.items,
           songs: {
@@ -293,6 +294,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
     return rows == null
         ? null
+        : _sortKey == LibrarySortKey.alphabetical
+        ? ([for (final r in rows) item(r.entry, note: r.note)]
+            ..sort((a, b) => foldText(a.title).compareTo(foldText(b.title))))
         : [for (final r in rows) item(r.entry, note: r.note)];
   }
 
@@ -330,6 +334,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final downloaded = wantsSongs
         ? ref.watch(downloadedTracksProvider).value ?? const <Track>[]
         : const <Track>[];
+    final local = wantsSongs && _quick == QuickFilter.local
+        ? ref.watch(localSongsProvider).value ?? const <Track>[]
+        : const <Track>[];
+    // Offline, albums and artists with a song on the phone still open.
+    final onPhone = offline
+        ? {
+            for (final t in ref.watch(downloadedTracksProvider).value ?? const <Track>[]) ...[
+              ?t.albumId,
+              for (final a in t.artists) a.artistId,
+            ],
+          }
+        : const <String>{};
     final playedArtists = _chip == _Chip.artists && _quick == null
         ? ref.watch(playedArtistsProvider).value ?? const <RecentItem>[]
         : const <RecentItem>[];
@@ -339,6 +355,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       note: note,
       offline: offline,
       ready: ready,
+      onPhone: onPhone,
       folderCovers: e.folder == null
           ? const []
           : [
@@ -367,7 +384,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   icon: SereneIcons.plus,
                   filled: true,
                   tooltip: 'Add',
-                  onPressed: offline ? null : _plusSheet,
+                  onPressed: () => _plusSheet(offline),
                 ),
               ),
             ],
@@ -378,13 +395,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             selected: _chips.indexWhere((f) => f.$2 == _chip),
             onSelected: (i) => setState(() {
               _chip = _chips[i].$2;
+              if (_chip == _Chip.folders && _quick == QuickFilter.liked) _quick = null;
               if (_chip != _Chip.albums && _sortKey.albumsOnly) {
                 _sortKey = LibrarySortKey.recent;
               }
             }),
             quick: _quick,
             onFilter: () async {
-              final pick = await showQuickFilterDialog(context, _quick);
+              final pick = await showQuickFilterDialog(context, _quick, folders: _chip == _Chip.folders);
               if (pick != null && mounted) setState(() => _quick = pick.filter);
             },
           ),
@@ -405,13 +423,23 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   _quick,
                   downloadedPlaylists: ready,
                   localPlaylists: localLists,
-                );
+                ) ||
+                    i.isFolder &&
+                        _quick != null &&
+                        lists.any((p) =>
+                            p.folderId == i.id &&
+                            switch (_quick!) {
+                              QuickFilter.downloaded => ready.contains(p.id),
+                              QuickFilter.local => localLists.contains(p.id),
+                              QuickFilter.liked => false,
+                            });
                 // Albums and Artists with a filter, and Artists in general, also count the songs
                 // you liked or downloaded (P7), not only what you saved or followed.
                 final extras = _derived(
                   v,
                   liked,
                   downloaded,
+                  local,
                   playedArtists,
                   item,
                 );
@@ -559,6 +587,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                       const LocalFoldersPage(),
                                     ),
                                     count: localCount,
+                                  ),
+                                ),
+                              if (showSnoozed)
+                                _rise.item(
+                                  n++,
+                                  _LocalFoldersTile(
+                                    key: const ValueKey('library-snoozed'),
+                                    title: 'Snoozed songs',
+                                    icon: SereneIcons.moon,
+                                    onTap: () => openSnoozedSongs(context),
+                                    count: snoozedCount,
                                   ),
                                 ),
                               if (showDl)
@@ -760,7 +799,9 @@ class _DownloadedTile extends StatelessWidget {
 
 /// The grid-view twin of the "Folders on this phone" row.
 class _LocalFoldersTile extends StatelessWidget {
-  const _LocalFoldersTile({required this.onTap, required this.count});
+  const _LocalFoldersTile({super.key, required this.onTap, required this.count, this.title = 'Folders on this phone', this.icon = SereneIcons.folder});
+  final String title;
+  final SereneIconData icon;
   final VoidCallback onTap;
   final int count;
   @override
@@ -776,12 +817,12 @@ class _LocalFoldersTile extends StatelessWidget {
           CoverArt(
             color: SereneColors.surface2,
             size: dp(170),
-            icon: SereneIcons.folder,
+            icon: icon,
             iconSize: dp(75),
           ),
           SizedBox(height: dp(12)),
           Text(
-            'Folders on this $deviceWord',
+            title,
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,

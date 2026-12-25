@@ -32,6 +32,8 @@ pub(crate) struct Core {
     /// `resume_playback`).
     pub(crate) play_requests: std::sync::atomic::AtomicU64,
     pub(crate) play_request_notify: tokio::sync::Notify,
+    /// How many songs are being found to play right now (see `song_load`).
+    pub(crate) songs_loading: tokio::sync::watch::Sender<SongsLoading>,
     pub(crate) player: Mutex<PlayerSession>,
     pub(crate) audio: RwLock<m::AudioSettings>,
     /// Last network reported by the app (for streaming quality).
@@ -42,6 +44,8 @@ pub(crate) struct Core {
     pub(crate) mix_rebuild: Mutex<MixRebuild>,
     /// Tables pulled from other devices, waiting for the debounce to fire.
     pub(crate) remote_pending: Mutex<crate::changes_api::RemotePending>,
+    /// Changes made here that the app is not told of yet.
+    pub(crate) local_pending: Arc<Mutex<crate::changes_api::LocalPending>>,
     /// Flips to true once the plugins are loaded (they load in the
     /// background after `init_core` returns). See [`wait_plugins_ready`].
     pub(crate) plugins_ready: tokio::sync::watch::Sender<bool>,
@@ -66,8 +70,13 @@ pub(crate) struct Core {
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct MixRebuild {
     pub(crate) running: bool,
-    pub(crate) again: bool,
+    /// When the next rebuild starts; None when none is wanted.
+    pub(crate) due: Option<tokio::time::Instant>,
     pub(crate) full: bool,
+    /// When the last one ended.
+    pub(crate) last: Option<tokio::time::Instant>,
+    /// Wakes a waiting rebuild when `due` came closer.
+    pub(crate) sooner: std::sync::Arc<tokio::sync::Notify>,
 }
 
 /// One listen of the current song, finished into a `PlayEvent`.
@@ -105,7 +114,13 @@ pub(crate) struct PlayerSession {
     pub(crate) listen: Option<Listen>,
     pub(crate) private_session: bool,
     pub(crate) sleep: Option<SleepState>,
-    /// Position at the last saved playback state (to save every ~15 s).
+    /// The play request being answered (set by [`Core::lock_for_tap`]).
+    pub(crate) tap: Option<u64>,
+    /// The next song the player was given and holds.
+    pub(crate) preloaded: Option<st::SereneId>,
+    /// The song waits for the connection to come back.
+    pub(crate) waiting_for_network: bool,
+    /// Position at the last saved playback state (to save every minute).
     pub(crate) last_saved_position_ms: u64,
     /// Streams of the current song the player could not open
     /// (`(plugin_id, source_ref)`); cleared for each new song.
@@ -388,6 +403,10 @@ fn spawn_on_plugins_ready(core: &Arc<Core>) {
     });
 }
 
+/// Pins, snoozes and ratings are each one stored list: read, change and write
+/// under this lock, so two quick changes both stay.
+pub(crate) static LIST_EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The start-up work that needs the plugins. Never fails anything.
 pub(crate) async fn on_plugins_ready(core: &Arc<Core>) {
     // A history import left waiting (the app was closed) carries on.
@@ -443,6 +462,7 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         events,
         player_lock: tokio::sync::Mutex::new(()),
         play_requests: std::sync::atomic::AtomicU64::new(0),
+        songs_loading: tokio::sync::watch::Sender::default(),
         play_request_notify: tokio::sync::Notify::new(),
         player: Mutex::new(PlayerSession::default()),
         audio: RwLock::new(default_audio_settings()),
@@ -450,6 +470,7 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         changes,
         mix_rebuild: Mutex::new(MixRebuild::default()),
         remote_pending: Mutex::new(Default::default()),
+        local_pending: Arc::default(),
         plugins_ready: tokio::sync::watch::channel(false).0,
         search_engine: RwLock::new(None),
         prepared: Mutex::new(PreparedStreams::default()),
@@ -500,8 +521,15 @@ impl Core {
         let _ = self.events.send(update);
     }
 
-    /// Tell sync that new outbox rows exist.
+    /// The library was changed here: the app re-reads it and sync sends it.
     pub(crate) fn changed(&self) {
+        self.sync_soon();
+        crate::changes_api::library_changed(self);
+    }
+
+    /// Only tell sync that new outbox rows exist: nothing a list shows changed
+    /// (the place in a song, a saved play, a setting).
+    pub(crate) fn sync_soon(&self) {
         self.services.sync.notify_local_change();
     }
 
@@ -533,13 +561,85 @@ pub(crate) fn update(kind: m::PlaybackUpdateKind) -> m::PlaybackUpdate {
     }
 }
 
+/// A song just found still needs the signal for its first seconds.
+const SONG_CALM: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(3)
+} else {
+    std::time::Duration::from_secs(3)
+};
+
+#[flutter_rust_bridge::frb(ignore)]
+/// The songs being found to play now, and when the last one was done.
+#[derive(Default)]
+pub(crate) struct SongsLoading {
+    now: usize,
+    last: Option<std::time::Instant>,
+}
+
+/// A song being found to play (see [`Core::song_load`]).
+pub(crate) struct SongLoad<'a>(&'a tokio::sync::watch::Sender<SongsLoading>);
+
+impl Drop for SongLoad<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|s| {
+            s.now -= 1;
+            s.last = Some(std::time::Instant::now());
+        });
+    }
+}
+
 impl Core {
     /// The person asked for a song: anything loading the song from last
     /// time stops and lets this through.
-    pub(crate) fn note_play_request(&self) {
-        self.play_requests
+    pub(crate) fn note_play_request(&self) -> u64 {
+        let n = self
+            .play_requests
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.play_request_notify.notify_waiters();
+        n + 1
+    }
+
+    /// Notes a tap and waits for its turn. A tap that came later while this one
+    /// waited makes this one give way as soon as it starts loading.
+    pub(crate) async fn lock_for_tap(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        let tap = self.note_play_request();
+        let guard = self.player_lock.lock().await;
+        self.player.lock().tap = Some(tap);
+        guard
+    }
+
+    /// While the answer is kept, imports leave the sources and the signal to
+    /// the song being loaded.
+    pub(crate) fn song_load(&self) -> SongLoad<'_> {
+        self.songs_loading.send_modify(|s| s.now += 1);
+        SongLoad(&self.songs_loading)
+    }
+
+    /// Resolves once a song starts loading (at once when one is).
+    pub(crate) async fn a_song_loads(&self) {
+        let _ = self.songs_loading.subscribe().wait_for(|s| s.now > 0).await;
+    }
+
+    /// Resolves once no song has been loading for [`SONG_CALM`].
+    pub(crate) async fn songs_have_loaded(&self) {
+        loop {
+            let last = match self
+                .songs_loading
+                .subscribe()
+                .wait_for(|s| s.now == 0)
+                .await
+            {
+                Ok(s) => s.last,
+                Err(_) => return,
+            };
+            let left = last.map_or(std::time::Duration::ZERO, |t| {
+                SONG_CALM.saturating_sub(t.elapsed())
+            });
+            if left.is_zero() {
+                return;
+            }
+            tokio::time::sleep(left).await;
+        }
     }
 
     /// Resolves once a play request newer than `seen` arrives.

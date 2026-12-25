@@ -15,7 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
-import 'package:serene_music/core/bridge/bridge.dart' show Track, pins;
+import 'package:serene_music/core/bridge/bridge.dart' show ContextType, Track, pins;
 import 'package:serene_music/core/images/cover_image.dart';
 import 'package:serene_music/core/player/player_providers.dart';
 import 'package:serene_music/design/design.dart';
@@ -81,7 +81,7 @@ int argbForWidget(Color c) => c.toARGB32().toSigned(32);
 /// What the widgets show; two equal values mean no update is needed.
 @immutable
 class WidgetShot {
-  const WidgetShot({this.trackId, this.title, this.artist, this.playing = false, this.cover, this.ctxTitle, this.ctxCover});
+  const WidgetShot({this.trackId, this.title, this.artist, this.playing = false, this.cover, this.ctxTitle, this.ctxCover, this.ctxKind, this.ctxId});
   final String? trackId;
   final String? title;
   final String? artist;
@@ -89,6 +89,10 @@ class WidgetShot {
   final String? cover;
   final String? ctxTitle;
   final String? ctxCover;
+
+  /// The list to play again; null when it can only be carried on.
+  final String? ctxKind;
+  final String? ctxId;
 
   @override
   bool operator ==(Object other) =>
@@ -99,9 +103,11 @@ class WidgetShot {
       other.playing == playing &&
       other.cover == cover &&
       other.ctxTitle == ctxTitle &&
-      other.ctxCover == ctxCover;
+      other.ctxCover == ctxCover &&
+      other.ctxKind == ctxKind &&
+      other.ctxId == ctxId;
   @override
-  int get hashCode => Object.hash(trackId, title, artist, playing, cover, ctxTitle, ctxCover);
+  int get hashCode => Object.hash(trackId, title, artist, playing, cover, ctxTitle, ctxCover, ctxKind, ctxId);
 }
 
 /// Watch this once (the mini player does). Pushes to the widgets when the
@@ -118,7 +124,14 @@ final homeWidgetSyncProvider = Provider<void>((ref) {
     playerSnapshotProvider.select((a) {
       final s = a.value;
       final t = s?.track;
+      final list = s?.queue?.context;
+      final again = switch (list?.contextType) {
+        ContextType.album || ContextType.playlist || ContextType.artist || ContextType.liked || ContextType.mix => true,
+        _ => false,
+      };
       return WidgetShot(
+        ctxKind: again ? list!.contextType.name : null,
+        ctxId: again ? list!.contextId ?? '' : null,
         trackId: t?.id,
         title: t?.title,
         artist: t?.artistDisplay,
@@ -180,6 +193,8 @@ class HomeWidgetSyncer {
       if (shot.ctxTitle != null || shot.title != null) {
         await sink.save('ctx_title', shot.ctxTitle ?? shot.title);
         await sink.save('ctx_cover', _coverPath);
+        await sink.save('ctx_kind', shot.ctxKind);
+        await sink.save('ctx_id', shot.ctxId);
       }
       if (!onlyPlayChanged) {
         try {

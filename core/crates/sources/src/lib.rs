@@ -74,6 +74,8 @@ pub struct Sources {
     /// One lock per plugin id: a restore and an on-demand fetch never download it twice.
     pub(crate) fetch_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Newest stream attempts per plugin (ok?, when); memory only.
+    /// When each plugin's last call ended.
+    last_end: Mutex<HashMap<String, std::time::Instant>>,
     pub(crate) streams: Mutex<HashMap<String, std::collections::VecDeque<(bool, UnixMs)>>>,
 }
 
@@ -122,6 +124,7 @@ impl Sources {
             op_lock: tokio::sync::Mutex::new(()),
             restoring: std::sync::atomic::AtomicBool::new(false),
             fetch_locks: Mutex::new(HashMap::new()),
+            last_end: Mutex::new(HashMap::new()),
             streams: Mutex::new(HashMap::new()),
         }
     }
@@ -196,14 +199,6 @@ impl Sources {
 
     pub(crate) fn fetched_at(&self, url: &str) -> Option<UnixMs> {
         self.repos_lock().get(url).map(|f| f.at)
-    }
-
-    /// Cached index, fetching it if there is none.
-    pub(crate) async fn index_or_fetch(&self, url: &str) -> Result<RepoIndex> {
-        match self.cached_index(url) {
-            Some(i) => Ok(i),
-            None => self.fetch_repo(url).await,
-        }
     }
 
     /// Fresh index, falling back to the cached one if the fetch fails.
@@ -510,6 +505,14 @@ impl Sources {
                 "the call took too long",
             )),
         };
+        // A plugin does one call at a time. The time spent behind another one
+        // says nothing about the source.
+        let ran = {
+            let now = std::time::Instant::now();
+            let mut m = self.last_end.lock().unwrap_or_else(|e| e.into_inner());
+            let before = m.insert(plugin_id.to_string(), now).unwrap_or(started);
+            now.duration_since(before.max(started))
+        };
         let err = res.as_ref().err();
         let outcome = CallOutcome {
             plugin_id: plugin_id.into(),
@@ -522,7 +525,7 @@ impl Sources {
                     ..
                 })
             ),
-            duration_ms: started.elapsed().as_millis().min(u32::MAX as u128) as u32,
+            duration_ms: ran.as_millis().min(u32::MAX as u128) as u32,
             error: err.map(|e| e.to_string()),
             at: now_ms(),
         };

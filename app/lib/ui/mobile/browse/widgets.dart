@@ -94,6 +94,7 @@ class BrowseTrackRow extends ConsumerWidget {
     required this.onPlay,
     this.rank,
     this.subtitle,
+    this.onSubtitle,
     this.trailingText,
     this.compact = true,
   });
@@ -103,6 +104,9 @@ class BrowseTrackRow extends ConsumerWidget {
 
   /// Second line; defaults to the artist ("Song · Mara Ellis" in Search, the album on Artist).
   final String? subtitle;
+
+  /// What tapping the second line does; null opens the artist.
+  final VoidCallback? onSubtitle;
 
   /// Replaces the duration ("48 plays" on Artist).
   final String? trailingText;
@@ -139,7 +143,7 @@ class BrowseTrackRow extends ConsumerWidget {
         onTap: onPlay,
         // A finger down gets the song ready before the tap finishes.
         onPressDown: playable ? () => ref.read(trackPreparerProvider).touch(track.id) : null,
-        onArtistTap: track.artists.isNotEmpty ? () => openTrackArtist(context, track) : null,
+        onArtistTap: onSubtitle ?? (track.artists.isNotEmpty ? () => openTrackArtist(context, track) : null),
       ),
     ));
   }

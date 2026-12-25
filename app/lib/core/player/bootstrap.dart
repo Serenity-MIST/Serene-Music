@@ -5,6 +5,8 @@ library;
 
 import '../../diagnostics/device_events.dart';
 import 'dart:async';
+import 'dart:ffi' show DynamicLibrary;
+import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -18,8 +20,8 @@ import '../desktop/desktop_equaliser.dart';
 import 'eq_controller.dart';
 import 'focus_policy.dart';
 import 'log_safe.dart';
+import 'mpv_guard.dart';
 import 'player_prefs.dart';
-import 'recording_watch.dart';
 import 'serene_player.dart';
 
 Future<SerenePlayer>? _starting;
@@ -47,6 +49,7 @@ Future<SerenePlayer> startPlayerCore({Future<void>? coreReady}) =>
 Future<SerenePlayer> _start(Future<void>? coreReady) async {
   try {
     MediaKit.ensureInitialized();
+    _guardPlayers();
     // Needs no core: runs beside the core start.
     final session = _openSession();
     await coreReady;
@@ -101,30 +104,14 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
   // Let go of the media button (and the sound) when we gave up the sound or
   // have been paused a while, so car buttons reach the app that is playing.
   late final ReleaseTimer release;
-  release = ReleaseTimer(onRelease: () {
+  release = ReleaseTimer(hold: () => pausedByInterruption, onRelease: () {
     appLog('[focus] letting go of the media button');
     sereneAudioHandler?.releaseMediaButton();
     unawaited(_guard(() => session.setActive(false)));
   });
 
-  // Another app records (a WhatsApp voice note): pause at once, carry on after.
-  final recording = RecordingPause(
-    isPlaying: () => player.snapshot.playing,
-    enabled: () => player.prefs.pauseOnCall,
-    pause: () {
-      appLog('[focus] another app is recording: pausing');
-      unawaited(player.pause(instant: true));
-    },
-    resume: () async {
-      if (await otherMusicActive(player)) {
-        appLog('[focus] recording ended, not carrying on: another app plays');
-        return;
-      }
-      appLog('[focus] recording ended: carrying on');
-      unawaited(player.play());
-    },
-  );
-  recordingChanges.listen(recording.onRecording);
+  // Paused or stopped by hand: nothing may start it again by itself.
+  player.onPersonStopped = () => pausedByInterruption = false;
 
   // Ask Android for the sound when we start playing; if it says no, pause.
   var wasPlaying = player.snapshot.playing;
@@ -132,13 +119,13 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
     notePlaying(s.playing);
     release.onPlayingChanged(s.playing);
     if (s.playing && !wasPlaying) {
-      recording.forget();
+      player.setDucked(false);
       unawaited(() async {
         final ok = await _guard(() => session.setActive(true)) ?? true;
         appLog('[focus] Android ${ok ? 'gave' : 'refused'} Serene the sound');
         if (!ok) {
           appLog('[focus] sound refused, pausing');
-          unawaited(player.pause());
+          unawaited(player.pause(byPerson: false));
         }
       }());
     }
@@ -158,19 +145,21 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
         loss: loss,
         pauseOnCall: player.prefs.pauseOnCall,
         duckOnNotification: player.prefs.duckOnNotification,
-        playing: player.snapshot.playing,
+        playing: player.wantsSound,
         pausedByInterruption: pausedByInterruption,
       );
+      // Only a lowered volume ends with "raise it again".
+      if (loss != FocusLoss.duck) player.setDucked(false);
       pausedByInterruption = o.pausedByInterruption;
       switch (o.action) {
         case FocusAction.duck:
           player.setDucked(true);
         case FocusAction.pause:
-          player.pause();
+          player.pause(byPerson: false);
         case FocusAction.pauseAndRelease:
           appLog('[focus] another app took the sound, pausing');
-          recording.forget();
-          if (player.snapshot.playing) player.pause();
+          // Also while it waits for signal, or it would start over that app.
+          if (player.wantsSound) player.pause(byPerson: false);
           release.releaseNow();
         default:
           break;
@@ -192,7 +181,7 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
         case FocusAction.unduck:
           player.setDucked(false);
         case FocusAction.resume:
-          if (!recording.holdResume()) player.play();
+          player.play();
         default:
           break;
       }
@@ -204,7 +193,6 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
   DateTime? pausedByDisconnectAt;
   session.becomingNoisyEventStream.listen((_) {
     if (player.snapshot.playing) pausedByDisconnectAt = DateTime.now();
-    recording.forget();
     player.pause();
   });
 
@@ -254,3 +242,14 @@ bool isExternalOutput(AudioDeviceType type) => const {
   AudioDeviceType.usbAudio,
   AudioDeviceType.hdmi,
 }.contains(type);
+
+/// See `mpv_guard.dart`. Without it music still plays, so a failure is only logged.
+void _guardPlayers() {
+  if (kDebugMode || !Platform.isAndroid) return;
+  try {
+    MpvGuard.use(MpvGuardLib(DynamicLibrary.open('libserene_api.so'), DynamicLibrary.open('libmpv.so')));
+    appLog('[player] players left behind by a restart are closed');
+  } catch (e) {
+    appLog('[player] left-over players are not closed: $e');
+  }
+}

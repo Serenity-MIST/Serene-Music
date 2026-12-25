@@ -78,7 +78,7 @@ const COMPLETE_MARGIN_MS: u64 = 5_000;
 /// Position jumps bigger than this between reports are seeks, not listening.
 const MAX_REPORT_GAP_MS: u64 = 10_000;
 /// Save the playback position at least this often while playing.
-const SAVE_EVERY_MS: u64 = 15_000;
+const SAVE_EVERY_MS: u64 = 60_000;
 /// Refresh a stream link that expires within this time.
 const EXPIRY_MARGIN_MS: i64 = 60_000;
 /// Smart radio: fetch more songs when fewer than this are left.
@@ -140,6 +140,12 @@ fn emit_error(core: &Core, message: String) {
         message: Some(message),
         ..update(PlaybackUpdateKind::Error)
     });
+}
+
+/// The song waits for the connection (see [`WAITING_FOR_NETWORK`]).
+fn tell_waiting(core: &Core) {
+    core.player.lock().waiting_for_network = true;
+    emit_error(core, WAITING_FOR_NETWORK.into());
 }
 
 /// The `Error` message the core sends while it waits for the connection
@@ -351,13 +357,6 @@ pub async fn play_tracks(
 ) -> anyhow::Result<QueueState> {
     let tap = std::time::Instant::now();
     let core = state::core()?;
-    core.note_play_request();
-    let _guard = core.player_lock.lock().await;
-    tracing::info!(
-        "start timing: api play_tracks entered, waited for the player lock ms={} songs={} start_index={start_index}",
-        tap.elapsed().as_millis(),
-        track_ids.len()
-    );
     // A playlist's "skipped" songs are left out of what plays.
     let (track_ids, start_index) = match context.as_ref() {
         Some(PlayContext {
@@ -376,6 +375,14 @@ pub async fn play_tracks(
         }
         _ => (track_ids, start_index),
     };
+    // Only a tap that can play stops the song being loaded.
+    check_playable(track_ids.len(), start_index as usize)?;
+    let _guard = core.lock_for_tap().await;
+    tracing::info!(
+        "start timing: api play_tracks entered, waited for the player lock ms={} songs={} start_index={start_index}",
+        tap.elapsed().as_millis(),
+        track_ids.len()
+    );
     play_ids(
         &core,
         convert::ids(track_ids),
@@ -386,6 +393,16 @@ pub async fn play_tracks(
     .await
 }
 
+fn check_playable(songs: usize, start_index: usize) -> anyhow::Result<()> {
+    if songs == 0 {
+        anyhow::bail!("invalid input: nothing to play");
+    }
+    if start_index >= songs {
+        anyhow::bail!("invalid input: start index {start_index} is past the end of {songs} songs");
+    }
+    Ok(())
+}
+
 async fn play_ids(
     core: &Arc<Core>,
     ids: Vec<st::SereneId>,
@@ -393,15 +410,7 @@ async fn play_ids(
     context: Option<st::PlayContext>,
     shuffle: bool,
 ) -> anyhow::Result<QueueState> {
-    if ids.is_empty() {
-        anyhow::bail!("invalid input: nothing to play");
-    }
-    if start_index >= ids.len() {
-        anyhow::bail!(
-            "invalid input: start index {start_index} is past the end of {} songs",
-            ids.len()
-        );
-    }
+    check_playable(ids.len(), start_index)?;
     let entered = std::time::Instant::now();
     core.player.lock().repeat_remaining = None;
     crate::moments::steer::forget_skips(core);
@@ -516,8 +525,8 @@ pub async fn play_context(
         context_id: Some(context_id),
         title,
     };
-    core.note_play_request();
-    let _guard = core.player_lock.lock().await;
+    check_playable(tracks.len(), start)?;
+    let _guard = core.lock_for_tap().await;
     play_ids(&core, tracks, start, Some(context), shuffle).await
 }
 
@@ -575,8 +584,7 @@ pub async fn start_radio(seed_kind: RadioSeedKind, seed_id: String) -> anyhow::R
             None => "Radio".to_string(),
         }),
     };
-    core.note_play_request();
-    let _guard = core.player_lock.lock().await;
+    let _guard = core.lock_for_tap().await;
     play_ids(&core, ids, 0, Some(context), false).await
 }
 
@@ -619,6 +627,7 @@ fn parse_radio_context(context_id: &str) -> Option<st::RadioSeed> {
 /// Used by: app start (mini player), media "play" with nothing loaded.
 pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
     let core = state::core()?;
+    let asked = st::now_ms();
     let seen = core.play_requests.load(std::sync::atomic::Ordering::SeqCst);
     let _guard = core.player_lock.lock().await;
     if core.play_requests.load(std::sync::atomic::Ordering::SeqCst) != seen {
@@ -626,11 +635,33 @@ pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
         tracing::info!("start timing: resume skipped, a newer play request came first");
         return Ok(None);
     }
+    {
+        // Loading the song from last time never stops music, and never starts
+        // a song over that another resume opened while this one waited.
+        let p = core.player.lock();
+        let opened = p.listen.as_ref().is_some_and(|l| l.started_at >= asked);
+        if p.current_stream.is_some() && p.playing && (!autoplay || opened) {
+            tracing::info!("start timing: resume skipped, the music plays already");
+            return Ok(None);
+        }
+    }
     let st_state = core.services.queue.state();
     let Some(item) = st_state.current().cloned() else {
         return Ok(None);
     };
     emit_queue(&core);
+    // Still no internet: searching every source again would only cost battery.
+    let waiting = std::mem::take(&mut core.player.lock().waiting_for_network);
+    if waiting
+        && matches!(
+            core.services.downloads.local_path(&item.track_id).await,
+            Ok(None)
+        )
+        && internet_is_out(&[]).await
+    {
+        tell_waiting(&core);
+        return Ok(None);
+    }
     // A retry after a stall or a drop (and a restart) asks the source for a
     // new link, not the one it handed out before.
     let stale = core.player.lock().current_stream.clone();
@@ -640,12 +671,10 @@ pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
     // Loading the song from last time (often online, and slow on weak
     // signal) never holds up a song the person taps: a newer play request
     // stops it and takes the player.
-    tokio::select! {
-        r = begin_current(&core, Some(st_state.position_ms), autoplay) => r?,
-        _ = core.newer_play_request(seen) => {
-            tracing::info!("start timing: resume stopped, a newer play request takes over");
-            return Ok(None);
-        }
+    begin_current(&core, Some(st_state.position_ms), autoplay).await?;
+    if core.play_requests.load(Ordering::SeqCst) != seen {
+        tracing::info!("start timing: resume stopped, a newer play request takes over");
+        return Ok(None);
     }
     Ok(core
         .services
@@ -738,6 +767,7 @@ async fn prepared_stream(
     core: &Core,
     track: &st::Track,
 ) -> Result<st::ResolvedStream, st::SereneError> {
+    let _loading = core.song_load();
     let quality = core.stream_quality();
     let cell = {
         let mut cache = core.prepared.lock();
@@ -774,6 +804,7 @@ async fn resolve_for_start(
     core: &Core,
     track: &st::Track,
 ) -> Result<(st::ResolvedStream, &'static str), st::SereneError> {
+    let _loading = core.song_load();
     let quality = core.stream_quality();
     let entry = core.prepared.lock().take_fresh(&track.id, quality);
     if let Some(entry) = entry {
@@ -879,7 +910,8 @@ pub async fn preview_stream(track_id: String) -> anyhow::Result<Option<ResolvedS
 }
 
 /// Resolve and announce the current song; preload the next; save the queue.
-/// Hidden songs are skipped.
+/// Hidden songs are skipped. Stops as soon as the person taps another song:
+/// that tap waits for the player lock held here, and loads its own.
 async fn begin_current(
     core: &Arc<Core>,
     mut position_ms: Option<u64>,
@@ -887,7 +919,20 @@ async fn begin_current(
 ) -> anyhow::Result<()> {
     // Plugins load in the background after start-up; resolving needs them.
     let entered = std::time::Instant::now();
-    state::wait_plugins_ready(core).await;
+    // The tap this load is for; without one, whatever was asked for so far.
+    let tap = core.player.lock().tap.take();
+    let seen = tap.unwrap_or_else(|| core.play_requests.load(Ordering::SeqCst));
+    let given_way = || {
+        tracing::info!("start timing: this song was given up, a newer play request came");
+        core.player.lock().current_stream = None;
+    };
+    tokio::select! {
+        _ = state::wait_plugins_ready(core) => {}
+        _ = core.newer_play_request(seen) => {
+            given_way();
+            return Ok(());
+        }
+    }
     let s = &core.services;
     let started = std::time::Instant::now();
     tracing::info!(
@@ -934,7 +979,13 @@ async fn begin_current(
             found.is_some()
         );
         let (failure, title) = match found {
-            Some(track) => match resolve_for_start(core, &track).await {
+            Some(track) => match tokio::select! {
+                r = resolve_for_start(core, &track) => r,
+                _ = core.newer_play_request(seen) => {
+                    given_way();
+                    return Ok(());
+                }
+            } {
                 Ok((stream, how)) => {
                     tracing::info!(
                         "start timing: stream resolved for this start since_begin_ms={} track={} from={how} plugin={}",
@@ -949,7 +1000,7 @@ async fn begin_current(
                     if failure_is_network(&e, network).await {
                         tracing::warn!(track = %track.id, error = %e, app_says = ?network, "no connection: waiting, not skipping");
                         core.player.lock().current_stream = None;
-                        emit_error(core, WAITING_FOR_NETWORK.into());
+                        tell_waiting(core);
                         return Ok(());
                     }
                     help_with_match(core, &track, &e, autoplay);
@@ -991,6 +1042,7 @@ async fn begin_current(
         p.local_retried.clear();
         p.stream_failures = 0;
         p.playing = autoplay;
+        p.preloaded = None; // opening a song drops the next one, sent again below
         p.listen = Some(Listen {
             track_id: track.id.clone(),
             started_at: st::now_ms(),
@@ -1032,7 +1084,10 @@ async fn begin_current(
     // These two run while the player lock is held, so a quick second tap
     // waits for them: they are timed too.
     let after = std::time::Instant::now();
-    preload(core).await;
+    tokio::select! {
+        _ = preload(core) => {}
+        _ = core.newer_play_request(seen) => {}
+    }
     // The relay keeps the queue window: current, next two, last three back.
     s.downloads.relay_keep(&relay_window(s.queue.as_ref()));
     let preloaded = after.elapsed().as_millis();
@@ -1109,7 +1164,13 @@ fn fill_artwork_in_background(
 }
 
 fn end_of_queue(core: &Core) {
-    core.player.lock().current_stream = None;
+    {
+        let mut p = core.player.lock();
+        p.current_stream = None;
+        p.preloaded = None;
+    }
+    // Play after this starts the last song again, not at its last second.
+    core.services.queue.set_position(0);
     core.emit(update(PlaybackUpdateKind::QueueEnded));
 }
 
@@ -1203,7 +1264,30 @@ pub(crate) async fn save_ahead(core: &Arc<Core>, track: &st::Track) {
 
 async fn preload(core: &Arc<Core>) {
     let s = &core.services;
-    let Some(next) = s.queue.peek_next() else {
+    // The player goes on to a song it holds by itself. While this song is to
+    // be played again, or the music stops after it, it must hold none.
+    let holds_none = {
+        let p = core.player.lock();
+        p.repeat_remaining.is_some() || p.sleep.as_ref().is_some_and(|s| s.end_of_track)
+    };
+    let next = s.queue.peek_next();
+    let gone = {
+        let mut p = core.player.lock();
+        let keeps = next
+            .as_ref()
+            .filter(|_| !holds_none)
+            .map(|n| n.track_id.clone());
+        let gone = p.preloaded.is_some() && p.preloaded != keeps;
+        if gone {
+            p.preloaded = None;
+        }
+        gone
+    };
+    if gone {
+        // Removed from the queue, moved or not wanted now: it must not play.
+        core.emit(update(PlaybackUpdateKind::Preload));
+    }
+    let Some(next) = next else {
         return;
     };
     let after = if s.queue.state().repeat == st::RepeatMode::One {
@@ -1232,24 +1316,57 @@ async fn preload(core: &Arc<Core>) {
     let track = with_album_art(s, track).await;
     // Kept in the prepared cache too, so the next skip starts at once.
     match prepared_stream(core, &track).await {
-        Ok(stream) => core.emit(PlaybackUpdate {
-            track: Some(track.into()),
-            stream: Some(stream.into()),
-            ..update(PlaybackUpdateKind::Preload)
-        }),
+        Ok(_) if holds_none => {}
+        Ok(stream) => {
+            core.player.lock().preloaded = Some(track.id.clone());
+            core.emit(PlaybackUpdate {
+                track: Some(track.into()),
+                stream: Some(stream.into()),
+                ..update(PlaybackUpdateKind::Preload)
+            })
+        }
         Err(e) => tracing::debug!(error = %e, "preload failed"),
     }
 }
 
+/// Whether the player may hold the next song changed: look again, without
+/// making the caller wait for its stream.
+fn preload_again(core: &Arc<Core>) {
+    let core = core.clone();
+    state::runtime().spawn(async move {
+        let _guard = core.player_lock.lock().await;
+        let seen = core.play_requests.load(Ordering::SeqCst);
+        if core.player.lock().current_stream.is_none() {
+            return;
+        }
+        tokio::select! {
+            _ = preload(&core) => {}
+            _ = core.newer_play_request(seen) => {}
+        }
+    });
+}
+
 async fn save_state(core: &Core) {
+    if save_place(core).await {
+        core.sync_soon();
+    }
+}
+
+/// Saves the queue and the place in the song. Sync is not woken for it: the
+/// place moves all the time, and a round costs battery and data. It goes along
+/// with the next change.
+async fn save_place(core: &Core) -> bool {
     let q = core.services.queue.state();
     let pos = q.position_ms;
     match core.services.library.save_playback_state(&q).await {
         Ok(()) => {
             core.player.lock().last_saved_position_ms = pos;
-            core.changed();
+            true
         }
-        Err(e) => tracing::warn!(error = %e, "could not save the queue"),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not save the queue");
+            false
+        }
     }
 }
 
@@ -1324,7 +1441,7 @@ async fn finish_listen(core: &Arc<Core>, ended: bool) {
         let s = &core.services;
         match s.library.record_play(&event).await {
             Ok(()) => {
-                core.changed();
+                core.sync_soon();
                 tracing::info!(
                     track = %l.track_id,
                     seconds = event.seconds_played,
@@ -1466,19 +1583,32 @@ pub async fn report_player_state(
         core.services.downloads.relay_mark_counted(&id);
     }
     core.services.queue.set_position(pos);
+    // Which song the report is about: while it waits its turn, the person's
+    // tap may load another one, which must not be skipped for it.
+    let about = || {
+        let listen = core.player.lock().listen.as_ref().map(|l| l.started_at);
+        (core.play_requests.load(Ordering::SeqCst), listen)
+    };
+    let reported = about();
     match status {
-        PlayerStatus::Ended => {
+        PlayerStatus::Ended | PlayerStatus::Error => {
             let _guard = core.player_lock.lock().await;
-            on_track_ended(&core).await
-        }
-        PlayerStatus::Error => {
-            let _guard = core.player_lock.lock().await;
-            retry_stream(&core).await
+            if about() != reported {
+                tracing::info!(?status, "the song changed meanwhile: report ignored");
+                return Ok(());
+            }
+            if status == PlayerStatus::Ended {
+                on_track_ended(&core).await
+            } else {
+                retry_stream(&core).await
+            }
         }
         _ => {
             let last_saved = core.player.lock().last_saved_position_ms;
-            if status == PlayerStatus::Paused || pos.abs_diff(last_saved) >= SAVE_EVERY_MS {
+            if status == PlayerStatus::Paused {
                 save_state(&core).await;
+            } else if pos.abs_diff(last_saved) >= SAVE_EVERY_MS {
+                save_place(&core).await;
             }
             if playing {
                 refresh_if_expiring(&core).await;
@@ -1599,6 +1729,61 @@ pub(crate) async fn drop_cached_stream(
             tracing::debug!(error = %e, "could not drop the cached stream link");
         }
     }
+}
+
+/// How long a refused link may hold up the song while another is looked up.
+const NEW_LINK_WAIT: Duration = Duration::from_secs(5);
+
+/// The address the player opens for `stream`. A link its source refuses is
+/// replaced here, before the player tries it: the same source is asked for a
+/// new link, then the other sources. (The refused link used to be opened
+/// anyway, and the song started 8 to 14 s late.)
+pub(crate) async fn open_relay(core: &Arc<Core>, stream: st::ResolvedStream) -> st::Result<String> {
+    let s = &core.services;
+    let first = s.downloads.relay_url(&stream).await?;
+    if !s.downloads.take_refused_link(&stream.track_id) {
+        return Ok(first);
+    }
+    let _loading = core.song_load();
+    let replaced = async {
+        let track = s.catalog.track(&stream.track_id).await.ok()??;
+        let mut old = stream.clone();
+        let mut refused = Vec::new();
+        for _ in 0..2 {
+            drop_cached_stream(s.plugin_store.as_ref(), &old).await;
+            core.prepared.lock().remove(&track.id);
+            // First any source (the same one has a new link ready), then not
+            // the ones that refused.
+            let new = if refused.is_empty() {
+                s.matcher.resolve(&track, stream.quality).await
+            } else {
+                let q = stream.quality;
+                s.matcher.resolve_excluding(&track, q, &refused).await
+            }
+            .ok()?;
+            let url = s.downloads.relay_url(&new).await.ok()?;
+            if !s.downloads.take_refused_link(&track.id) {
+                return Some((new, url));
+            }
+            refused.push((new.plugin_id.clone(), new.source_ref.clone()));
+            old = new;
+        }
+        None
+    };
+    let Ok(Some((new, url))) = tokio::time::timeout(NEW_LINK_WAIT, replaced).await else {
+        tracing::warn!(track = %stream.track_id, "link refused, no other in time");
+        return Ok(first); // the player reports it and the core looks further
+    };
+    tracing::info!(track = %new.track_id, plugin = %new.plugin_id, "link refused, playing another");
+    let mut p = core.player.lock();
+    if let Some(cur) = p
+        .current_stream
+        .as_mut()
+        .filter(|c| c.track_id == new.track_id)
+    {
+        *cur = new;
+    }
+    Ok(url)
 }
 
 /// Smallest file that can be a whole song (anything under this is a stub).
@@ -1754,7 +1939,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
     });
     if !playing_local && internet_is_out(&probe_hosts).await {
         tracing::warn!(track = %track.id, ?network, "player error with no internet: waiting, not skipping");
-        emit_error(core, WAITING_FOR_NETWORK.into());
+        tell_waiting(core);
         return Ok(());
     }
     // Skip counter: only definite failures count (the internet is reachable
@@ -1805,6 +1990,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
             ..update(PlaybackUpdateKind::StreamRefreshed)
         });
     };
+    let _loading = core.song_load();
     let err = match s.matcher.resolve_excluding(&track, quality, &failed).await {
         Ok(_) if over_limit => {
             return skip_after_failure(core, &track.title, autoplay).await;
@@ -1825,7 +2011,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
         // The connection dropped: keep the song and position; the app
         // waits and asks again (`resume_playback`) when it is back.
         tracing::warn!(track = %track.id, error = %err, app_says = ?network, "no connection: waiting, not skipping");
-        emit_error(core, WAITING_FOR_NETWORK.into());
+        tell_waiting(core);
         return Ok(());
     }
     if over_limit {
@@ -1849,7 +2035,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
         }
         Err(e) if failure_is_network(&e, network).await => {
             tracing::warn!(track = %track.id, error = %e, app_says = ?network, "no connection: waiting, not skipping");
-            emit_error(core, WAITING_FOR_NETWORK.into());
+            tell_waiting(core);
             Ok(())
         }
         Err(e) => {
@@ -1937,8 +2123,7 @@ async fn refresh_if_expiring(core: &Core) {
 /// The user pressed next. Returns the queue. Used by: player controls, media buttons.
 pub async fn skip_next() -> anyhow::Result<QueueState> {
     let core = state::core()?;
-    core.note_play_request();
-    let _guard = core.player_lock.lock().await;
+    let _guard = core.lock_for_tap().await;
     let left = {
         let mut p = core.player.lock();
         p.repeat_remaining = None;
@@ -1976,8 +2161,7 @@ pub async fn skip_next() -> anyhow::Result<QueueState> {
 /// Used by: player controls, media buttons.
 pub async fn skip_previous(position_ms: i64) -> anyhow::Result<QueueState> {
     let core = state::core()?;
-    core.note_play_request();
-    let _guard = core.player_lock.lock().await;
+    let _guard = core.lock_for_tap().await;
     finish_listen(&core, false).await;
     let index_before = core.services.queue.state().index;
     let moved = core.services.queue.previous(u(position_ms));
@@ -2006,12 +2190,16 @@ pub async fn skip_previous(position_ms: i64) -> anyhow::Result<QueueState> {
 /// the queue. Used by: Queue screen (tap a song).
 pub async fn skip_to(index: u32) -> anyhow::Result<QueueState> {
     let core = state::core()?;
-    core.note_play_request();
-    let _guard = core.player_lock.lock().await;
-    let len = core.services.queue.state().items.len();
-    if index as usize >= len {
-        anyhow::bail!("invalid input: queue index {index} is past the end of {len} songs");
-    }
+    let in_queue = |len: usize| {
+        anyhow::ensure!(
+            (index as usize) < len,
+            "invalid input: queue index {index} is past the end of {len} songs"
+        );
+        Ok(())
+    };
+    in_queue(core.services.queue.state().items.len())?;
+    let _guard = core.lock_for_tap().await;
+    in_queue(core.services.queue.state().items.len())?;
     core.player.lock().repeat_remaining = None;
     finish_listen(&core, false).await;
     stash_current_stream(&core);
@@ -2164,6 +2352,8 @@ pub async fn play_next(track_ids: Vec<String>) -> anyhow::Result<QueueState> {
     let core = state::core()?;
     let _guard = core.player_lock.lock().await;
     if core.services.queue.current().is_none() {
+        check_playable(track_ids.len(), 0)?;
+        core.note_play_request(); // a tap on a song, not an edit of the queue
         return play_ids(&core, convert::ids(track_ids), 0, None, false).await;
     }
     core.services.queue.play_next(convert::ids(track_ids));
@@ -2176,6 +2366,8 @@ pub async fn add_to_queue(track_ids: Vec<String>) -> anyhow::Result<QueueState> 
     let core = state::core()?;
     let _guard = core.player_lock.lock().await;
     if core.services.queue.current().is_none() {
+        check_playable(track_ids.len(), 0)?;
+        core.note_play_request(); // a tap on a song, not an edit of the queue
         return play_ids(&core, convert::ids(track_ids), 0, None, false).await;
     }
     core.services.queue.add_to_queue(convert::ids(track_ids));
@@ -2348,7 +2540,7 @@ pub async fn pick_stream(
         .ok_or_else(|| not_found("source for this song", &format!("{plugin_id}/{source_ref}")))?;
     s.matcher.pick(&candidate).await?;
     core.prepared.lock().remove(&track.id);
-    core.changed();
+    core.sync_soon();
     switch_if_current(&core, &track).await
 }
 
@@ -2358,7 +2550,7 @@ pub async fn clear_stream_pick(track_id: String) -> anyhow::Result<()> {
     let s = &core.services;
     s.matcher.clear_pick(&id(&track_id)).await?;
     core.prepared.lock().remove(&id(&track_id));
-    core.changed();
+    core.sync_soon();
     let Some(track) = s.catalog.track(&id(&track_id)).await? else {
         return Ok(());
     };
@@ -2499,6 +2691,7 @@ pub async fn set_sleep_timer_end_of_track() -> anyhow::Result<()> {
         sleep_end_of_track: true,
         ..update(PlaybackUpdateKind::SleepTimer)
     });
+    preload_again(&core);
     Ok(())
 }
 
@@ -2508,6 +2701,7 @@ pub async fn cancel_sleep_timer() -> anyhow::Result<()> {
     let core = state::core()?;
     cancel_sleep(&core);
     core.emit(update(PlaybackUpdateKind::SleepTimer));
+    preload_again(&core);
     Ok(())
 }
 
@@ -2540,7 +2734,14 @@ pub(crate) async fn with_album_art(s: &st::traits::Services, mut track: st::Trac
 pub async fn set_repeat_count(n: Option<u32>) -> anyhow::Result<()> {
     let core = state::core()?;
     core.player.lock().repeat_remaining = n.filter(|n| *n > 0);
+    preload_again(&core);
     Ok(())
+}
+
+/// How many more times the current song plays before the queue moves on; None
+/// when that is off. Used by: queue screen, "Repeat this song".
+pub async fn repeats_left() -> anyhow::Result<Option<u32>> {
+    Ok(state::core()?.player.lock().repeat_remaining)
 }
 
 /// The songs the core would add when the queue ends (smart radio from the

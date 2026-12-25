@@ -63,8 +63,7 @@ pub(crate) async fn good_part(core: &Core, track_id: &str) -> Result<Option<i64>
     if !switch(core, GOOD_PART_KEY, false).await {
         return Ok(None);
     }
-    let full: Vec<String> = read_json(core, FULL_KEY).await;
-    if full.iter().any(|t| t == track_id) {
+    if is_full(core, track_id).await {
         return Ok(None);
     }
     let id = st::SereneId::from(track_id);
@@ -129,6 +128,11 @@ pub(crate) async fn note_seek(core: &Core, track_id: &str, from: i64, to: i64) -
     let extra = list.len().saturating_sub(SEEKS_PER_SONG);
     list.drain(..extra);
     write_json(core, SEEKS_KEY, &all).await
+}
+
+pub(crate) async fn is_full(core: &Core, track_id: &str) -> bool {
+    let full: Vec<String> = read_json(core, FULL_KEY).await;
+    full.iter().any(|t| t == track_id)
 }
 
 pub(crate) async fn play_full(core: &Core, track_id: &str, on: bool) -> Result<()> {

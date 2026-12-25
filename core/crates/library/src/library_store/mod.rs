@@ -27,13 +27,14 @@ mod tests;
 
 use crate::SqliteStore;
 use crate::db::{Ctx, SqlResultExt, not_found};
+use crate::place_keys::keys_between;
 use async_trait::async_trait;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use serene_types::traits::LibraryStore;
-use serene_types::util::{key_between, keys_between, normalise};
+use serene_types::util::normalise;
 use serene_types::*;
 use std::collections::BTreeMap;
 
@@ -125,10 +126,11 @@ fn live_exists(conn: &Connection, table: &str, id: &str) -> Result<bool> {
 /// missing, tombstoned, or the chain loops.
 fn survivor(conn: &Connection, table: &str, id: &str) -> Result<Option<String>> {
     let sql = format!("SELECT deleted, merged_into FROM {table} WHERE id = ?1");
+    let mut stmt = conn.prepare_cached(&sql).db()?;
     let mut cur = id.to_string();
     for _ in 0..16 {
-        let row: Option<(i64, Option<String>)> = conn
-            .query_row(&sql, [&cur], |r| Ok((r.get(0)?, r.get(1)?)))
+        let row: Option<(i64, Option<String>)> = stmt
+            .query_row([&cur], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
             .db()?;
         match row {

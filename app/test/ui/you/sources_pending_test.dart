@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_parts.dart';
 
@@ -24,7 +23,7 @@ void main() {
   setUp(() => StaggerIn.enabled = false);
   tearDown(() => StaggerIn.enabled = true);
 
-  for (final (name, page) in [('Music sources', const SourcesPage()), ('Sources list', const SourcesListPage())]) {
+  for (final (name, page) in [('Music sources', const SourcesPage()), ('Sources list', const SourcesPage())]) {
     testWidgets('$name: pending sources show a calm getting-your-sources state', (t) async {
       _phone(t);
       final b = RealLikeBackendC()..pending = ['archive-org', 'serene.dlp'];

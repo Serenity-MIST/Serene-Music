@@ -339,6 +339,23 @@ async fn scan_reads_replaygain_and_r128_tags_into_the_song_loudness() {
     assert_eq!(by["Plain"], None);
 }
 
+#[tokio::test]
+async fn a_renamed_file_stays_the_same_song() {
+    let e = env();
+    let old = e.dir.path().join("a.mp3");
+    write_mp3(&old, Some("Home Demo"), Some("The Choir"), None, 1, false);
+    e.scanner.add_folder(&e.path()).await.unwrap();
+    e.scanner.scan(None).await.unwrap();
+    let was = e.store.local_files(None).await.unwrap().remove(0);
+    std::fs::rename(&old, e.dir.path().join("b.mp3")).unwrap();
+    let r = e.scanner.scan(None).await.unwrap();
+    assert_eq!((r.added, r.updated, r.removed), (0, 1, 0));
+    let now = e.store.local_files(None).await.unwrap();
+    assert_eq!(now.len(), 1);
+    assert!(now[0].path.ends_with("b.mp3"));
+    assert_eq!(now[0].track_id, was.track_id);
+}
+
 /// Adding a folder starts a scan by itself, and the app asks for one as well:
 /// a song must not be added by both.
 #[tokio::test]

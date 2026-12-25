@@ -38,6 +38,18 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(3);
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 /// Wait before carrying on a download whose connection dropped part-way.
 const BODY_RETRY_WAIT: Duration = Duration::from_secs(1);
+/// Songs looked up at the same time: more only wait for each other at the
+/// sources, until all of them give up.
+const MAX_LOOKUPS: usize = 4;
+/// A song no source could give is asked for again after this.
+const LOOKUP_AGAIN: Duration = Duration::from_secs(10 * 60);
+/// The same when a source or the connection gave no answer.
+const NO_ANSWER_AGAIN: Duration = Duration::from_secs(60);
+/// How long a kept song that failed is left alone by a smart pass.
+const FAILED_RETRY_MS: i64 = 6 * 3_600_000;
+/// How long a queue run waits for the one before it to wind down after a pause.
+const WIND_DOWN: Duration = Duration::from_secs(10);
+
 /// Successes in a row that give a slowed-down source one more slot back.
 const RAISE_AFTER_OK: u32 = 10;
 
@@ -89,8 +101,13 @@ async fn loudness_worker(
             continue;
         }
         let p = path.clone();
+        let began = std::time::Instant::now();
         match tokio::task::spawn_blocking(move || crate::loudness::measure_lufs(&p)).await {
-            Ok(Ok(Some(lufs))) => m.store_loudness(&id, lufs).await,
+            Ok(Ok(Some(lufs))) => {
+                let took = began.elapsed().as_millis() as u64;
+                tracing::info!(track = %id, took_ms = took, "loudness measured: {lufs:.1} LUFS");
+                m.store_loudness(&id, lufs).await;
+            }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => {
                 if failed.insert(path.clone()) {
@@ -128,6 +145,11 @@ struct State {
     active: HashMap<SereneId, CancellationToken>,
     /// The (plugin, source ref) that last answered 403/410 for a song, in this run.
     refused: HashMap<SereneId, (String, String)>,
+    /// Songs that could not be looked up: not tried again before this.
+    not_before: HashMap<SereneId, Instant>,
+    /// Downloads were resumed: the next queue run may not give up because
+    /// the paused one is still winding down.
+    resumed: bool,
 }
 
 /// Per-source limit on downloads at the same time. A source that says "too
@@ -250,6 +272,12 @@ enum Outcome {
     Blocked(Block),
     /// The source said "too many requests"; try again after the wait.
     Throttled(Duration),
+    /// The song could not be looked up. `counts`: the sources answered, so it
+    /// is a failed attempt; a lost connection is not.
+    NotFound {
+        error: String,
+        counts: bool,
+    },
 }
 
 /// What one run of a download means for the scheduler.
@@ -301,6 +329,47 @@ fn retry_allowed(d: &DownloadItem, now: UnixMs) -> bool {
             .is_some_and(|at| now - at >= REFUSED_RETRY_MS)
 }
 
+/// May a smart pass try this failed song again? (`completed_at` holds when it
+/// failed; older rows have none.)
+fn failed_long_ago(d: &DownloadItem, now: UnixMs) -> bool {
+    if d.last_error.as_deref() == Some(REFUSED_ERROR) {
+        return retry_allowed(d, now);
+    }
+    d.completed_at.is_none_or(|at| now - at >= FAILED_RETRY_MS)
+}
+
+/// Is a finished song's file still there?
+fn has_file(d: &DownloadItem) -> bool {
+    d.file_path
+        .as_deref()
+        .is_some_and(|p| Path::new(p).is_file())
+}
+
+/// Bytes on the disk of half-saved songs (streams and downloads).
+fn half_saved_bytes(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    rd.flatten()
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x == "relay" || x == "part")
+        })
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| {
+            // A stream file has its full length from the start: count what is in it.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                m.len().min(m.blocks() * 512)
+            }
+            #[cfg(not(unix))]
+            m.len()
+        })
+        .sum()
+}
+
 fn is_cache(d: &DownloadItem) -> bool {
     d.origin == DownloadOrigin::Smart && d.smart_reason.as_deref() == Some(REASON_CACHE)
 }
@@ -334,6 +403,8 @@ pub struct DownloadManager {
     /// Songs waiting for a background loudness measurement (see `loudness_worker`).
     loudness_tx: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<(SereneId, PathBuf)>>,
     sources: Arc<SourceLimits>,
+    /// See [`MAX_LOOKUPS`].
+    lookups: tokio::sync::Semaphore,
     tx: broadcast::Sender<DownloadEvent>,
 }
 
@@ -369,6 +440,17 @@ pub(crate) fn new_item(
 /// for songs that are likely tomorrow.
 pub fn kept_for_a_while(id: &SereneId) -> DownloadItem {
     new_item(id, DownloadOrigin::Smart, Some(REASON_CACHE.into()))
+}
+
+/// Back to the start: nothing saved, no failed tries.
+fn reset_for_download(d: &mut DownloadItem) {
+    d.status = DownloadStatus::Queued;
+    d.attempts = 0;
+    d.last_error = None;
+    d.file_path = None;
+    d.bytes_done = 0;
+    d.bytes_total = None;
+    d.completed_at = None;
 }
 
 fn size_of(d: &DownloadItem) -> u64 {
@@ -462,7 +544,10 @@ impl DownloadManager {
                 global: CancellationToken::new(),
                 active: HashMap::new(),
                 refused: HashMap::new(),
+                not_before: HashMap::new(),
+                resumed: false,
             }),
+            lookups: tokio::sync::Semaphore::new(MAX_LOOKUPS),
             worker: tokio::sync::Mutex::new(()),
             said_waiting: Mutex::new(String::new()),
             evicting: tokio::sync::Mutex::new(()),
@@ -523,6 +608,9 @@ impl DownloadManager {
         {
             return;
         }
+        if let Err(e) = self.requeue_missing_files().await {
+            tracing::warn!("could not look for missing files: {e}");
+        }
         let Ok(rows) = self.devices.downloads(Some(DownloadStatus::Done)).await else {
             self.repaired
                 .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -574,6 +662,14 @@ impl DownloadManager {
         }
     }
 
+    /// Is it too soon to look this song up again?
+    fn waits(&self, id: &SereneId) -> bool {
+        self.lock()
+            .not_before
+            .get(id)
+            .is_some_and(|t| *t > Instant::now())
+    }
+
     /// A normal download of this song is running right now.
     pub(crate) fn is_downloading(&self, id: &SereneId) -> bool {
         self.lock().active.contains_key(id)
@@ -593,6 +689,66 @@ impl DownloadManager {
                 tracing::warn!("could not delete {}: {e}", path.display());
             }
         }
+    }
+
+    /// Delete a finished song's file with the lyrics kept beside it.
+    async fn remove_song_file(path: &str) {
+        let p = Path::new(path);
+        Self::remove_file_quiet(p).await;
+        Self::remove_file_quiet(&crate::local_lyrics::sidecar_path(p)).await;
+    }
+
+    /// Write the row of a running download. What a person or a play may have
+    /// changed meanwhile (who asked for it, mobile data, last played) is taken
+    /// from the stored row. False: the row is gone (cancelled); nothing written.
+    async fn save_running(&self, item: &mut DownloadItem) -> Result<bool> {
+        let Some(now) = self.devices.download(&item.track_id).await? else {
+            return Ok(false);
+        };
+        item.origin = now.origin;
+        item.smart_reason = now.smart_reason;
+        item.allow_mobile = now.allow_mobile;
+        item.last_played_at = now.last_played_at;
+        item.requested_at = now.requested_at;
+        self.devices.upsert_download(item).await?;
+        Ok(true)
+    }
+
+    /// Nothing runs at the start of a queue run: a row that still says
+    /// "downloading" is from an app that was closed in the middle.
+    async fn requeue_interrupted(&self) -> Result<()> {
+        for mut d in self
+            .devices
+            .downloads(Some(DownloadStatus::Downloading))
+            .await?
+        {
+            if !self.is_downloading(&d.track_id) {
+                d.status = DownloadStatus::Queued;
+                self.devices.upsert_download(&d).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Once per run: a finished song whose file is gone is no longer counted.
+    /// One the person asked for is saved again.
+    async fn requeue_missing_files(&self) -> Result<()> {
+        for mut d in self.devices.downloads(Some(DownloadStatus::Done)).await? {
+            if has_file(&d) || self.relay.has_readers(&d.track_id) {
+                continue;
+            }
+            tracing::info!("the file of {} is gone", d.track_id);
+            if d.origin == DownloadOrigin::Manual {
+                reset_for_download(&mut d);
+                self.devices.upsert_download(&d).await?;
+            } else {
+                self.devices.delete_download(&d.track_id).await?;
+                self.emit(DownloadEvent::Removed {
+                    track_id: d.track_id.clone(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Stop the download of this song if one is running and wait until it lets go of the file.
@@ -638,6 +794,10 @@ impl DownloadManager {
             }
             u.files += 1;
         }
+        let dir = self.download_dir.clone();
+        u.cache_bytes += tokio::task::spawn_blocking(move || half_saved_bytes(&dir))
+            .await
+            .unwrap_or(0);
         u.mobile_bytes_this_month = self.devices.mobile_usage(&current_month()).await?;
         Ok(u)
     }
@@ -682,9 +842,13 @@ impl DownloadManager {
                     d.origin = DownloadOrigin::Manual;
                     d.smart_reason = None;
                     d.allow_mobile |= allow_mobile;
-                    if d.status == DownloadStatus::Done {
+                    self.lock().not_before.remove(id);
+                    if d.status == DownloadStatus::Done && has_file(&d) {
                         out.already_downloaded += 1;
                     } else {
+                        if d.status == DownloadStatus::Done {
+                            reset_for_download(&mut d);
+                        }
                         if d.status == DownloadStatus::Failed {
                             d.status = DownloadStatus::Queued;
                             d.attempts = 0;
@@ -763,7 +927,7 @@ impl DownloadManager {
             }
             let b = size_of(&d);
             if let Some(p) = &d.file_path {
-                Self::remove_file_quiet(Path::new(p)).await;
+                Self::remove_song_file(p).await;
             }
             self.devices.delete_download(&d.track_id).await?;
             self.emit(DownloadEvent::Removed {
@@ -799,7 +963,7 @@ impl DownloadManager {
             }
             self.stop_active(&d.track_id).await;
             if let Some(p) = &d.file_path {
-                Self::remove_file_quiet(Path::new(p)).await;
+                Self::remove_song_file(p).await;
             }
             Self::remove_file_quiet(&self.part_path(&d.track_id)).await;
             self.devices.delete_download(&d.track_id).await?;
@@ -936,7 +1100,7 @@ impl DownloadManager {
         } else {
             DownloadStatus::Queued
         };
-        if terminal && error == REFUSED_ERROR {
+        if terminal {
             d.completed_at = Some(now_ms());
         }
         self.devices.upsert_download(&d).await?;
@@ -968,22 +1132,26 @@ impl DownloadManager {
             return Ok(RunEnd::Finished);
         };
         // The relay may have saved it while this was waiting in the queue.
-        if let Some(d) = self.devices.download(&id).await? {
-            if d.status == DownloadStatus::Done
-                && d.file_path
-                    .as_deref()
-                    .is_some_and(|p| Path::new(p).is_file())
-            {
+        match self.devices.download(&id).await? {
+            Some(d) if d.status == DownloadStatus::Done && has_file(&d) => {
                 return Ok(RunEnd::Finished);
             }
+            // Paused or cancelled just now.
+            Some(d) if d.status == DownloadStatus::Paused => return Ok(RunEnd::Finished),
+            None => return Ok(RunEnd::Finished),
+            Some(_) => {}
         }
         let token = global.child_token();
         self.lock().active.insert(id.clone(), token.clone());
         item.status = DownloadStatus::Downloading;
-        self.devices.upsert_download(&item).await?;
-        let result = self
-            .download_file(&mut item, &track, rules, &token, global)
-            .await;
+        let result = match self.save_running(&mut item).await {
+            Ok(true) => {
+                self.download_file(&mut item, &track, rules, &token, global)
+                    .await
+            }
+            Ok(false) => Ok(Outcome::Aborted),
+            Err(e) => Err(e),
+        };
         self.lock().active.remove(&id);
         let mut end = RunEnd::Finished;
         match result {
@@ -1001,9 +1169,30 @@ impl DownloadManager {
                 }
                 end = RunEnd::Retry(wait);
             }
+            Ok(Outcome::NotFound { error, counts }) => {
+                tracing::info!("no link for {id} to download (counts={counts}): {error}");
+                let wait = if counts {
+                    self.fail_item(&id, error).await?;
+                    LOOKUP_AGAIN
+                } else {
+                    if let Some(mut d) = self.devices.download(&id).await? {
+                        d.status = DownloadStatus::Queued;
+                        self.devices.upsert_download(&d).await?;
+                    }
+                    NO_ANSWER_AGAIN
+                };
+                self.lock()
+                    .not_before
+                    .insert(id.clone(), Instant::now() + wait);
+            }
             Ok(Outcome::Paused) => {
                 if let Some(mut d) = self.devices.download(&id).await? {
-                    d.status = DownloadStatus::Paused;
+                    // Resumed again already: back in line.
+                    d.status = if self.lock().paused {
+                        DownloadStatus::Paused
+                    } else {
+                        DownloadStatus::Queued
+                    };
                     d.bytes_done = item.bytes_done;
                     self.devices.upsert_download(&d).await?;
                 }
@@ -1072,26 +1261,6 @@ impl DownloadManager {
         global: &CancellationToken,
     ) -> Result<Outcome> {
         let id = track.id.clone();
-        let refused_before = self.lock().refused.get(&id).cloned();
-        let stream = match refused_before {
-            // No plugin store to clear the cached link: ask for another source.
-            Some(pair) if self.plugin_store.get().is_none() => {
-                match self
-                    .matcher
-                    .resolve_excluding(track, rules.quality, &[pair])
-                    .await
-                {
-                    Ok(s) => s,
-                    Err(_) => self.matcher.resolve(track, rules.quality).await?,
-                }
-            }
-            _ => self.matcher.resolve(track, rules.quality).await?,
-        };
-        if stream.url.starts_with("file://") {
-            return Err(SereneError::InvalidInput(
-                "this song is already on the device".into(),
-            ));
-        }
         let stopped = |token: &CancellationToken| {
             if token.is_cancelled() && !global.is_cancelled() {
                 Outcome::Aborted
@@ -1099,6 +1268,50 @@ impl DownloadManager {
                 Outcome::Paused
             }
         };
+        let refused_before = self.lock().refused.get(&id).cloned();
+        let turn = tokio::select! {
+            _ = token.cancelled() => return Ok(stopped(token)),
+            t = self.lookups.acquire() => t.map_err(|_| SereneError::Cancelled)?,
+        };
+        let found = match refused_before {
+            // No plugin store to clear the cached link: ask for another source.
+            Some(pair) if self.plugin_store.get().is_none() => {
+                match self
+                    .matcher
+                    .resolve_excluding(track, rules.quality, &[pair])
+                    .await
+                {
+                    Ok(s) => Ok(s),
+                    Err(_) => self.matcher.resolve(track, rules.quality).await,
+                }
+            }
+            _ => self.matcher.resolve(track, rules.quality).await,
+        };
+        drop(turn);
+        let stream = match found {
+            Ok(s) => s,
+            Err(e) => {
+                let lost = matches!(
+                    e,
+                    SereneError::Network(_)
+                        | SereneError::Plugin {
+                            code: PluginErrorCode::Timeout
+                                | PluginErrorCode::Network
+                                | PluginErrorCode::RateLimited,
+                            ..
+                        }
+                );
+                return Ok(Outcome::NotFound {
+                    error: e.to_string(),
+                    counts: !lost && self.conditions().network != NetworkKind::None,
+                });
+            }
+        };
+        if stream.url.starts_with("file://") {
+            return Err(SereneError::InvalidInput(
+                "this song is already on the device".into(),
+            ));
+        }
         // Wait for a free slot of this source (it may have been slowed down).
         let _slot = loop {
             let freed = self.sources.freed.notified();
@@ -1124,10 +1337,47 @@ impl DownloadManager {
             .map(|m| m.len())
             .unwrap_or(0);
 
+        // The rest of another upload does not fit behind this start.
+        if existing > 0
+            && item.source_ref.as_deref().is_some_and(|r| {
+                r != stream.source_ref || item.plugin_id.as_ref() != Some(&stream.plugin_id)
+            })
+        {
+            tracing::info!("download of {id} starts again: another source than before");
+            Self::remove_file_quiet(&part).await;
+            existing = 0;
+        }
+
         let mut resp = tokio::select! {
             _ = token.cancelled() => return Ok(stopped(token)),
-            r = self.request(&stream, existing) => r?,
+            r = self.request(&stream, existing) => match r {
+                Ok(r) => r,
+                // No connection at all: not the song's fault.
+                Err(e) => return Ok(Outcome::NotFound {
+                    error: e.to_string(),
+                    counts: false,
+                }),
+            },
         };
+        if existing > 0 && resp.status().as_u16() == 206 {
+            // Another size: another file (another quality, or made anew).
+            let now = resp
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit('/').next())
+                .and_then(|t| t.trim().parse::<u64>().ok());
+            if item.source_ref.is_some()
+                && now.is_some()
+                && item.bytes_total.is_some()
+                && now != item.bytes_total
+            {
+                tracing::info!("download of {id} starts again: the file's size changed");
+                Self::remove_file_quiet(&part).await;
+                existing = 0;
+                resp = self.request(&stream, 0).await?;
+            }
+        }
         if resp.status().as_u16() == 416 && existing > 0 {
             // The partial file is not usable: start again.
             Self::remove_file_quiet(&part).await;
@@ -1215,7 +1465,9 @@ impl DownloadManager {
         item.bitrate_kbps = stream.bitrate_kbps;
         item.bytes_total = total;
         item.bytes_done = existing;
-        self.devices.upsert_download(item).await?;
+        if !self.save_running(item).await? {
+            return Ok(Outcome::Aborted);
+        }
 
         let mut file = if resumed {
             tokio::fs::OpenOptions::new().append(true).open(&part).await
@@ -1271,9 +1523,14 @@ impl DownloadManager {
                     if token.is_cancelled() {
                         continue;
                     }
-                    self.devices.upsert_download(item).await?;
+                    if !self.save_running(item).await? {
+                        early = Some(Outcome::Aborted);
+                        break;
+                    }
                     let used = self.devices.mobile_usage(&current_month()).await?;
-                    if let Some(b) = blocked(rules, &cond, used, item.origin, item.allow_mobile) {
+                    // The rules of now: "Wi-Fi only" may have just been chosen.
+                    let rules = self.devices.download_rules().await?;
+                    if let Some(b) = blocked(&rules, &cond, used, item.origin, item.allow_mobile) {
                         early = Some(Outcome::Blocked(b));
                         break;
                     }
@@ -1377,7 +1634,10 @@ impl DownloadManager {
         item.bytes_done = size;
         item.last_error = None;
         item.completed_at = Some(now_ms());
-        self.devices.upsert_download(item).await?;
+        if !self.save_running(item).await? {
+            Self::remove_file_quiet(&final_path).await;
+            return Ok(Outcome::Aborted);
+        }
         self.emit(DownloadEvent::Progress {
             track_id: id.clone(),
             bytes_done: size,
@@ -1402,12 +1662,6 @@ impl DownloadManager {
             .flatten();
         if let Some(lufs) = found {
             self.store_loudness(id, lufs).await;
-            return;
-        }
-        // symphonia has no Opus decoder: those files stay unmeasured.
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if matches!(ext, "webm" | "opus") {
-            tracing::debug!("no loudness measured for {id}: {ext} can't be decoded here");
             return;
         }
         let tx = self.loudness_tx.get_or_init(|| {
@@ -1572,7 +1826,7 @@ impl Downloads for DownloadManager {
             .ok_or_else(|| SereneError::NotFound(format!("download {track_id}")))?;
         self.stop_active(track_id).await;
         if let Some(p) = &d.file_path {
-            Self::remove_file_quiet(Path::new(p)).await;
+            Self::remove_song_file(p).await;
         }
         Self::remove_file_quiet(&self.part_path(track_id)).await;
         self.devices.delete_download(track_id).await?;
@@ -1609,7 +1863,11 @@ impl Downloads for DownloadManager {
             st.paused = true;
             st.global.cancel();
         }
-        for mut d in self.devices.downloads(None).await? {
+        for d in self.devices.downloads(None).await? {
+            // As it is now: it may have finished since the list was read.
+            let Some(mut d) = self.devices.download(&d.track_id).await? else {
+                continue;
+            };
             if matches!(
                 d.status,
                 DownloadStatus::Queued | DownloadStatus::Downloading | DownloadStatus::WaitingWifi
@@ -1625,6 +1883,7 @@ impl Downloads for DownloadManager {
         {
             let mut st = self.lock();
             st.paused = false;
+            st.resumed = true;
             st.global = CancellationToken::new();
         }
         for mut d in self.devices.downloads(Some(DownloadStatus::Paused)).await? {
@@ -1744,17 +2003,21 @@ impl Downloads for DownloadManager {
                 // A cached song that is now wanted for another reason stays.
                 if is_cache(d) && reason != REASON_PLAYED && d.status != DownloadStatus::Downloading
                 {
-                    let mut d = d.clone();
+                    let Some(mut d) = self.devices.download(id).await? else {
+                        continue;
+                    };
                     d.smart_reason = Some(reason.clone());
                     self.devices.upsert_download(&d).await?;
                 }
-                // A song the source refused is tried again after a day.
+                // A song that failed is tried again after a while (a day when
+                // the source refused it).
                 if d.status == DownloadStatus::Failed
                     && d.origin == DownloadOrigin::Smart
-                    && d.last_error.as_deref() == Some(REFUSED_ERROR)
-                    && retry_allowed(d, now_ms())
+                    && failed_long_ago(d, now_ms())
                 {
-                    let mut d = d.clone();
+                    let Some(mut d) = self.devices.download(id).await? else {
+                        continue;
+                    };
                     d.status = DownloadStatus::Queued;
                     d.attempts = 0;
                     d.last_error = None;
@@ -1805,9 +2068,16 @@ impl Downloads for DownloadManager {
     }
 
     async fn process_queue(&self) -> Result<()> {
-        let Ok(_guard) = self.worker.try_lock() else {
-            return Ok(());
+        let resumed = std::mem::take(&mut self.lock().resumed);
+        let _guard = match self.worker.try_lock() {
+            Ok(g) => g,
+            Err(_) if resumed => match tokio::time::timeout(WIND_DOWN, self.worker.lock()).await {
+                Ok(g) => g,
+                Err(_) => return Ok(()),
+            },
+            Err(_) => return Ok(()),
         };
+        self.requeue_interrupted().await?;
         let global = {
             let st = self.lock();
             if st.paused {
@@ -1842,6 +2112,7 @@ impl Downloads for DownloadManager {
                             DownloadStatus::Queued | DownloadStatus::WaitingWifi
                         ) && !tried.contains(&d.track_id)
                             && !in_flight.contains(&d.track_id)
+                            && !self.waits(&d.track_id)
                     })
                     .collect();
                 pending.sort_by_key(|d| (d.origin == DownloadOrigin::Smart, d.requested_at));

@@ -6,7 +6,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/bridge/bridge.dart' as b;
-import '../../../../core/state/library_changes_provider.dart' show syncedChangedProvider;
+import '../../../../core/state/library_changes_provider.dart' show libraryChangedProvider, likesChangedProvider, playsChangedProvider, todayProvider;
 import '../../../../core/bridge/bridge.dart' show EntityType, HomePin, HomePinRef, MoodKind, OnThisDayItem, PinKind, Playlist, SmartRule, SnoozedTrack, Track;
 
 class HomeExtrasBackend {
@@ -28,21 +28,34 @@ final homeExtrasBackendProvider = Provider<HomeExtrasBackend>((_) => const HomeE
 
 /// The pinned things, in order.
 final homePinsProvider = FutureProvider<List<HomePin>>((ref) {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return ref.watch(homeExtrasBackendProvider).pins();
 });
 
 /// Songs played around today's date in earlier years.
-final onThisDayProvider = FutureProvider<List<OnThisDayItem>>((ref) => ref.watch(homeExtrasBackendProvider).onThisDay(8));
+final onThisDayProvider = FutureProvider<List<OnThisDayItem>>((ref) {
+  ref.watch(todayProvider);
+  ref.watch(libraryChangedProvider);
+  return ref.watch(homeExtrasBackendProvider).onThisDay(8);
+});
 
 /// Songs snoozed right now.
-final snoozedTracksProvider = FutureProvider<List<SnoozedTrack>>((ref) => ref.watch(homeExtrasBackendProvider).snoozed());
+final snoozedTracksProvider = FutureProvider<List<SnoozedTrack>>((ref) {
+  ref.watch(libraryChangedProvider);
+  return ref.watch(homeExtrasBackendProvider).snoozed();
+});
 
 /// A song's stars (1 to 5) or null.
-final trackRatingProvider = FutureProvider.family<int?, String>((ref, id) => ref.watch(homeExtrasBackendProvider).rating(id));
+final trackRatingProvider = FutureProvider.family<int?, String>((ref, id) {
+  ref.watch(libraryChangedProvider);
+  return ref.watch(homeExtrasBackendProvider).rating(id);
+});
 
 /// Ids of the songs set to be skipped in one playlist.
-final skippedInPlaylistProvider = FutureProvider.family<Set<String>, String>((ref, id) async => (await ref.watch(homeExtrasBackendProvider).skipped(id)).toSet());
+final skippedInPlaylistProvider = FutureProvider.family<Set<String>, String>((ref, id) async {
+  ref.watch(libraryChangedProvider);
+  return (await ref.watch(homeExtrasBackendProvider).skipped(id)).toSet();
+});
 
 /// The rules of a smart playlist, or null for an ordinary playlist (or when the core is not there).
 final smartRulesProvider = FutureProvider.family<List<SmartRule>?, String>((ref, id) async {
@@ -54,4 +67,9 @@ final smartRulesProvider = FutureProvider.family<List<SmartRule>?, String>((ref,
 });
 
 /// The songs a smart playlist holds right now.
-final smartTracksProvider = FutureProvider.family<List<Track>, String>((ref, id) => ref.watch(homeExtrasBackendProvider).smartTracks(id));
+final smartTracksProvider = FutureProvider.family<List<Track>, String>((ref, id) {
+  ref.watch(libraryChangedProvider);
+  ref.watch(likesChangedProvider);
+  ref.watch(playsChangedProvider);
+  return ref.watch(homeExtrasBackendProvider).smartTracks(id);
+});

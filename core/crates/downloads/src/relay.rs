@@ -14,7 +14,9 @@
 //! [`DownloadManager::relay_finish`]). A song left before that is deleted.
 
 use crate::manager::{DownloadManager, MB, REASON_CACHE, new_item};
-use crate::util::{ext_for_content_type, ext_for_format, format_for_ext, sniff_ext};
+use crate::util::{
+    content_type_for_ext, ext_for_content_type, ext_for_format, format_for_ext, sniff_ext,
+};
 use futures::StreamExt;
 use serene_types::*;
 use std::collections::{HashMap, HashSet};
@@ -125,7 +127,81 @@ pub(crate) struct Session {
     readers: AtomicUsize,
 }
 
+impl Sess {
+    /// Nothing known yet but the stream.
+    fn blank(stream: &ResolvedStream) -> Self {
+        Sess {
+            stream: stream.clone(),
+            total: 0,
+            content_type: String::new(),
+            path: PathBuf::new(),
+            have: Vec::new(),
+            have_count: 0,
+            cursor: 0,
+            want: None,
+            max_req: 0,
+            range_ok: true,
+            status: Status::Active,
+            fetcher_running: false,
+            released: false,
+            counted: false,
+            outside: false,
+            started: Instant::now(),
+        }
+    }
+}
+
 impl Session {
+    fn new(part: PathBuf, st: Sess) -> Arc<Self> {
+        let (version, _) = watch::channel(0u64);
+        Arc::new(Session {
+            track_id: st.stream.track_id.clone(),
+            st: Mutex::new(Sess {
+                path: part.clone(),
+                ..st
+            }),
+            part,
+            version,
+            wake: Notify::new(),
+            cancel: CancellationToken::new(),
+            readers: AtomicUsize::new(0),
+        })
+    }
+
+    /// A song saved whole by an earlier run: played from the phone, without
+    /// asking its source (there may be no internet).
+    fn all_saved(part: &Path, stream: &ResolvedStream) -> Option<Arc<Self>> {
+        let map: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(map_path(part)).ok()?).ok()?;
+        let total = map["total"].as_u64().filter(|t| *t > 0)?;
+        let have = load_map(part, &stream.source_ref, total)?;
+        if !have.iter().all(|h| *h) || std::fs::metadata(part).ok()?.len() != total {
+            return None;
+        }
+        let ext = sniff_ext(part).or_else(|| stream.format.and_then(ext_for_format));
+        Some(Session::new(
+            part.to_path_buf(),
+            Sess {
+                total,
+                content_type: content_type_for_ext(ext.unwrap_or_default()).into(),
+                have_count: have.len(),
+                have,
+                status: Status::Ready,
+                ..Sess::blank(stream)
+            },
+        ))
+    }
+
+    /// Can the player still get this song from here?
+    fn still_plays(&self) -> bool {
+        let st = self.sl();
+        match st.status {
+            Status::Active => st.have_count > 0,
+            Status::Ready | Status::Finishing | Status::Complete { .. } => st.path.is_file(),
+            Status::Failed(_) | Status::Dropped => false,
+        }
+    }
+
     fn sl(&self) -> MutexGuard<'_, Sess> {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -185,8 +261,9 @@ pub(crate) struct RelayCore {
     token: String,
     /// `None` inside = the server could not start.
     server: tokio::sync::OnceCell<Option<u16>>,
-    /// One session is created at a time.
-    create: tokio::sync::Mutex<()>,
+    /// For each song, one session is created at a time. (One lock for all songs
+    /// made a tapped song wait behind another one's slow first answer.)
+    create: Mutex<HashMap<SereneId, Arc<tokio::sync::Mutex<()>>>>,
     /// Songs whose link the source refused, until the caller has been told.
     refused: Mutex<HashSet<SereneId>>,
     mobile: AtomicBool,
@@ -200,7 +277,7 @@ impl RelayCore {
             sessions: Mutex::new(HashMap::new()),
             token: uuid::Uuid::new_v4().simple().to_string(),
             server: tokio::sync::OnceCell::new(),
-            create: tokio::sync::Mutex::new(()),
+            create: Mutex::new(HashMap::new()),
             refused: Mutex::new(HashSet::new()),
             mobile: AtomicBool::new(false),
             ahead: Mutex::new(Vec::new()),
@@ -213,6 +290,13 @@ impl RelayCore {
 
     pub(crate) fn refused(&self) -> MutexGuard<'_, HashSet<SereneId>> {
         self.refused.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn create_lock(&self, id: &SereneId) -> Arc<tokio::sync::Mutex<()>> {
+        let mut m = self.create.lock().unwrap_or_else(|e| e.into_inner());
+        // Only the locks somebody holds are worth keeping.
+        m.retain(|_, l| Arc::strong_count(l) > 1);
+        m.entry(id.clone()).or_default().clone()
     }
 
     fn get(&self, id: &SereneId) -> Option<Arc<Session>> {
@@ -788,7 +872,8 @@ async fn run_fetcher(
             }
         }
         Ok(Fin::Cancelled) => {
-            if sess.sl().status == Status::Dropped {
+            // Another session may use the same file by now.
+            if sess.sl().status == Status::Dropped && core.get(&sess.track_id).is_none() {
                 let _ = tokio::fs::remove_file(&sess.part).await;
                 let _ = tokio::fs::remove_file(map_path(&sess.part)).await;
             }
@@ -926,6 +1011,21 @@ async fn fetch_piece(
             retryable: status.is_server_error(),
         });
     }
+    // A new link can give another version of the song under the same id. Pieces
+    // of two versions in one file are noise: start over.
+    let size = match status.as_u16() {
+        206 => content_range_total(&resp),
+        _ => resp.content_length(),
+    };
+    if size.is_some_and(|t| t != total) {
+        let _ = std::fs::remove_file(map_path(&sess.part));
+        // Matches no link any more, so the next one gets a session of its own.
+        sess.sl().stream.source_ref.clear();
+        return Err(FetchErr {
+            msg: format!("the song has another size now ({size:?}, was {total})"),
+            retryable: false,
+        });
+    }
     let piece_end_chunk = limit.div_ceil(CHUNK) as usize;
     let mut next_mark = (pos / CHUNK) as usize;
     file.seek(SeekFrom::Start(pos))
@@ -961,6 +1061,9 @@ async fn fetch_piece(
             })?;
             {
                 let mut st = sess.sl();
+                if st.status == Status::Dropped {
+                    return Ok(());
+                }
                 while next_mark < complete_to {
                     if !st.have[next_mark] {
                         st.have[next_mark] = true;
@@ -1071,15 +1174,42 @@ impl DownloadManager {
         };
         let url = format!("http://127.0.0.1:{port}/{}/{id}", self.relay.token);
 
-        let _one = self.relay.create.lock().await;
+        let create = self.relay.create_lock(&id);
+        let _one = create.lock().await;
         self.relay.refused().remove(&id);
+        let mut old = None;
         if let Some(s) = self.relay.get(&id) {
             match self.relay_reuse(&s, stream) {
                 Reuse::Yes => return Ok(url),
-                Reuse::No => {
-                    self.relay.map().remove(&id);
-                    s.release("a different source");
-                }
+                Reuse::No => old = Some(s),
+            }
+        }
+        // The new link may be dead. What is saved from another source goes only
+        // once the new one has answered, and plays on when it doesn't.
+        let drop_old = || {
+            if let Some(s) = &old {
+                self.relay.forget(s);
+                s.release("a different source");
+            }
+        };
+        let instead = || -> Result<String> {
+            if let Some(s) = old.as_ref().filter(|s| s.still_plays()) {
+                tracing::info!(
+                    "relay: the new link gives nothing, keeping the saved copy track={}",
+                    s.track_id
+                );
+                return Ok(url.clone());
+            }
+            drop_old();
+            pass()
+        };
+
+        let part = self.download_dir.join(format!("{id}.relay"));
+        if old.is_none() {
+            if let Some(sess) = Session::all_saved(&part, stream) {
+                tracing::info!("relay: the whole song is saved already track={id}");
+                self.relay.map().insert(id, sess);
+                return Ok(url);
             }
         }
 
@@ -1100,11 +1230,11 @@ impl DownloadManager {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => {
                 tracing::warn!("relay: upstream error track={id} {}", e.msg);
-                return pass();
+                return instead();
             }
             Err(_) => {
                 tracing::warn!("relay: upstream error track={id} no answer");
-                return pass();
+                return instead();
             }
         };
         let status = first.status().as_u16();
@@ -1114,16 +1244,20 @@ impl DownloadManager {
             _ => {
                 tracing::warn!("relay: upstream error track={id} server answered {status}");
                 // 408 and 429 are "try later", not a refused link.
-                if (400..500).contains(&status) && !matches!(status, 408 | 429) {
+                if (400..500).contains(&status)
+                    && !matches!(status, 408 | 429)
+                    && !old.as_ref().is_some_and(|s| s.still_plays())
+                {
                     self.relay.refused().insert(id);
                 }
-                return pass();
+                return instead();
             }
         };
         let Some(total) = total.filter(|t| *t > 0) else {
             tracing::warn!("relay: upstream gave no size track={id}; not relaying");
-            return pass();
+            return instead();
         };
+        drop_old();
         let content_type = first
             .headers()
             .get("content-type")
@@ -1134,7 +1268,6 @@ impl DownloadManager {
             "relay: upstream size track={id} bytes={total} first_answer_ms={}",
             started.elapsed().as_millis()
         );
-        let part = self.download_dir.join(format!("{id}.relay"));
         let chunks = sess_chunks(total);
         let (have, have_count) = match load_map(&part, &stream.source_ref, total) {
             Some(h) => {
@@ -1148,33 +1281,20 @@ impl DownloadManager {
                 (vec![false; chunks], 0)
             }
         };
-        let (version, _) = watch::channel(0u64);
-        let sess = Arc::new(Session {
-            track_id: id.clone(),
-            part: part.clone(),
-            st: Mutex::new(Sess {
-                stream: stream.clone(),
+        let sess = Session::new(
+            part,
+            Sess {
                 total,
                 content_type,
-                path: part,
                 have,
                 have_count,
-                cursor: 0,
-                want: None,
-                max_req: 0,
                 range_ok: status == 206,
                 status: Status::Active,
                 fetcher_running: true,
-                released: false,
-                counted: false,
-                outside: false,
                 started,
-            }),
-            version,
-            wake: Notify::new(),
-            cancel: CancellationToken::new(),
-            readers: AtomicUsize::new(0),
-        });
+                ..Sess::blank(stream)
+            },
+        );
         self.relay.map().insert(id, sess.clone());
         tokio::spawn(run_fetcher(
             self.me.clone(),
@@ -1393,6 +1513,8 @@ impl DownloadManager {
         sess.sl().path = final_path.clone();
 
         let now = now_ms();
+        // As it is now: the person may have asked for it while the file moved.
+        let row = self.devices.download(id).await?.or(row);
         let mut item = row.unwrap_or_else(|| DownloadItem {
             last_played_at: Some(now),
             requested_at: now,

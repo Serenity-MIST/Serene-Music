@@ -339,9 +339,7 @@ impl SupabaseSync {
             let mut staged: Vec<Staged> = Vec::new();
             for e in eligible {
                 let Some(obj) = e.payload.as_object() else {
-                    self.sync_store
-                        .fail_outbox(e.seq, "payload is not an object")
-                        .await?;
+                    self.fail_change(e.seq, "payload is not an object").await?;
                     skip.insert(e.seq);
                     res.failed += 1;
                     continue;
@@ -353,9 +351,7 @@ impl SupabaseSync {
                         .or_else(|| obj.get("value"))
                         .is_some_and(is_encrypted_shape)
                 {
-                    self.sync_store
-                        .fail_outbox(e.seq, "secret not encrypted")
-                        .await?;
+                    self.fail_change(e.seq, "secret not encrypted").await?;
                     skip.insert(e.seq);
                     res.failed += 1;
                     continue;
@@ -428,7 +424,7 @@ impl SupabaseSync {
                         }
                         Some(msg) => {
                             for s in seqs {
-                                self.sync_store.fail_outbox(*s, msg).await?;
+                                self.fail_change(*s, msg).await?;
                                 skip.insert(*s);
                             }
                             // A retry of a given-up change that fails again stays quiet.
@@ -452,6 +448,15 @@ impl SupabaseSync {
         let remaining = self.sync_store.outbox_len().await?;
         self.set_pending(remaining);
         Ok(res)
+    }
+
+    /// Count a refusal. An entry that is gone was replaced by a newer change
+    /// while it was on its way, which is no reason to end the round.
+    async fn fail_change(&self, seq: i64, why: &str) -> Result<()> {
+        match self.sync_store.fail_outbox(seq, why).await {
+            Err(SereneError::NotFound(_)) => Ok(()),
+            r => r,
+        }
     }
 
     pub(crate) async fn localise_if_playlists(&self, table: &str, rows: &[Value]) -> Vec<Value> {
@@ -564,7 +569,8 @@ impl SupabaseSync {
     }
 
     /// Keep rows the store refused so they can be tried again next pull.
-    pub(crate) async fn park_rows(&self, table: &str, bad: Vec<Value>) -> Result<()> {
+    /// False when some found no room: they must be fetched again.
+    pub(crate) async fn park_rows(&self, table: &str, bad: Vec<Value>) -> Result<bool> {
         let mut all = self.parked_rows(table).await?;
         for row in bad {
             let key = row_key_string(table, &row);
@@ -576,11 +582,13 @@ impl SupabaseSync {
                 None => all.push((row, 1)),
             }
         }
-        if all.len() > PARK_CAP {
-            tracing::warn!(table, "too many parked rows; the oldest are dropped");
+        let room = all.len() <= PARK_CAP;
+        if !room {
+            tracing::warn!(table, "too many parked rows; the rest is fetched again");
             all.truncate(PARK_CAP);
         }
-        self.save_parked(table, &all).await
+        self.save_parked(table, &all).await?;
+        Ok(room)
     }
 
     /// Try the parked rows again. Rows that fail `PARK_TRIES` times are dropped.

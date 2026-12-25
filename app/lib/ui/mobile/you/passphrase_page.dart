@@ -28,15 +28,20 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
     super.dispose();
   }
 
+  /// Taken when the page opens: the page may be closed before a job ends.
+  late final ProviderContainer _all = providersOf(context);
+
   void _done() {
+    _all.invalidate(secretsStateProvider);
+    if (!mounted) return;
     _a.clear();
     _b.clear();
-    ref.invalidate(secretsStateProvider);
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(secretsStateProvider);
+    _all;
     final backend = ref.read(youBackendProvider);
     return DataFrame(
       title: 'Passphrase',

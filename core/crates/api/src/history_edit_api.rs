@@ -10,6 +10,8 @@ use crate::state;
 use serene_types as st;
 use std::collections::BTreeMap;
 
+const DAY_MS: i64 = 86_400_000;
+
 /// One play in the history list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayRow {
@@ -37,38 +39,48 @@ pub struct DayPlays {
 pub async fn recent_plays(limit: u32, before_ms: Option<i64>) -> anyhow::Result<Vec<PlayRow>> {
     let s = state::services()?;
     let limit = if limit == 0 { 30 } else { limit } as usize;
-    let mut events = s
-        .library
-        .play_events(
-            st::TimeRange {
-                from: None,
-                to: before_ms,
-            },
-            false,
-        )
-        .await?;
-    let gone = removed_ids(s.library.as_ref()).await?;
-    events.retain(|e| !e.private && !gone.contains(&e.id.0));
-    events.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
-    let mut out = Vec::new();
-    for e in events {
-        if out.len() >= limit {
-            break;
-        }
-        let Some(t) = s.library.track(&e.track_id).await? else {
-            continue;
+    let lib = s.library.as_ref();
+    let gone = removed_ids(lib).await?;
+    let first = lib.first_play_at().await?.unwrap_or(i64::MAX);
+    let mut to = before_ms;
+    let mut span = 30 * DAY_MS;
+    let mut out: Vec<PlayRow> = Vec::new();
+    loop {
+        // A month at a time (longer when there is little), not everything.
+        let end = to.unwrap_or_else(|| st::now_ms() + DAY_MS);
+        let from = end.saturating_sub(span);
+        let range = st::TimeRange {
+            from: Some(from),
+            to,
         };
-        out.push(PlayRow {
-            play_id: e.id.0,
-            track_id: e.track_id.0,
-            title: t.title,
-            artist: t.artist_display,
-            artwork_url: t.artwork_url,
-            played_at_ms: e.started_at,
-            seconds_heard: e.seconds_played,
-        });
+        let mut events = lib.play_events(range, false).await?;
+        events.retain(|e| !e.private && !gone.contains(&e.id.0));
+        events.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
+        for e in events {
+            // The next page starts before the last row's time, so plays with
+            // that same time all belong to this page.
+            if out.len() >= limit && out.last().is_some_and(|r| r.played_at_ms != e.started_at) {
+                return Ok(out);
+            }
+            let Some(t) = lib.track(&e.track_id).await? else {
+                continue;
+            };
+            out.push(PlayRow {
+                play_id: e.id.0,
+                track_id: e.track_id.0,
+                title: t.title,
+                artist: t.artist_display,
+                artwork_url: t.artwork_url,
+                played_at_ms: e.started_at,
+                seconds_heard: e.seconds_played,
+            });
+        }
+        if out.len() >= limit || from <= first {
+            return Ok(out);
+        }
+        to = Some(from);
+        span = span.saturating_mul(4);
     }
-    Ok(out)
 }
 
 async fn removed_ids(
@@ -100,7 +112,8 @@ pub async fn delete_play(play_id: String) -> anyhow::Result<()> {
     list.push(play_id);
     lib.set_setting(serene_library::DELETED_PLAYS_KEY, &serde_json::json!(list))
         .await?;
-    core.changed();
+    core.sync_soon();
+    crate::changes_api::plays_edited(&core);
     Ok(())
 }
 

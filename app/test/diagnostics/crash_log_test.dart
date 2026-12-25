@@ -21,6 +21,13 @@ void main() {
     expect((await log.exportFile())!.existsSync(), isTrue);
   });
 
+  test('Copy and Share leave out keys and tokens, like the logs do', () async {
+    final log = CrashLog(dir);
+    await log.record('refused: Authorization: Bearer abc123secret', null);
+    expect(await log.asText(), isNot(contains('abc123secret')));
+    expect(await (await log.exportFile())!.readAsString(), isNot(contains('abc123secret')));
+  });
+
   test('empty log reads empty and exports nothing', () async {
     final log = CrashLog(dir);
     expect(await log.read(), isEmpty);

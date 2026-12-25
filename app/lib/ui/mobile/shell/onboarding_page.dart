@@ -12,6 +12,7 @@ import '../browse/nav.dart' show pushFocused;
 import '../browse/providers.dart' show homeLibraryEmptyProvider, recentProvider;
 import '../extras/import/import.dart' show ImportPlaylistPage;
 import '../you/sources_page.dart' show SourcesPage;
+import '../you/music_folders.dart' show MusicFoldersPage;
 import '../you/you_common.dart' show pushYou;
 
 /// The core setting that is set (to `true`) once the first-run steps are done or skipped.
@@ -133,7 +134,7 @@ final _steps = <_Step>[
     'Scan this phone',
     'Already have songs on the phone? Serene can find them. Pick the music folders and it does the rest.',
     'Scan files on this phone',
-    (c) => pushYou<void>(c, const SourcesPage()),
+    (c) => pushYou<void>(c, const MusicFoldersPage()),
   ),
   _Step(
     SereneIcons.importTray,

@@ -352,3 +352,9 @@ test("a non-JSON or unexpected reply is bad_response", async () => {
   p = await load();
   await assert.rejects(p.call("search", songQuery), { code: "bad_response" });
 });
+
+test("a request to prove you are human is rate_limited, not 'nothing found'", async () => {
+  fakeNet((req) => (startsWith(req, SEARCH) ? [200, JSON.stringify({ code: 0, data: { v_voucher: "voucher_x" } })] : happy(req)));
+  const p = await load();
+  await assert.rejects(p.call("search", songQuery), { code: "rate_limited" });
+});

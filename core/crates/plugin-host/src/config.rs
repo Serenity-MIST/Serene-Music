@@ -27,6 +27,10 @@ pub struct HostConfig {
     /// "not a bot"). Cleared by the next good answer from that host. Default
     /// 3 minutes; `Duration::ZERO` turns it off.
     pub host_failure_cooldown: Duration,
+    /// How long a call may wait for its turn behind the plugin's other calls
+    /// before it is given up with a `Timeout` error. The wait is not part of
+    /// the call's own time limit, which starts when the call does. Default 60 s.
+    pub max_queue_wait: Duration,
 }
 
 impl Default for HostConfig {
@@ -39,6 +43,7 @@ impl Default for HostConfig {
             user_agent: "SereneMusic/0.1".to_string(),
             log_capacity: 500,
             host_failure_cooldown: Duration::from_secs(180),
+            max_queue_wait: Duration::from_secs(60),
         }
     }
 }

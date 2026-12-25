@@ -63,12 +63,24 @@ pub(crate) struct Shared {
     /// Current `host.settings` as JSON.
     pub settings_json: Mutex<Arc<String>>,
     pub deadline: Deadline,
+    /// True while the call running now is only in the way: its caller left
+    /// and a song waits for its stream. Its requests end at once.
+    pub in_the_way: tokio::sync::watch::Sender<bool>,
     /// Network time of the call running now (see [`CallStats`]).
     pub stats: CallStats,
-    /// Hosts that just failed hard (5xx, bot wall): host, when, why. Lets a
+    /// Hosts that just failed hard (5xx, bot wall, too busy, hanging). Lets a
     /// source plugin that walks a list of mirror servers skip the dead ones
     /// in milliseconds instead of waiting for each to fail again.
-    pub host_failures: Mutex<std::collections::HashMap<String, (Instant, String)>>,
+    pub host_failures: Mutex<std::collections::HashMap<String, HostDown>>,
+    /// Timeouts in a row, per host.
+    pub host_timeouts: Mutex<std::collections::HashMap<String, u32>>,
+}
+
+/// A host that is not asked again for `cool` after `at`.
+pub(crate) struct HostDown {
+    pub at: Instant,
+    pub why: String,
+    pub cool: Duration,
 }
 
 /// What one plugin call spent on the network, for the `start timing:` lines.

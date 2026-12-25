@@ -438,6 +438,8 @@ pub async fn lyrics_with_local(track_id: String) -> anyhow::Result<Option<Lyrics
             return Ok(Some(lyrics_from_local(&track, &l).into()));
         }
     }
+    // Asked just after the start, "none" would only mean "no source yet".
+    state::wait_plugins_ready(&*state::core()?).await;
     Ok(s.lyrics.lyrics(&track).await?.map(Into::into))
 }
 
@@ -458,6 +460,7 @@ pub async fn lyric_words(track_id: String) -> anyhow::Result<Vec<LyricLineWords>
         }
     }
     if let Some(track) = s.catalog.track(&id).await? {
+        state::wait_plugins_ready(&*state::core()?).await;
         let _ = s.lyrics.lyrics(&track).await; // makes sure they are fetched and cached
     }
     let cached = s
@@ -491,9 +494,20 @@ pub(crate) fn lyrics_to_sidecar(l: &st::Lyrics) -> Option<String> {
     l.plain.clone().filter(|p| !p.trim().is_empty())
 }
 
+/// Downloads whose lyrics were looked at in this run (file, when it was saved):
+/// they have them, or nobody does.
+static LYRICS_SEEN: std::sync::Mutex<std::collections::BTreeSet<(String, i64)>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 /// Fetch and keep the lyrics of finished downloads that have none beside the
-/// file yet (at most `max` per call, each with a time limit).
+/// file yet (at most `max` looked up per call, each with a time limit). One
+/// call works at a time; another returns at once.
 pub(crate) async fn save_lyrics_for_downloads(s: &st::traits::Services, max: usize) {
+    static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_one) = RUNNING.try_lock() else {
+        return;
+    };
+    let seen = || LYRICS_SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let done = match s
         .device_store
         .downloads(Some(st::DownloadStatus::Done))
@@ -502,28 +516,36 @@ pub(crate) async fn save_lyrics_for_downloads(s: &st::traits::Services, max: usi
         Ok(d) => d,
         Err(_) => return,
     };
-    let mut saved = 0;
+    let (mut asked, mut lost) = (0, 0);
     for d in done {
-        if saved >= max {
+        // No use going on without a connection.
+        if asked >= max || lost >= 3 {
             break;
         }
         let Some(path) = d.file_path.clone() else {
             continue;
         };
+        let key = (path.clone(), d.completed_at.unwrap_or(0));
+        if seen().contains(&key) {
+            continue;
+        }
         if serene_downloads::local_lyrics::read_local_lyrics(&path).is_some() {
+            seen().insert(key);
             continue;
         }
         let Ok(Some(track)) = s.catalog.track(&d.track_id).await else {
             continue;
         };
+        asked += 1;
         let got = tokio::time::timeout(Duration::from_secs(10), s.lyrics.lyrics(&track)).await;
-        if let Ok(Ok(Some(l))) = got {
-            if let Some(text) = lyrics_to_sidecar(&l) {
-                if serene_downloads::local_lyrics::write_sidecar(&path, &text) {
-                    saved += 1;
-                }
-            }
+        let Ok(Ok(found)) = got else {
+            lost += 1;
+            continue;
+        };
+        if let Some(text) = found.as_ref().and_then(lyrics_to_sidecar) {
+            serene_downloads::local_lyrics::write_sidecar(&path, &text);
         }
+        seen().insert(key);
     }
 }
 

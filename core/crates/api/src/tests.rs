@@ -1997,7 +1997,7 @@ async fn plays_left_waiting_by_1_0_1_move_into_the_history() {
 }
 
 #[tokio::test]
-async fn import_m3u_and_watch_folder() {
+async fn import_m3u_file() {
     let _l = LOCK.lock().await;
     fresh();
     let dir = temp_dir("m3u");
@@ -2017,44 +2017,7 @@ async fn import_m3u_and_watch_folder() {
             .is_err()
     );
 
-    // Folder watching imports each file once.
-    let watched = temp_dir("watch");
-    std::fs::write(
-        watched.join("A.m3u8"),
-        "#EXTINF:1,Nova Lights - Neon Tides\nx.mp3\n",
-    )
-    .unwrap();
-    std::fs::write(watched.join("notes.txt"), "no").unwrap();
-    let made = library_tools_api::watch_playlist_folder(Some(watched.to_string_lossy().into()))
-        .await
-        .unwrap();
-    assert_eq!(made.len(), 1);
-    assert!(
-        library_tools_api::watch_playlist_folder(None)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    std::fs::write(
-        watched.join("B.m3u"),
-        "#EXTINF:1,Nova Lights - Neon Tides\ny.mp3\n",
-    )
-    .unwrap();
-    assert_eq!(
-        library_tools_api::watch_playlist_folder(None)
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!(
-        library_tools_api::watch_playlist_folder(Some(String::new()))
-            .await
-            .unwrap()
-            .is_empty()
-    );
     let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&watched);
 }
 
 #[tokio::test]
@@ -2172,6 +2135,23 @@ async fn history_edit_pages_removes_and_groups_by_day() {
     ] {
         lib.record_play(&e).await.unwrap();
     }
+    // Three at the very same time, longer ago than one read goes back.
+    let same = at(1, 0) - 90 * 86_400_000;
+    for id in ["t1", "t2", "t3"] {
+        lib.record_play(&ev(id, data::TRACK_06, same, false, 0, 5))
+            .await
+            .unwrap();
+    }
+    let tied = history_edit_api::recent_plays(2, Some(at(1, 0)))
+        .await
+        .unwrap();
+    assert_eq!(tied.len(), 3, "the next page would skip the third");
+    let after = history_edit_api::recent_plays(2, Some(same)).await.unwrap();
+    assert!(after.iter().all(|p| !p.play_id.starts_with('t')));
+    history_edit_api::delete_play("t1".into()).await.unwrap();
+    history_edit_api::delete_play("t2".into()).await.unwrap();
+    history_edit_api::delete_play("t3".into()).await.unwrap();
+
     let from = at(1, 0);
     let page1 = history_edit_api::recent_plays(2, Some(at(30, 0)))
         .await
@@ -2313,6 +2293,8 @@ async fn repeat_count_replays_the_song_then_moves_on() {
         .unwrap();
     player::set_repeat_count(Some(2)).await.unwrap();
     for round in 0..3 {
+        let left = player::repeats_left().await.unwrap();
+        assert_eq!(left, [Some(2), Some(1), None][round]);
         player::report_player_state(PlayerStatus::Playing, 5_000, Some(222_000))
             .await
             .unwrap();
@@ -2400,6 +2382,90 @@ async fn first_mix_rebuild_waits_for_its_start_delay() {
         .unwrap();
     assert_eq!(change.kind, changes_api::LibraryChangeKind::Mixes);
     assert!(began.elapsed() >= Duration::from_millis(400));
+}
+
+#[tokio::test]
+async fn plays_rebuild_the_mixes_once_in_a_while_and_a_wish_at_once() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    changes_api::schedule_mix_rebuild_after(&core, false, Duration::ZERO);
+    let rebuilt = async |ms: u64| {
+        for _ in 0..ms / 10 {
+            if core.mix_rebuild.lock().last.is_some() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    };
+    assert!(rebuilt(5000).await);
+    changes_api::play_saved(&core, data::TRACK_01);
+    let due = core.mix_rebuild.lock().due.unwrap();
+    assert!(due > tokio::time::Instant::now() + Duration::from_secs(9 * 60));
+    // Something the person did does not wait for that.
+    core.mix_rebuild.lock().last = None;
+    changes_api::schedule_mix_rebuild_after(&core, false, Duration::from_millis(20));
+    assert!(rebuilt(5000).await);
+}
+
+#[tokio::test]
+async fn quick_changes_to_pins_all_stay() {
+    use crate::home_extras_api::{PinKind, pin_to_home};
+    let _l = LOCK.lock().await;
+    let _core = fresh();
+    let (a, b, c) = tokio::join!(
+        pin_to_home(PinKind::Song, data::TRACK_01.into()),
+        pin_to_home(PinKind::Song, data::TRACK_02.into()),
+        pin_to_home(PinKind::Song, data::TRACK_03.into()),
+    );
+    a.and(b).and(c).unwrap();
+    assert_eq!(crate::home_extras_api::home_pins().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn the_small_counts_match_the_lists() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let lib = &core.services.library;
+    let lists = crate::downloads_api::lists_on_phone().await.unwrap();
+    for p in lib.playlists().await.unwrap() {
+        let l = lists.iter().find(|l| l.id == p.id.as_str()).unwrap();
+        assert_eq!(
+            l.total as usize,
+            lib.playlist_items(&p.id).await.unwrap().len()
+        );
+        assert!(l.saved <= l.total);
+    }
+    let liked = lists.iter().find(|l| l.id.is_empty()).unwrap();
+    assert_eq!(liked.total, lib.liked_count().await.unwrap());
+
+    let songs = catalog_api::get_tracks(ids(&[data::TRACK_02, "nobody", data::TRACK_01]))
+        .await
+        .unwrap();
+    assert_eq!(
+        songs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        [data::TRACK_02, data::TRACK_01]
+    );
+
+    let top = core
+        .services
+        .stats
+        .top_tracks(st::StatsPeriod::AllTime, 1)
+        .await
+        .unwrap()
+        .remove(0);
+    let got = crate::stats_api::play_counts(vec![top.item.id.0.clone()])
+        .await
+        .unwrap();
+    assert_eq!((got.len(), got[0].plays), (1, top.plays));
+    let artist = top.item.artists[0].artist_id.to_string();
+    assert!(crate::stats_api::artist_play_count(artist).await.unwrap() >= top.plays);
+    assert_eq!(
+        crate::stats_api::artist_play_count("x".into())
+            .await
+            .unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -4221,4 +4287,161 @@ async fn a_link_refused_ahead_of_time_is_replaced_before_the_song_plays() {
     spy.refuse.store(100, SeqCst);
     player::save_ahead(&core, &track).await;
     assert!(!ready());
+}
+
+// ----- 1.1.2: playing ------------------------------------------------------------
+
+#[tokio::test]
+async fn a_newer_tap_stops_the_song_being_loaded() {
+    let _l = LOCK.lock().await;
+    let (_core, _cm) = fresh_counting(2_000, None);
+    let began = std::time::Instant::now();
+    let tap = |id: &'static str| tokio::spawn(player::play_tracks(ids(&[id]), 0, None, false));
+    let first = tap(data::TRACK_01);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let second = tap(data::TRACK_02);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    player::play_tracks(ids(&[data::TRACK_03]), 0, None, false)
+        .await
+        .unwrap();
+    assert!(
+        began.elapsed() < Duration::from_millis(3_500),
+        "only the last song is loaded, took {:?}",
+        began.elapsed()
+    );
+    first.await.unwrap().unwrap();
+    second.await.unwrap().unwrap();
+    assert_eq!(
+        queue_ids(&player::queue_state().await.unwrap()),
+        ids(&[data::TRACK_03])
+    );
+}
+
+#[tokio::test]
+async fn a_tap_that_cannot_play_does_not_stop_the_song_being_loaded() {
+    let _l = LOCK.lock().await;
+    let (core, _cm) = fresh_counting(300, None);
+    let playing = tokio::spawn(player::play_tracks(ids(&[data::TRACK_01]), 0, None, false));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(player::play_tracks(vec![], 0, None, false).await.is_err());
+    assert!(player::skip_to(99).await.is_err());
+    playing.await.unwrap().unwrap();
+    assert!(core.player.lock().current_stream.is_some());
+}
+
+/// The next song the player was told to hold: `None` = hold none.
+async fn told_to_hold(rx: &mut broadcast::Receiver<PlaybackUpdate>) -> Option<String> {
+    let u = next_of(rx, PlaybackUpdateKind::Preload).await;
+    u.track.map(|t| t.id)
+}
+
+#[tokio::test]
+async fn the_player_never_holds_a_song_that_must_not_come_next() {
+    let _l = LOCK.lock().await;
+    fresh();
+    let mut rx = player::subscribe().unwrap();
+    player::play_tracks(ids(&[data::TRACK_01, data::TRACK_02]), 0, None, false)
+        .await
+        .unwrap();
+    let next = Some(data::TRACK_02.to_string());
+    assert_eq!(told_to_hold(&mut rx).await, next);
+    player::set_repeat_count(Some(2)).await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, None, "played again first");
+    player::set_repeat_count(None).await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, next);
+    player::set_sleep_timer_end_of_track().await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, None, "the music stops first");
+    player::cancel_sleep_timer().await.unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, next);
+    // Taken out of the queue.
+    let q = player::queue_state().await.unwrap();
+    player::remove_from_queue(q.items[1].uid.clone())
+        .await
+        .unwrap();
+    assert_eq!(told_to_hold(&mut rx).await, None);
+}
+
+#[tokio::test]
+async fn a_report_about_the_old_song_never_skips_the_new_one() {
+    let _l = LOCK.lock().await;
+    let (_core, _cm) = fresh_counting(300, None);
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    // The song ends while another call holds the player, and a tap comes first.
+    let core = state::core().unwrap();
+    let busy = core.player_lock.lock().await;
+    let ended = tokio::spawn(player::report_player_state(
+        PlayerStatus::Ended,
+        222_000,
+        Some(222_000),
+    ));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let tap = tokio::spawn(player::play_tracks(
+        ids(&[data::TRACK_02, data::TRACK_03]),
+        0,
+        None,
+        false,
+    ));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(busy);
+    ended.await.unwrap().unwrap();
+    tap.await.unwrap().unwrap();
+    assert_eq!(player::queue_state().await.unwrap().index, 0);
+}
+
+#[tokio::test]
+async fn play_after_the_end_of_the_queue_starts_the_song_again() {
+    let _l = LOCK.lock().await;
+    fresh();
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    player::report_player_state(PlayerStatus::Ended, 222_000, Some(222_000))
+        .await
+        .unwrap();
+    assert_eq!(player::queue_state().await.unwrap().position_ms, 0);
+}
+
+#[tokio::test]
+async fn a_refused_link_is_replaced_before_the_player_opens_it() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _l = LOCK.lock().await;
+    let spy = spy_install().await;
+    player::play_tracks(ids(&[data::TRACK_01]), 0, None, false)
+        .await
+        .unwrap();
+    let core = state::core().unwrap();
+    let mut old = core.player.lock().current_stream.clone().unwrap();
+    old.url = "https://example.com/refused".into();
+    core.player.lock().current_stream = Some(old.clone());
+    spy.refuse.store(1, SeqCst);
+    let url = player::open_relay(&core, old.clone()).await.unwrap();
+    assert_ne!(url, old.url);
+    let now = core.player.lock().current_stream.clone().unwrap();
+    assert_eq!(now.url, url, "the core knows what plays");
+    // Refused every time: the player gets the first link and reports it.
+    spy.refuse.store(100, SeqCst);
+    assert_eq!(
+        player::open_relay(&core, old.clone()).await.unwrap(),
+        old.url
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_made_here_reaches_the_app_once_per_burst() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let mut rx = core.changes.subscribe();
+    for _ in 0..20 {
+        core.changed();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    let mut n = 0;
+    while let Ok(c) = rx.try_recv() {
+        if c.kind == crate::changes_api::LibraryChangeKind::Library {
+            n += 1;
+        }
+    }
+    assert_eq!(n, 1);
 }

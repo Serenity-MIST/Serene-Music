@@ -3,7 +3,6 @@ package music.serene.serene_music
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.view.KeyEvent
 import android.widget.RemoteViews
 
 /** Shows the last played playlist, album or mix with its cover; a tap plays it again. */
@@ -19,7 +18,8 @@ class ShortcutWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.w_title, name ?: "Play something first")
             v.setOnClickPendingIntent(
                 R.id.w_root,
-                if (name == null) WidgetKit.openApp(context) else WidgetKit.mediaPending(context, KeyEvent.KEYCODE_MEDIA_PLAY),
+                if (name == null) WidgetKit.openApp(context)
+                else WidgetKit.tap(context, "play|${WidgetKit.str(context, "ctx_kind") ?: ""}|${WidgetKit.str(context, "ctx_id") ?: ""}"),
             )
             manager.updateAppWidget(id, v)
         }

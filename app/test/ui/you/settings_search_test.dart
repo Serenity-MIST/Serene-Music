@@ -52,6 +52,14 @@ void main() {
       expect(titles['duck_on_notification'], 'Lower the volume for notifications');
     });
 
+    test('updates, version and the crash log are found, whatever the order of the words', () {
+      expect(ids('beta updates'), contains('about'));
+      expect(ids('updates check'), contains('about'));
+      expect(ids('version'), contains('about'));
+      expect(ids('crash'), contains(crashLogPageId));
+      expect(ids('data monthly cap'), contains('downloads.cap'));
+    });
+
     test('a page title matches and opens the page', () {
       final alarm = searchIndex('alarm').where((r) => r.isPage).single;
       expect(alarm.resultTitle, 'Alarm');

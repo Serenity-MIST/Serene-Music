@@ -59,12 +59,15 @@ fn last_play_in_context(
     ct: ContextType,
     id: Option<&str>,
 ) -> Result<Option<UnixMs>> {
-    conn.query_row(
-        "SELECT max(started_at) FROM play_events WHERE private = 0 AND context_type = ?1 \
-         AND (?2 IS NULL OR context_id = ?2)",
-        params![to_s(&ct), id],
-        |r| r.get(0),
-    )
+    // Two queries, so that both use the index.
+    let max = "SELECT max(started_at) FROM play_events WHERE private = 0 AND context_type = ?1";
+    match id {
+        Some(id) => conn
+            .prepare_cached(&format!("{max} AND context_id = ?2"))
+            .db()?
+            .query_row(params![to_s(&ct), id], |r| r.get(0)),
+        None => conn.query_row(max, [to_s(&ct)], |r| r.get(0)),
+    }
     .db()
 }
 
@@ -664,7 +667,7 @@ impl SqliteStore {
                     |r| r.get(0),
                 )
                 .db()?;
-            let position = key_between(last.as_deref(), None);
+            let position = super::playlists::next_key(last.as_deref());
             ctx.tx
                 .execute(
                     "INSERT INTO pins (entity_type, entity_id, position, updated_at, updated_by, deleted) \

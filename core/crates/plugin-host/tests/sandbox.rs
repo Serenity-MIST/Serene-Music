@@ -3,8 +3,10 @@ mod common;
 use common::*;
 
 use serde_json::json;
+use serene_plugin_host::{HostConfig, QuickJsRuntime};
 use serene_types::traits::PluginRuntime;
 use serene_types::*;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wiremock::MockServer;
 
@@ -554,4 +556,89 @@ async fn concurrent_calls_to_one_plugin_all_answer() {
     for (i, f) in futs.into_iter().enumerate() {
         assert_eq!(f.await.unwrap(), i.to_string());
     }
+}
+
+const WAITER: &str = r#"
+    const ran = [];
+    export async function search(q) {
+      ran.push(q.text);
+      if (q.text === "slow") { try { await host.fetch("https://slow.example.test/"); } catch (e) {} }
+      return { tracks: [{ id: ran.join(","), title: q.text, artists: [] }] };
+    }
+    export async function resolveStream(r) { ran.push("stream"); return { url: "https://x.example.test/a", format: "m4a" }; }"#;
+
+async fn waiter(
+    delay: Duration,
+    tweak: impl FnOnce(&mut HostConfig),
+) -> (Arc<QuickJsRuntime>, wiremock::MockServer) {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(200).set_delay(delay))
+        .mount(&server)
+        .await;
+    let rt = rt_with(&[("slow.example.test", &server.uri())], tweak);
+    rt.load(inline(
+        "t.wait",
+        &["slow.example.test"],
+        &["search", "resolveStream"],
+        WAITER,
+    ))
+    .await
+    .unwrap();
+    (rt, server)
+}
+
+fn ask(
+    rt: &Arc<QuickJsRuntime>,
+    f: &'static str,
+    text: &'static str,
+) -> tokio::task::JoinHandle<Result<serde_json::Value>> {
+    let rt = rt.clone();
+    tokio::spawn(async move { rt.call_raw("t.wait", f, vec![json!({"text": text})]).await })
+}
+
+#[tokio::test]
+async fn a_stream_goes_first_and_calls_nobody_waits_for_are_skipped() {
+    let (rt, _server) = waiter(Duration::from_millis(400), |_| {}).await;
+    let slow = ask(&rt, "search", "slow");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let left = ask(&rt, "search", "left");
+    let last = ask(&rt, "search", "last");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let stream = ask(&rt, "resolveStream", "");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    left.abort();
+    slow.await.unwrap().unwrap();
+    stream.await.unwrap().unwrap();
+    let out = last.await.unwrap().unwrap();
+    assert_eq!(out["tracks"][0]["id"], "slow,stream,last");
+}
+
+#[tokio::test]
+async fn waiting_for_a_turn_has_its_own_limit() {
+    let (rt, _server) = waiter(Duration::from_millis(600), |c| {
+        c.max_queue_wait = Duration::from_millis(100)
+    })
+    .await;
+    let slow = ask(&rt, "search", "slow");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let err = ask(&rt, "search", "b").await.unwrap().unwrap_err();
+    let (_, code, message) = plugin_err(err);
+    assert_eq!(code, PluginErrorCode::Timeout);
+    assert!(message.contains("turn"), "{message}");
+    slow.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_search_nobody_waits_for_is_cut_short_when_a_song_waits() {
+    let (rt, _server) = waiter(Duration::from_secs(5), |_| {}).await;
+    let slow = ask(&rt, "search", "slow");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    slow.abort();
+    let started = std::time::Instant::now();
+    ask(&rt, "resolveStream", "").await.unwrap().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2), "{started:?}");
+    // The plugin kept what it remembers.
+    let out = ask(&rt, "search", "last").await.unwrap().unwrap();
+    assert_eq!(out["tracks"][0]["id"], "slow,stream,last");
 }

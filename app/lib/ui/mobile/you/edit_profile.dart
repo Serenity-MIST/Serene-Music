@@ -135,6 +135,7 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
     if (_busy) return;
     setState(() => _busy = true);
     final nav = Navigator.of(context);
+    final all = providersOf(context);
     final b = ref.read(youBackendProvider);
     final name = _name.text.trim();
     var avatarFailed = false;
@@ -151,10 +152,11 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
         }
       }
     });
-    ref.invalidate(profileProvider);
+    all.invalidate(profileProvider);
+    if (!mounted) return;
     if (ok) {
       nav.pop();
-    } else if (mounted) {
+    } else {
       setState(() {
         _busy = false;
         if (avatarFailed) _picked = null;

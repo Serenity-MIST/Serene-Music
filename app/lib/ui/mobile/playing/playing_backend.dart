@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:serene_music/core/state/downloads_changed.dart' show followDownloads;
+import 'package:serene_music/core/state/library_changes_provider.dart' show likesChangedProvider;
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/bridge/bridge.dart'
     show Lyrics, QueueState, QueueView, RepeatMode, StreamCandidate, Track, WrongSong;
@@ -16,8 +18,15 @@ import 'package:serene_music/core/state/sleep_timer_provider.dart';
 import 'package:serene_music/core/images/cover_image.dart' show sereneCoverImage;
 import 'package:serene_music/design/design.dart';
 
+import '../browse/data.dart' show playRecentItem;
 import 'covers.dart';
 export 'covers.dart' show CoverLook, lookFor;
+
+/// A shortcut had nothing to play; [why] is for the person.
+class NothingToPlay implements Exception {
+  const NothingToPlay(this.why);
+  final String why;
+}
 
 /// Core calls used by the Playing screens.
 abstract class PlayingBackend {
@@ -37,6 +46,12 @@ abstract class PlayingBackend {
   Future<QueueView> queueView();
   Future<void> moveInQueue(String uid, int toIndex);
   Future<void> removeFromQueue(String uid);
+
+  /// Undo of a removal that is already done: the song goes back to [index].
+  Future<void> putBackInQueue(String trackId, int index);
+
+  /// Go straight to the song at [index] of the queue.
+  Future<void> skipTo(int index);
   Future<void> clearUpcoming();
 
   /// Songs to add to the end of the queue.
@@ -44,6 +59,9 @@ abstract class PlayingBackend {
 
   /// Play the current song [n] more times, then move on (null or 0 = off).
   Future<void> setRepeatCount(int? n);
+
+  /// How many more times the song playing now plays; null when that is off.
+  Future<int?> repeatsLeft();
 
   /// What smart radio would add after the queue, without adding it (empty when off).
   Future<List<Track>> suggestedAfterQueue({int limit = 0});
@@ -141,6 +159,13 @@ class CorePlayingBackend implements PlayingBackend {
   @override
   Future<void> removeFromQueue(String uid) => _q.removeFromQueue(uid);
   @override
+  Future<void> putBackInQueue(String trackId, int index) async {
+    final q = await _q.addToQueue([trackId]);
+    if (index < q.items.length - 1) await _q.moveInQueue(q.items.last.uid, index);
+  }
+  @override
+  Future<void> skipTo(int index) => _ref.read(serenePlayerProvider).skipTo(index);
+  @override
   Future<void> clearUpcoming() => _q.clearUpcoming();
   @override
   Future<void> addToQueue(List<String> trackIds) async {
@@ -148,6 +173,8 @@ class CorePlayingBackend implements PlayingBackend {
   }
   @override
   Future<void> setRepeatCount(int? n) => api.setRepeatCount(n: n);
+  @override
+  Future<int?> repeatsLeft() => api.repeatsLeft();
   @override
   Future<List<Track>> suggestedAfterQueue({int limit = 0}) => api.suggestedAfterQueue(limit: limit);
   @override
@@ -196,9 +223,15 @@ class CorePlayingBackend implements PlayingBackend {
 
   @override
   Future<void> playRecent() async {
-    final r = await api.recentlyPlayed(limit: 1);
-    if (r.isEmpty) return;
-    await api.playContext(contextType: r.first.contextType, contextId: r.first.contextId, shuffle: false);
+    final r = await api.recentlyPlayed(limit: 8);
+    if (r.isEmpty) throw const NothingToPlay('Nothing played yet.');
+    for (final item in r) {
+      try {
+        return await playRecentItem(item);
+      } catch (_) {
+        if (item == r.last) rethrow;
+      }
+    }
   }
 
   @override
@@ -209,7 +242,7 @@ class CorePlayingBackend implements PlayingBackend {
   @override
   Future<void> playDailyMix() async {
     final m = await api.dailyMixes(force: false);
-    if (m.isEmpty) return;
+    if (m.isEmpty) throw const NothingToPlay('No mixes yet. They build up as you listen.');
     await api.playContext(contextType: api.ContextType.mix, contextId: m.first.id, shuffle: false);
   }
 
@@ -234,11 +267,17 @@ final playingBackendProvider = Provider<PlayingBackend>(
 
 /// Liked state of one track (invalidate after toggling).
 final trackLikedProvider = FutureProvider.autoDispose.family<bool, String>(
-  (ref, id) => ref.watch(playingBackendProvider).isLiked(id),
+  (ref, id) {
+    ref.watch(likesChangedProvider);
+    return ref.watch(playingBackendProvider).isLiked(id);
+  },
 );
 
 final trackDownloadedProvider = FutureProvider.autoDispose.family<bool, String>(
-  (ref, id) => ref.watch(playingBackendProvider).isDownloaded(id),
+  (ref, id) {
+    final backend = ref.watch(playingBackendProvider);
+    return followDownloads(ref, () => backend.isDownloaded(id));
+  },
 );
 
 final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, String>(

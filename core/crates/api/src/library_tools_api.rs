@@ -6,8 +6,6 @@
 //! - `playlist.skipped.<playlist id>`: JSON list of skipped track ids.
 //! - `ratings.track`, `ratings.album`: JSON `{ id: stars }`.
 //! - `smart.rules.<playlist id>`: JSON list of `{field, value}` rules.
-//! - `playlist_folder` (device only): folder watched for .m3u files.
-//! - `m3u.imported` (device only): `{ path: mtime_ms }` of imported files.
 
 use crate::models::{EntityType, Playlist, Track};
 use crate::state;
@@ -170,6 +168,7 @@ pub async fn set_rating(
         anyhow::bail!("invalid input: a rating is 1 to 5 stars");
     }
     let lib = core.services.library.as_ref();
+    let _one = state::LIST_EDIT.lock().await;
     let mut map = read_ratings(lib, key).await?;
     match stars {
         Some(n) => map.insert(id, n),
@@ -897,7 +896,8 @@ pub async fn import_listening_history(path: String) -> anyhow::Result<ImportHist
         result.added += 1;
     }
     if result.added > 0 {
-        core.changed();
+        core.sync_soon();
+        crate::changes_api::plays_edited(&core);
     }
     Ok(result)
 }
@@ -954,6 +954,8 @@ fn path_key(p: &str) -> String {
 /// Used by: Library "Import playlist file".
 pub async fn import_m3u(path: String) -> anyhow::Result<Playlist> {
     let core = state::core()?;
+    // Songs that are not on the phone are searched for.
+    state::wait_plugins_ready(&core).await;
     let s = core.services.clone();
     let file = std::path::Path::new(&path);
     if !file.is_file() {
@@ -1018,69 +1020,18 @@ pub async fn import_m3u(path: String) -> anyhow::Result<Playlist> {
     let lib = s.library.as_ref();
     let playlist = lib.create_playlist(&name, None).await?;
     if !ids.is_empty() {
-        lib.add_to_playlist(&playlist.id, &ids, st::InsertAt::End)
-            .await?;
+        if let Err(e) = lib
+            .add_to_playlist(&playlist.id, &ids, st::InsertAt::End)
+            .await
+        {
+            // No empty playlist left behind.
+            let _ = lib.delete_playlist(&playlist.id).await;
+            return Err(e.into());
+        }
     }
     core.changed();
     let fresh = lib.playlist(&playlist.id).await?.unwrap_or(playlist);
     Ok(fresh.into())
-}
-
-/// Watch a folder for playlist files: `Some(path)` remembers the folder
-/// (an empty string forgets it) and `None` uses the remembered one. Every
-/// .m3u / .m3u8 in it that has not been imported yet (or changed since) is
-/// imported. Returns the new playlists. Call it with `None` at start-up.
-/// Used by: Settings > Local files, app start.
-pub async fn watch_playlist_folder(path: Option<String>) -> anyhow::Result<Vec<Playlist>> {
-    let s = state::services()?;
-    let lib = s.library.as_ref();
-    if let Some(p) = &path {
-        lib.set_device_setting("playlist_folder", &json!(p.trim()))
-            .await?;
-    }
-    let folder = match lib.device_setting("playlist_folder").await? {
-        Some(Value::String(f)) if !f.trim().is_empty() => f,
-        _ => return Ok(vec![]),
-    };
-    let dir = std::path::Path::new(&folder);
-    if !dir.is_dir() {
-        return Ok(vec![]);
-    }
-    let mut ledger: BTreeMap<String, i64> = lib
-        .device_setting("m3u.imported")
-        .await?
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|f| {
-            f.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "m3u" | "m3u8"))
-        })
-        .collect();
-    files.sort();
-    let mut made = Vec::new();
-    for f in files {
-        let mtime = std::fs::metadata(&f)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        let key = f.to_string_lossy().into_owned();
-        if ledger.get(&key) == Some(&mtime) {
-            continue;
-        }
-        // Remember it first, so a broken file is not retried at every start.
-        ledger.insert(key.clone(), mtime);
-        if let Ok(p) = import_m3u(key).await {
-            made.push(p);
-        }
-    }
-    lib.set_device_setting("m3u.imported", &json!(ledger))
-        .await?;
-    Ok(made)
 }
 
 // ===========================================================================

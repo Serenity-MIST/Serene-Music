@@ -71,7 +71,7 @@ class LibraryChipLine extends StatelessWidget {
 
 /// The Filter dialog: pick one of Downloaded, Local, Liked, or show everything.
 /// Returns the pick wrapped (so "show everything" is a pick too); null if dismissed.
-Future<({QuickFilter? filter})?> showQuickFilterDialog(BuildContext context, QuickFilter? current) =>
+Future<({QuickFilter? filter})?> showQuickFilterDialog(BuildContext context, QuickFilter? current, {bool folders = false}) =>
     showSereneDialog<({QuickFilter? filter})>(
       context,
       semanticLabel: 'Filter',
@@ -80,6 +80,7 @@ Future<({QuickFilter? filter})?> showQuickFilterDialog(BuildContext context, Qui
         subtitle: current == null ? 'Show only' : 'Showing only ${current.label.toLowerCase()}',
         actions: [
           for (final f in QuickFilter.values)
+            if (!folders || f != QuickFilter.liked)
             SereneDialogAction(
               f.label,
               () => Navigator.of(ctx).pop((filter: f)),

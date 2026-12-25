@@ -308,12 +308,12 @@ async fn update_all_returns_only_updated_plugins() {
         .install(&h.repo_url, "serene.itunes")
         .await
         .unwrap();
-    h.served.bump("serene.itunes", "0.1.1");
+    h.served.bump("serene.itunes", "9.0.0");
     h.served.mount(&h.server).await;
     let updated = h.sources.update_all().await.unwrap();
     assert_eq!(updated.len(), 1);
     assert_eq!(updated[0].manifest.id, "serene.itunes");
-    assert_eq!(updated[0].manifest.version, "0.1.1");
+    assert_eq!(updated[0].manifest.version, "9.0.0");
     // Enabled plugin was reloaded with the new manifest.
     let loaded = h.runtime.loaded();
     assert_eq!(
@@ -322,8 +322,41 @@ async fn update_all_returns_only_updated_plugins() {
             .find(|m| m.id == "serene.itunes")
             .unwrap()
             .version,
-        "0.1.1"
+        "9.0.0"
     );
+}
+
+#[tokio::test]
+async fn one_plugin_that_fails_does_not_stop_update_all() {
+    let mut h = Harness::new().await;
+    h.sources.add_repo(&h.repo_url).await.unwrap();
+    for id in ["serene.deezer", "serene.itunes"] {
+        h.sources.install(&h.repo_url, id).await.unwrap();
+    }
+    h.served.bump("serene.deezer", "0.2.0");
+    h.served.bump("serene.itunes", "0.2.0");
+    h.served
+        .tamper_file("serene.deezer", "plugin.js", b"evil();".to_vec());
+    h.served.mount(&h.server).await;
+    let updated = h.sources.update_all().await.unwrap();
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].manifest.id, "serene.itunes");
+    // Only the broken one is left: now it is told.
+    assert!(h.sources.update_all().await.is_err());
+}
+
+#[tokio::test]
+async fn installs_after_the_repo_was_updated() {
+    let mut h = Harness::new().await;
+    h.sources.add_repo(&h.repo_url).await.unwrap();
+    h.served.bump("serene.deezer", "0.2.0");
+    h.served.mount(&h.server).await;
+    let p = h
+        .sources
+        .install(&h.repo_url, "serene.deezer")
+        .await
+        .unwrap();
+    assert_eq!(p.manifest.version, "0.2.0");
 }
 
 #[tokio::test]

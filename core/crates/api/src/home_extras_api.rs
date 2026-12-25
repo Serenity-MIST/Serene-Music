@@ -142,6 +142,7 @@ pub async fn home_pins() -> anyhow::Result<Vec<HomePin>> {
 /// 7th pin fails with "You can pin up to 6." Used by: long-press menus.
 pub async fn pin_to_home(kind: PinKind, id: String) -> anyhow::Result<()> {
     let core = state::core()?;
+    let _one = state::LIST_EDIT.lock().await;
     let lib = core.services.library.as_ref();
     let mut pins = read_pins(lib).await?;
     if pins.iter().any(|p| p.kind == kind && p.id == id) {
@@ -159,6 +160,7 @@ pub async fn pin_to_home(kind: PinKind, id: String) -> anyhow::Result<()> {
 /// Remove a pin (nothing happens if it isn't pinned). Used by: long-press menus.
 pub async fn unpin_from_home(kind: PinKind, id: String) -> anyhow::Result<()> {
     let core = state::core()?;
+    let _one = state::LIST_EDIT.lock().await;
     let lib = core.services.library.as_ref();
     let mut pins = read_pins(lib).await?;
     let before = pins.len();
@@ -174,6 +176,7 @@ pub async fn unpin_from_home(kind: PinKind, id: String) -> anyhow::Result<()> {
 /// order; listed ones that aren't pinned are ignored. Used by: Home edit.
 pub async fn reorder_home_pins(order: Vec<HomePinRef>) -> anyhow::Result<()> {
     let core = state::core()?;
+    let _one = state::LIST_EDIT.lock().await;
     let lib = core.services.library.as_ref();
     let current = read_pins(lib).await?;
     let mut next: Vec<HomePinRef> = Vec::new();
@@ -312,6 +315,7 @@ pub struct SnoozedTrack {
 /// Used by: song menu "Snooze".
 pub async fn snooze_track(track_id: String, days: u32) -> anyhow::Result<()> {
     let core = state::core()?;
+    let _one = state::LIST_EDIT.lock().await;
     let lib = core.services.library.as_ref();
     let days = if days == 0 { DEFAULT_SNOOZE_DAYS } else { days };
     let now = st::now_ms();
@@ -325,6 +329,7 @@ pub async fn snooze_track(track_id: String, days: u32) -> anyhow::Result<()> {
 /// End a snooze early. Used by: Snoozed songs list.
 pub async fn unsnooze_track(track_id: String) -> anyhow::Result<()> {
     let core = state::core()?;
+    let _one = state::LIST_EDIT.lock().await;
     let lib = core.services.library.as_ref();
     let mut map = read_snoozes(lib).await?;
     if map.remove(&track_id).is_some() {

@@ -8,7 +8,7 @@ import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `after_queue_edit`, `announce_changing`, `ask_for_match`, `begin_current`, `cancel_sleep`, `context_title`, `continue_with_similar`, `drop_cached_stream`, `emit_error`, `emit_queue`, `end_of_queue`, `failure_is_network`, `file_url_path`, `fill_artwork_in_background`, `finish_listen`, `help_with_match`, `host_port`, `http_status`, `id`, `internet_is_out`, `internet_reachable`, `is_network_failure`, `is_queued_by_person`, `keep_similar_on`, `kick_download_queue`, `mark_playing`, `maybe_extend_radio`, `message_is_network`, `met`, `not_found`, `offer_choices`, `on_track_ended`, `parse_radio_context`, `parse`, `phone_copy_is_sound`, `phone_copy_size_ok`, `play_event_with_rule`, `play_ids`, `preload`, `prepare_restored`, `prepared_stream`, `radio_context_id`, `radio_seed`, `random_index`, `refresh_if_expiring`, `relay_window`, `replace_coming`, `resolve_for_start`, `restore_saved_queue`, `retry_stream`, `save_ahead`, `save_state`, `skip_after_failure`, `skipped_message`, `stash_current_stream`, `subscribe`, `swap_stream`, `switch_if_current`, `use_other_upload`, `with_album_art`
+// These functions are ignored because they are not marked as `pub`: `after_queue_edit`, `announce_changing`, `ask_for_match`, `begin_current`, `cancel_sleep`, `check_playable`, `context_title`, `continue_with_similar`, `drop_cached_stream`, `emit_error`, `emit_queue`, `end_of_queue`, `failure_is_network`, `file_url_path`, `fill_artwork_in_background`, `finish_listen`, `help_with_match`, `host_port`, `http_status`, `id`, `internet_is_out`, `internet_reachable`, `is_network_failure`, `is_queued_by_person`, `keep_similar_on`, `kick_download_queue`, `mark_playing`, `maybe_extend_radio`, `message_is_network`, `met`, `not_found`, `offer_choices`, `on_track_ended`, `open_relay`, `parse_radio_context`, `parse`, `phone_copy_is_sound`, `phone_copy_size_ok`, `play_event_with_rule`, `play_ids`, `preload_again`, `preload`, `prepare_restored`, `prepared_stream`, `radio_context_id`, `radio_seed`, `random_index`, `refresh_if_expiring`, `relay_window`, `replace_coming`, `resolve_for_start`, `restore_saved_queue`, `retry_stream`, `save_ahead`, `save_place`, `save_state`, `skip_after_failure`, `skipped_message`, `stash_current_stream`, `subscribe`, `swap_stream`, `switch_if_current`, `tell_waiting`, `use_other_upload`, `with_album_art`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PlayCountRule`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
@@ -216,6 +216,10 @@ Future<void> cancelSleepTimer() =>
 /// it off. Used by: Now Playing "Repeat this song".
 Future<void> setRepeatCount({int? n}) =>
     RustLib.instance.api.cratePlayerSetRepeatCount(n: n);
+
+/// How many more times the current song plays before the queue moves on; None
+/// when that is off. Used by: queue screen, "Repeat this song".
+Future<int?> repeatsLeft() => RustLib.instance.api.cratePlayerRepeatsLeft();
 
 /// The songs the core would add when the queue ends (smart radio from the
 /// last song), without adding them. Empty when "keep playing similar songs"

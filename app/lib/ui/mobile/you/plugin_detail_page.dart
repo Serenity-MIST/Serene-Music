@@ -9,6 +9,7 @@ import 'passphrase_page.dart';
 import 'setting_anchor.dart';
 import 'sources_data.dart';
 import 'you_backend.dart';
+import 'sources_parts.dart' show refreshSources;
 import 'you_common.dart';
 import 'you_providers.dart';
 
@@ -16,7 +17,10 @@ final _pluginSettingsProvider = FutureProvider.autoDispose.family<List<api.Plugi
   (ref, id) => ref.watch(youBackendProvider).pluginSettings(id),
 );
 final _pluginLogsProvider = FutureProvider.autoDispose.family<List<api.PluginLogLine>, String>(
-  (ref, id) => ref.watch(youBackendProvider).pluginLogs(id),
+  (ref, id) {
+    readAgain(ref);
+    return ref.watch(youBackendProvider).pluginLogs(id);
+  },
 );
 
 /// One plugin: on/off, its own settings, recent log lines, remove.
@@ -58,8 +62,9 @@ class PluginDetailPage extends ConsumerWidget {
             subtitle: healthWord(health?.status),
             value: plugin.enabled,
             onChanged: (on) async {
+              final all = providersOf(context);
               await guarded(context, () => b.setPluginEnabled(plugin.id, on));
-              ref.invalidate(installedPluginsProvider);
+              refreshSources(all);
             },
           ),
         ]),
@@ -92,9 +97,10 @@ class PluginDetailPage extends ConsumerWidget {
                 spec: s,
                 current: values.where((v) => v.key == s.key).firstOrNull?.value ?? s.defaultValue,
                 onSave: (v) async {
+                  final all = providersOf(context);
                   await guarded(context, () => b.setPluginSetting(plugin.id, s.key, v), done: 'Saved');
-                  ref.invalidate(_pluginSettingsProvider(pluginId));
-                  ref.invalidate(needsKeyInfoProvider);
+                  all.invalidate(_pluginSettingsProvider(pluginId));
+                  all.invalidate(needsKeyInfoProvider);
                 },
                 ),
               ),
@@ -123,10 +129,13 @@ class PluginDetailPage extends ConsumerWidget {
           outlined: true,
           expand: true,
           onPressed: () async {
+            if (!await confirmSheet(context, 'Remove ${plugin.name}?', 'Its settings and keys go too. You can install it again later.', 'Remove')) return;
+            if (!context.mounted) return;
             final nav = Navigator.of(context);
+            final all = providersOf(context);
             final ok = await guarded(context, () => b.uninstallPlugin(plugin.id));
-            ref.invalidate(installedPluginsProvider);
-            if (ok) nav.pop();
+            refreshSources(all);
+            if (ok && context.mounted) nav.pop();
           },
         ),
       ],

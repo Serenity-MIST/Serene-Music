@@ -147,11 +147,16 @@ impl MixService {
         let resolved: Vec<(SereneId, Track)> = if batch.len() == ids.len() {
             ids.into_iter().zip(batch).collect()
         } else {
+            // Only a merged or missing one needs a look of its own.
+            let mut by_id: HashMap<SereneId, Track> =
+                batch.into_iter().map(|t| (t.id.clone(), t)).collect();
             let mut v = Vec::new();
             for id in ids {
-                if let Some(t) = self.library.track(&id).await? {
-                    v.push((id, t));
-                }
+                let track = match by_id.remove(&id) {
+                    Some(t) => Some(t),
+                    None => self.library.track(&id).await?,
+                };
+                v.extend(track.map(|t| (id, t)));
             }
             v
         };
@@ -168,15 +173,22 @@ impl MixService {
 
     /// Local UTC offset to use for "today": the most recent play's, else 0.
     pub(crate) async fn tz_offset(&self) -> Result<i32> {
-        Ok(self
-            .library
-            .play_events(TimeRange::all(), false)
-            .await?
-            .into_iter()
-            .filter(|e| !e.private && !e.skipped)
-            .max_by_key(|e| e.started_at)
-            .map(|e| e.tz_offset_min)
-            .unwrap_or(0))
+        // The last month nearly always has one: no need to read years of plays.
+        let recent = TimeRange {
+            from: Some(self.now() - 30 * 86_400_000),
+            to: None,
+        };
+        for range in [recent, TimeRange::all()] {
+            let events = self.library.play_events(range, false).await?;
+            let last = events
+                .into_iter()
+                .filter(|e| !e.private && !e.skipped)
+                .max_by_key(|e| e.started_at);
+            if let Some(e) = last {
+                return Ok(e.tz_offset_min);
+            }
+        }
+        Ok(0)
     }
 }
 

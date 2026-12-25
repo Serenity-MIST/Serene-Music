@@ -78,14 +78,6 @@ void main() {
       expect(audioChannelsFor(mono: false), 'auto-safe');
     });
 
-    test('saved skip_silence and balance are ignored: no af, mono decides the channels', () {
-      for (final mono in [true, false]) {
-        final plan = planAudioOutput(mono: mono, balance: 0.3, skipSilence: true);
-        expect(plan.af, '');
-        expect(plan.channels, mono ? 'mono' : 'auto-safe');
-      }
-    });
-
     test('mono alone emits no filter either', () {
       expect(planAudioOutput(mono: true).af, '');
       expect(planAudioOutput(mono: false).af, '');
