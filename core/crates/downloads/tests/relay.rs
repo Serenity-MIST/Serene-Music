@@ -606,7 +606,10 @@ async fn a_complete_file_stays_temporary_until_the_play_counts() {
     assert!(part_of(&env, T02).exists());
     assert!(row(&env, T02).await.is_none());
     assert!(!env.file_of(T02, "mp3").exists());
-    assert_eq!(env.mgr.storage().await.unwrap().cache_bytes, 0);
+    // No saved song yet, but the room it takes is told.
+    let u = env.mgr.storage().await.unwrap();
+    assert_eq!(u.files, 0);
+    assert!(u.cache_bytes >= data.len() as u64, "{}", u.cache_bytes);
     let seen = events_for(&mut ev).await;
     assert!(
         !seen.iter().any(|e| matches!(

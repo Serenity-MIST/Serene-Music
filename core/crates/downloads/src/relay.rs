@@ -1513,6 +1513,8 @@ impl DownloadManager {
         sess.sl().path = final_path.clone();
 
         let now = now_ms();
+        // As it is now: the person may have asked for it while the file moved.
+        let row = self.devices.download(id).await?.or(row);
         let mut item = row.unwrap_or_else(|| DownloadItem {
             last_played_at: Some(now),
             requested_at: now,
