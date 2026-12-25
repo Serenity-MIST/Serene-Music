@@ -34,6 +34,7 @@ import 'player_prefs.dart';
 import 'player_types.dart';
 import 'skip_preview.dart';
 import 'stale_event_gate.dart';
+import '../../diagnostics/app_log.dart' show AppLog;
 import 'track_preparer.dart' show TapClock;
 
 /// Shows the uploads that may be a song no source had a sure match for. The app
@@ -1786,6 +1787,7 @@ class SerenePlayer implements EqOutput, MixHost {
   static void _timing(String line) {
     final text = '[app] ${logSafe(line)}';
     debugPrint(text);
+    if (AppLog.file != null) return; // the app's own log has it
     getApplicationSupportDirectory()
         .then((dir) {
           final t = DateTime.now().toIso8601String().substring(11, 23);

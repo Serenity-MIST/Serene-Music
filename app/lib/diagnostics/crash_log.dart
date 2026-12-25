@@ -153,14 +153,13 @@ class CrashLog {
 
   /// Everything as plain text, newest first.
   Future<String> asText() async =>
-      (await read()).map((e) => e.toText()).join('\n\n----\n\n');
+      [for (final e in await read()) e.toText().split('\n').map(AppLog.redact).join('\n')].join('\n\n----\n\n');
 
   /// Writes the text to a file that can be shared; null if the log is empty.
   Future<File?> exportFile() async {
-    final entries = await read();
-    if (entries.isEmpty) return null;
+    if ((await read()).isEmpty) return null;
     final f = File('${dir.path}/serene-crash-log.txt');
-    await f.writeAsString(entries.map((e) => e.toText()).join('\n\n----\n\n'));
+    await f.writeAsString(await asText());
     return f;
   }
 }

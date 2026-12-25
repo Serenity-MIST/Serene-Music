@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../bridge/bridge.dart';
 import 'device_info.dart';
+import '../../diagnostics/app_log.dart' show AppLog;
 import 'screen_up.dart';
 
 /// Result of asking for permission to read audio files.
@@ -124,8 +125,9 @@ void startSignInLinkListener() {
 /// append mode and trims it only once, at start-up, so neither overwrites
 /// the other.
 void appLog(String line) {
-  final text = '[app] $line';
+  final text = '[app] ${AppLog.redact(line)}';
   debugPrint(text);
+  if (AppLog.file != null) return; // the app's own log has it
   try {
     getApplicationSupportDirectory()
         .then((dir) {
