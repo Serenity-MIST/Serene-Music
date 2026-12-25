@@ -37,6 +37,16 @@ class SourceSheet extends ConsumerWidget {
     // The version playing now first, the rest in core order.
     final items = raw == null ? null : [...raw.where((c) => c.playing), ...raw.where((c) => !c.playing)];
 
+    Future<bool> tryIt(Future<void> Function() f) async {
+      try {
+        await f();
+        return true;
+      } catch (_) {
+        if (context.mounted) showSereneMessage(context, "Couldn't change that. Try again.");
+        return false;
+      }
+    }
+
     Future<void> done() async {
       if (t == null) return;
       ref.invalidate(candidatesProvider(t.id));
@@ -69,9 +79,9 @@ class SourceSheet extends ConsumerWidget {
                           onTap: () async {
                             // Tapping the ticked version again goes back to automatic.
                             if (items[i].picked) {
-                              await backend.clearStreamPick(items[i].trackId);
+                              if (!await tryIt(() => backend.clearStreamPick(items[i].trackId))) return;
                             } else {
-                              await backend.pickStream(items[i].trackId, items[i].pluginId, items[i].sourceRef);
+                              if (!await tryIt(() => backend.pickStream(items[i].trackId, items[i].pluginId, items[i].sourceRef))) return;
                               if (onPicked case final picked?) {
                                 if (context.mounted) Navigator.of(context).pop();
                                 return picked();
@@ -99,8 +109,7 @@ class SourceSheet extends ConsumerWidget {
                 label: 'Undo wrong marks ($wrong)',
                 small: true,
                 onPressed: () async {
-                  await backend.forgetWrongSongs(t.id);
-                  await done();
+                  if (await tryIt(() => backend.forgetWrongSongs(t.id))) await done();
                 },
               ),
             ),
