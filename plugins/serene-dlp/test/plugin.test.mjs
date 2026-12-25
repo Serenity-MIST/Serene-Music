@@ -559,3 +559,32 @@ test("bad ids give no stream and make no requests", async () => {
   }
   assert.equal(seen.length, 0);
 });
+
+test("searches are made for the country the app sends", async () => {
+  const seen = fakeNet((req) => bySearch(req, {}));
+  const p = await loadPlugin(PLUGIN, { log: () => {}, country: "ZA" });
+  await p.call("search", songQuery);
+  assert.equal(seen[0].body.context.client.gl, "ZA");
+});
+
+test("words of the song's own name don't make it another version", async () => {
+  const rows = [
+    ["LLLLLLLLLL1", "Long Live", "Nova", 300, "ATV", "album"],
+    ["LLLLLLLLLL2", "Long Live (Live at Wembley)", "Nova", 320, "ATV", "album"],
+    ["LLLLLLLLLL3", "Long Live (Some DJ Remix)", "Nova", 320, "ATV", "album"],
+  ];
+  fakeNet(bySide(rows, []));
+  const p = await load();
+  const r = await p.call("search", { title: "Long Live", artist: "Nova", types: ["track"], limit: 10 });
+  assert.deepEqual(r.tracks.map((t) => t.kind), ["official_audio", "live", "remix"]);
+});
+
+test("failed searches for other versions are an error, not 'none'", async () => {
+  fakeNet(() => [500, "{}"]);
+  const p = await load();
+  const q = { title: "Long Live", artist: "Nova", versions: true, types: ["track"] };
+  await assert.rejects(p.call("search", q));
+  const seen = fakeNet((req) => (req.url.startsWith(SEARCH) ? [200, musicReply([])] : undefined));
+  await p.call("search", q);
+  assert.equal(seen.length, 5, "the failure was not kept");
+});
