@@ -686,6 +686,7 @@ abstract class RustLibApi extends BaseApi {
     required String deviceId,
     required RemoteAction action,
     required double value,
+    String? trackId,
   });
 
   Future<RemoteEffects> crateChangesApiRemoteEffectsDefault();
@@ -6798,6 +6799,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String deviceId,
     required RemoteAction action,
     required double value,
+    String? trackId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -6806,6 +6808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(deviceId, serializer);
           sse_encode_remote_action(action, serializer);
           sse_encode_f_64(value, serializer);
+          sse_encode_opt_String(trackId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -6818,7 +6821,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateRemoteApiRemoteCommandConstMeta,
-        argValues: [deviceId, action, value],
+        argValues: [deviceId, action, value, trackId],
         apiImpl: this,
       ),
     );
@@ -6827,7 +6830,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateRemoteApiRemoteCommandConstMeta =>
       const TaskConstMeta(
         debugName: "remote_command",
-        argNames: ["deviceId", "action", "value"],
+        argNames: ["deviceId", "action", "value", "trackId"],
       );
 
   @override
@@ -13770,8 +13773,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RemoteEvent dco_decode_remote_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return RemoteEvent(
       kind: dco_decode_remote_event_kind(arr[0]),
       deviceId: dco_decode_String(arr[1]),
@@ -13780,6 +13783,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       action: dco_decode_opt_box_autoadd_remote_action(arr[4]),
       value: dco_decode_f_64(arr[5]),
       queue: dco_decode_opt_box_autoadd_remote_queue(arr[6]),
+      trackId: dco_decode_opt_String(arr[7]),
+      lateMs: dco_decode_i_64(arr[8]),
     );
   }
 
@@ -13811,12 +13816,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RemoteQueue dco_decode_remote_queue(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return RemoteQueue(
       trackIds: dco_decode_list_String(arr[0]),
       index: dco_decode_u_32(arr[1]),
       positionMs: dco_decode_i_64(arr[2]),
+      playing: dco_decode_bool(arr[3]),
+      shuffle: dco_decode_bool(arr[4]),
+      repeat: dco_decode_repeat_mode(arr[5]),
     );
   }
 
@@ -13824,8 +13832,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RemoteState dco_decode_remote_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return RemoteState(
       trackId: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -13837,6 +13845,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       volume: dco_decode_f_64(arr[7]),
       shuffle: dco_decode_bool(arr[8]),
       repeat: dco_decode_repeat_mode(arr[9]),
+      loading: dco_decode_bool(arr[10]),
     );
   }
 
@@ -18228,6 +18237,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_action = sse_decode_opt_box_autoadd_remote_action(deserializer);
     var var_value = sse_decode_f_64(deserializer);
     var var_queue = sse_decode_opt_box_autoadd_remote_queue(deserializer);
+    var var_trackId = sse_decode_opt_String(deserializer);
+    var var_lateMs = sse_decode_i_64(deserializer);
     return RemoteEvent(
       kind: var_kind,
       deviceId: var_deviceId,
@@ -18236,6 +18247,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       action: var_action,
       value: var_value,
       queue: var_queue,
+      trackId: var_trackId,
+      lateMs: var_lateMs,
     );
   }
 
@@ -18275,10 +18288,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_trackIds = sse_decode_list_String(deserializer);
     var var_index = sse_decode_u_32(deserializer);
     var var_positionMs = sse_decode_i_64(deserializer);
+    var var_playing = sse_decode_bool(deserializer);
+    var var_shuffle = sse_decode_bool(deserializer);
+    var var_repeat = sse_decode_repeat_mode(deserializer);
     return RemoteQueue(
       trackIds: var_trackIds,
       index: var_index,
       positionMs: var_positionMs,
+      playing: var_playing,
+      shuffle: var_shuffle,
+      repeat: var_repeat,
     );
   }
 
@@ -18295,6 +18314,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_volume = sse_decode_f_64(deserializer);
     var var_shuffle = sse_decode_bool(deserializer);
     var var_repeat = sse_decode_repeat_mode(deserializer);
+    var var_loading = sse_decode_bool(deserializer);
     return RemoteState(
       trackId: var_trackId,
       title: var_title,
@@ -18306,6 +18326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       volume: var_volume,
       shuffle: var_shuffle,
       repeat: var_repeat,
+      loading: var_loading,
     );
   }
 
@@ -22308,6 +22329,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_remote_action(self.action, serializer);
     sse_encode_f_64(self.value, serializer);
     sse_encode_opt_box_autoadd_remote_queue(self.queue, serializer);
+    sse_encode_opt_String(self.trackId, serializer);
+    sse_encode_i_64(self.lateMs, serializer);
   }
 
   @protected
@@ -22341,6 +22364,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.trackIds, serializer);
     sse_encode_u_32(self.index, serializer);
     sse_encode_i_64(self.positionMs, serializer);
+    sse_encode_bool(self.playing, serializer);
+    sse_encode_bool(self.shuffle, serializer);
+    sse_encode_repeat_mode(self.repeat, serializer);
   }
 
   @protected
@@ -22356,6 +22382,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.volume, serializer);
     sse_encode_bool(self.shuffle, serializer);
     sse_encode_repeat_mode(self.repeat, serializer);
+    sse_encode_bool(self.loading, serializer);
   }
 
   @protected

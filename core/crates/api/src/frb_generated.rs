@@ -6886,13 +6886,18 @@ fn wire__crate__remote_api__remote_command_impl(
             let api_device_id = <String>::sse_decode(&mut deserializer);
             let api_action = <crate::remote_api::RemoteAction>::sse_decode(&mut deserializer);
             let api_value = <f64>::sse_decode(&mut deserializer);
+            let api_track_id = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::remote_api::remote_command(api_device_id, api_action, api_value)
-                                .await?;
+                        let output_ok = crate::remote_api::remote_command(
+                            api_device_id,
+                            api_action,
+                            api_value,
+                            api_track_id,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -15689,6 +15694,8 @@ impl SseDecode for crate::remote_api::RemoteEvent {
         let mut var_action = <Option<crate::remote_api::RemoteAction>>::sse_decode(deserializer);
         let mut var_value = <f64>::sse_decode(deserializer);
         let mut var_queue = <Option<crate::remote_api::RemoteQueue>>::sse_decode(deserializer);
+        let mut var_trackId = <Option<String>>::sse_decode(deserializer);
+        let mut var_lateMs = <i64>::sse_decode(deserializer);
         return crate::remote_api::RemoteEvent {
             kind: var_kind,
             device_id: var_deviceId,
@@ -15697,6 +15704,8 @@ impl SseDecode for crate::remote_api::RemoteEvent {
             action: var_action,
             value: var_value,
             queue: var_queue,
+            track_id: var_trackId,
+            late_ms: var_lateMs,
         };
     }
 }
@@ -15710,6 +15719,7 @@ impl SseDecode for crate::remote_api::RemoteEventKind {
             1 => crate::remote_api::RemoteEventKind::Command,
             2 => crate::remote_api::RemoteEventKind::Hello,
             3 => crate::remote_api::RemoteEventKind::Queue,
+            4 => crate::remote_api::RemoteEventKind::Account,
             _ => unreachable!("Invalid variant for RemoteEventKind: {}", inner),
         };
     }
@@ -15745,10 +15755,16 @@ impl SseDecode for crate::remote_api::RemoteQueue {
         let mut var_trackIds = <Vec<String>>::sse_decode(deserializer);
         let mut var_index = <u32>::sse_decode(deserializer);
         let mut var_positionMs = <i64>::sse_decode(deserializer);
+        let mut var_playing = <bool>::sse_decode(deserializer);
+        let mut var_shuffle = <bool>::sse_decode(deserializer);
+        let mut var_repeat = <crate::models::RepeatMode>::sse_decode(deserializer);
         return crate::remote_api::RemoteQueue {
             track_ids: var_trackIds,
             index: var_index,
             position_ms: var_positionMs,
+            playing: var_playing,
+            shuffle: var_shuffle,
+            repeat: var_repeat,
         };
     }
 }
@@ -15766,6 +15782,7 @@ impl SseDecode for crate::remote_api::RemoteState {
         let mut var_volume = <f64>::sse_decode(deserializer);
         let mut var_shuffle = <bool>::sse_decode(deserializer);
         let mut var_repeat = <crate::models::RepeatMode>::sse_decode(deserializer);
+        let mut var_loading = <bool>::sse_decode(deserializer);
         return crate::remote_api::RemoteState {
             track_id: var_trackId,
             title: var_title,
@@ -15777,6 +15794,7 @@ impl SseDecode for crate::remote_api::RemoteState {
             volume: var_volume,
             shuffle: var_shuffle,
             repeat: var_repeat,
+            loading: var_loading,
         };
     }
 }
@@ -19969,6 +19987,8 @@ impl flutter_rust_bridge::IntoDart for crate::remote_api::RemoteEvent {
             self.action.into_into_dart().into_dart(),
             self.value.into_into_dart().into_dart(),
             self.queue.into_into_dart().into_dart(),
+            self.track_id.into_into_dart().into_dart(),
+            self.late_ms.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -19992,6 +20012,7 @@ impl flutter_rust_bridge::IntoDart for crate::remote_api::RemoteEventKind {
             Self::Command => 1.into_dart(),
             Self::Hello => 2.into_dart(),
             Self::Queue => 3.into_dart(),
+            Self::Account => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -20038,6 +20059,9 @@ impl flutter_rust_bridge::IntoDart for crate::remote_api::RemoteQueue {
             self.track_ids.into_into_dart().into_dart(),
             self.index.into_into_dart().into_dart(),
             self.position_ms.into_into_dart().into_dart(),
+            self.playing.into_into_dart().into_dart(),
+            self.shuffle.into_into_dart().into_dart(),
+            self.repeat.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -20067,6 +20091,7 @@ impl flutter_rust_bridge::IntoDart for crate::remote_api::RemoteState {
             self.volume.into_into_dart().into_dart(),
             self.shuffle.into_into_dart().into_dart(),
             self.repeat.into_into_dart().into_dart(),
+            self.loading.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -24191,6 +24216,8 @@ impl SseEncode for crate::remote_api::RemoteEvent {
         <Option<crate::remote_api::RemoteAction>>::sse_encode(self.action, serializer);
         <f64>::sse_encode(self.value, serializer);
         <Option<crate::remote_api::RemoteQueue>>::sse_encode(self.queue, serializer);
+        <Option<String>>::sse_encode(self.track_id, serializer);
+        <i64>::sse_encode(self.late_ms, serializer);
     }
 }
 
@@ -24203,6 +24230,7 @@ impl SseEncode for crate::remote_api::RemoteEventKind {
                 crate::remote_api::RemoteEventKind::Command => 1,
                 crate::remote_api::RemoteEventKind::Hello => 2,
                 crate::remote_api::RemoteEventKind::Queue => 3,
+                crate::remote_api::RemoteEventKind::Account => 4,
                 _ => {
                     unimplemented!("");
                 }
@@ -24232,6 +24260,9 @@ impl SseEncode for crate::remote_api::RemoteQueue {
         <Vec<String>>::sse_encode(self.track_ids, serializer);
         <u32>::sse_encode(self.index, serializer);
         <i64>::sse_encode(self.position_ms, serializer);
+        <bool>::sse_encode(self.playing, serializer);
+        <bool>::sse_encode(self.shuffle, serializer);
+        <crate::models::RepeatMode>::sse_encode(self.repeat, serializer);
     }
 }
 
@@ -24248,6 +24279,7 @@ impl SseEncode for crate::remote_api::RemoteState {
         <f64>::sse_encode(self.volume, serializer);
         <bool>::sse_encode(self.shuffle, serializer);
         <crate::models::RepeatMode>::sse_encode(self.repeat, serializer);
+        <bool>::sse_encode(self.loading, serializer);
     }
 }
 

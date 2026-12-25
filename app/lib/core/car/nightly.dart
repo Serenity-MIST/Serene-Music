@@ -47,6 +47,9 @@ class Nightly {
       case 'stopNightly':
         log('[night] Android asked to stop (charger or Wi-Fi gone)');
         return null;
+      case 'mediaVolumeChanged':
+        SereneNative.volumeKeys.add(null);
+        return null;
       default:
         throw MissingPluginException();
     }

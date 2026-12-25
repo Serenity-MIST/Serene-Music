@@ -7,7 +7,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `drop_kept`, `forget`, `keep`, `recall`, `reload_plugins_with_keys`, `unlocked`
+// These functions are ignored because they are not marked as `pub`: `drop_kept`, `finish_change`, `forget`, `keep`, `recall`, `reload_plugins_with_keys`, `renew_saved_keys`, `unlocked`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Changing`
 
 /// true if a passphrase has been set up (on any of your devices).
 /// Used by: Settings > Security, plugin settings (secret fields).

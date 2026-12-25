@@ -1382,13 +1382,14 @@ class SerenePlayer implements EqOutput, MixHost {
 
   Future<void> playPause() => _snap.playing ? pause() : play();
 
-  Future<void> seek(Duration position) async {
+  /// [chosen]: the person picked the place, which teaches where the good part is.
+  Future<void> seek(Duration position, {bool chosen = true}) async {
     _awaitingFirstSound = false;
     _wantedPlace = null; // the person chose another place
     _dj?.abort('moved in the song', keepPlace: false);
     // Moving forward early in a song teaches where its good part is.
     final id = _book.currentId;
-    if (id != null && _lastPosition < const Duration(seconds: 20) && position > _lastPosition + const Duration(seconds: 2)) {
+    if (chosen && id != null && _lastPosition < const Duration(seconds: 20) && position > _lastPosition + const Duration(seconds: 2)) {
       unawaited(moments.noteSeek(id, _lastPosition, position));
     }
     await _player.seek(position);

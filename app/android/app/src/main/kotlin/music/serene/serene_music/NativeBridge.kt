@@ -4,9 +4,11 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -36,6 +38,26 @@ object NativeBridge {
         channel = MethodChannel(to.dartExecutor.binaryMessenger, CHANNEL).also {
             it.setMethodCallHandler { call, result -> onCall(app, call, result) }
         }
+        watchVolume(app)
+    }
+
+    private var watchingVolume = false
+    private var lastVolume = -1
+
+    /** The volume keys: Dart tells the person's other devices. */
+    private fun watchVolume(app: Context) {
+        if (watchingVolume) return
+        watchingVolume = true
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        lastVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        app.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, object : ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) {
+                val now = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (now == lastVolume) return
+                lastVolume = now
+                channel?.invokeMethod("mediaVolumeChanged", null)
+            }
+        })
     }
 
     /** The engine that plays music, if it runs. */

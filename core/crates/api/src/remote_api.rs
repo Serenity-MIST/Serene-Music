@@ -28,6 +28,8 @@ pub struct RemoteState {
     pub volume: f64,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// Its song is still loading: the place stands still.
+    pub loading: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +55,10 @@ pub struct RemoteQueue {
     pub track_ids: Vec<String>,
     pub index: u32,
     pub position_ms: i64,
+    /// It played when it sent this, so its place moves on.
+    pub playing: bool,
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +72,8 @@ pub enum RemoteEventKind {
     /// Its queue, asked for with [`RemoteAction::Handover`]; `queue` is None
     /// when its song isn't known here yet.
     Queue,
+    /// Signed in or out here: what was known of other devices is over.
+    Account,
 }
 
 /// Something from another device.
@@ -78,6 +86,10 @@ pub struct RemoteEvent {
     pub action: Option<RemoteAction>,
     pub value: f64,
     pub queue: Option<RemoteQueue>,
+    /// The song a command is about; None from an older Serene.
+    pub track_id: Option<String>,
+    /// How long ago it was sent, when this device was not listening then.
+    pub late_ms: i64,
 }
 
 fn action_name(a: RemoteAction) -> &'static str {
@@ -113,16 +125,27 @@ fn repeat_name(r: RepeatMode) -> &'static str {
     }
 }
 
-/// Clocks of two devices differ by less than this; an older state was sent
-/// while this device was not listening, and its song has moved on since.
-const CLOCKS_DIFFER_MS: i64 = 5_000;
+fn read_repeat(v: &Value) -> RepeatMode {
+    match v.get("repeat").and_then(Value::as_str) {
+        Some("all") => RepeatMode::All,
+        Some("one") => RepeatMode::One,
+        _ => RepeatMode::Off,
+    }
+}
+
+/// Set by the sync engine on a note that was sent before this device began to
+/// listen. Any other note is new, whatever the two clocks say.
+fn late(v: &Value) -> i64 {
+    v.get("late_ms").and_then(Value::as_i64).unwrap_or(0).max(0)
+}
 
 fn state_json(s: &RemoteState) -> Value {
     json!({
         "track_id": s.track_id, "title": s.title, "artist": s.artist, "cover": s.cover_url,
         "playing": s.playing, "position_ms": s.position_ms, "duration_ms": s.duration_ms,
         "volume": s.volume.clamp(0.0, 1.0), "shuffle": s.shuffle,
-        "repeat": repeat_name(s.repeat), "at": st::now_ms(),
+        "repeat": repeat_name(s.repeat), "loading": s.loading,
+        "at": st::now_ms(),
     })
 }
 
@@ -130,12 +153,8 @@ fn read_state(v: &Value) -> Option<RemoteState> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let ms = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0).max(0);
     let playing = v.get("playing").and_then(Value::as_bool)?;
-    let late = st::now_ms() - v.get("at").and_then(Value::as_i64).unwrap_or(i64::MAX);
-    let moved_on = if playing && late > CLOCKS_DIFFER_MS {
-        late
-    } else {
-        0
-    };
+    let loading = v.get("loading").and_then(Value::as_bool).unwrap_or(false);
+    let moved_on = if playing && !loading { late(v) } else { 0 };
     let duration_ms = ms("duration_ms");
     let mut position_ms = ms("position_ms") + moved_on;
     if duration_ms > 0 {
@@ -155,11 +174,8 @@ fn read_state(v: &Value) -> Option<RemoteState> {
             .unwrap_or(1.0)
             .clamp(0.0, 1.0),
         shuffle: v.get("shuffle").and_then(Value::as_bool).unwrap_or(false),
-        repeat: match text("repeat").as_deref() {
-            Some("all") => RepeatMode::All,
-            Some("one") => RepeatMode::One,
-            _ => RepeatMode::Off,
-        },
+        repeat: read_repeat(v),
+        loading,
     })
 }
 
@@ -179,6 +195,10 @@ fn read_queue(v: &Value) -> Option<RemoteQueue> {
             .and_then(Value::as_i64)
             .unwrap_or(0)
             .max(0),
+        // An older Serene doesn't say: its place was taken as moving on.
+        playing: v.get("playing").and_then(Value::as_bool).unwrap_or(true),
+        shuffle: v.get("shuffle").and_then(Value::as_bool).unwrap_or(false),
+        repeat: read_repeat(v),
     })
 }
 
@@ -187,7 +207,7 @@ async fn known_here(lib: &dyn st::traits::LibraryStore, q: RemoteQueue) -> Optio
     let mut out = RemoteQueue {
         track_ids: Vec::new(),
         index: 0,
-        position_ms: q.position_ms,
+        ..q.clone()
     };
     let mut found = false;
     for (i, id) in q.track_ids.into_iter().enumerate() {
@@ -215,6 +235,8 @@ pub(crate) fn read_note(n: &st::LiveNote, me: &str, name: String) -> Option<Remo
         action: None,
         value: 0.0,
         queue: None,
+        track_id: None,
+        late_ms: late(&n.value),
     };
     match kind {
         "hello" => {}
@@ -253,10 +275,35 @@ pub(crate) fn read_note(n: &st::LiveNote, me: &str, name: String) -> Option<Remo
             event.kind = RemoteEventKind::Command;
             event.action = Some(action);
             event.value = fit_value(action, value.unwrap_or(0.0))?;
+            let song = n.value.get("track_id").and_then(Value::as_str);
+            event.track_id = song.map(str::to_string);
         }
         _ => return None,
     }
     Some(event)
+}
+
+fn account_changed() -> RemoteEvent {
+    RemoteEvent {
+        kind: RemoteEventKind::Account,
+        device_id: String::new(),
+        device_name: String::new(),
+        state: None,
+        action: None,
+        value: 0.0,
+        queue: None,
+        track_id: None,
+        late_ms: 0,
+    }
+}
+
+/// Before signing out: the other devices stop showing this one. Never holds
+/// the sign-out up for long.
+pub(crate) async fn say_goodbye() {
+    let told = tokio::time::timeout(std::time::Duration::from_secs(3), remote_report(None)).await;
+    if !matches!(told, Ok(Ok(()))) {
+        tracing::info!("the other devices were not told about the sign-out");
+    }
 }
 
 /// Signed in, with another device on the account.
@@ -272,10 +319,20 @@ async fn has_company() -> anyhow::Result<bool> {
 /// What the other devices do and ask, from now on. Subscribe once, at start.
 pub fn remote_events(sink: StreamSink<RemoteEvent>) -> anyhow::Result<()> {
     let s = state::services()?;
-    let mut notes = s.sync.live_notes();
+    let account = s.sync.events().filter_map(|e| async move {
+        let changed = matches!(e, st::SyncEvent::SignedIn { .. } | st::SyncEvent::SignedOut);
+        changed.then_some(None)
+    });
+    let mut notes = futures::stream::select(s.sync.live_notes().map(Some), account.boxed());
     state::runtime().spawn(async move {
         let me = s.library.device_id().0;
         while let Some(n) = notes.next().await {
+            let Some(n) = n else {
+                if sink.add(account_changed()).is_err() {
+                    break;
+                }
+                continue;
+            };
             let name = s
                 .library
                 .devices()
@@ -324,15 +381,17 @@ pub async fn remote_hello() -> anyhow::Result<()> {
 }
 
 /// Ask `device_id` to do something. What `value` means is said at the action.
+/// `track_id`: only while that song is on there.
 pub async fn remote_command(
     device_id: String,
     action: RemoteAction,
     value: f64,
+    track_id: Option<String>,
 ) -> anyhow::Result<()> {
     let s = state::services()?;
     let name = format!("command.{device_id}.{}", s.library.device_id().0);
     let value = fit_value(action, value).unwrap_or(0.0);
-    let v = json!({"kind": action_name(action), "value": value});
+    let v = json!({"kind": action_name(action), "value": value, "track_id": track_id});
     Ok(s.sync.send_live(&name, v).await?)
 }
 
@@ -340,7 +399,10 @@ pub async fn remote_command(
 pub async fn remote_send_queue(device_id: String, queue: RemoteQueue) -> anyhow::Result<()> {
     let s = state::services()?;
     let name = format!("queue.{device_id}.{}", s.library.device_id().0);
-    let v = json!({"ids": queue.track_ids, "index": queue.index, "position_ms": queue.position_ms});
+    let v = json!({
+        "ids": queue.track_ids, "index": queue.index, "position_ms": queue.position_ms,
+        "playing": queue.playing, "shuffle": queue.shuffle, "repeat": repeat_name(queue.repeat),
+    });
     Ok(s.sync.send_live(&name, v).await?)
 }
 
@@ -369,6 +431,7 @@ mod tests {
             volume: 0.5,
             shuffle: true,
             repeat: RepeatMode::One,
+            loading: false,
         };
         let got = read_note(&note("state.pc", state_json(&s)), "me", "PC".into()).unwrap();
         assert_eq!(got.kind, RemoteEventKind::Changed);
@@ -379,11 +442,17 @@ mod tests {
         assert_eq!(got.state, Some(s.clone()));
         // Sent a minute before this device began to listen.
         let mut old = state_json(&s);
-        old["at"] = json!(st::now_ms() - 60_000);
-        let at = read_state(&old).unwrap().position_ms;
-        assert!((61_200..62_500).contains(&at), "{at}");
+        old["late_ms"] = json!(60_000);
+        assert_eq!(read_state(&old).unwrap().position_ms, 61_200);
+        old["loading"] = json!(true);
+        assert_eq!(read_state(&old).unwrap().position_ms, 1200);
+        old["loading"] = json!(false);
         old["playing"] = json!(false);
         assert_eq!(read_state(&old).unwrap().position_ms, 1200);
+        // The other device's clock is an hour behind: nothing changes.
+        let mut slow = state_json(&s);
+        slow["at"] = json!(st::now_ms() - 3_600_000);
+        assert_eq!(read_state(&slow).unwrap().position_ms, 1200);
         let gone = read_note(&note("state.pc", json!({})), "me", "PC".into()).unwrap();
         assert_eq!((gone.kind, gone.state), (RemoteEventKind::Changed, None));
     }
@@ -408,7 +477,8 @@ mod tests {
     async fn a_queue_comes_with_the_songs_this_device_knows() {
         use serene_types::fakes::data;
         let ids = json!(["nobody", data::TRACK_02, data::TRACK_05]);
-        let v = json!({"ids": ids, "index": 2, "position_ms": 61_000});
+        let v = json!({"ids": ids, "index": 2, "position_ms": 61_000, "playing": false,
+            "shuffle": true, "repeat": "all"});
         let read = |name: &str, v: &Value| read_note(&note(name, v.clone()), "me", String::new());
         assert!(read("queue.other.pc", &v).is_none(), "not for this one");
         assert!(read("queue.me.pc", &json!({"ids": ["a"], "index": 1})).is_none());
@@ -417,6 +487,8 @@ mod tests {
         let here = known_here(s.library.as_ref(), q.clone()).await.unwrap();
         assert_eq!(here.track_ids, [data::TRACK_02, data::TRACK_05]);
         assert_eq!((here.index, here.position_ms), (1, 61_000));
+        assert_eq!((here.playing, here.shuffle), (false, true));
+        assert_eq!(here.repeat, RepeatMode::All);
         let unknown = RemoteQueue { index: 0, ..q };
         assert_eq!(known_here(s.library.as_ref(), unknown).await, None);
     }

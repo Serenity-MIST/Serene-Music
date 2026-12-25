@@ -17,7 +17,6 @@ import '../guests/guest_server.dart';
 import '../player/audio_handler.dart' show otherMusicActive;
 import '../player/bootstrap.dart' show sereneEqualiser;
 import '../player/focus_policy.dart' show mayStartAutomatically;
-import '../player/player_types.dart' show PlayerSnapshot;
 import '../player/remote_link.dart';
 import '../player/serene_player.dart';
 import '../voice/voice.dart';
@@ -90,7 +89,7 @@ RemoteLink _makeRemoteLink(SerenePlayer player) {
     events: api.remoteEvents,
     report: (s) => api.remoteReport(state: s),
     hello: api.remoteHello,
-    command: (id, a, v) => api.remoteCommand(deviceId: id, action: a, value: v),
+    command: (id, a, v, song) => api.remoteCommand(deviceId: id, action: a, value: v, trackId: song),
     now: () => player.snapshot,
     snapshots: player.snapshots,
     play: player.play,
@@ -99,6 +98,7 @@ RemoteLink _makeRemoteLink(SerenePlayer player) {
     previous: player.previous,
     volume: () async => await native.call<double>('mediaVolume') ?? 1,
     setVolume: (v) => native.call<void>('setMediaVolume', {'volume': v}),
+    volumeKeys: SereneNative.volumeKeys.stream,
     seek: player.seek,
     setShuffle: (on) => api.setShuffle(on_: on),
     setRepeat: (m) => api.setRepeat(mode: m),
@@ -109,20 +109,19 @@ RemoteLink _makeRemoteLink(SerenePlayer player) {
   ));
 }
 
-/// Plays another device's queue here from where that device is by now (it plays
-/// on until the song sounds here).
-Future<void> _takeOver(SerenePlayer player, api.RemoteQueue q) async {
-  final since = Stopwatch()..start();
-  final id = q.trackIds[q.index];
-  bool sounds(PlayerSnapshot s) => s.track?.id == id && s.playing && !s.buffering && s.duration != null;
-  final ready = player.snapshots.firstWhere(sounds).timeout(const Duration(seconds: 20));
-  unawaited(ready.then<void>((_) {}, onError: (Object _) {})); // playTracks may fail first
-  await api.playTracks(trackIds: q.trackIds, startIndex: q.index, shuffle: false);
-  if (!sounds(player.snapshot)) await ready;
-  final at = Duration(milliseconds: q.positionMs.toInt()) + since.elapsed;
-  final end = player.snapshot.duration;
-  if (at > const Duration(seconds: 3) && (end == null || at < end)) await player.seek(at);
-}
+Future<void> _takeOver(SerenePlayer player, api.RemoteQueue q) => takeOver(
+  TakeOverHost(
+    now: () => player.snapshot,
+    snapshots: player.snapshots,
+    playTracks: (ids, index, context) => api.playTracks(trackIds: ids, startIndex: index, context: context, shuffle: false),
+    pause: player.pause,
+    // Not a sign of where the good part of the song is.
+    seek: (to) => player.seek(to, chosen: false),
+    setShuffle: (on) => api.setShuffle(on_: on),
+    setRepeat: (m) => api.setRepeat(mode: m),
+  ),
+  q,
+);
 
 class _FullSong implements FullSong {
   const _FullSong(this._player);

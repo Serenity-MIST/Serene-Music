@@ -559,6 +559,7 @@ const SONG_CALM: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(3)
 };
 
+#[flutter_rust_bridge::frb(ignore)]
 /// The songs being found to play now, and when the last one was done.
 #[derive(Default)]
 pub(crate) struct SongsLoading {
