@@ -4,6 +4,39 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.2-beta.1] (25 Dec 2026)
+
+A test version with more than 240 fixes. Playing, downloads, import, sync and the car are all steadier.
+
+### Added
+- **Tap a coming song in the queue** to jump straight to it.
+- **Radio buttons** on artist and album pages.
+- **Update all** for sources.
+- **Artist pages for people with the same name:** each one has their own page and photo. Mixed ones come apart as their songs are read again.
+- **The log says more** about closes and crashes: restarts, what Android did, and Android's own crash report.
+- **Serene for Windows** comes with this release for the first time.
+
+### Changed
+- **The microphone never pauses the music,** so "Hey Google" can stay on.
+- **Normalise volume works on every song.** Saved songs are measured on the phone, once, after they are saved.
+- **Counts, storage and stats update by themselves.**
+- **Play on the notification, the widget and the tile** works while another app plays.
+- The monthly number on the downloads page says it counts downloads.
+
+### Fixed
+- **Serene could crash** after being closed and opened again, when the old player was left behind.
+- **Loud songs were turned down about three times too far** with Normalise volume on.
+- **Quick taps, a lost signal and taken-out songs** no longer play or skip the wrong song.
+- **A dead link never costs the saved copy,** and one slow source no longer holds up the rest.
+- **Another artist's song of the same name** no longer plays instead.
+- **Downloads** carry on after a closed app, a lost connection or a pause.
+- **Import** waits while the internet is out and never writes a playlist twice.
+- **Sync** no longer loses changes when two devices' clocks differ.
+- **The alarm** rings again on every chosen day.
+
+### Removed
+- Skip silence and balance, which did nothing on phones.
+
 ## [1.1.1] (24 Dec 2026)
 
 All your playlists come over at once with every song showing, and your devices follow each other quickly. Includes everything from 1.1.1-beta.1.
