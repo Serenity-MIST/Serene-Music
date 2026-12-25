@@ -604,7 +604,7 @@ async fn a_name_is_swapped_everywhere_and_known_songs_are_not_looked_up() {
         ..Default::default()
     };
     lib.upsert_track(&real).await.unwrap();
-    swap(&core, &name, &real.id).await.unwrap();
+    swap(&core, &pid, &name, &real.id).await.unwrap();
     let items = lib.playlist_items(&pid).await.unwrap();
     let titles: Vec<&str> = items.iter().map(|i| i.track.title.as_str()).collect();
     assert_eq!(titles, ["Song 0", "Song 1 (Official)", "Song 2"]);
@@ -638,4 +638,77 @@ async fn an_import_begun_by_the_version_before_goes_on() {
     let items = lib.playlist_items(&pid).await.unwrap();
     let titles: Vec<&str> = items.iter().map(|i| i.track.title.as_str()).collect();
     assert_eq!(titles, ["Song 2", "Song 3", "Song 4"]);
+}
+
+/// Two playlists hold recordings of different length under one name.
+#[tokio::test]
+async fn another_recording_takes_the_place_only_in_its_own_playlist() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_library("versions");
+    let lib = core.services.library.clone();
+    let mut lists = Vec::new();
+    let mut name = st::SereneId::default();
+    for _ in 0..2 {
+        let (job, songs) = import_of(&core, from_file(1)).await;
+        let pid = st::SereneId(job.playlist_id.clone());
+        let (_, rows) = name_songs(&core, job, &songs).await.unwrap();
+        name = st::SereneId(rows[0].id.clone());
+        lists.push(pid);
+    }
+    lib.like_track(&name).await.unwrap();
+    let mut ids = Vec::new();
+    for ms in [180_000, 360_000, 181_000] {
+        let t = st::Track {
+            id: st::SereneId::new(),
+            title: format!("Real {ms}"),
+            duration_ms: Some(ms),
+            ..Default::default()
+        };
+        lib.upsert_track(&t).await.unwrap();
+        ids.push(t.id);
+    }
+    swap(&core, &lists[0], &name, &ids[0]).await.unwrap();
+    swap(&core, &lists[1], &name, &ids[1]).await.unwrap();
+    let only = |l: Vec<st::PlaylistItem>| l.into_iter().map(|i| i.track.id).collect::<Vec<_>>();
+    let show = |i: usize| lib.playlist_items(&lists[i]);
+    assert_eq!(only(show(0).await.unwrap()), [ids[0].clone()]);
+    assert_eq!(only(show(1).await.unwrap()), [ids[1].clone()]);
+    assert!(lib.is_liked(&ids[0]).await.unwrap());
+    assert!(!lib.is_liked(&ids[1]).await.unwrap());
+    // Nearly the same length: the same song, it stays.
+    swap(&core, &lists[0], &name, &ids[2]).await.unwrap();
+    assert_eq!(only(show(0).await.unwrap()), [ids[0].clone()]);
+}
+
+#[tokio::test]
+async fn names_kept_but_not_put_in_when_the_app_closed_are_put_in() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_library("half");
+    let lib = core.services.library.clone();
+    let (job, songs) = import_of(&core, from_file(4)).await;
+    let id = job.playlist_id.clone();
+    // The names were written, the job was not.
+    save(&core, &rows_path(&core, &id), &vec![Row::default(); 4]).await;
+    name_songs(&core, job, &songs).await.unwrap();
+    assert_eq!(in_playlist(lib.as_ref(), &id).await, 4);
+}
+
+/// The first songs were found, then the internet went away for good while.
+#[tokio::test]
+async fn a_lost_signal_never_uses_up_the_tries() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_folder("long-signal");
+    let batch = songs(&core, 3).await;
+    let left = AtomicU32::new(0);
+    crate::player::PROBE_OVERRIDE.store(2, std::sync::atomic::Ordering::SeqCst);
+    *core.network.write() = st::NetworkKind::None;
+    let waits = std::sync::atomic::AtomicU32::new(0);
+    let found = look_up(&core, &batch, &left, |_, _, waiting| {
+        if waiting && waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 3 * SOURCE_TRIES {
+            crate::player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    })
+    .await;
+    crate::player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
+    assert!(found.unwrap().iter().all(Result::is_ok));
 }

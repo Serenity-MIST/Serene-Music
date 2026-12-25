@@ -392,7 +392,7 @@ impl Known {
                     song_key(&i.track.title, artist)
                 })
                 .collect();
-            let missing: Vec<_> = songs
+            let mut missing: Vec<_> = songs
                 .iter()
                 .filter(|t| {
                     let artist = t.artists.first().map(String::as_str);
@@ -402,6 +402,29 @@ impl Known {
                 .cloned()
                 .collect();
             let shares = missing.len() < songs.len();
+            // Songs that are only a name there were never found: look again.
+            if shares && !importing {
+                let names: HashSet<&str> = items.iter().map(|i| i.track.id.0.as_str()).collect();
+                let mut again = Vec::new();
+                for t in songs {
+                    let artist = t.artists.first().map_or("", |a| a.trim());
+                    let id = crate::history_import_api::name_track_id(t.title.trim(), artist);
+                    if names.contains(id.0.as_str())
+                        && !missing
+                            .iter()
+                            .any(|m: &st::ImportedTrack| m.position == t.position)
+                        && core
+                            .services
+                            .library
+                            .provider_links(st::EntityType::Track, &id)
+                            .await?
+                            .is_empty()
+                    {
+                        again.push(t.clone());
+                    }
+                }
+                missing.extend(again);
+            }
             if (shares || importing)
                 && best
                     .as_ref()
@@ -516,6 +539,9 @@ async fn name_songs(
     // Begun by a version that added songs only once they were found.
     job.named = job.named.max(job.done);
     let mut rows: Vec<Row> = load(rows_path(core, &id)).await.unwrap_or_default();
+    // Names kept in the file but not yet put in the playlist when the app was
+    // closed are read again.
+    rows.truncate(job.named);
     rows.resize(rows.len().max(job.done), Row::default());
     let lib = core.services.library.clone();
     let pid = st::SereneId(id.clone());
@@ -590,13 +616,61 @@ async fn name_song(lib: &dyn LibraryStore, s: &st::ImportedTrack) -> anyhow::Res
     })
 }
 
-/// Swap a name for the song that was found, everywhere it stands.
-async fn swap(core: &Arc<Core>, name: &st::SereneId, song: &st::SereneId) -> anyhow::Result<()> {
+/// Lengths further apart than this are two recordings.
+const OTHER_LENGTH_MS: u64 = 8_000;
+
+/// Swap a name for the song that was found, everywhere it stands. When the
+/// name is already a real song by now (another playlist's import found it),
+/// that song stays as it is: a different recording takes its place only in
+/// this playlist.
+async fn swap(
+    core: &Arc<Core>,
+    playlist: &st::SereneId,
+    name: &st::SereneId,
+    song: &st::SereneId,
+) -> anyhow::Result<()> {
     let s = &core.services;
-    // It was played or saved under its name: that file goes with the name, so
-    // a download the person asked for is asked for again under the song.
+    let song = &s.library.track(song).await?.map_or(song.clone(), |t| t.id);
+    if let Some(now) = s.library.track(name).await?
+        && now.id != *name
+    {
+        let far = match (&now.duration_ms, s.library.track(song).await?) {
+            (
+                Some(a),
+                Some(st::Track {
+                    duration_ms: Some(b),
+                    ..
+                }),
+            ) => a.abs_diff(b) > OTHER_LENGTH_MS,
+            _ => false,
+        };
+        if now.id == *song || !far {
+            return Ok(());
+        }
+        let items = s.library.playlist_items(playlist).await?;
+        // The last one: an earlier row of this import took the first.
+        if let Some(item) = items.iter().rev().find(|i| i.track.id == now.id) {
+            s.library
+                .add_to_playlist(
+                    playlist,
+                    std::slice::from_ref(song),
+                    st::InsertAt::After(item.id.clone()),
+                )
+                .await?;
+            s.library
+                .remove_playlist_items(std::slice::from_ref(&item.id))
+                .await?;
+        }
+        return Ok(());
+    }
+    // It was saved under its name: the file goes along with the merge. One that
+    // is not saved yet, or is there twice, is asked for again under the song.
     let all = s.downloads.list(None).await?;
-    if let Some(d) = all.iter().find(|d| d.track_id == *name) {
+    let twice = all.iter().any(|d| d.track_id == *song);
+    if let Some(d) = all
+        .iter()
+        .find(|d| d.track_id == *name && (twice || d.status != st::DownloadStatus::Done))
+    {
         if d.origin == st::DownloadOrigin::Manual {
             let ids = [song.clone()];
             let asked = s.downloads.download_tracks(&ids, d.allow_mobile).await?;
@@ -734,7 +808,7 @@ async fn carry_on(
                         {
                             lib.remove_playlist_items(&[twice]).await?;
                         }
-                        if let Err(e) = swap(core, &name, &t.id).await {
+                        if let Err(e) = swap(core, &pid, &name, &t.id).await {
                             tracing::warn!(song = %name, error = %e, "playlist import: a name stays");
                         }
                     }
@@ -807,7 +881,19 @@ async fn look_up(
         }
         drop(results);
         let failed = out.iter().filter(|r| matches!(r, Some(Err(_)))).count();
-        let nothing_answers = failed == todo.len();
+        // Nothing found in this whole batch, in any round.
+        let nothing_answers = failed == batch.len();
+        // Every search of this round failed: is it the internet? Then it waits
+        // for it, however long, and the round does not count.
+        let round_failed = todo.iter().all(|i| matches!(out[*i], Some(Err(_))));
+        if round_failed && !todo.is_empty() && crate::player::internet_is_out(&[]).await {
+            tracing::info!(failed, "playlist import: no internet, waiting for it");
+            while crate::player::internet_is_out(&[]).await {
+                tell(0, WAITING, true);
+                tokio::time::sleep(pause(5)).await;
+            }
+            continue;
+        }
         tries += 1;
         if failed == 0 || (!nothing_answers && tries >= SONG_TRIES) {
             return Ok(out.into_iter().flatten().collect());
@@ -1024,7 +1110,10 @@ async fn finish_adding(core: &Core, job: &mut Job) -> anyhow::Result<()> {
         .into_iter()
         .map(|i| i.track.id)
         .collect();
-    if !have.ends_with(&job.adding) {
+    // Songs may have been put in after them since, so not only at the very end.
+    let n = job.adding.len();
+    let tail = &have[have.len().saturating_sub(n + 100)..];
+    if !(have.ends_with(&job.adding) || n > 1 && tail.windows(n).any(|w| w == job.adding)) {
         lib.add_to_playlist(&pid, &job.adding, st::InsertAt::End)
             .await?;
     }
