@@ -7,7 +7,6 @@ import android.app.Application
 class SereneApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        RecordingWatch.start(this)
         try {
             WidgetKit.nothingPlays(this)
         } catch (_: Throwable) {

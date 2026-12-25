@@ -17,7 +17,6 @@ import 'eq_controller.dart';
 import 'focus_policy.dart';
 import 'log_safe.dart';
 import 'player_prefs.dart';
-import 'recording_watch.dart';
 import 'serene_player.dart';
 
 Future<SerenePlayer>? _starting;
@@ -105,30 +104,8 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
     unawaited(_guard(() => session.setActive(false)));
   });
 
-  // Another app records (a WhatsApp voice note): pause at once, carry on after.
-  final recording = RecordingPause(
-    isPlaying: () => player.snapshot.playing,
-    enabled: () => player.prefs.pauseOnCall,
-    pause: () {
-      appLog('[focus] another app is recording: pausing');
-      unawaited(player.pause(instant: true, byPerson: false));
-    },
-    resume: () async {
-      if (await otherMusicActive(player)) {
-        appLog('[focus] recording ended, not carrying on: another app plays');
-        return;
-      }
-      appLog('[focus] recording ended: carrying on');
-      unawaited(player.play());
-    },
-  );
-  recordingChanges.listen(recording.onRecording);
-
   // Paused or stopped by hand: nothing may start it again by itself.
-  player.onPersonStopped = () {
-    pausedByInterruption = false;
-    recording.forget();
-  };
+  player.onPersonStopped = () => pausedByInterruption = false;
 
   // Ask Android for the sound when we start playing; if it says no, pause.
   var wasPlaying = player.snapshot.playing;
@@ -136,7 +113,6 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
     notePlaying(s.playing);
     release.onPlayingChanged(s.playing);
     if (s.playing && !wasPlaying) {
-      recording.forget();
       player.setDucked(false);
       unawaited(() async {
         final ok = await _guard(() => session.setActive(true)) ?? true;
@@ -176,7 +152,6 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
           player.pause(byPerson: false);
         case FocusAction.pauseAndRelease:
           appLog('[focus] another app took the sound, pausing');
-          recording.forget();
           // Also while it waits for signal, or it would start over that app.
           if (player.wantsSound) player.pause(byPerson: false);
           release.releaseNow();
@@ -200,7 +175,7 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
         case FocusAction.unduck:
           player.setDucked(false);
         case FocusAction.resume:
-          if (!recording.holdResume()) player.play();
+          player.play();
         default:
           break;
       }
@@ -212,7 +187,6 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
   DateTime? pausedByDisconnectAt;
   session.becomingNoisyEventStream.listen((_) {
     if (player.snapshot.playing) pausedByDisconnectAt = DateTime.now();
-    recording.forget();
     player.pause();
   });
 
