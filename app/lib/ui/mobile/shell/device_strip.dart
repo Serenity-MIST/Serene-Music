@@ -37,17 +37,19 @@ class DeviceWatch extends ConsumerStatefulWidget {
 
 class _DeviceWatchState extends ConsumerState<DeviceWatch> {
   late final RemoteLink? _link = ref.read(remoteLinkProvider)();
+  DateTime get _now => _link?.now ?? DateTime.now();
   late final AppLifecycleListener _life;
   StreamSubscription<OtherDevice>? _silent;
   final _asked = <String, DateTime>{};
-  DateTime _opened = DateTime.now();
+  late DateTime _opened;
   bool _asking = false;
 
   @override
   void initState() {
     super.initState();
+    _opened = _now;
     _life = AppLifecycleListener(onResume: () {
-      _opened = DateTime.now();
+      _opened = _now;
       _changed();
     });
     _link?.others.addListener(_changed);
@@ -68,11 +70,13 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
   void _changed() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!mounted) return;
     setState(() {});
-    final now = DateTime.now();
+    final now = _now;
     if (_asking || now.difference(_opened) > DeviceWatch.justOpened) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? true) || ref.read(playsHereProvider)()) return;
     for (final d in _link?.others.value ?? const <OtherDevice>[]) {
       final last = _asked[d.id];
+      // It may have stopped long ago: only one that spoke up just now.
+      if (_opened.difference(d.heardAt) > DeviceWatch.justOpened) continue;
       if (!d.state.playing || (last != null && now.difference(last) < DeviceWatch.askAgain)) continue;
       _asked[d.id] = now;
       unawaited(_ask(d));
