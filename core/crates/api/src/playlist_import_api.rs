@@ -866,13 +866,22 @@ async fn look_up(
             tell(0, WAITING, true);
             tokio::time::sleep(pause(2)).await;
         }
+        core.songs_have_loaded().await;
         let todo: Vec<usize> = (0..batch.len())
             .filter(|i| !matches!(out[*i], Some(Ok(_))))
             .collect();
         let mut results = futures::stream::iter(todo.iter().copied())
             .map(|i| async move { (i, matcher.match_for_import(&batch[i], slow_left).await) })
             .buffered(AT_ONCE);
-        while let Some((i, r)) = results.next().await {
+        // A song being loaded goes first: what is not found yet waits for it.
+        let mut gave_way = false;
+        while let Some((i, r)) = tokio::select! {
+            r = results.next() => r,
+            _ = core.a_song_loads() => {
+                gave_way = true;
+                None
+            }
+        } {
             if matches!(r, Err(st::SereneError::Cancelled)) {
                 anyhow::bail!("cancelled");
             }
@@ -880,6 +889,10 @@ async fn look_up(
             tell(i + 1, &batch[i].title, false);
         }
         drop(results);
+        if gave_way {
+            tracing::info!("playlist import: waiting, a song is being loaded");
+            continue;
+        }
         let failed = out.iter().filter(|r| matches!(r, Some(Err(_)))).count();
         // Nothing found in this whole batch, in any round.
         let nothing_answers = failed == batch.len();

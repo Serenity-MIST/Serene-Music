@@ -712,3 +712,22 @@ async fn a_lost_signal_never_uses_up_the_tries() {
     crate::player::PROBE_OVERRIDE.store(1, std::sync::atomic::Ordering::SeqCst);
     assert!(found.unwrap().iter().all(Result::is_ok));
 }
+
+#[tokio::test]
+async fn an_import_gives_way_to_a_song_being_loaded() {
+    let _l = LOCK.lock().await;
+    let (core, _dir) = core_with_folder("gives-way");
+    let batch = songs(&core, 3).await;
+    let left = AtomicU32::new(0);
+    let told = AtomicU32::new(0);
+    let song = core.song_load();
+    let looking = look_up(&core, &batch, &left, |_, _, _| {
+        told.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    tokio::pin!(looking);
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut looking).await;
+    assert!(early.is_err(), "it waits for the song");
+    assert_eq!(told.load(std::sync::atomic::Ordering::SeqCst), 0);
+    drop(song);
+    assert!(looking.await.unwrap().iter().all(Result::is_ok));
+}

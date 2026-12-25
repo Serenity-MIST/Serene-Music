@@ -32,6 +32,8 @@ pub(crate) struct Core {
     /// `resume_playback`).
     pub(crate) play_requests: std::sync::atomic::AtomicU64,
     pub(crate) play_request_notify: tokio::sync::Notify,
+    /// How many songs are being found to play right now (see `song_load`).
+    pub(crate) songs_loading: tokio::sync::watch::Sender<SongsLoading>,
     pub(crate) player: Mutex<PlayerSession>,
     pub(crate) audio: RwLock<m::AudioSettings>,
     /// Last network reported by the app (for streaming quality).
@@ -451,6 +453,7 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         events,
         player_lock: tokio::sync::Mutex::new(()),
         play_requests: std::sync::atomic::AtomicU64::new(0),
+        songs_loading: tokio::sync::watch::Sender::default(),
         play_request_notify: tokio::sync::Notify::new(),
         player: Mutex::new(PlayerSession::default()),
         audio: RwLock::new(default_audio_settings()),
@@ -549,6 +552,32 @@ pub(crate) fn update(kind: m::PlaybackUpdateKind) -> m::PlaybackUpdate {
     }
 }
 
+/// A song just found still needs the signal for its first seconds.
+const SONG_CALM: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(3)
+} else {
+    std::time::Duration::from_secs(3)
+};
+
+/// The songs being found to play now, and when the last one was done.
+#[derive(Default)]
+pub(crate) struct SongsLoading {
+    now: usize,
+    last: Option<std::time::Instant>,
+}
+
+/// A song being found to play (see [`Core::song_load`]).
+pub(crate) struct SongLoad<'a>(&'a tokio::sync::watch::Sender<SongsLoading>);
+
+impl Drop for SongLoad<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|s| {
+            s.now -= 1;
+            s.last = Some(std::time::Instant::now());
+        });
+    }
+}
+
 impl Core {
     /// The person asked for a song: anything loading the song from last
     /// time stops and lets this through.
@@ -567,6 +596,40 @@ impl Core {
         let guard = self.player_lock.lock().await;
         self.player.lock().tap = Some(tap);
         guard
+    }
+
+    /// While the answer is kept, imports leave the sources and the signal to
+    /// the song being loaded.
+    pub(crate) fn song_load(&self) -> SongLoad<'_> {
+        self.songs_loading.send_modify(|s| s.now += 1);
+        SongLoad(&self.songs_loading)
+    }
+
+    /// Resolves once a song starts loading (at once when one is).
+    pub(crate) async fn a_song_loads(&self) {
+        let _ = self.songs_loading.subscribe().wait_for(|s| s.now > 0).await;
+    }
+
+    /// Resolves once no song has been loading for [`SONG_CALM`].
+    pub(crate) async fn songs_have_loaded(&self) {
+        loop {
+            let last = match self
+                .songs_loading
+                .subscribe()
+                .wait_for(|s| s.now == 0)
+                .await
+            {
+                Ok(s) => s.last,
+                Err(_) => return,
+            };
+            let left = last.map_or(std::time::Duration::ZERO, |t| {
+                SONG_CALM.saturating_sub(t.elapsed())
+            });
+            if left.is_zero() {
+                return;
+            }
+            tokio::time::sleep(left).await;
+        }
     }
 
     /// Resolves once a play request newer than `seen` arrives.

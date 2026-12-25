@@ -767,6 +767,7 @@ async fn prepared_stream(
     core: &Core,
     track: &st::Track,
 ) -> Result<st::ResolvedStream, st::SereneError> {
+    let _loading = core.song_load();
     let quality = core.stream_quality();
     let cell = {
         let mut cache = core.prepared.lock();
@@ -803,6 +804,7 @@ async fn resolve_for_start(
     core: &Core,
     track: &st::Track,
 ) -> Result<(st::ResolvedStream, &'static str), st::SereneError> {
+    let _loading = core.song_load();
     let quality = core.stream_quality();
     let entry = core.prepared.lock().take_fresh(&track.id, quality);
     if let Some(entry) = entry {
@@ -1742,6 +1744,7 @@ pub(crate) async fn open_relay(core: &Arc<Core>, stream: st::ResolvedStream) -> 
     if !s.downloads.take_refused_link(&stream.track_id) {
         return Ok(first);
     }
+    let _loading = core.song_load();
     let replaced = async {
         let track = s.catalog.track(&stream.track_id).await.ok()??;
         let mut old = stream.clone();
@@ -1987,6 +1990,7 @@ async fn retry_stream(core: &Arc<Core>) -> anyhow::Result<()> {
             ..update(PlaybackUpdateKind::StreamRefreshed)
         });
     };
+    let _loading = core.song_load();
     let err = match s.matcher.resolve_excluding(&track, quality, &failed).await {
         Ok(_) if over_limit => {
             return skip_after_failure(core, &track.title, autoplay).await;

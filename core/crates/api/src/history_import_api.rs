@@ -712,6 +712,7 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
     let mut resting: HashMap<st::PluginId, std::time::Instant> = HashMap::new();
     let mut turn = 0usize;
     loop {
+        core.songs_have_loaded().await;
         let songs = lib.waiting_import_songs(LINK_BATCH).await?;
         if songs.is_empty() {
             return Ok(());
@@ -797,7 +798,15 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
         let mut errors = 0usize;
         let mut last_error = None;
         let mut told = std::time::Instant::now();
-        while let Some((song, source, hit)) = found.next().await {
+        // A song being loaded goes first; the rest is asked for again after it.
+        let mut gave_way = false;
+        while let Some((song, source, hit)) = tokio::select! {
+            r = found.next() => r,
+            _ = core.a_song_loads() => {
+                gave_way = true;
+                None
+            }
+        } {
             match hit {
                 Ok(Some(track)) => {
                     // The library may have joined the find with the name already
@@ -853,6 +862,9 @@ pub(crate) async fn link_waiting(core: &Core) -> anyhow::Result<()> {
         }
         core.changed();
         crate::changes_api::plays_imported(core);
+        if gave_way {
+            continue;
+        }
         // Every lookup failed (no internet): stop; it carries on next time.
         if errors == total {
             if let Some(e) = last_error {
