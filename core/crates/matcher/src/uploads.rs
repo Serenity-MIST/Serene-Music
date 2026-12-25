@@ -160,7 +160,12 @@ pub(crate) fn judge(track: &Track, c: &ProviderTrack) -> Option<f32> {
     for m in SONG_MIXES {
         said = said.replace(m, " ");
     }
-    if NOT_THE_SONG.iter().any(|w| has(&said, w) && !has(&own, w)) {
+    // "Little Mix" is an artist, not a mix.
+    let by = main_artist(track);
+    if NOT_THE_SONG
+        .iter()
+        .any(|w| has(&said, w) && !has(&own, w) && !has(&by, w))
+    {
         return None;
     }
     let flags = version_flags(&track.title);

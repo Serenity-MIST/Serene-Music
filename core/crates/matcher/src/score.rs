@@ -117,6 +117,17 @@ pub(crate) fn artist_match(artist: &str, c: &ProviderTrack) -> f32 {
     best
 }
 
+/// The song, but changed or talked over.
+const ALTERED: &[&str] = &[
+    "8d",
+    "16d",
+    "bass boosted",
+    "reaction",
+    "reacts",
+    "tutorial",
+    "ringtone",
+];
+
 /// Names in two scripts ("Hikaru Utada", "宇多田ヒカル") say nothing about
 /// each other.
 fn comparable(artist: &str, names: &[String]) -> bool {
@@ -175,9 +186,17 @@ pub fn score(track: &Track, c: &ProviderTrack) -> f32 {
         (track.duration_ms, c.duration_ms),
         (Some(a), Some(b)) if a.abs_diff(b) <= LEN_CLOSE_MS
     );
-    let somebody_else =
-        !artist.is_empty() && artist_score < OTHER_ARTIST_BELOW && comparable(&artist, &names);
-    let unproven = if somebody_else || (title < OTHER_TITLE_BELOW && !close) {
+    let nameless = names.iter().all(|n| n == "unknown artist");
+    let somebody_else = !nameless
+        && !artist.is_empty()
+        && artist_score < OTHER_ARTIST_BELOW
+        && comparable(&artist, &names);
+    let raw = format!(" {} ", normalise(&c.title));
+    let own = format!(" {} {artist} ", normalise(&track.title));
+    let altered = ALTERED
+        .iter()
+        .any(|w| raw.contains(&format!(" {w} ")) && !own.contains(&format!(" {w} ")));
+    let unproven = if somebody_else || altered || (title < OTHER_TITLE_BELOW && !close) {
         weighted.min(CHOICE_ONLY)
     } else {
         weighted
@@ -273,6 +292,17 @@ mod tests {
         // Names in two scripts can't be compared: title and length decide.
         t.artists[0].name = "\u{5b87}\u{591a}\u{7530}".into();
         assert!(score(&t, &cand("Ukufa", "Utada", 222_000)) >= MIN_AUTO_SCORE);
+    }
+
+    #[test]
+    fn altered_uploads_never_play_by_themselves() {
+        for t in [
+            "Neon Tides (8D Audio)",
+            "Neon Tides [Reaction Video]",
+            "Neon Tides (Bass Boosted)",
+        ] {
+            assert!(score(&track(), &cand(t, "Nova Lights", 222_000)) < MIN_AUTO_SCORE);
+        }
     }
 
     #[test]

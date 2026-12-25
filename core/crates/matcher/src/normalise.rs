@@ -116,16 +116,25 @@ fn year_re() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"^(19|20)\d\d$").expect("year regex"))
 }
 
+/// "with Sable" credits somebody; "with Me" is part of the song's name.
+fn credits_with(n: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "me", "you", "us", "him", "her", "them", "it", "myself", "yourself", "or", "the", "a",
+        "an", "my", "your", "our", "his", "their", "no", "somebody", "someone", "love", "that",
+        "this",
+    ];
+    n.strip_prefix("with ")
+        .and_then(|r| r.split(' ').next())
+        .is_some_and(|w| !WORDS.contains(&w))
+}
+
 /// true if a bracketed or dash-separated extra is noise or a version tag.
 fn is_extra(text: &str) -> bool {
     let n = normalise(text);
     if n.is_empty() {
         return true;
     }
-    year_re().is_match(&n)
-        || n.starts_with("with ")
-        || noise_re().is_match(&n)
-        || version_flags(&n) != 0
+    year_re().is_match(&n) || credits_with(&n) || noise_re().is_match(&n) || version_flags(&n) != 0
 }
 
 /// The same for what follows a dash, which may as well be the title itself:
@@ -221,6 +230,8 @@ mod tests {
         assert_eq!(clean_title("Neon Tides ft. Someone"), "neon tides");
         assert_eq!(clean_title("Neon Tides (Live)"), "neon tides");
         assert_eq!(clean_title("Neon Tides (Pt. 2)"), "neon tides pt 2");
+        assert_eq!(clean_title("Stay (With Me)"), "stay with me");
+        assert_eq!(clean_title("Stay (with lyrics)"), "stay");
         assert_eq!(clean_title("Khuza (Main Mix)"), "khuza");
         assert_eq!(clean_title("Khuza - Original Mix"), "khuza");
         assert_eq!(clean_title("Khuza (Summer Mix)"), "khuza summer mix");
