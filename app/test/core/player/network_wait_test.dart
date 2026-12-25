@@ -102,10 +102,10 @@ void main() {
       expect(isLocalUrl(null), isFalse);
     });
 
-    test('the retry delays are 1, 2, 4, 8, then 15 s for ever', () {
+    test('the retry delays are 1, 2, 4, 8, 15, 30 s, then a minute', () {
       expect(
-        [for (var i = 0; i < 8; i++) networkRetryDelay(i).inSeconds],
-        [1, 2, 4, 8, 15, 15, 15, 15],
+        [for (var i = 0; i < 10; i++) networkRetryDelay(i).inSeconds],
+        [1, 2, 4, 8, 15, 15, 30, 30, 60, 60],
       );
     });
 
@@ -136,7 +136,7 @@ void main() {
 
       await pumpEventQueue();
 
-      expect(h.sleeps.map((d) => d.inSeconds), [1, 2, 4, 8, 15, 15, 15]);
+      expect(h.sleeps.map((d) => d.inSeconds), [1, 2, 4, 8, 15, 15, 30]);
       expect(h.retries.length, 7);
       expect(
         h.retries.every((t) => t.$1 == const Duration(seconds: 83) && t.$2),
@@ -207,6 +207,28 @@ void main() {
         isTrue,
       );
       stuck.complete();
+    });
+
+    test('a song opened just before the connection came back is not opened twice', () async {
+      final h = _Harness();
+      await h.r.onFailure('tcp: Connection timed out');
+      h.blockBackoff = true;
+      await pumpEventQueue();
+      expect(h.retries, hasLength(1));
+      h.r.connectivityRestored();
+      await pumpEventQueue();
+      expect(h.sleeps.last, h.r.restoreGrace);
+      expect(h.retries, hasLength(1), reason: 'it gets a moment to be heard');
+      h.r.recovered();
+      await pumpEventQueue();
+      expect(h.retries, hasLength(1));
+    });
+
+    test('a failure of a song that was left meanwhile does nothing', () async {
+      final h = _Harness()..online = false;
+      await h.r.onFailure('odd', still: () => false);
+      expect(h.r.isWaiting, isFalse);
+      expect(h.reports, isEmpty);
     });
 
     test('no source has the last song: the waiting ends and says why', () async {

@@ -134,10 +134,10 @@ bool isLocalUrl(String? url) {
   return !u.contains('://');
 }
 
-/// Retry delays while waiting for the connection: 1, 2, 4, 8, then 15 s
-/// (and 15 s again after that).
+/// Retry delays while waiting for the connection: 1, 2, 4, 8, 15 and 30 s, then
+/// a minute each time. The connection coming back cuts any of them short.
 Duration networkRetryDelay(int index) {
-  const steps = [1, 2, 4, 8, 15];
+  const steps = [1, 2, 4, 8, 15, 15, 30, 30, 60];
   return Duration(seconds: steps[index.clamp(0, steps.length - 1)]);
 }
 
@@ -165,6 +165,7 @@ class PlaybackRecovery {
     Future<void> Function(Duration)? sleep,
     DateTime Function()? now,
     this.attemptTimeout = const Duration(seconds: 25),
+    this.restoreGrace = const Duration(seconds: 4),
     this.messageGap = const Duration(seconds: 4),
   }) : _sleep = sleep ?? Future<void>.delayed,
        _now = now ?? DateTime.now;
@@ -205,6 +206,10 @@ class PlaybackRecovery {
   /// How long one retry has to start sound before it counts as failed.
   final Duration attemptTimeout;
 
+  /// A song already opened again when the connection comes back has this long
+  /// to be heard before it is opened once more (it used to start over).
+  final Duration restoreGrace;
+
   /// At most one "skipped" message in this time.
   final Duration messageGap;
 
@@ -234,11 +239,13 @@ class PlaybackRecovery {
   /// The player reported a failure. [message] is what mpv / the player said
   /// (or a short description of the symptom); [why] is the log text and
   /// [position] overrides where the song was (when the player already moved
-  /// on to another entry).
+  /// on to another entry). [still] says whether that stream is still the one
+  /// loaded (looking at the connection takes a while).
   Future<void> onFailure(
     String message, {
     String? why,
     Duration? position,
+    bool Function()? still,
   }) async {
     if (!hasTrack()) return;
     if (isWaiting) {
@@ -256,7 +263,7 @@ class PlaybackRecovery {
       var kind = classifyPlayerError(message);
       if (kind == FailureKind.unknown) {
         final online = await isOnline();
-        if (isWaiting || !hasTrack()) return;
+        if (isWaiting || !hasTrack() || still?.call() == false) return;
         kind = online ? FailureKind.definite : FailureKind.network;
       }
       if (kind == FailureKind.network) {
@@ -330,9 +337,11 @@ class PlaybackRecovery {
       log('network retry $n');
       final outcome = _outcome = Completer<bool>();
       final wake = _wake = Completer<void>();
+      var asked = false;
       unawaited(() async {
         try {
           await retry(_saved, wantsToPlay());
+          asked = true;
         } catch (e) {
           log('network retry $n failed: $e');
           if (!outcome.isCompleted) outcome.complete(false);
@@ -345,6 +354,9 @@ class PlaybackRecovery {
         _sleep(attemptTimeout).then((_) => false),
         wake.future.then((_) => false),
       ]);
+      if (wake.isCompleted && asked && !outcome.isCompleted && _epoch == epoch && isWaiting) {
+        await Future.any<void>([outcome.future, _sleep(restoreGrace)]);
+      }
     }
   }
 
