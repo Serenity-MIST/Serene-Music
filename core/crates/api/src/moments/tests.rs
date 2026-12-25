@@ -196,12 +196,13 @@ async fn hidden_snoozed_and_less_wanted_songs_give_way() {
     assert!(!ids.contains(&data::TRACK_01.to_string()));
     assert!(!ids.contains(&data::TRACK_06.to_string()));
     assert!(set.tracks.iter().all(|t| artist(t) != data::ARTIST_SABLE));
-    // Asked for less, twice: last in line, so out of a short set.
+    // Asked for less, twice: last in line, so out of a short set. (Not in one as
+    // long as 4: keeping songs of one artist apart may then need it.)
     for _ in 0..2 {
         api::suggest_less(data::TRACK_04.into()).await.unwrap();
     }
     for _ in 0..5 {
-        let set = api::just_play(false, 4).await.unwrap();
+        let set = api::just_play(false, 3).await.unwrap();
         assert!(!got(&set).contains(&data::TRACK_04.to_string()));
     }
     assert!(api::suggest_less("no-such-song".into()).await.is_err());
