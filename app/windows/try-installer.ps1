@@ -35,6 +35,14 @@ if (-not $log -or -not (Select-String -Path $log.FullName -Pattern 'step=player_
 # How fast it draws here, with no graphics card.
 if ($log) { Select-String -Path $log.FullName -Pattern '\[slow\]|\[app\] screen' | ForEach-Object { Write-Host $_.Line } }
 
+# What the log says about memory, while Serene stays open a little longer.
+Start-Sleep 25
+if ($log) {
+  $lines = Select-String -Path $log.FullName -Pattern '\[pc\]|\[pc-memory\]'
+  $lines | ForEach-Object { Write-Host $_.Line }
+  if (-not ($lines | Where-Object { $_.Line -like '*held by Serene*' })) { throw 'The log has no Windows memory figures' }
+}
+
 # A second start must hand over to the first one, not open another window.
 Start-Process $exe 'serene://test' -Wait
 $n = @(Get-Process SereneMusic).Count
@@ -43,6 +51,7 @@ if ($n -ne 1) { throw "$n Serenes are running" }
 # Closing the window quits.
 $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(10000)) { throw 'Closing the window did not quit Serene' }
+if (-not (Select-String -Path $log.FullName -Pattern 'closed by you' -Quiet)) { throw 'The log does not say Serene was closed' }
 
 $un = Get-ChildItem "$env:LOCALAPPDATA\Programs\Serene Music\unins*.exe" | Select-Object -First 1
 Start-Process $un.FullName '/VERYSILENT /SUPPRESSMSGBOXES' -Wait

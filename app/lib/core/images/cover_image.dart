@@ -21,6 +21,15 @@ const int coverCacheMaxObjects = 2000;
 
 CacheManager? _manager;
 
+var _loads = 0, _loadBytes = 0, _loadBiggest = 0;
+
+/// Picture files read since the last look: how many, their bytes together, the biggest.
+(int, int, int) coverLoads() {
+  final r = (_loads, _loadBytes, _loadBiggest);
+  _loads = _loadBytes = _loadBiggest = 0;
+  return r;
+}
+
 /// The shared cover cache. Replaceable in tests.
 CacheManager get coverCacheManager => _manager ??= CacheManager(
   Config(
@@ -131,6 +140,9 @@ class _CachedCover extends ImageProvider<_CachedCover> {
       await m.removeFile(key.url);
       throw StateError('Empty cover: ${key.url}');
     }
+    _loads++;
+    _loadBytes += bytes.length;
+    if (bytes.length > _loadBiggest) _loadBiggest = bytes.length;
     return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
   }
 

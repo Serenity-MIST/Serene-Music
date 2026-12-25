@@ -11,7 +11,8 @@
 #include <vector>
 
 // The Windows side of the 'music.serene/device' channel: sign-in links
-// (serene://auth...), power, free space and whether the network costs data.
+// (serene://auth...), power, free space, whether the network costs data,
+// and what the log says about memory.
 class SereneNative {
  public:
   SereneNative(flutter::BinaryMessenger* messenger, std::string initial_link);

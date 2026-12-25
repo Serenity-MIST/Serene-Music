@@ -5,6 +5,8 @@
 #include <shlobj.h>
 #include <wrl/client.h>
 
+#include "pc_facts.h"
+
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
@@ -68,6 +70,13 @@ SereneNative::SereneNative(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(IsMetered()));
         } else if (method == "freeBytes") {
           result->Success(flutter::EncodableValue(FreeBytes()));
+        } else if (method == "pcFacts") {
+          result->Success(flutter::EncodableValue(PcFacts()));
+        } else if (method == "pcMemory") {
+          result->Success(flutter::EncodableValue(PcMemory()));
+        } else if (method == "releaseMemory") {
+          ReleaseFreedMemory();
+          result->Success();
         } else {
           result->NotImplemented();
         }

@@ -13,6 +13,7 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../bridge/bridge.dart' as api;
+import '../../diagnostics/pc_watch.dart';
 import '../device/device_links.dart' show appLog;
 import '../player/player_types.dart' show PlayerSnapshot;
 import '../player/serene_player.dart';
@@ -105,6 +106,7 @@ class DesktopWindow with WindowListener, TrayListener {
       _before = await windowManager.getBounds();
     }
     mini.value = true;
+    PcWatch.instance?.window('small player');
     await windowManager.setMinimumSize(size);
     await windowManager.setResizable(false);
     await windowManager.setSize(size);
@@ -126,6 +128,7 @@ class DesktopWindow with WindowListener, TrayListener {
       if (_beforeMax) await windowManager.maximize();
     });
     mini.value = false;
+    PcWatch.instance?.window('whole app again');
   }
 
   /// Before the first screen: nothing here may stop Serene from starting.
@@ -144,6 +147,7 @@ class DesktopWindow with WindowListener, TrayListener {
   /// Once the core is up (it keeps the settings).
   static Future<void> start(SerenePlayer player) async {
     final w = _it = DesktopWindow._(player);
+    PcWatch.playing = () => player.snapshot.playing;
     try {
       final saved = readWindow(await api.getDeviceSetting(key: _boundsKey));
       if (saved != null) {
@@ -209,6 +213,7 @@ class DesktopWindow with WindowListener, TrayListener {
   }
 
   Future<void> _show() async {
+    PcWatch.instance?.window('opened from the tray');
     await windowManager.show();
     await windowManager.focus();
   }
@@ -221,6 +226,7 @@ class DesktopWindow with WindowListener, TrayListener {
       if (_player.snapshot.playing) await _player.pause().timeout(const Duration(seconds: 1));
       if (_tray) await trayManager.destroy().timeout(const Duration(seconds: 1));
     } catch (_) {}
+    await PcWatch.closed().timeout(const Duration(seconds: 1), onTimeout: () {});
     await windowManager.destroy();
   }
 
@@ -241,20 +247,31 @@ class DesktopWindow with WindowListener, TrayListener {
   @override
   void onWindowResized() => _soon();
   @override
+  void onWindowMinimize() => PcWatch.instance?.window('made small to the taskbar');
+  @override
+  void onWindowRestore() => PcWatch.instance?.window('back from the taskbar');
+
+  @override
   void onWindowMaximize() {
+    PcWatch.instance?.window('fills the screen');
     maximised.value = true;
     _soon();
   }
 
   @override
   void onWindowUnmaximize() {
+    PcWatch.instance?.window('no longer fills the screen');
     maximised.value = false;
     _soon();
   }
 
 
   @override
-  void onWindowClose() => unawaited(_tray ? windowManager.hide() : _quit());
+  void onWindowClose() {
+    if (!_tray) return unawaited(_quit());
+    PcWatch.instance?.window('closed to the tray');
+    unawaited(windowManager.hide());
+  }
 
   @override
   void onTrayIconMouseDown() => unawaited(_show());
