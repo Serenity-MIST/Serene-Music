@@ -157,13 +157,25 @@ Future<void> _afterBoot(ProviderContainer container) async {
           () => startConditions(container),
           () => _watchAlarm(container),
           () => refreshReposAgain(),
-          () => container.read(updateProvider.notifier).autoCheck(),
+          () => _watchUpdates(container),
         ],
       ),
     ]);
   } catch (e, s) {
     reportCrash(e, s);
   }
+}
+
+/// Looks for an update now, and on a return to the app after half a day.
+Future<void> _watchUpdates(ProviderContainer container) async {
+  var last = DateTime.now();
+  AppLifecycleListener(onResume: () {
+    final now = DateTime.now();
+    if (now.difference(last) < const Duration(hours: 12)) return;
+    last = now;
+    unawaited(container.read(updateProvider.notifier).autoCheck());
+  });
+  await container.read(updateProvider.notifier).autoCheck();
 }
 
 /// Now, and on every return to the app (a ringing alarm opens it too).
