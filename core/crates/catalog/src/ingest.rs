@@ -650,6 +650,18 @@ impl CatalogService {
                 if base.album_id.is_none() {
                     base.album_id = album.map(|a| a.id);
                 }
+                // An imported name knows only its main artist: the rest is added.
+                if base.artists.len() == 1
+                    && t.artists.len() > 1
+                    && normalise(&base.artists[0].name) == normalise(&t.artists[0].name)
+                {
+                    let main = base.artists[0].clone();
+                    let mut all = self.artist_credits(plugin_id, &t.artists, &t.title).await?;
+                    all[0] = main;
+                    base.artist_display =
+                        display_names(&all.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+                    base.artists = all;
+                }
                 if !f.via_link {
                     self.store_link(
                         EntityType::Track,
