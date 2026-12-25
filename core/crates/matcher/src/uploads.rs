@@ -63,7 +63,13 @@ const NOT_THE_SONG: &[&str] = &[
     "type beat",
 ];
 /// "mix" after one of these is a version of the song, not a DJ's mix.
-const SONG_MIXES: &[&str] = &["original mix", "radio mix", "album mix", "single mix"];
+const SONG_MIXES: &[&str] = &[
+    "original mix",
+    "main mix",
+    "radio mix",
+    "album mix",
+    "single mix",
+];
 
 /// Words an uploader adds around a song's name.
 const FILLER: &[&str] = &[
@@ -83,6 +89,7 @@ const FILLER: &[&str] = &[
     "song",
     "full",
     "original",
+    "main",
     "mix",
     "mp3",
     "mp4",
