@@ -1423,6 +1423,39 @@ async fn record_play_private_and_public() {
 }
 
 #[tokio::test]
+async fn recently_played_only_offers_what_can_play_again() {
+    let s = store();
+    let a = put_artist(&s, "a1", "Mara").await;
+    for (id, title) in [("t1", "One"), ("t2", "Two"), ("t3", "Three")] {
+        put_track(&s, id, title, &a).await;
+    }
+    for (e, t, at, ct, cid) in [
+        ("e1", "t1", 10, ContextType::Mix, "moment:memory"),
+        ("e2", "t2", 20, ContextType::Radio, "track:t1"),
+        ("e3", "t2", 30, ContextType::Radio, "artist:a1"),
+        ("e4", "t3", 40, ContextType::Search, ""),
+    ] {
+        s.record_play(&event(e, t, at, false, Some((ct, cid))))
+            .await
+            .unwrap();
+    }
+    let r = s.recently_played(10).await.unwrap();
+    let got: Vec<_> = r
+        .iter()
+        .map(|i| (i.context_type, i.context_id.as_str(), i.title.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (ContextType::Search, "t3", "Three"),
+            (ContextType::Radio, "artist:a1", "Mara Radio"),
+            (ContextType::Radio, "track:t1", "One Radio"),
+            (ContextType::Other, "t1", "One"),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn recently_played_collapses_by_context() {
     let s = store();
     let a = put_artist(&s, "a1", "Artist").await;
