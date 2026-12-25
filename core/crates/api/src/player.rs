@@ -627,12 +627,23 @@ fn parse_radio_context(context_id: &str) -> Option<st::RadioSeed> {
 /// Used by: app start (mini player), media "play" with nothing loaded.
 pub async fn resume_playback(autoplay: bool) -> anyhow::Result<Option<Track>> {
     let core = state::core()?;
+    let asked = st::now_ms();
     let seen = core.play_requests.load(std::sync::atomic::Ordering::SeqCst);
     let _guard = core.player_lock.lock().await;
     if core.play_requests.load(std::sync::atomic::Ordering::SeqCst) != seen {
         // The person picked a song while this waited: theirs plays instead.
         tracing::info!("start timing: resume skipped, a newer play request came first");
         return Ok(None);
+    }
+    {
+        // Loading the song from last time never stops music, and never starts
+        // a song over that another resume opened while this one waited.
+        let p = core.player.lock();
+        let opened = p.listen.as_ref().is_some_and(|l| l.started_at >= asked);
+        if p.current_stream.is_some() && p.playing && (!autoplay || opened) {
+            tracing::info!("start timing: resume skipped, the music plays already");
+            return Ok(None);
+        }
     }
     let st_state = core.services.queue.state();
     let Some(item) = st_state.current().cloned() else {
