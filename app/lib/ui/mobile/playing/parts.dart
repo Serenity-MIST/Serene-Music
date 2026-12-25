@@ -58,8 +58,14 @@ class LikeButton extends ConsumerWidget {
 }
 
 Future<void> toggleLike(WidgetRef ref, String trackId, bool liked) async {
-  await ref.read(playingBackendProvider).setLiked(trackId, !liked);
-  ref.invalidate(trackLikedProvider(trackId));
+  final page = ref.context;
+  final all = ProviderScope.containerOf(page, listen: false);
+  try {
+    await all.read(playingBackendProvider).setLiked(trackId, !liked);
+  } catch (_) {
+    if (page.mounted) showSereneMessage(page, liked ? "Couldn't unlike this song." : "Couldn't like this song.");
+  }
+  all.invalidate(trackLikedProvider(trackId));
 }
 
 /// Mockup icon for the repeat mode.
