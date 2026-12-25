@@ -95,7 +95,7 @@
     {
       "id": "serene.spotify-import",
       "name": "Spotify import",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "description": "Imports public Spotify playlists and albums. With your own Spotify developer key it reads the full list with ISRCs; without one it reads the public embed page (title, artists, length).",
       "kinds": [
         "importer"
@@ -104,20 +104,20 @@
       "files": [
         {
           "path": "manifest.json",
-          "sha256": "0bed677893a74a81f4135e8aef0a98099d1272bcce0d4679d3322a69123aa6a3",
+          "sha256": "49dec649b8d1dfb965f6487f4a1156d44989466f1bbb5478004109bd0ba9d589",
           "size": 1278
         },
         {
           "path": "plugin.js",
-          "sha256": "7139ec459891a4cc5664e394b9755f1a67f3f1392f0b90558c1595bcd3031513",
-          "size": 8099
+          "sha256": "c9ae693108870421711e7d6ec3ecf4bc64d444560c3c0d04093264eaf9445c16",
+          "size": 8175
         }
       ]
     },
     {
       "id": "serene.youtube-import",
       "name": "YouTube import",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Imports YouTube and YouTube Music playlists and albums, cleaning up video titles before matching. Uses Google's official YouTube Data API with your own free key; private playlists use Google's official sign-in. Without a key it reads the public page.",
       "kinds": [
         "importer"
@@ -126,13 +126,13 @@
       "files": [
         {
           "path": "manifest.json",
-          "sha256": "0ac4be1863b2a6fdef10fdffa2b5de22e8392c8ccfd74a14c75d693b8cf2883d",
+          "sha256": "d3f7005deba270f38c62d6d63de82ad0b6aaaa9cabc790cc9244bc0344699bc9",
           "size": 2116
         },
         {
           "path": "plugin.js",
-          "sha256": "a453463648a30242f92eac93cc627f9886ca89dc508dc348de42f294ec4f036e",
-          "size": 12737
+          "sha256": "041f29ce030609082a259fcc199e92caf09b17f87d7fc058c29b1cb321862cd8",
+          "size": 13449
         }
       ]
     }

@@ -3,7 +3,7 @@
   "sdk": 1,
   "id": "serene.youtube-import",
   "name": "YouTube import",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Imports YouTube and YouTube Music playlists and albums, cleaning up video titles before matching. Uses Google's official YouTube Data API with your own free key; private playlists use Google's official sign-in. Without a key it reads the public page.",
   "author": "Serene",
   "homepage": "https://developers.google.com/youtube/v3",
