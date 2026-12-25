@@ -2,6 +2,9 @@
 /// the screens read. None of them retries by itself.
 library;
 
+import 'dart:async';
+
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/state/library_changes_provider.dart' show playsChangedProvider;
@@ -65,13 +68,33 @@ Duration? _noRetry(int count, Object error) => null;
 
 /// What the big Play button will play now, and whether this is for the car.
 final justPlayProvider = FutureProvider.autoDispose<api.SongSet>((ref) async {
+  ref.watch(currentMomentKindProvider);
   final driving = await isDriving(ref);
   return ref.watch(momentsBackendProvider).justPlay(driving: driving, limit: momentLimit);
 }, retry: _noRetry);
 
+/// Which moment of the day it is. Looks at the clock every minute, and at once
+/// when Serene comes back on screen.
+final currentMomentKindProvider = NotifierProvider.autoDispose<CurrentMoment, api.MomentKind>(CurrentMoment.new);
+
+class CurrentMoment extends Notifier<api.MomentKind> {
+  @override
+  api.MomentKind build() {
+    void look() => state = momentFor(ref.read(momentsClockProvider)());
+    final every = Timer.periodic(const Duration(minutes: 1), (_) => look());
+    final back = AppLifecycleListener(onResume: look);
+    ref.onDispose(() {
+      every.cancel();
+      back.dispose();
+    });
+    return momentFor(ref.watch(momentsClockProvider)());
+  }
+}
+
 /// The mix for this moment of the day (or for driving).
 final currentMomentProvider = FutureProvider.autoDispose<(api.MomentKind, api.SongSet)>((ref) async {
-  final kind = momentFor(ref.watch(momentsClockProvider)(), driving: await isDriving(ref));
+  final now = ref.watch(currentMomentKindProvider);
+  final kind = await isDriving(ref) ? api.MomentKind.driving : now;
   return (kind, await ref.watch(momentsBackendProvider).momentMix(kind, momentLimit));
 }, retry: _noRetry);
 
