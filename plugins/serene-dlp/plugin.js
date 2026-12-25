@@ -584,7 +584,16 @@ function audioFrom(reply) {
       drc: Boolean(f.isDrc) || /drc/i.test(String(f.xtags ?? "")),
     }))
     .filter((a) => a.format);
-  return { audio, hls: typeof sd.hlsManifestUrl === "string" ? sd.hlsManifestUrl : "" };
+  const loudnessLufs = loudnessOf(reply.playerConfig?.audioConfig);
+  return { audio, loudnessLufs, hls: typeof sd.hlsManifestUrl === "string" ? sd.hlsManifestUrl : "" };
+}
+
+/** How loud YouTube says the song is, in LUFS: straight, or as dB above -14. */
+function loudnessOf(config) {
+  const own = config?.perceptualLoudnessDb;
+  const over = config?.loudnessDb;
+  const lufs = Number.isFinite(own) ? own : Number.isFinite(over) ? over - 14 : undefined;
+  return lufs > -60 && lufs < 0 ? lufs : undefined;
 }
 
 /**
@@ -678,12 +687,12 @@ async function streamBy(way, id, quality, now) {
     got = audioFrom(await askPlayer(way.app, id, await visitorData(true)));
   }
   // YouTube refuses (403) a link opened by another app than the one that asked for it.
-  const headers = { "user-agent": way.app.ua };
+  const same = { headers: { "user-agent": way.app.ua }, loudnessLufs: got.loudnessLufs };
   const a = way.hls && got.hls ? null : pickAudio(got.audio, quality);
-  if (a) return { url: a.url, format: a.format, bitrateKbps: a.kbps, expiresAt: expiryOf(a.url, now), headers };
+  if (a) return { url: a.url, format: a.format, bitrateKbps: a.kbps, expiresAt: expiryOf(a.url, now), ...same };
   if (got.hls) {
     const h = await hlsAudio(got.hls, quality);
-    return h && { ...h, expiresAt: expiryOf(got.hls, now), headers };
+    return h && { ...h, expiresAt: expiryOf(got.hls, now), ...same };
   }
   throw fail("bad_response", "YouTube gave no audio formats");
 }

@@ -475,6 +475,22 @@ test("resolveStream asks as VISIONOS with the visitor id and picks AAC for norma
   assert.equal(seen.length, 3, "new quality: one player call, visitor id reused");
 });
 
+test("the loudness YouTube gives comes with the stream", async () => {
+  const reply = JSON.parse(fx("player-ok.json"));
+  for (const [audioConfig, want] of [
+    [{ loudnessDb: 5.5, perceptualLoudnessDb: -8.5 }, -8.5],
+    [{ loudnessDb: 5.5 }, -8.5],
+    [{ loudnessDb: "x" }, undefined],
+    [undefined, undefined],
+  ]) {
+    const body = JSON.stringify({ ...reply, playerConfig: { audioConfig } });
+    fakeNet((req) => (req.url === SW ? [200, fx("sw.js_data.txt")] : [200, body]));
+    const p = await load();
+    const s = await p.call("resolveStream", { id: ID, quality: "normal" });
+    assert.equal(s.loudnessLufs, want);
+  }
+});
+
 test("a refused link is replaced through another YouTube app", async () => {
   // Links about to expire are never cached, like one the core dropped because it failed.
   const soon = fx("player-ok.json").replaceAll(String(EXPIRE), String(Math.floor(Date.now() / 1000) + 600));
