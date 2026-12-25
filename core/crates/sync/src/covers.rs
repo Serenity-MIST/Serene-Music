@@ -316,7 +316,13 @@ impl SupabaseSync {
         use crate::rest::{COVER_PARALLEL, key_cols, row_key_string};
         use futures::StreamExt;
         let flag = format!("full_push.v1.{user_id}");
-        if self.sync_store.sync_state(&flag).await?.is_some() {
+        let set = |v: &Value| !v.is_null();
+        if self
+            .sync_store
+            .sync_state(&flag)
+            .await?
+            .is_some_and(|v| set(&v))
+        {
             return Ok(0);
         }
         // Everything queued now is in the export that follows.
@@ -336,7 +342,7 @@ impl SupabaseSync {
         let mut left_out: HashSet<(String, String)> = HashSet::new();
         for table in self.sync_store.synced_tables() {
             let marker_key = format!("{flag}.t.{table}");
-            if let Some(m) = self.sync_store.sync_state(&marker_key).await? {
+            if let Some(m) = self.sync_store.sync_state(&marker_key).await?.filter(set) {
                 caps.insert(
                     table.clone(),
                     m.get("cap").and_then(Value::as_i64).unwrap_or(0),
@@ -436,5 +442,17 @@ impl SupabaseSync {
             .await?;
         tracing::info!(rows = sent, "first upload of everything finished");
         Ok(sent)
+    }
+
+    /// The next round uploads everything this phone holds to `user_id` again.
+    pub(crate) async fn send_everything_again(&self, user_id: &str) -> Result<()> {
+        let flag = format!("full_push.v1.{user_id}");
+        for table in self.sync_store.synced_tables() {
+            let marker = format!("{flag}.t.{table}");
+            self.sync_store
+                .set_sync_state(&marker, &Value::Null)
+                .await?;
+        }
+        self.sync_store.set_sync_state(&flag, &Value::Null).await
     }
 }

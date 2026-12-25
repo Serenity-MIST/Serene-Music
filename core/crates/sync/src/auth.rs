@@ -58,8 +58,9 @@ pub(crate) fn parse_auth_response(v: &Value) -> Result<StoredSession> {
         v.get("expires_at").and_then(Value::as_i64),
         v.get("expires_in").and_then(Value::as_i64),
     ) {
-        (Some(at), _) => at * 1000,
-        (None, Some(secs)) => now_ms() + secs * 1000,
+        // By this phone's own clock, which may be hours off.
+        (_, Some(secs)) => now_ms() + secs * 1000,
+        (Some(at), None) => at * 1000,
         _ => now_ms() + 3_600_000,
     };
     let email = user
@@ -116,6 +117,24 @@ pub(crate) fn net_error(e: reqwest::Error) -> SereneError {
     })
 }
 
+/// Does this answer to a renewal say that the sign-in itself is over?
+fn refresh_is_dead(status: u16, body: &str) -> bool {
+    let b = body.to_lowercase();
+    matches!(status, 400 | 401 | 403)
+        && [
+            "refresh_token_not_found",
+            "refresh_token_already_used",
+            "session_not_found",
+            "session_expired",
+            "user_not_found",
+            "user_banned",
+            "invalid refresh token",
+            "refresh token not found",
+        ]
+        .iter()
+        .any(|m| b.contains(m))
+}
+
 /// Pull the tokens out of a magic link (`#fragment` or `?query`).
 /// Returns (access, refresh, expires_in, expires_at in seconds).
 pub(crate) fn parse_link_tokens(link: &str) -> Result<(String, String, Option<i64>, Option<i64>)> {
@@ -166,6 +185,7 @@ const MSG_EMAIL: &str = "That email address doesn't look right.";
 const MSG_RATE: &str = "Too many tries. Wait a minute and try again.";
 const MSG_UNCONFIRMED: &str = "Confirm your email first. Check your inbox.";
 const MSG_OFF: &str = "New accounts are turned off for this server.";
+const MSG_SIGN_IN_AGAIN: &str = "Your sign-in has ended. Sign in again to keep syncing.";
 const MSG_CREDS: &str = "Wrong email or password.";
 
 /// "Use a longer password: at least N characters." (N from the server's
@@ -356,10 +376,8 @@ impl crate::engine::SupabaseSync {
         let v: Value = serde_json::from_str(&text)
             .map_err(|_| SereneError::Network("the server's answer was not JSON".into()))?;
         let session = parse_auth_response(&v)?;
-        if let Some(user) = v.get("user") {
-            self.adopt_remote_name(user).await;
-        }
-        self.finish_login(&session).await
+        let user = v.get("user").cloned().unwrap_or(Value::Null);
+        self.finish_login(&session, &user).await
     }
 
     /// Send the "reset your password" email (GoTrue `/recover`).
@@ -427,8 +445,7 @@ impl crate::engine::SupabaseSync {
             body["expires_in"] = json!(n);
         }
         let session = parse_auth_response(&body)?;
-        self.adopt_remote_name(&user).await;
-        self.finish_login(&session).await
+        self.finish_login(&session, &user).await
     }
 
     /// POST to an auth endpoint that only sends an email; no session comes back.
@@ -450,8 +467,9 @@ impl crate::engine::SupabaseSync {
     }
 
     /// Store a fresh session, tell listeners and register this device.
-    async fn finish_login(&self, session: &StoredSession) -> Result<AuthSession> {
+    async fn finish_login(&self, session: &StoredSession, user: &Value) -> Result<AuthSession> {
         self.store_new_session(session).await?;
+        self.adopt_remote_name(user).await;
         // How long the pass lasts, never who signed in.
         tracing::info!(
             lasts_s = (session.expires_at - now_ms()) / 1000,
@@ -484,6 +502,12 @@ impl crate::engine::SupabaseSync {
                     .await?;
                 self.forget_part(&t).await?;
             }
+            // What was changed while another account was signed in never went
+            // to this one: it gets everything again.
+            self.send_everything_again(&s.user_id).await?;
+            if last.is_some_and(|l| !l.is_null()) {
+                self.forget_profile().await;
+            }
             self.library
                 .set_device_setting(SETTING_LAST_USER, &json!(s.user_id))
                 .await?;
@@ -491,6 +515,23 @@ impl crate::engine::SupabaseSync {
         self.write_session(Some(s)).await?;
         self.refresh_basic_status().await;
         Ok(())
+    }
+
+    /// The name and picture belong to the account that was signed in before.
+    async fn forget_profile(&self) {
+        for key in [
+            PROFILE_NAME_KEY,
+            PROFILE_NAME_DIRTY_KEY,
+            PROFILE_AVATAR_KEY,
+            PROFILE_AVATAR_DIRTY_KEY,
+            AVATAR_ETAG_KEY,
+        ] {
+            let _ = self.library.set_device_setting(key, &Value::Null).await;
+        }
+        let dir = self.data_dir.lock().clone();
+        if let Some(dir) = dir {
+            remove_local_avatars(&dir);
+        }
     }
 
     pub(crate) async fn do_sign_in(&self, email: &str, password: &str) -> Result<AuthSession> {
@@ -534,10 +575,9 @@ impl crate::engine::SupabaseSync {
         if v.get("access_token").is_some() {
             return match parse_auth_response(&v) {
                 Ok(session) => {
-                    if let Some(user) = v.get("user") {
-                        self.adopt_remote_name(user).await;
-                    }
-                    Ok(SignUpResult::SignedIn(self.finish_login(&session).await?))
+                    let user = v.get("user").cloned().unwrap_or(Value::Null);
+                    let signed_in = self.finish_login(&session, &user).await?;
+                    Ok(SignUpResult::SignedIn(signed_in))
                 }
                 Err(_) => Ok(SignUpResult::Failed(
                     "The server gave an answer Serene didn't understand.".into(),
@@ -637,8 +677,13 @@ impl crate::engine::SupabaseSync {
                 .await;
             tracing::info!(told_server = r.is_ok(), "signed out on this device");
         }
-        let had = self.read_session().await?.is_some();
-        self.write_session(None).await?;
+        let had = {
+            // A renewal under way would write its session after this.
+            let _g = self.session_lock.lock().await;
+            let had = self.read_session().await?.is_some();
+            self.write_session(None).await?;
+            had
+        };
         self.refresh_basic_status().await;
         if had {
             self.emit(SyncEvent::SignedOut);
@@ -655,6 +700,9 @@ impl crate::engine::SupabaseSync {
         if !s.needs_refresh() {
             return Ok(Some(s));
         }
+        if self.dead_refresh.lock().as_deref() == Some(s.refresh_token.as_str()) {
+            return Err(SereneError::Auth(MSG_SIGN_IN_AGAIN.into()));
+        }
         let cfg = self
             .read_config()
             .await?
@@ -670,6 +718,11 @@ impl crate::engine::SupabaseSync {
         if !status.is_success() {
             let e = status_error(status, &text);
             tracing::warn!(status = status.as_u16(), error = %e, "the sign-in could not be renewed");
+            // Turned down for good: asking again changes nothing.
+            if refresh_is_dead(status.as_u16(), &text) {
+                *self.dead_refresh.lock() = Some(s.refresh_token);
+                return Err(SereneError::Auth(MSG_SIGN_IN_AGAIN.into()));
+            }
             return Err(e);
         }
         let v: Value = serde_json::from_str(&text)
@@ -687,10 +740,21 @@ impl crate::engine::SupabaseSync {
 pub const PROFILE_NAME_KEY: &str = "profile.display_name";
 /// Device setting: path of the local picture file (text), or missing/null.
 pub const PROFILE_AVATAR_KEY: &str = "profile.avatar_path";
+/// Device setting: which version of the account's picture this phone has.
+const AVATAR_ETAG_KEY: &str = "profile.avatar_etag";
 /// Device setting: true while the local name hasn't reached the account.
 pub const PROFILE_NAME_DIRTY_KEY: &str = "profile.name_dirty";
 /// Device setting: true while the local picture hasn't reached the account.
 pub const PROFILE_AVATAR_DIRTY_KEY: &str = "profile.avatar_dirty";
+
+/// What the account holds as its picture.
+enum Avatar {
+    /// The bytes and their version.
+    New(Vec<u8>, Option<String>),
+    /// The version this phone has.
+    Same,
+    Missing,
+}
 
 fn metadata_name(user: &Value) -> Option<String> {
     user.get("user_metadata")
@@ -825,28 +889,48 @@ impl crate::engine::SupabaseSync {
 
     /// The account's picture (`avatar.<ext>`), or None when it has none.
     pub async fn download_avatar(&self, ext: &str) -> Result<Option<Vec<u8>>> {
+        Ok(match self.fetch_avatar(ext, None).await? {
+            Avatar::New(bytes, _) => Some(bytes),
+            Avatar::Same | Avatar::Missing => None,
+        })
+    }
+
+    /// The account's picture, unless it is still the version `have`.
+    async fn fetch_avatar(&self, ext: &str, have: Option<&str>) -> Result<Avatar> {
         let (cfg, s) = self.profile_auth().await?;
-        let resp = self
+        let mut rb = self
             .http
             .get(Self::avatar_url(&cfg, &s, true, ext))
             .header("apikey", &cfg.anon_key)
-            .bearer_auth(&s.access_token)
-            .send()
-            .await
-            .map_err(net_error)?;
+            .bearer_auth(&s.access_token);
+        if let Some(etag) = have {
+            rb = rb.header("if-none-match", etag);
+        }
+        let resp = rb.send().await.map_err(net_error)?;
         let status = resp.status();
+        if status.as_u16() == 304 {
+            return Ok(Avatar::Same);
+        }
         if status.as_u16() == 404 || status.as_u16() == 400 {
-            return Ok(None);
+            return Ok(Avatar::Missing);
         }
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
             return Err(status_error(status, &text));
         }
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        if etag.is_some() && etag.as_deref() == have {
+            return Ok(Avatar::Same);
+        }
         let bytes = resp.bytes().await.map_err(net_error)?;
         Ok(if bytes.is_empty() {
-            None
+            Avatar::Missing
         } else {
-            Some(bytes.to_vec())
+            Avatar::New(bytes.to_vec(), etag)
         })
     }
 
@@ -926,7 +1010,15 @@ impl crate::engine::SupabaseSync {
                 }
                 None => self.delete_remote_avatar(&account_ext).await?,
             }
-        } else if let Some(bytes) = self.download_avatar(&account_ext).await? {
+            return self.avatar_is_in_step(changed).await;
+        }
+        let have = match &local {
+            Some(_) => self.library.device_setting(AVATAR_ETAG_KEY).await?,
+            None => None,
+        };
+        let have = have.as_ref().and_then(Value::as_str);
+        let theirs = self.fetch_avatar(&account_ext, have).await?;
+        if let Avatar::New(bytes, etag) = theirs {
             let ext = detect_image_ext(&bytes).unwrap_or(match account_ext.as_str() {
                 "png" => "png",
                 "webp" => "webp",
@@ -939,10 +1031,17 @@ impl crate::engine::SupabaseSync {
             self.library
                 .set_device_setting(PROFILE_AVATAR_KEY, &json!(file.to_string_lossy()))
                 .await?;
-        } else if let Some((file, file_ext)) = &local {
+            self.library
+                .set_device_setting(AVATAR_ETAG_KEY, &json!(etag))
+                .await?;
+        } else if let (Avatar::Missing, Some((file, file_ext))) = (&theirs, &local) {
             self.push_local_avatar(file, file_ext, remote_ext.as_deref())
                 .await?;
         }
+        self.avatar_is_in_step(changed).await
+    }
+
+    async fn avatar_is_in_step(&self, changed: bool) -> Result<bool> {
         self.library
             .set_device_setting(PROFILE_AVATAR_DIRTY_KEY, &json!(false))
             .await?;
