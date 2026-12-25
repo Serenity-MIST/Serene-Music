@@ -5,6 +5,8 @@ library;
 
 import '../../diagnostics/device_events.dart';
 import 'dart:async';
+import 'dart:ffi' show DynamicLibrary;
+import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -16,6 +18,7 @@ import 'audio_handler.dart';
 import 'eq_controller.dart';
 import 'focus_policy.dart';
 import 'log_safe.dart';
+import 'mpv_guard.dart';
 import 'player_prefs.dart';
 import 'serene_player.dart';
 
@@ -44,6 +47,7 @@ Future<SerenePlayer> startPlayerCore({Future<void>? coreReady}) =>
 Future<SerenePlayer> _start(Future<void>? coreReady) async {
   try {
     MediaKit.ensureInitialized();
+    _guardPlayers();
     // Needs no core: runs beside the core start.
     final session = _openSession();
     await coreReady;
@@ -236,3 +240,13 @@ bool isExternalOutput(AudioDeviceType type) => const {
   AudioDeviceType.usbAudio,
   AudioDeviceType.hdmi,
 }.contains(type);
+
+/// See `mpv_guard.dart`. Without it music still plays, so a failure is only logged.
+void _guardPlayers() {
+  if (kDebugMode || !Platform.isAndroid) return;
+  try {
+    MpvGuard.use(MpvGuardLib(DynamicLibrary.open('libserene_api.so'), DynamicLibrary.open('libmpv.so')));
+  } catch (e) {
+    appLog('[player] left-over players are not closed: $e');
+  }
+}

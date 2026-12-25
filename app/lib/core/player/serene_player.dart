@@ -24,6 +24,7 @@ import 'dj_voice.dart';
 import 'eq_controller.dart' show EqOutput, isAudioOutputError;
 import 'log_safe.dart';
 import 'moments_calls.dart';
+import 'mpv_guard.dart';
 import 'mpv_options.dart';
 import 'network_wait.dart';
 import 'open_target.dart';
@@ -60,7 +61,9 @@ class SerenePlayer implements EqOutput, MixHost {
   /// Creates the player and subscribes to the core's playback events.
   /// `MediaKit.ensureInitialized()` must already have been called (bootstrap).
   static Future<SerenePlayer> create({mk.Player? player}) async {
-    final p = SerenePlayer._(player ?? mk.Player());
+    final own = player ?? mk.Player();
+    await MpvGuard.watch(own);
+    final p = SerenePlayer._(own);
     await p._init();
     return p;
   }
@@ -1233,9 +1236,6 @@ class SerenePlayer implements EqOutput, MixHost {
     final media = await _mediaFor(stream, start: pos);
     _book.reset(stream.trackId);
     _forgetWantedPlace();
-    _currentStream = stream;
-    _openedUrl = media.uri;
-    _expectFrom(pos);
     // Another recording can be louder; the same one keeps its volume.
     final before = _currentStream;
     if (_currentLufs == null ||
@@ -1243,6 +1243,9 @@ class SerenePlayer implements EqOutput, MixHost {
         before?.sourceRef != stream.sourceRef) {
       _currentLufs = stream.loudnessLufs ?? _currentLufs;
     }
+    _currentStream = stream;
+    _openedUrl = media.uri;
+    _expectFrom(pos);
     _preloaded = null;
     _recovering = null;
     _failureReported = false;
@@ -1785,7 +1788,7 @@ class SerenePlayer implements EqOutput, MixHost {
     }
     await _prefsChanges.close();
     await _snapshots.close();
-    await _player.dispose();
+    await MpvGuard.close(_player);
   }
 
   /// A start-time / fallback line, written next to the core's own log
@@ -1834,6 +1837,7 @@ class _PlayerDeck implements MixDeck {
 
   @override
   Future<void> prepare() async {
+    await MpvGuard.watch(_p);
     final platform = _p.platform;
     if (platform is mk.NativePlayer) {
       // The same care as the main player: no pictures, no side files, little memory.
@@ -1867,5 +1871,5 @@ class _PlayerDeck implements MixDeck {
   @override
   Duration get position => _p.state.position;
   @override
-  Future<void> dispose() => _p.dispose();
+  Future<void> dispose() => MpvGuard.close(_p);
 }

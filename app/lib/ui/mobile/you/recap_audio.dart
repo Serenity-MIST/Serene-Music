@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/player/mpv_guard.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../core/player/serene_player.dart';
 
@@ -150,7 +151,9 @@ abstract class ClipPlayer {
 }
 
 class MediaKitClipPlayer implements ClipPlayer {
-  MediaKitClipPlayer() : _p = mk.Player();
+  MediaKitClipPlayer() : _p = mk.Player() {
+    unawaited(MpvGuard.watch(_p));
+  }
   final mk.Player _p;
 
   @override
@@ -176,7 +179,7 @@ class MediaKitClipPlayer implements ClipPlayer {
   @override
   Future<void> stop() => _p.stop();
   @override
-  Future<void> dispose() => _p.dispose();
+  Future<void> dispose() => MpvGuard.close(_p);
 }
 
 // ---------------------------------------------------------------------------
