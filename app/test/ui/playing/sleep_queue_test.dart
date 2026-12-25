@@ -216,6 +216,37 @@ void main() {
     expect(f.calls, contains('remove q2'));
   });
 
+  testWidgets('Undo still works after the queue was closed', (t) async {
+    useMockupView(t);
+    final f = FakeBackend();
+    await t.pumpWidget(app(Builder(builder: (c) => TextButton(onPressed: () => showQueue(c), child: const Text('open'))), f, queueSnap()));
+    await t.tap(find.text('open'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await swipeAway(t, 'Green Hour');
+    t.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(f.calls, contains('remove q2'));
+    await t.tap(find.text('Undo'));
+    await t.pump();
+    expect(f.calls.last, startsWith('putBack ${greenHour.id} '));
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('tapping a coming song jumps to it', (t) async {
+    useMockupView(t);
+    final f = FakeBackend();
+    await t.pumpWidget(app(const QueuePage(), f, queueSnap(), scaffold: false));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Green Hour'));
+    await t.pump();
+    final v = await f.queueView();
+    final at = v.upcoming.indexWhere((e) => e.uid == 'q2');
+    expect(f.calls, contains('skipTo ${v.state.index + 1 + at}'));
+  });
+
   testWidgets('Save as playlist opens the picker with every queued song, now playing first', (t) async {
     useMockupView(t);
     final f = FakeBackend();

@@ -37,6 +37,12 @@ abstract class PlayingBackend {
   Future<QueueView> queueView();
   Future<void> moveInQueue(String uid, int toIndex);
   Future<void> removeFromQueue(String uid);
+
+  /// Undo of a removal that is already done: the song goes back to [index].
+  Future<void> putBackInQueue(String trackId, int index);
+
+  /// Go straight to the song at [index] of the queue.
+  Future<void> skipTo(int index);
   Future<void> clearUpcoming();
 
   /// Songs to add to the end of the queue.
@@ -140,6 +146,13 @@ class CorePlayingBackend implements PlayingBackend {
       _q.moveInQueue(uid, toIndex);
   @override
   Future<void> removeFromQueue(String uid) => _q.removeFromQueue(uid);
+  @override
+  Future<void> putBackInQueue(String trackId, int index) async {
+    final q = await _q.addToQueue([trackId]);
+    if (index < q.items.length - 1) await _q.moveInQueue(q.items.last.uid, index);
+  }
+  @override
+  Future<void> skipTo(int index) => _ref.read(serenePlayerProvider).skipTo(index);
   @override
   Future<void> clearUpcoming() => _q.clearUpcoming();
   @override
