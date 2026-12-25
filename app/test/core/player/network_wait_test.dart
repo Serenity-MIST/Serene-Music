@@ -102,10 +102,10 @@ void main() {
       expect(isLocalUrl(null), isFalse);
     });
 
-    test('the retry delays are 1, 2, 4, 8, 15, 30 s, then a minute', () {
+    test('the retry delays are 1, 2, 4, 8, 15, 30 s, a minute, then up to five', () {
       expect(
-        [for (var i = 0; i < 10; i++) networkRetryDelay(i).inSeconds],
-        [1, 2, 4, 8, 15, 15, 30, 30, 60, 60],
+        [for (var i = 0; i < 16; i++) networkRetryDelay(i).inSeconds],
+        [1, 2, 4, 8, 15, 15, 30, 30, 60, 60, 60, 120, 120, 300, 300, 300],
       );
     });
 

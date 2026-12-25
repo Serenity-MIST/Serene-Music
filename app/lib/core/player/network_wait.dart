@@ -137,7 +137,7 @@ bool isLocalUrl(String? url) {
 /// Retry delays while waiting for the connection: 1, 2, 4, 8, 15 and 30 s, then
 /// a minute each time. The connection coming back cuts any of them short.
 Duration networkRetryDelay(int index) {
-  const steps = [1, 2, 4, 8, 15, 15, 30, 30, 60];
+  const steps = [1, 2, 4, 8, 15, 15, 30, 30, 60, 60, 60, 120, 120, 300];
   return Duration(seconds: steps[index.clamp(0, steps.length - 1)]);
 }
 
