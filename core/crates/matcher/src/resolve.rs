@@ -571,7 +571,12 @@ impl StreamMatcher {
             .collect();
         let artist = cx.q.artist.clone().unwrap_or_default();
         for round in wordings(&track.title, &artist) {
-            let searches = round.into_iter().map(|text| {
+            // Every source by itself: a slow one used to take the finds of all
+            // the others with it.
+            let each = round
+                .into_iter()
+                .flat_map(|text| cx.order.iter().map(move |id| (text.clone(), id.clone())));
+            let searches = each.map(|(text, id)| {
                 let q = ProviderSearchQuery {
                     text: Some(text),
                     album: None,
@@ -582,7 +587,7 @@ impl StreamMatcher {
                     ..cx.q.clone()
                 };
                 async move {
-                    let search = self.sources.search_all(&q, Some(cx.order.clone()));
+                    let search = self.sources.search_all(&q, Some(vec![id]));
                     tokio::time::timeout(WIDER_SEARCH_MAX, search).await
                 }
             });
