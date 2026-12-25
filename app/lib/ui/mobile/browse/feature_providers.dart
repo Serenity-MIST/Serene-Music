@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as b;
-import '../../../core/bridge/bridge.dart' show PlaylistOrigin, StatsPeriod, StatsPeriodKind;
+import '../../../core/bridge/bridge.dart' show PlaylistOrigin, Track, StatsPeriod, StatsPeriodKind;
 import '../../../core/state/library_changes_provider.dart' show libraryChangedProvider, playsChangedProvider;
 import 'pages/search/tap_plays.dart';
 import 'helpers.dart' show normaliseImageUrl;
@@ -45,6 +45,12 @@ final localPlaylistIdsProvider = FutureProvider<Set<String>>((ref) async {
     if (items.any((i) => i.track.isLocal)) out.add(p.id);
   }
   return out;
+});
+
+/// Every song file on this phone.
+final localSongsProvider = FutureProvider<List<Track>>((ref) async {
+  ref.watch(libraryChangedProvider);
+  return [for (final l in await b.localTracks()) l.track];
 });
 
 /// What a tapped Search result plays, from the device setting `search.tapPlays`.

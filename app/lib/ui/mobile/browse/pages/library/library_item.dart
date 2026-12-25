@@ -9,10 +9,13 @@ import '../../helpers.dart';
 import '../../nav.dart';
 
 class LibraryItem {
-  LibraryItem(this.e, {required this.offline, required this.ready, this.folderCovers = const [], this.note});
+  LibraryItem(this.e, {required this.offline, required this.ready, this.onPhone = const {}, this.folderCovers = const [], this.note});
   final LibraryEntry e;
   final bool offline;
   final Set<String> ready;
+
+  /// Albums and artists with a downloaded song.
+  final Set<String> onPhone;
 
   /// A second line that replaces the usual one ("3 of 12 saved").
   final String? note;
@@ -84,7 +87,7 @@ class LibraryItem {
       offline &&
       switch (e.kind) {
         LibraryEntryKind.playlist => !ready.contains(id),
-        LibraryEntryKind.album || LibraryEntryKind.artist => true,
+        LibraryEntryKind.album || LibraryEntryKind.artist => !onPhone.contains(id),
         _ => false,
       };
 
