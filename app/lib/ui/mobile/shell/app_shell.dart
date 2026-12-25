@@ -141,10 +141,23 @@ class _AppShellState extends ConsumerState<AppShell> {
       case QuickShortcut.resume:
         ref.read(serenePlayerProvider).play();
       case QuickShortcut.calm:
-        if (ref.read(shellHasTrackProvider)) openCalm(context);
+        unawaited(_calm());
       default:
         final tap = QuickShortcut.widgetTap(type);
         if (tap != null) unawaited(_widgetTap(tap.play, tap.kind, tap.id));
+    }
+  }
+
+  /// Right after a start the saved song is still being loaded: give it a moment.
+  Future<void> _calm() async {
+    for (var i = 0; i < 20 && mounted && !ref.read(shellHasTrackProvider); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!mounted) return;
+    if (ref.read(shellHasTrackProvider)) {
+      openCalm(context);
+    } else {
+      showSereneMessage(context, 'Play a song first, then open Calm mode.');
     }
   }
 
