@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:serene_music/core/state/downloads_changed.dart' show followDownloads;
+import 'package:serene_music/core/state/library_changes_provider.dart' show likesChangedProvider;
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/bridge/bridge.dart'
     show Lyrics, QueueState, QueueView, RepeatMode, StreamCandidate, Track, WrongSong;
@@ -247,11 +249,17 @@ final playingBackendProvider = Provider<PlayingBackend>(
 
 /// Liked state of one track (invalidate after toggling).
 final trackLikedProvider = FutureProvider.autoDispose.family<bool, String>(
-  (ref, id) => ref.watch(playingBackendProvider).isLiked(id),
+  (ref, id) {
+    ref.watch(likesChangedProvider);
+    return ref.watch(playingBackendProvider).isLiked(id);
+  },
 );
 
 final trackDownloadedProvider = FutureProvider.autoDispose.family<bool, String>(
-  (ref, id) => ref.watch(playingBackendProvider).isDownloaded(id),
+  (ref, id) {
+    final backend = ref.watch(playingBackendProvider);
+    return followDownloads(ref, () => backend.isDownloaded(id));
+  },
 );
 
 final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, String>(

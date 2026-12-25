@@ -35,7 +35,7 @@ final _wasPendingProvider = Provider.autoDispose<List<bool>>((ref) => [false]);
 /// Re-reads on every sync change and, only while the list is not empty, every
 /// [pendingPoll]. When it empties the real sources list is refreshed.
 final pendingSourcesProvider = FutureProvider.autoDispose<List<String>>((ref) async {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   final was = ref.read(_wasPendingProvider);
   List<String> ids;
   try {

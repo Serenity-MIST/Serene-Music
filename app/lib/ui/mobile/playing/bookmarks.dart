@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/state/library_changes_provider.dart' show libraryChangedProvider;
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/core/bridge/bridge.dart' show Bookmark, Track;
 import 'package:serene_music/design/design.dart';
@@ -39,6 +40,7 @@ class CoreBookmarksBackend implements BookmarksBackend {
 final bookmarksBackendProvider = Provider<BookmarksBackend>((ref) => const CoreBookmarksBackend());
 
 final bookmarksProvider = FutureProvider.autoDispose.family<List<Bookmark>, String>((ref, trackId) async {
+  ref.watch(libraryChangedProvider);
   try {
     return await ref.read(bookmarksBackendProvider).list(trackId);
   } catch (_) {

@@ -1,38 +1,22 @@
 /// Which songs are queued, downloading or just finished, from the core's live download
 /// events, so a song row can draw the queued / progress / done mark as it happens. Songs
-/// finished before this page opened come from [downloadedIdsProvider]. Tests override
+/// finished before this page opened come from `downloadedIdsProvider`. Tests override
 /// [downloadEventsProvider].
 library;
-
-import 'dart:async' show Timer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as b;
+import '../../../core/state/downloads_changed.dart';
 import '../../../design/design.dart' show SereneDownloadStatus;
-import 'providers.dart';
+
+export '../../../core/state/downloads_changed.dart' show downloadEventsProvider;
 
 /// A song that is waiting, downloading or done ([progress] is 0 to 1).
 typedef DownloadActivity = ({SereneDownloadStatus status, double progress});
 
-/// The core's live download events. Replaced in tests with a fake stream.
-final downloadEventsProvider = Provider<Stream<b.DownloadEvent> Function()>((ref) => b.downloadEvents);
-
 final downloadActivityProvider = StreamProvider<Map<String, DownloadActivity>>((ref) async* {
   final now = <String, DownloadActivity>{};
-  // The saved-songs lists and counts catch up once after a burst of finished downloads, not
-  // once per song: each recount reads Core again (R3).
-  Timer? catchUp;
-  ref.onDispose(() => catchUp?.cancel());
-  void catchUpSoon() {
-    catchUp?.cancel();
-    catchUp = Timer(const Duration(seconds: 2), () {
-      ref.invalidate(downloadedIdsProvider);
-      ref.invalidate(downloadedTracksProvider);
-      ref.invalidate(downloadCountsProvider);
-    });
-  }
-
   try {
     await for (final e in ref.watch(downloadEventsProvider)()) {
       final id = e.trackId;
@@ -47,7 +31,6 @@ final downloadActivityProvider = StreamProvider<Map<String, DownloadActivity>>((
         case b.DownloadEventKind.done:
           // Shown as done at once; the saved-songs lists catch up from the core.
           now[id] = (status: SereneDownloadStatus.done, progress: 1);
-          catchUpSoon();
         case b.DownloadEventKind.failed || b.DownloadEventKind.removed:
           now.remove(id);
         case b.DownloadEventKind.storage:

@@ -41,7 +41,7 @@ const _listLimit = 200;
 /// The story's data; `true` covers all time.
 final yearInMusicProvider = FutureProvider.autoDispose.family<YearInMusic, bool>((ref, allTime) async {
   ref.watch(playsChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   final b = ref.watch(youBackendProvider);
   final now = DateTime.now();
   final period = allTime

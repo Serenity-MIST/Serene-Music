@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as b;
 import '../../../core/bridge/bridge.dart' show PlaylistOrigin, StatsPeriod, StatsPeriodKind;
-import '../../../core/state/library_changes_provider.dart' show syncedChangedProvider;
+import '../../../core/state/library_changes_provider.dart' show libraryChangedProvider, playsChangedProvider;
 import 'pages/search/tap_plays.dart';
 import 'helpers.dart' show normaliseImageUrl;
 import 'providers.dart';
@@ -28,7 +28,8 @@ final listSearchProvider = NotifierProvider.family<ListSearchNotifier, String?, 
 
 /// Plays per album id over all time, for "Most played". Tests override this.
 final albumPlaysProvider = FutureProvider<Map<String, int>>((ref) async {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
+  ref.watch(playsChangedProvider);
   final top = await b.topAlbums(period: const StatsPeriod(kind: StatsPeriodKind.allTime), limit: 1000);
   return {for (final t in top) t.album.id: t.plays};
 });
@@ -36,7 +37,7 @@ final albumPlaysProvider = FutureProvider<Map<String, int>>((ref) async {
 /// Ids of playlists that hold at least one song from the phone's own files.
 /// Tests override this.
 final localPlaylistIdsProvider = FutureProvider<Set<String>>((ref) async {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   final data = ref.watch(browseDataProvider);
   final out = <String>{};
   for (final p in await data.playlists()) {
@@ -66,7 +67,7 @@ final searchTapPlaysProvider = FutureProvider<SearchTapPlays>((ref) async {
 /// (video frames included): a frame is better than a disc. A core failure is rethrown so
 /// the provider retries instead of caching "no covers". Tests override this.
 final playlistCoverUrlsProvider = FutureProvider.family<List<String>, String>((ref, id) async {
-  ref.watch(syncedChangedProvider); // playlists pulled from another phone (covers too)
+  ref.watch(libraryChangedProvider); // playlists pulled from another phone (covers too)
   ref.watch(playlistProvider(id)); // changes when the playlist does; not awaited
   var fromCore = const <String>[];
   Object? coreError;
@@ -106,7 +107,7 @@ final playlistsContainingProvider = Provider<Future<List<String>> Function(Strin
 
 /// Where an imported playlist came from, or null for one you made. Tests override this.
 final playlistOriginProvider = FutureProvider.family<PlaylistOrigin?, String>((ref, id) async {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   ref.watch(playlistProvider(id)); // refreshed when the playlist is
   try {
     return await b.playlistOrigin(playlistId: id);

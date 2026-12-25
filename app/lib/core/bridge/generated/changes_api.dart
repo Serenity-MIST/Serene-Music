@@ -7,10 +7,10 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `likes_changed`, `new`, `play_saved`, `plays_imported`, `rebuild_mixes`, `remote_changes`, `remote_effects`, `schedule_mix_rebuild_after`, `schedule_mix_rebuild`, `watch_remote_changes`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `RemotePending`
+// These functions are ignored because they are not marked as `pub`: `library_changed`, `likes_changed`, `new`, `play_saved`, `plays_edited`, `plays_imported`, `rebuild_mixes`, `remote_changes`, `remote_effects`, `schedule_mix_rebuild_after`, `schedule_mix_rebuild`, `watch_remote_changes`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LocalPending`, `RemotePending`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
-// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
+// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`
 
 /// Live library changes (`Plays` after each saved listen, `Mixes` after
 /// the mixes are rebuilt). Subscribe once; the stream stays open.
@@ -67,6 +67,10 @@ enum LibraryChangeKind {
 
   /// A song was liked or unliked (see `track_id`).
   likes,
+
+  /// Something was changed here: playlists, saves, follows, hidden songs,
+  /// pins, stars, folders, sources. Sent at most every two seconds.
+  library_,
 
   /// Data arrived from another device (sync): library lists, playlists,
   /// pins, settings, sources changed. Re-read them; `tables` says which.

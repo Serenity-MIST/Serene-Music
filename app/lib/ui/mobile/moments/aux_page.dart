@@ -1,6 +1,8 @@
 /// Pass the aux: passengers scan a code and add songs from their own phones.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +28,18 @@ class _AuxPageState extends ConsumerState<AuxPage> {
   void initState() {
     super.initState();
     _read();
+    // It turns itself off after a while: the switch must follow.
+    _check = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_on && !_busy) _read();
+    });
+  }
+
+  Timer? _check;
+
+  @override
+  void dispose() {
+    _check?.cancel();
+    super.dispose();
   }
 
   Future<void> _run(Future<void> Function(GuestServer g)? job) async {

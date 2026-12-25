@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' show BuildContext, DatePickerEntryMode, DateTimeRange, showDateRangePicker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/state/downloads_changed.dart' show followDownloads;
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/device/device_links.dart';
 import '../../../core/start_core.dart' show hasBuiltInSync;
@@ -17,7 +18,7 @@ _B _b(Ref ref) => ref.watch(youBackendProvider);
 
 /// The backend, re-read after a sync brings changes from another device.
 _B _synced(Ref ref) {
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return _b(ref);
 }
 
@@ -75,7 +76,7 @@ final statsProvider = FutureProvider.autoDispose
     .family<api.StatsSummary, api.StatsPeriodKind>(
       (ref, kind) {
         ref.watch(playsChangedProvider); // re-run after each saved play
-        ref.watch(syncedChangedProvider);
+        ref.watch(libraryChangedProvider);
         return _b(ref).statsSummary(api.StatsPeriod(kind: kind));
       },
     );
@@ -83,14 +84,14 @@ final statsProvider = FutureProvider.autoDispose
 /// When your listening history starts; imports move it back.
 final firstPlayProvider = FutureProvider.autoDispose<int?>((ref) {
   ref.watch(playsChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return _b(ref).firstPlayAt();
 });
 
 final recapProvider = FutureProvider.autoDispose.family<api.YearRecap, int>(
   (ref, year) {
     ref.watch(playsChangedProvider);
-    ref.watch(syncedChangedProvider);
+    ref.watch(libraryChangedProvider);
     return _b(ref).yearRecap(year);
   },
 );
@@ -119,11 +120,11 @@ final trackLabelProvider = FutureProvider.autoDispose.family<(String, String), S
   return t == null ? (id, "") : (t.title, t.artistDisplay);
 });
 final storageUsageProvider = FutureProvider.autoDispose<api.StorageUsage>(
-  (ref) => _b(ref).storageUsage(),
+  (ref) => followDownloads(ref, _b(ref).storageUsage, bytes: true),
 );
 final downloadsListProvider =
     FutureProvider.autoDispose<List<api.DownloadItem>>(
-      (ref) => _b(ref).listDownloads(),
+      (ref) => followDownloads(ref, _b(ref).listDownloads),
     );
 
 /// True for a recently played cache song (not a download the person keeps).
@@ -238,7 +239,9 @@ final songCoverProvider = FutureProvider.autoDispose.family<api.Track?, String>(
   }
 });
 
-final freeBytesProvider = FutureProvider.autoDispose<int?>((ref) => _b(ref).freeBytes());
+final freeBytesProvider = FutureProvider.autoDispose<int?>(
+  (ref) => followDownloads(ref, _b(ref).freeBytes, bytes: true),
+);
 
 /// Weekly backups for the Sync page. Never loads for long: it gives an empty list when
 /// sync isn't ready, the call fails, or the core takes over 4 seconds.
@@ -279,7 +282,7 @@ Future<String?> pickFolder() =>
 /// The name and picture on Profile. Re-runs after sign-in and when the core says the profile changed.
 final profileProvider = FutureProvider.autoDispose<api.UserProfile>((ref) {
   ref.watch(profileChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   ref.watch(authSessionProvider);
   return _b(ref).getProfile();
 });
@@ -287,28 +290,28 @@ final profileProvider = FutureProvider.autoDispose<api.UserProfile>((ref) {
 /// Stats for a custom date range (unix ms, from and to).
 final statsRangeProvider = FutureProvider.autoDispose.family<api.StatsSummary, ({int from, int to})>((ref, r) {
   ref.watch(playsChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return _b(ref).statsSummary(api.StatsPeriod(kind: api.StatsPeriodKind.custom, from: r.from, to: r.to));
 });
 
 /// Recap: the decade the year's listening comes from (null when there is no usable history).
 final listeningAgeProvider = FutureProvider.autoDispose.family<api.ListeningAge?, int>((ref, year) {
   ref.watch(playsChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return _b(ref).listeningAge(year);
 });
 
 /// Recap: how many different genres were played in the year.
 final genresExploredProvider = FutureProvider.autoDispose.family<int, int>((ref, year) {
   ref.watch(playsChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return _b(ref).genresExplored(year);
 });
 
 /// Stats: plays and seconds per local day, from (included) to (not included), unix ms.
 final playsByDayProvider = FutureProvider.autoDispose.family<List<DayStat>, ({int from, int to})>((ref, r) {
   ref.watch(playsChangedProvider);
-  ref.watch(syncedChangedProvider);
+  ref.watch(libraryChangedProvider);
   return _b(ref).playsByDay(r.from, r.to);
 });
 

@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/state/library_changes_provider.dart' show playsChangedProvider;
 import '../../../core/bridge/bridge.dart' as api;
 import 'core_hooks.dart';
 
@@ -75,12 +76,18 @@ final currentMomentProvider = FutureProvider.autoDispose<(api.MomentKind, api.So
 }, retry: _noRetry);
 
 final timeMonthsProvider = FutureProvider.autoDispose<List<api.TimeMonth>>(
-  (ref) => ref.watch(momentsBackendProvider).timeMachineMonths(),
+  (ref) {
+    ref.watch(playsChangedProvider);
+    return ref.watch(momentsBackendProvider).timeMachineMonths();
+  },
   retry: _noRetry,
 );
 
 final playbackScoresProvider = FutureProvider.autoDispose<List<api.DayScore>>(
-  (ref) => ref.watch(momentsBackendProvider).playbackScores(14),
+  (ref) {
+    ref.watch(playsChangedProvider);
+    return ref.watch(momentsBackendProvider).playbackScores(14);
+  },
   retry: _noRetry,
 );
 
