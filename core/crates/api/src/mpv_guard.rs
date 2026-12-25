@@ -28,8 +28,10 @@ unsafe impl Send for Closing {}
 
 impl Closing {
     fn run(self) {
+        tracing::info!("closing a player left behind when the app's Dart side ended");
         // SAFETY: a live libmpv handle, closed only here.
-        unsafe { (self.1)(self.0) }
+        unsafe { (self.1)(self.0) };
+        tracing::info!("the player left behind is closed");
     }
 }
 

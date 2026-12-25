@@ -644,6 +644,11 @@ pub(crate) async fn listen_to_saved(core: &Core, limit: u32) -> Result<u32> {
     if unsaved > 0 {
         save_sounds(core, all).await?;
     }
+    tracing::info!(
+        worked,
+        took_s = began.elapsed().as_secs(),
+        "listened to saved songs"
+    );
     Ok(worked)
 }
 

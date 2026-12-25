@@ -246,6 +246,7 @@ void _guardPlayers() {
   if (kDebugMode || !Platform.isAndroid) return;
   try {
     MpvGuard.use(MpvGuardLib(DynamicLibrary.open('libserene_api.so'), DynamicLibrary.open('libmpv.so')));
+    appLog('[player] players left behind by a restart are closed');
   } catch (e) {
     appLog('[player] left-over players are not closed: $e');
   }

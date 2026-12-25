@@ -273,6 +273,7 @@ impl CatalogService {
             }
             let right = self.ingest_artist_ref_inner(plugin_id, r).await?;
             if right.id != c.artist_id {
+                tracing::info!(from = %c.artist_id, to = %right.id, "credit moved to another artist of the same name");
                 c.artist_id = right.id;
                 changed = true;
             }

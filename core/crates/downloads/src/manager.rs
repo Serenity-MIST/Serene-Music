@@ -101,8 +101,13 @@ async fn loudness_worker(
             continue;
         }
         let p = path.clone();
+        let began = std::time::Instant::now();
         match tokio::task::spawn_blocking(move || crate::loudness::measure_lufs(&p)).await {
-            Ok(Ok(Some(lufs))) => m.store_loudness(&id, lufs).await,
+            Ok(Ok(Some(lufs))) => {
+                let took = began.elapsed().as_millis() as u64;
+                tracing::info!(track = %id, took_ms = took, "loudness measured: {lufs:.1} LUFS");
+                m.store_loudness(&id, lufs).await;
+            }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => {
                 if failed.insert(path.clone()) {
