@@ -324,6 +324,20 @@ void main() {
       expect(find.byKey(const ValueKey('import-link')), findsOneWidget);
     });
 
+    testWidgets('an import that ends while the question is open shows its report', (tester) async {
+      final fake = FakeExtras();
+      await pump(tester, const ImportPlaylistPage(initialUrl: _spotify), extras: fake);
+      await tester.tap(find.text('Import'));
+      await settle(tester);
+      await tester.tap(byTip('Back'));
+      await settle(tester);
+      expect(find.text('Stop watching?'), findsOneWidget);
+      fake.importer.add(const ImportEvent(kind: ImportEventKind.failed, done: 0, total: 0, error: 'That playlist is private.'));
+      await settle(tester);
+      expect(find.text('Stop watching?'), findsNothing);
+      expect(find.text('That playlist is private.'), findsOneWidget);
+    });
+
     testWidgets('back while importing asks first; Leave stops watching', (tester) async {
       final fake = FakeExtras();
       await pump(tester, const ImportPlaylistPage(initialUrl: _spotify), extras: fake);

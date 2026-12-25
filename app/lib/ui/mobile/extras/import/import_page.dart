@@ -164,6 +164,15 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
     _listen(ref.read(extrasDataProvider).importPlaylistFile(path));
   }
 
+  /// The question "Stop watching?" while it is open.
+  BuildContext? _asking;
+
+  void _closeQuestion() {
+    final c = _asking;
+    _asking = null;
+    if (c != null && c.mounted) Navigator.pop(c, false);
+  }
+
   void _listen(Stream<ImportEvent> stream) {
     _sub = stream.listen(
       _onEvent,
@@ -178,6 +187,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
 
   void _fail(String message) {
     if (!mounted) return;
+    _closeQuestion();
     setState(() {
       _phase = _Phase.failed;
       _error = message;
@@ -199,6 +209,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
           return;
         }
         _sub?.cancel();
+        _closeQuestion();
         Navigator.of(context).pushReplacement(
           PageRouteBuilder<void>(
             settings: const RouteSettings(name: 'ImportReportPage'),
@@ -216,9 +227,17 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
   /// Back while importing: the core keeps going, so say so and let them go.
   Future<void> _confirmLeave() async {
     final nav = Navigator.of(context);
+    // Only the link is being read: nothing began, so there is nothing to ask.
+    if (_sub == null) {
+      _phase = _Phase.input;
+      nav.pop();
+      return;
+    }
     final leave = await showSereneSheet<bool>(
       context,
-      builder: (c) => SereneDialogScaffold(
+      builder: (c) {
+        _asking = c;
+        return SereneDialogScaffold(
         title: 'Stop watching?',
         centered: false,
         subtitle:
@@ -229,8 +248,10 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
           SereneDialogAction('Leave', () => Navigator.pop(c, true)),
           SereneDialogAction('Keep waiting', () => Navigator.pop(c, false), kind: SereneDialogActionKind.secondary),
         ],
-      ),
+      );
+      },
     );
+    _asking = null;
     if (leave != true) return;
     unawaited(_sub?.cancel());
     _sub = null;
