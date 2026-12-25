@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'you_backend.dart';
@@ -16,7 +17,7 @@ enum PlayOrder { phoneFirst, onlineFirst }
 
 /// The row subtitle for [o].
 String playOrderSummary(PlayOrder o) => switch (o) {
-  PlayOrder.phoneFirst => 'Phone first',
+  PlayOrder.phoneFirst => isPc ? 'This PC first' : 'Phone first',
   PlayOrder.onlineFirst => 'Online first',
 };
 
@@ -59,7 +60,7 @@ class PlayOrderDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     double r(double v) => SereneFit.realDp(context, v);
     final order = ref.watch(playOrderProvider).value ?? PlayOrder.phoneFirst;
-    const phone = ('On this phone', 'Downloads and recently played');
+    const phone = ('On this $deviceWord', 'Downloads and recently played');
     const online = ('Online sources', 'In your source order');
     final rows = order == PlayOrder.phoneFirst ? [phone, online] : [online, phone];
     return SheetScaffold(
@@ -92,7 +93,7 @@ class PlayOrderDialog extends ConsumerWidget {
         ),
         SizedBox(height: r(SereneSizes.gapGroup)),
         Text(
-          'Playing from the phone is instant and uses no data. Online first always gets the source\'s own copy.',
+          'Playing from the $deviceWord is instant and uses no data. Online first always gets the source\'s own copy.',
           key: const Key('playOrderNote'),
           style: SereneType.meta,
         ),

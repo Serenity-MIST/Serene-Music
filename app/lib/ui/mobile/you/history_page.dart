@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/state/library_changes_provider.dart' show playsChangedProvider;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'stats_widgets.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
@@ -138,12 +140,12 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                     onChanged: (v) => guarded(context, () => ref.read(privateSessionProvider.notifier).set(v)),
                   ),
                 ]),
-                SizedBox(height: dp(12)),
+                SizedBox(height: pageGap(12)),
                 const NoteLine('This is the same switch as Private session in Your data.'),
-                SizedBox(height: dp(30)),
+                SizedBox(height: pageGap(30)),
                 Text('Recent plays', style: SereneType.section),
                 if (!can) const NoteLine('Removing a single play is not available.'),
-                SizedBox(height: dp(12)),
+                SizedBox(height: pageGap(12)),
                 SereneLoading.flag(
                   loading: _loading,
                   builder: (context) {
@@ -223,10 +225,14 @@ class _PlayRow extends StatelessWidget {
               Text('$heard${playedAgo(play.playedAtMs)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.tabular),
             ]),
           ),
+          if (isDesktop && removable)
+            PcIcon(SereneIcons.close, name: 'Remove “${play.title}” from history', size: 30, glyph: 13, onTap: () async {
+              if (await confirmRemovePlay(context, play)) onRemove();
+            }),
         ]),
       ),
     );
-    if (!removable) return row;
+    if (!removable || isDesktop) return row;
     return Dismissible(
       key: ValueKey('dismiss:${play.id}'),
       direction: DismissDirection.endToStart,

@@ -11,6 +11,7 @@ import '../../../../../core/bridge/bridge.dart' show RemoteAction, RepeatMode;
 import '../../../../../core/player/remote_link.dart';
 import '../../../../../core/state/queue_providers.dart' show QueueController;
 import '../../../../../design/design.dart';
+import '../../../../../design/desktop/pc_kit.dart';
 import '../../../playing/parts.dart' show ModeToggle;
 import '../../../playing/icons.dart' show PIcons;
 import '../../helpers.dart';
@@ -74,7 +75,7 @@ class _OtherDeviceCardState extends State<OtherDeviceCard> {
       padding: EdgeInsets.only(bottom: dp(40)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(s.playing ? 'Playing on ${d.name}' : 'Paused on ${d.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(color: SereneColors.amber)),
-          SizedBox(height: dp(24)),
+          SizedBox(height: pageGap(24)),
           Row(children: [
             CoverArt(image: imageFor(s.coverUrl), size: SereneFit.realDp(context, SereneSizes.rowCover)),
             SizedBox(width: dp(30)),
@@ -86,7 +87,7 @@ class _OtherDeviceCardState extends State<OtherDeviceCard> {
             ),
           ]),
           if (s.durationMs > 0) _SongPlace(device: d, onSeek: (to) => unawaited(_send(RemoteAction.seek, value: to.inMilliseconds.toDouble()))),
-          SizedBox(height: dp(12)),
+          SizedBox(height: pageGap(12)),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             ModeToggle(
               icon: PIcons.shuffle,

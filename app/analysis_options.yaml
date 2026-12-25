@@ -15,6 +15,7 @@ analyzer:
     - android/**
     # flutter_rust_bridge output; regenerated, never hand-edited.
     - lib/core/bridge/generated/**
+    - windows/**
 
 linter:
   # The lint rules applied to this project can be customized in the

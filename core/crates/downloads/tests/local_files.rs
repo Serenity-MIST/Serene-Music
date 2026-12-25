@@ -355,3 +355,25 @@ async fn a_renamed_file_stays_the_same_song() {
     assert!(now[0].path.ends_with("b.mp3"));
     assert_eq!(now[0].track_id, was.track_id);
 }
+
+/// Adding a folder starts a scan by itself, and the app asks for one as well:
+/// a song must not be added by both.
+#[tokio::test]
+async fn two_scans_at_once_add_each_song_once() {
+    let e = env();
+    for n in 0..6 {
+        let name = format!("Song {n}");
+        write_mp3(
+            &e.dir.path().join(format!("{n}.mp3")),
+            Some(&name),
+            Some("X"),
+            Some("Y"),
+            n,
+            false,
+        );
+    }
+    let path = e.path();
+    e.scanner.add_folder(&path).await.unwrap();
+    let (a, b) = tokio::join!(e.scanner.scan(Some(&path)), e.scanner.scan(None));
+    assert_eq!(a.unwrap().added + b.unwrap().added, 6);
+}

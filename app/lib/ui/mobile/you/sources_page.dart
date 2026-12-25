@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../extras/import/import.dart';
 import 'data_parts.dart';
 import 'play_order.dart';
@@ -177,14 +179,14 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
 
     return Container(
       padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: ReorderableListView(
         key: const Key('sourceOrderList'),
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         buildDefaultDragHandles: false,
         padding: EdgeInsets.zero,
-        proxyDecorator: (child, i, _) => Material(color: SereneColors.surface2, borderRadius: SereneRadii.pill, child: child),
+        proxyDecorator: (child, i, _) => Material(color: isDesktop ? PcColors.flyout : SereneColors.surface2, borderRadius: isDesktop ? PcRadius.group : SereneRadii.pill, child: child),
         onReorderItem: (from, to) async {
           final ids = [for (final p in sources) p.id];
           ids.insert(to, ids.removeAt(from));

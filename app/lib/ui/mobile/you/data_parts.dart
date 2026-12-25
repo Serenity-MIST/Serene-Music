@@ -6,7 +6,9 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'setting_anchor.dart';
 import 'you_common.dart';
 
@@ -61,7 +63,7 @@ class DataFrame extends StatelessWidget {
     final all = <Widget>[
       if (subtitle != null)
         Padding(
-          padding: EdgeInsets.only(top: r(SereneSizes.gapInside), left: r(4)),
+          padding: EdgeInsets.only(top: isDesktop ? px(3) : r(SereneSizes.gapInside), left: isDesktop ? 0 : r(4), bottom: isDesktop ? px(16) : 0),
           child: Text(subtitle!, style: SereneType.meta),
         ),
       ...children,
@@ -71,7 +73,7 @@ class DataFrame extends StatelessWidget {
       body: Column(
         children: [
           SizedBox(height: dp(30)),
-          Padding(
+          if (isDesktop) PageHeader(title: title) else Padding(
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
             child: Row(children: [
               DataBackButton(onTap: onBack),
@@ -99,7 +101,7 @@ class DataLabel extends StatelessWidget {
   final String text;
   final double top;
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => isDesktop ? PcGroupName(text) : Padding(
     padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 16), 0, 0, SereneFit.realDp(context, SereneSizes.gapSectionBottom)),
     child: SectionHeader(title: text, padding: EdgeInsets.zero),
   );
@@ -111,7 +113,7 @@ class DataGroup extends StatelessWidget {
   final List<Widget> children;
   final double padding;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => isDesktop ? PcGroup(children: children) : Container(
     padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, padding)),
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(children: [for (var i = 0; i < children.length; i++) DataDivided(first: i == 0, child: children[i])]),
@@ -150,16 +152,16 @@ class DataItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     double r(double v) => SereneFit.realDp(context, v);
-    final sub = subtitleWidget ?? (subtitle == null ? null : Text(subtitle!, style: SereneType.meta, maxLines: oneLine ? 1 : null, overflow: oneLine ? TextOverflow.ellipsis : null));
+    final sub = subtitleWidget ?? (subtitle == null ? null : Text(subtitle!, style: isDesktop ? PcType.meta : SereneType.meta, maxLines: oneLine ? 1 : null, overflow: oneLine ? TextOverflow.ellipsis : null));
     final row = Container(
-      constraints: BoxConstraints(minHeight: r(SereneSizes.settingsRowH)),
-      padding: EdgeInsets.symmetric(horizontal: r(20), vertical: r(8)),
+      constraints: BoxConstraints(minHeight: isDesktop ? px(56) : r(SereneSizes.settingsRowH)),
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? px(16) : r(20), vertical: r(8)),
       alignment: Alignment.centerLeft,
       child: Row(children: [
         if (leading != null) ...[leading!, SizedBox(width: r(14))],
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: SereneType.row, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(title, style: isDesktop ? PcType.row : SereneType.row, maxLines: 1, overflow: TextOverflow.ellipsis),
             if (sub != null) Padding(padding: EdgeInsets.only(top: r(2)), child: sub),
           ]),
         ),
@@ -177,7 +179,7 @@ class DataItem extends StatelessWidget {
 class DataChevron extends StatelessWidget {
   const DataChevron({super.key});
   @override
-  Widget build(BuildContext context) => SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3);
+  Widget build(BuildContext context) => SereneIcon(SereneIcons.chevronRight, size: isDesktop ? px(16) : SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3);
 }
 
 /// Ink icon at the start of a row. [size] is real dp (null = the settings row icon, 26).
@@ -187,7 +189,7 @@ class DataIcon extends StatelessWidget {
   final double? size;
   final Color color;
   @override
-  Widget build(BuildContext context) => SereneIcon(icon, size: SereneFit.realDp(context, size ?? SereneSizes.rowIcon), color: color);
+  Widget build(BuildContext context) => SereneIcon(icon, size: isDesktop && size == null ? px(18) : SereneFit.realDp(context, size ?? SereneSizes.rowIcon), color: color);
 }
 
 enum DataTagTone { neutral, ink, amber, ghost }
@@ -202,6 +204,11 @@ class DataTag extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return onTap == null
+          ? Text(label, style: PcType.meta)
+          : PcButton(label, icon: icon, strong: tone == DataTagTone.ink || tone == DataTagTone.amber, onTap: onTap);
+    }
     double r(double v) => SereneFit.realDp(context, v);
     final (bg, fg, border, weight, pressed) = switch (tone) {
       DataTagTone.neutral => (SereneColors.fill, SereneColors.ink, null, FontWeight.w700, SereneColors.fillStrong),
@@ -294,7 +301,7 @@ class SourceBadge extends StatelessWidget {
   final Color ringColor;
   @override
   Widget build(BuildContext context) {
-    final box = SereneFit.realDp(context, size);
+    final box = isDesktop ? px(size == SereneSizes.rowCover ? 32 : size) : SereneFit.realDp(context, size);
     final dot = box * 0.38;
     return SizedBox(
       width: box,
@@ -305,7 +312,7 @@ class SourceBadge extends StatelessWidget {
           height: box,
           decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
           alignment: Alignment.center,
-          child: Text(letter, style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: SereneFit.realDp(context, fontSize ?? size * 0.43), height: 1.0, color: SereneColors.ink)),
+          child: Text(letter, style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: isDesktop ? box * 0.43 : SereneFit.realDp(context, fontSize ?? size * 0.43), height: 1.0, color: SereneColors.ink)),
         ),
         if (health != null)
           Positioned(
@@ -326,6 +333,20 @@ class SourceBadge extends StatelessWidget {
 
 /// Ask before something replaces what is on this phone. True when confirmed.
 Future<bool> confirmSheet(BuildContext context, String title, String message, String action) async {
+  if (isDesktop) {
+    return await showSereneDialog<bool>(
+          context,
+          builder: (c) => SereneDialogScaffold(
+            title: title,
+            subtitle: message,
+            actions: [
+              SereneDialogAction(action, () => Navigator.of(c).pop(true)),
+              SereneDialogAction('Cancel', () => Navigator.of(c).pop(false), kind: SereneDialogActionKind.secondary),
+            ],
+          ),
+        ) ??
+        false;
+  }
   final r = await showSereneSheet<bool>(
     context,
     builder: (c) => SheetScaffold(

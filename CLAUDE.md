@@ -6,7 +6,7 @@ Read `PLAN.md`, `FEATURES.md`, `BUILD-WAVES.md` and `design/DESIGN.md` before st
 
 ## The project right now
 
-- **Android phone only for now.** No PC screens, Discord, Windows media keys or Windows installer until the user says. Keep the Rust core cross-platform so PC can be added later.
+- **Android phone, and a Windows PC app** (the user said yes on 24 Dec 2026; see `plans/windows-app-plan.md` and `design/DESIGN-DESKTOP.md`). PC screens live in `app/lib/ui/desktop`. No Discord until the user says.
 - **Toolchain:** Flutter and JDK 17 live in `tools\flutter` and `tools\jdk17` (copies; never use the ones in `Zangetsu-work`). Set `JAVA_HOME` to `tools\jdk17`. Rust is installed for the user (`%USERPROFILE%\.cargo\bin`) with the Android targets, `cargo-ndk` and `flutter_rust_bridge_codegen`.
 - **Phone:** use the SDK adb (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`). Install test builds as their own app; never remove or touch the user's other apps. If no phone shows in `adb devices`, finish everything else and leave the install-and-play check for later. Don't use an emulator unless told.
 - **Supabase:** the project URL and anon key go in `.env` at the repo root (gitignored). Never ask for or use the service-role key or the database password. Test sync against a local fake until `.env` exists.

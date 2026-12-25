@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/audio_settings_provider.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../desktop/pages/pc_settings.dart';
 import '../ask/ai_settings_page.dart';
 import 'about_section.dart' show AboutPage;
 import 'downloads_page.dart';
@@ -78,11 +80,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final hidden = ref.watch(hiddenItemsProvider).value;
 
     final playback = audio == null
-        ? 'Quality, volume, sleep fade'
+        ? isDesktop ? 'Quality, volume, fades' : 'Quality, volume, sleep fade'
+        : isDesktop
+        ? '${qualityName(audio.wifiQuality)} quality'
         : 'Wi-Fi ${qualityName(audio.wifiQuality)} · Mobile ${qualityName(audio.mobileQuality)}';
     final downloads = rules == null
         ? 'Rules and storage'
-        : '${rules.network == api.NetworkPolicy.wifiOnly ? 'Wi-Fi only' : 'Wi-Fi and mobile'} · smart ${rules.enabled ? 'on' : 'off'}${usage == null ? '' : ' · ${sizeText(storageUsedMb(usage))}'}';
+        : '${isDesktop ? '' : '${rules.network == api.NetworkPolicy.wifiOnly ? 'Wi-Fi only' : 'Wi-Fi and mobile'} · '}${isDesktop ? 'Smart downloads' : 'smart'} ${rules.enabled ? 'on' : 'off'}${usage == null ? '' : ' · ${sizeText(storageUsedMb(usage))}'}';
     final yourData = '${syncPhaseText2(sync)}${hidden == null ? '' : ' · ${hidden.length} hidden'}';
 
     Widget sourcesLine() {
@@ -115,7 +119,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _Category(icon: SereneIcons.download, title: 'Downloads', subtitle: downloads, onTap: () => _open(const DownloadsPage())),
       if (_show('music sources plugins repo health order provider metadata'))
         _Category(icon: SereneIcons.crosshair, title: 'Music sources', line: sourcesLine(), onTap: () => _open(const SourcesPage())),
-      for (final p in settingPages.where((p) => p.id != 'playback' && p.id != 'about'))
+      if (isDesktop && _show('this pc window tray keyboard shortcuts close'))
+        _Category(icon: SereneIcons.desktop, title: 'This PC', subtitle: 'Closing the window, keyboard shortcuts', onTap: () => _open(const PcSettingsPage())),
+      for (final p in settingPages.where((p) => p.id != 'playback' && p.id != 'about' && (!isDesktop || entriesFor(p.id).isNotEmpty)))
         if (_show('${p.title} ${p.blurb}'.toLowerCase()))
           _Category(icon: _pageIcons[p.id]!, title: p.title, subtitle: p.blurb, onTap: () => _openPage(p.id)),
       if (_show('ai keys gemini chatgpt claude ask serene artificial intelligence'))

@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../you/you_common.dart' show plainError;
@@ -55,9 +56,9 @@ class ScorePage extends ConsumerWidget {
                   ),
               ]),
       ),
-      const Heading("Last night's check"),
+      const Heading(isPc ? 'Last check of your music' : "Last night's check"),
       if (night == null)
-        const Note('Not run yet. It runs at night on Wi-Fi while the phone charges.', top: 0)
+        const Note(isPc ? 'Not run yet. Turn on “Look after my music” in Settings, Library.' : 'Not run yet. It runs at night on Wi-Fi while the $deviceWord charges.', top: 0)
       else ...[
         Text(nightLine(night), style: SereneType.row),
         if (night.stillBroken.isNotEmpty) ...[

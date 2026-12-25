@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
 import '../tokens.dart';
+import 'buttons.dart' show pcGlyph;
 import 'fit_label.dart';
 
 enum SourceHealth { ok, slow, down }
@@ -50,6 +53,15 @@ class SereneTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      final on = tone == TagTone.ink || tone == TagTone.amber;
+      if (onTap != null) return Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1, child: PcButton(label, icon: pcGlyph(icon), strong: on, onTap: onTap));
+      return Container(
+        padding: EdgeInsets.symmetric(horizontal: px(8), vertical: px(3)),
+        decoration: BoxDecoration(color: on ? PcColors.selected : PcColors.hover, borderRadius: PcRadius.control),
+        child: Text(label, style: PcType.meta.copyWith(color: tone == TagTone.amber ? SereneColors.amber : null)),
+      );
+    }
     final (bg, fg, border) = switch (tone) {
       TagTone.neutral => (SereneColors.tagFill, small ? SereneColors.ink2 : SereneColors.ink, null),
       TagTone.ink => (SereneColors.ink, SereneColors.ground, null),

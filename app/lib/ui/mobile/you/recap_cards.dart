@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../browse/helpers.dart' show imageFor;
@@ -169,7 +170,7 @@ class _GuessArtistCardState extends State<GuessArtistCard> {
             Text(widget.top.artist.name, textAlign: TextAlign.center, style: SereneType.title),
             Text('${widget.top.plays} plays · ${widget.top.time.text}', style: SereneType.meta.tabular),
             SizedBox(height: dp(40)),
-            Text('Tap to carry on', style: SereneType.meta),
+            Text('$tapWordFirst to carry on', style: SereneType.meta),
           ]),
         ),
     ]);

@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/desktop/device_word.dart';
 import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
@@ -550,7 +551,7 @@ class _OfflineHome extends ConsumerWidget {
           child: SereneStagger(children: [
             const _Greeting(),
             gap(24),
-            const Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: OfflinePill(label: "Offline · showing what's on this phone")),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: OfflinePill(label: "Offline · showing what's on this $deviceWord")),
           ]),
         ),
         if (items == 0 && !counting.hasValue)
@@ -568,7 +569,7 @@ class _OfflineHome extends ConsumerWidget {
           const Padding(
             padding: EdgeInsets.only(top: 40),
             child: EmptyState(
-              title: 'Nothing on this phone yet',
+              title: 'Nothing on this $deviceWord yet',
               message: 'Download playlists and albums while you are online and they will play here.',
             ),
           )

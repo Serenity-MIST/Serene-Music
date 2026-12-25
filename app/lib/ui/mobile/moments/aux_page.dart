@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import '../you/you_common.dart' show plainError;
 import 'common.dart';
@@ -71,9 +73,11 @@ class _AuxPageState extends ConsumerState<AuxPage> {
     final available = ref.watch(guestServerProvider).available;
     return MomentPage(title: 'Pass the aux', children: [
       Text('Passengers add songs to your queue from their own phones. They need no app and no account.', style: SereneType.row),
-      const Note('First they join your hotspot, or the Wi-Fi this phone is on. Then they scan the code.', top: 24),
+      Note(isDesktop
+          ? 'Their phones must be on the same network as this PC. Then they scan the code. If Windows asks whether Serene may use the network, allow it, or their phones can’t reach this PC.'
+          : 'First they join your hotspot, or the Wi-Fi this phone is on. Then they scan the code.', top: 24),
       if (!available)
-        const Note("This isn't available on this phone.", top: 24)
+        const Note("This isn't available on this $deviceWord.", top: 24)
       else ...[
         SizedBox(height: dp(24)),
         SettingsGroup(children: [
@@ -87,7 +91,7 @@ class _AuxPageState extends ConsumerState<AuxPage> {
         ]),
         if (_error != null) Note(_error!, top: 24),
         if (_on && _url == null) ...[
-          const Note('Turn on your hotspot, or join a Wi-Fi network, then try again.', top: 24),
+          Note(isDesktop ? 'Connect this PC to a network, then try again.' : 'Turn on your hotspot, or join a Wi-Fi network, then try again.', top: 24),
           SecondaryButton(label: 'Try again', expand: true, onPressed: _busy ? null : _read),
         ],
         if (_on && _url != null) ...[

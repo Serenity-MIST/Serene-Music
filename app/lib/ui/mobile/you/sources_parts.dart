@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/library_changes_provider.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'data_parts.dart';
 import 'sources_data.dart';
 import 'you_backend.dart';
@@ -114,7 +116,11 @@ class _RepoUrlPillState extends ConsumerState<RepoUrlPill> {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => isDesktop ? Row(children: [
+    Expanded(child: PcField(controller: _url, hint: 'Address of a repo', icon: SereneIcons.link, keyboardType: TextInputType.url, onSubmitted: (_) => _add())),
+    SizedBox(width: px(8)),
+    PcButton('Add repo', key: const Key('addRepo'), onTap: _busy ? null : _add),
+  ]) : Container(
     constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.searchField)),
     padding: EdgeInsets.only(left: SereneFit.realDp(context, 16), right: SereneFit.realDp(context, 4)),
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/device/device_links.dart' show AudioPermission;
 import '../../../design/design.dart';
@@ -60,13 +61,15 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
     final ok = await guarded(context, () async {
       await _b.addLocalFolder(chosen);
       final r = await _b.scanLocalFolders();
-      if (mounted) showSereneMessage(context, describeScan(r));
+      // Adding a folder starts a scan of its own, which may have found the songs already.
+      final done = r.filesSeen > 0 && r.added + r.updated + r.removed == 0;
+      if (mounted) showSereneMessage(context, done ? 'Folder added' : describeScan(r));
     });
     if (ok || mounted) all.invalidate(localFoldersProvider);
   }
 
   Future<void> _remove(api.LocalFolder f) async {
-    if (!await confirmSheet(context, 'Remove this folder?', 'The files on your phone are not touched.', 'Remove')) return;
+    if (!await confirmSheet(context, 'Remove this folder?', 'The files on your $deviceWord are not touched.', 'Remove')) return;
     if (!mounted) return;
     final all = providersOf(context);
     await guarded(context, () => _b.removeLocalFolder(f.path), done: 'Folder removed');
@@ -105,7 +108,7 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
             oneLine: true,
             trailing: DataTag('Remove', key: ValueKey('removeFolder:${f.path}'), tone: DataTagTone.ghost, onTap: () => _remove(f)),
           ),
-        if (folders.isEmpty) const DataItem(title: 'No music folders yet', subtitle: 'Add a folder of songs on this phone.'),
+        if (folders.isEmpty) const DataItem(title: 'No music folders yet', subtitle: 'Add a folder of songs on this $deviceWord.'),
         DataItem(key: const Key('addFolder'), leading: const DataIcon(SereneIcons.folderPlus), title: 'Add folder', onTap: _add),
         if (folders.isNotEmpty)
           DataItem(key: const Key('rescanFolders'), leading: const DataIcon(SereneIcons.refresh), title: _scanning ? 'Scanning...' : 'Scan again', onTap: _rescan),

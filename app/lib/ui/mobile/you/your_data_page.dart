@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
@@ -51,7 +52,7 @@ class YourDataPage extends ConsumerWidget {
         ]),
         const DataLabel('This app'),
         DataGroup(children: [
-          DataItem(leading: const DataIcon(SereneIcons.document), title: 'Crash log', subtitle: 'Stays on this phone', chevron: true, onTap: () => open(const CrashLogPage())),
+          DataItem(leading: const DataIcon(SereneIcons.document), title: 'Crash log', subtitle: 'Stays on this $deviceWord', chevron: true, onTap: () => open(const CrashLogPage())),
           DataItem(leading: const DataIcon(SereneIcons.info), title: 'About Serene', subtitle: 'Version $version', chevron: true, onTap: () => open(const AboutPage())),
         ]),
         if (sync) const DataNote(icon: SereneIcons.lock, text: 'Your library syncs to your private Serene space. There are no ads and no tracking.'),

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'downloads_list_page.dart';
 import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkNav, MkPage, MkSubtitle, MkToggle;
 import 'you_common.dart';
@@ -17,7 +20,7 @@ import 'you_providers.dart';
 const _capScaleMb = 5000;
 
 const cacheExplanation =
-    'Songs you play are kept on this phone for 14 days, so playing them again starts at once and uses no data. '
+    'Songs you play are kept on this $deviceWord for 14 days, so playing them again starts at once and uses no data. '
     "A song you keep coming back to is saved for good: 3 plays a day on 3 days, 2 a day on 4 days, or 1 a day on 8 days "
     "(the days don't need to be in a row). A play counts after half the song or 30 seconds. "
     'When space runs out, the least played songs go first.';
@@ -39,16 +42,16 @@ class DownloadsPage extends ConsumerWidget {
       final files = ref.watch(songsOnPhoneCountProvider).value ?? 0;
       return [
         const DownloadingNowSection(),
-        const MkSubtitle('What this phone keeps, and when. Rules stay on this phone.', top: 14),
-        const MkLabel('Download over', top: 24, bottom: 10),
+        const MkSubtitle('What this $deviceWord keeps, and when. Rules stay on this $deviceWord.', top: 14),
+        if (!isPc) const MkLabel('Download over', top: 24, bottom: 10),
         // On Wi-Fi only there is no cap to show: a search for it points here.
-        SettingAnchor(id: mobile ? 'downloads.over' : 'downloads.cap', child: SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
+        if (!isPc) SettingAnchor(id: mobile ? 'downloads.over' : 'downloads.cap', child: SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
           segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
         ))),
-        if (mobile) ...[
-          SizedBox(height: dp(20)),
+        if (mobile && !isPc) ...[
+          SizedBox(height: isDesktop ? px(20) : dp(20)),
           SettingAnchor(id: 'downloads.cap', child: _LimitBlock(
             title: 'Monthly mobile data cap',
             value: cap == null ? 'No limit' : formatMb(cap),
@@ -63,12 +66,12 @@ class DownloadsPage extends ConsumerWidget {
             },
           )),
         ],
-        SizedBox(height: dp(20)),
+        SizedBox(height: isDesktop ? px(20) : dp(20)),
         MkGroup(children: [
           SettingAnchor(id: 'downloads.smart', child: MkToggle(
             icon: SereneIcons.sparkles,
             title: 'Smart downloads',
-            subtitle: 'Keeps what you play lately on this phone',
+            subtitle: 'Keeps what you play lately on this $deviceWord',
             value: r.enabled,
             onChanged: (v) => setSmartEnabled(ref, v),
           )),
@@ -79,12 +82,12 @@ class DownloadsPage extends ConsumerWidget {
           SettingAnchor(id: 'downloads.liked', child: MkToggle(title: 'Liked songs', value: r.includeLiked, onChanged: (v) => n.edit((c) => copyRules(c, includeLiked: v)))),
           SettingAnchor(id: 'downloads.mixes', child: MkToggle(title: 'Daily mixes', value: r.includeDailyMixes, onChanged: (v) => n.edit((c) => copyRules(c, includeDailyMixes: v)))),
         ]),
-        SizedBox(height: dp(20)),
+        SizedBox(height: isDesktop ? px(20) : dp(20)),
         if (smart != null) SettingAnchor(id: 'downloads.storage', child: _StorageBlock(settings: smart)),
-        SizedBox(height: dp(20)),
+        SizedBox(height: isDesktop ? px(20) : dp(20)),
         MkGroup(children: [
           SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', subtitle: 'Smart downloads only', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
-          SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this phone · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
+          SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this $deviceWord · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
         ]),
       ];
     }
@@ -145,22 +148,20 @@ class _StorageBlock extends ConsumerWidget {
     final limit = sizeText(settings.limitMb);
     final rec = settings.recommendedMb;
     final cache = settings.cacheMb;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      MkGroup(children: [
-        MkItem(
-          title: 'Storage',
-          subtitle: rec == null ? null : 'Recommended: ${sizeText(rec)}',
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(limit, style: SereneType.value),
-            SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
-            SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
-          ]),
-          onTap: () async {
-            final mb = await showStorageSizeDialog(context, currentMb: settings.limitMb, recommendedMb: settings.recommendedMb);
-            if (mb != null) await setSmartLimitMb(ref, mb);
-          },
-        ),
+    final row = MkItem(
+      title: 'Storage',
+      subtitle: rec == null ? null : 'Recommended: ${sizeText(rec)}',
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(limit, style: SereneType.value),
+        SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
+        SereneIcon(SereneIcons.chevronRight, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.ink3),
       ]),
+      onTap: () async {
+        final mb = await showStorageSizeDialog(context, currentMb: settings.limitMb, recommendedMb: settings.recommendedMb);
+        if (mb != null) await setSmartLimitMb(ref, mb);
+      },
+    );
+    final usage = <Widget>[
       SizedBox(height: dp(16)),
       Padding(
         padding: EdgeInsets.symmetric(horizontal: dp(4)),
@@ -185,6 +186,16 @@ class _StorageBlock extends ConsumerWidget {
           if (cache > 0) TextSpan(text: ' · incl. ${sizeText(cache)} recently played'),
         ]), key: const Key('storageUsedLine'), style: SereneType.meta),
       ),
+    ];
+    if (isDesktop) {
+      return PcGroup(children: [
+        row,
+        Padding(padding: EdgeInsets.fromLTRB(px(16), px(4), px(16), px(12)), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: usage)),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      MkGroup(children: [row]),
+      ...usage,
     ]);
   }
 }

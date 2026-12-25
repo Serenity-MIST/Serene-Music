@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'recap_audio.dart';
@@ -42,7 +43,7 @@ class RecapPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: SereneColors.ground,
       body: DecoratedBox(
-        decoration: const BoxDecoration(gradient: _recapGradient),
+        decoration: _recapBack,
         child: asyncBody<YearInMusic>(
           data,
           (d) => d.plays == 0
@@ -55,6 +56,9 @@ class RecapPage extends ConsumerWidget {
     );
   }
 }
+
+/// The PC keeps glows off its pages.
+BoxDecoration get _recapBack => isDesktop ? const BoxDecoration(color: SereneColors.ground) : const BoxDecoration(gradient: _recapGradient);
 
 const _recapGradient = RadialGradient(
   center: Alignment(0, -0.64),
@@ -233,7 +237,7 @@ class _StoryState extends ConsumerState<_Story> with SingleTickerProviderStateMi
               child: RepaintBoundary(
                 key: _shot,
                 child: DecoratedBox(
-                  decoration: const BoxDecoration(gradient: _recapGradient),
+                  decoration: _recapBack,
                   child: Stack(children: [
                     Positioned.fill(
                       child: Padding(

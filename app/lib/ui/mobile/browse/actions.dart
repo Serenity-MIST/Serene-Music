@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../desktop/pc_dialogs.dart' show askName;
 import '../extras/credits/credits_sheet.dart';
 import '../extras/edit/edit_sheet.dart';
 import '../extras/share/share.dart';
@@ -171,10 +173,12 @@ Future<String?> promptName(
   String hint = 'Name',
   String action = 'Create',
   String? initial,
-}) => showSereneSheet<String>(
-  context,
-  builder: (c) => _NameSheet(title: title, hint: hint, action: action, initial: initial),
-);
+}) => isDesktop
+    ? askName(context, title: title, label: hint, action: action, initial: initial ?? '')
+    : showSereneSheet<String>(
+        context,
+        builder: (c) => _NameSheet(title: title, hint: hint, action: action, initial: initial),
+      );
 
 class _NameSheet extends StatefulWidget {
   const _NameSheet({

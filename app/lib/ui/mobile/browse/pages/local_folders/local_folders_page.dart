@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/desktop/device_word.dart';
 import '../../../../../core/bridge/bridge.dart';
 import '../../../../../design/design.dart';
 import '../../actions.dart';
@@ -67,7 +68,7 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
             SizedBox(height: dp(30)),
             PageHeader(
               title: 'Folders',
-              subtitle: 'Music on this phone',
+              subtitle: 'Music on this $deviceWord',
               onBack: _up,
             ),
             SizedBox(height: dp(24)),
@@ -78,7 +79,7 @@ class _LocalFoldersPageState extends ConsumerState<LocalFoldersPage> {
                 onRetry: () => ref.invalidate(localFoldersTreeProvider),
                 builder: (nodes) => nodes.isEmpty
                     ? const SereneEmptyState(
-                        message: 'No music files on this phone yet. Scan a folder in Settings.',
+                        message: 'No music files on this $deviceWord yet. Scan a folder in Settings.',
                       )
                     : _body(nodes),
               ),

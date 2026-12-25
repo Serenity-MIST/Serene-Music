@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
@@ -187,7 +188,7 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
           SizedBox(height: dp(16)),
           Center(
             child: _shown == null
-                ? Text('Tap the circle to choose a picture', style: SereneType.meta)
+                ? Text('$tapWordFirst the circle to choose a picture', style: SereneType.meta)
                 : SereneTextButton(
                     'Remove picture',
                     key: const Key('removePicture'),

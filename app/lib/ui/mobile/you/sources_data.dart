@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'you_backend.dart';
@@ -243,7 +244,7 @@ List<(String, SourceHealth?)> sourceNote(List<api.InstalledPlugin> sources, List
   };
   final rest = h?.status == api.HealthStatus.down && fallbackTo != null
       ? ' · falling back to $fallbackTo'
-      : ' · ${p.id.startsWith('local') ? (p.description ?? "this phone's music") : ver}${updateReady ? ' · update ready' : ''}';
+      : ' · ${p.id.startsWith('local') ? (p.description ?? "this $deviceWord's music") : ver}${updateReady ? ' · update ready' : ''}';
   return (word, tone, rest);
 }
 

@@ -30,6 +30,7 @@ class LogEntry {
 /// The categories, in the order they are shown.
 const logCategories = <String>[
   'Crashes and app closes',
+  'Memory on this PC',
   'Playback',
   'Bluetooth and car',
   'Network',
@@ -49,6 +50,7 @@ final _innerTags = RegExp(r'^(?:\[([^\]]+)\] ?)+');
 /// Which category a line belongs to, from its tags or source and its words.
 String categoryOf(String source, String text) {
   final s = '$source $text'.toLowerCase();
+  if (s.contains('[pc-memory]') || s.contains('[pc]') || s.contains('[window]') || const ['pc-memory', 'pc', 'window'].contains(source)) return 'Memory on this PC';
   bool has(List<String> words) => words.any(s.contains);
   if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked', 'in the same process', '[phone', 'mpv_guard'])) {
     return 'Crashes and app closes';
@@ -167,6 +169,7 @@ String formatLogMarkdown({
   List<String> crashes = const [],
 }) {
   final all = [...core, ...app];
+  final pc = app.any((e) => _pcMemory.hasMatch(e.text));
   final b = StringBuffer()
     ..writeln('# Serene logs')
     ..writeln()
@@ -188,12 +191,14 @@ String formatLogMarkdown({
     b.writeln('| [$c](#${_anchor(c)}) | ${xs.length} | ${xs.where((e) => e.level == 'WARN').length} | ${xs.where((e) => e.level == 'ERROR').length} |');
   }
 
+  _writePcMemory(b, app);
+
   // App starts, closes and crashes, each with the app lines just before it.
   b
     ..writeln()
     ..writeln('## App closes and crashes')
     ..writeln()
-    ..writeln('Each time the app started again, why Android says it closed, and every crash. '
+    ..writeln('Each time the app started again, why ${pc ? 'it' : 'Android says it'} closed, and every crash. '
         'Under each start: the last app lines before it (what you were doing).')
     ..writeln();
   var any = false;
@@ -206,7 +211,7 @@ String formatLogMarkdown({
     if (!start && !exit && !crash) continue;
     any = true;
     final again = start && app.skip(i + 1).take(8).any((x) => x.text.contains('in the same process'));
-    final title = again ? 'App started again inside the same process' : start ? 'App started' : (exit ? 'Android closed the app' : 'Crash');
+    final title = again ? 'App started again inside the same process' : start ? 'App started' : (exit ? (pc ? 'Not closed properly' : 'Android closed the app') : 'Crash');
     b.writeln('- **${e.stamp}: $title** ${start ? '' : '— ${_md(e.text.split('\n').first)}'}');
     if (start && i > 0) {
       final before = app.sublist((i - 6).clamp(0, i), i).where((x) => !x.text.startsWith('[day]'));
@@ -265,6 +270,45 @@ String formatLogMarkdown({
     }
   }
   return b.toString();
+}
+
+final _pcMemory = RegExp(r'\[pc-memory\] (.*?): (\d+) MB(?: \(([+-]\d+)\))?; on ([^;]+)');
+
+/// The PC's memory at a glance: where it was highest, page by page, and the biggest jumps.
+void _writePcMemory(StringBuffer b, List<LogEntry> app) {
+  final all = [
+    for (final e in app)
+      if (_pcMemory.firstMatch(e.text) case final RegExpMatch m)
+        (e: e, why: m[1]!, mb: int.parse(m[2]!), change: int.parse(m[3] ?? '0'), page: m[4]!.replaceFirst(', playing', '')),
+  ];
+  if (all.isEmpty) return;
+  final top = all.reduce((a, b) => b.mb > a.mb ? b : a);
+  b
+    ..writeln()
+    ..writeln('## Memory in short')
+    ..writeln()
+    ..writeln('Highest: **${top.mb} MB** at ${top.e.stamp}, on ${top.page}. Last: ${all.last.mb} MB at ${all.last.e.stamp}.')
+    ..writeln()
+    ..writeln('| Page | Times looked | Lowest MB | Highest MB | Growth here, added up |')
+    ..writeln('|---|---:|---:|---:|---:|');
+  final pages = <String, List<({LogEntry e, String why, int mb, int change, String page})>>{};
+  for (final x in all) {
+    pages.putIfAbsent(x.page, () => []).add(x);
+  }
+  int up(List<({LogEntry e, String why, int mb, int change, String page})> xs) => xs.fold(0, (n, x) => n + x.change);
+  for (final p in pages.entries.toList()..sort((a, b) => up(b.value).compareTo(up(a.value)))) {
+    final mbs = [for (final x in p.value) x.mb]..sort();
+    b.writeln('| ${_md(p.key)} | ${mbs.length} | ${mbs.first} | ${mbs.last} | ${up(p.value)} |');
+  }
+  final jumps = all.where((x) => x.change >= 40).toList()..sort((a, b) => b.change.compareTo(a.change));
+  if (jumps.isEmpty) return;
+  b
+    ..writeln()
+    ..writeln('Biggest jumps:')
+    ..writeln();
+  for (final x in jumps.take(8)) {
+    b.writeln('- ${x.e.stamp}: +${x.change} MB to ${x.mb} MB, on ${x.page} (${x.why})');
+  }
 }
 
 String _anchor(String heading) => heading.toLowerCase().replaceAll(RegExp(r'[^a-z0-9 -]'), '').replaceAll(' ', '-');

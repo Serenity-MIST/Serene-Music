@@ -80,6 +80,9 @@ fn walk_folder(root: &Path) -> Walked {
 pub struct LocalScanner {
     library: Arc<dyn LibraryStore>,
     devices: Arc<dyn DeviceStore>,
+    /// One scan at a time: two at once both find a new file missing and each
+    /// add its song.
+    scanning: tokio::sync::Mutex<()>,
 }
 
 impl LocalScanner {
@@ -87,6 +90,7 @@ impl LocalScanner {
         Arc::new(LocalScanner {
             library,
             devices: device_store,
+            scanning: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -379,6 +383,7 @@ impl LocalFiles for LocalScanner {
     }
 
     async fn scan(&self, path: Option<&str>) -> Result<ScanReport> {
+        let _one = self.scanning.lock().await;
         let all = self.devices.local_folders().await?;
         let folders: Vec<LocalFolder> = match path {
             Some(p) => vec![

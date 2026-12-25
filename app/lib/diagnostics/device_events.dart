@@ -13,7 +13,9 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../core/desktop/desktop.dart';
 import 'app_log.dart';
+import 'pc_watch.dart';
 
 const _device = MethodChannel('music.serene/device');
 
@@ -150,10 +152,10 @@ String memoryLine() {
   final c = PaintingBinding.instance.imageCache;
   final pics = c.currentSizeBytes ~/ (1024 * 1024);
   return '${memoryMb()} MB (pictures $pics MB in ${c.currentSize}, '
-      'live ${c.liveImageCount}; ${memorySplit(_procStatus())})';
+      'live ${c.liveImageCount}; ${memorySplit(readProcStatus())})';
 }
 
-String _procStatus() {
+String readProcStatus() {
   try {
     return File('/proc/self/status').readAsStringSync();
   } catch (_) {
@@ -175,9 +177,10 @@ String memorySplit(String status) {
   return 'held by the app $own MB, app code and files $files MB';
 }
 
-/// Hands memory the player and the core have finished with back to Android.
+/// Hands memory the player and the core have finished with back to Android or Windows.
 /// Android's allocator keeps freed memory for later use until told to let go.
 void releaseFreedMemory() {
+  if (isDesktop) return unawaited(_device.invokeMethod<void>('releaseMemory').catchError((Object _) {}));
   if (!Platform.isAndroid) return;
   try {
     const purge = -101; // M_PURGE in bionic's malloc.h (Android 9+)
@@ -214,6 +217,7 @@ void watchMemory() {
   PaintingBinding.instance.imageCache
     ..maximumSizeBytes = 60 << 20
     ..maximumSize = 300;
+  if (isDesktop) return (PcWatch.instance = PcWatch()).start(); // says more, each minute
   AppLog.line('memory', 'at start ${memoryLine()}');
   w.timer = Timer.periodic(const Duration(minutes: 5), (_) {
     // In the background nothing on screen needs speed: hand back what is free.
@@ -233,7 +237,8 @@ class MemoryWatch with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
+    // A PC window made small or hidden is never paused, only hidden.
+    if (state == (isDesktop ? AppLifecycleState.hidden : AppLifecycleState.paused)) {
       releaseFreedMemory();
       AppLog.line('memory', 'left the app: ${memoryLine()}');
       final since = DateTime.now();
@@ -254,6 +259,6 @@ class MemoryWatch with WidgetsBindingObserver {
   void didHaveMemoryPressure() {
     final before = memoryMb();
     freePictureMemory();
-    AppLog.line('memory', 'Android says memory is low: $before MB, freed pictures, now ${memoryLine()}');
+    AppLog.line('memory', '${isDesktop ? 'Windows' : 'Android'} says memory is low: $before MB, freed pictures, now ${memoryLine()}');
   }
 }

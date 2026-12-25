@@ -19,6 +19,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop/desktop.dart';
+import '../core/desktop/desktop_updates.dart';
 import '../core/device/native_apk_installer.dart';
 
 abstract class ApkInstaller {
@@ -55,5 +57,5 @@ class UnavailableApkInstaller implements ApkInstaller {
 
 /// Swapped for Core's real installer (and for fakes in tests).
 final apkInstallerProvider = Provider<ApkInstaller>(
-  (ref) => const NativeApkInstaller(),
+  (ref) => isDesktop ? const WindowsInstaller() : const NativeApkInstaller(),
 );

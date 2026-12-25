@@ -11,6 +11,7 @@ import 'dart:math' as math;
 
 import '../../ui/mobile/moments/core_hooks.dart' show Equaliser, EqualiserInfo;
 import '../bridge/bridge.dart' as api;
+import '../desktop/device_word.dart';
 import '../device/device_links.dart' show appLog;
 import '../device/native_bridge.dart';
 import 'player_prefs.dart' show parseBoolSetting;
@@ -92,15 +93,15 @@ class EqController implements Equaliser {
 
   Future<void> _set(List<double> gains) async {
     final session = await calls.session();
-    if (session <= 0 || !await _out.useSession(session)) throw StateError("The equaliser didn't start on this phone.");
-    if (!await calls.apply(true, gains)) throw StateError("This phone doesn't offer an equaliser.");
+    if (session <= 0 || !await _out.useSession(session)) throw StateError("The equaliser didn't start on this $deviceWord.");
+    if (!await calls.apply(true, gains)) throw StateError("This $deviceWord doesn't offer an equaliser.");
   }
 
   @override
   Future<EqualiserInfo> info() async {
     final m = await calls.info();
     final bands = [for (final b in (m?['bandsHz'] as List<Object?>? ?? const [])) (b! as num).toInt()];
-    if (m == null || bands.isEmpty) throw StateError("This phone doesn't offer an equaliser.");
+    if (m == null || bands.isEmpty) throw StateError("This $deviceWord doesn't offer an equaliser.");
     final lo = (m['minDb']! as num).toDouble(), hi = (m['maxDb']! as num).toDouble();
     return EqualiserInfo(bandsHz: bands, presets: eqPresetsFor(bands, minDb: lo, maxDb: hi), minDb: lo, maxDb: hi);
   }

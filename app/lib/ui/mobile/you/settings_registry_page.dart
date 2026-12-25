@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/player/player_providers.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../../../core/bridge/bridge.dart' show HistoryImportProgress;
 import '../browse/pages/home/home_shelves.dart' show defaultShelves, homeShelvesProvider;
 import '../extras/import/history_import_progress_page.dart';
@@ -132,6 +134,20 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PcGroupName(section),
+        PcGroup(children: [
+          for (final e in entries)
+            if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented)
+              _PcChoice(entry: e)
+            else if (e.kind == SettingKind.note)
+              Padding(padding: EdgeInsets.symmetric(horizontal: px(16), vertical: px(12)), child: Text(e.title, style: PcType.meta))
+            else
+              EntryRow(entry: e),
+        ]),
+      ]);
+    }
     // Choices are a card of their own (title, then the options); the other rows share one card.
     final parts = <Widget>[];
     var group = <SettingEntry>[];
@@ -243,7 +259,7 @@ class EntryRow extends ConsumerWidget {
           subtitle: shown,
           extra: extra,
           onTap: none ? null : act,
-          trailing: Opacity(
+          trailing: isDesktop ? PcButton(e.actionLabel ?? 'Open', onTap: none ? null : act) : Opacity(
             opacity: none ? 0.4 : 1,
             child: DecoratedBox(
               decoration: BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
@@ -269,6 +285,28 @@ class EntryRow extends ConsumerWidget {
       child: below == null ? row : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row, below]),
     );
   }
+}
+
+/// A choice on a PC: its name, with a list to pick from at the right.
+class _PcChoice extends ConsumerWidget {
+  const _PcChoice({required this.entry});
+  final SettingEntry entry;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SettingAnchor(
+    id: entry.id,
+    child: MkItem(
+      title: entry.title,
+      subtitle: entry.subtitle,
+      extra: entry.coreReads ? null : const _Soon(),
+      trailing: PcDropdown<Object?>(
+        name: entry.title,
+        width: 220,
+        options: [for (final c in entry.choices) (c.value, c.label)],
+        value: ref.watch(deviceSettingProvider(entry.key!)).value ?? entry.def,
+        onChanged: (v) => guarded(context, () => writeSetting(ref, entry, v!)),
+      ),
+    ),
+  );
 }
 
 /// A choice entry: one card, its title on top, then one radio row per choice (or a segmented control).

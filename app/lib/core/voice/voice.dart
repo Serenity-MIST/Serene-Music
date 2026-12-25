@@ -3,6 +3,8 @@
 library;
 
 import '../../ui/mobile/moments/core_hooks.dart' show VoiceInput;
+import '../desktop/desktop.dart';
+import '../desktop/desktop_voice.dart';
 import '../device/native_bridge.dart';
 
 /// What was said, or null (nothing heard, cancelled, or no voice typing).
@@ -17,6 +19,7 @@ Future<String?> listenOnce() async {
 
 /// Reads [text] aloud. True when it was all said. The music is not lowered here.
 Future<bool> speak(String text) async {
+  if (isDesktop) return speakOnPc(text);
   try {
     return await const SereneNative().call<bool>('speak', {'text': text}) ?? false;
   } catch (_) {

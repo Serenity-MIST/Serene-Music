@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'history_page.dart';
 import '../ask/story_page.dart';
 import 'recap_page.dart';
@@ -102,7 +104,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
               children: [
                 StaggerIn(index: 0, child: SegmentedChoice(options: statsPeriodLabels, selected: _period, onChanged: _choose)),
                 Padding(
-                  padding: EdgeInsets.only(top: dp(20)),
+                  padding: EdgeInsets.only(top: pageGap(20)),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: _period == statsCustomIndex && _range != null
@@ -132,14 +134,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(height: dp(34)),
+        SizedBox(height: pageGap(34)),
         ConstrainedBox(
           constraints: BoxConstraints(minHeight: dp(250), minWidth: double.infinity),
           child: Stack(
             children: [
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_title, style: SereneType.meta),
-                SizedBox(height: dp(4)),
+                SizedBox(height: pageGap(4)),
                 CountUpText(
                   key: const Key('statsTotal'),
                   value: s.totals.total.ms.toInt(),
@@ -147,36 +149,36 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   finalText: s.totals.total.text,
                   style: SereneType.hero,
                 ),
-                SizedBox(height: dp(24)),
+                SizedBox(height: pageGap(24)),
                 DeviceSplit(totals: s.totals, devices: ref.watch(devicesProvider).value ?? const <api.Device>[]),
               ]),
-              Positioned(right: 0, top: 0, child: StreakDisc(days: s.streaks.currentDays, size: dp(170))),
+              Positioned(right: 0, top: 0, child: StreakDisc(days: s.streaks.currentDays, size: isDesktop ? px(76) : dp(170))),
             ],
           ),
         ),
-        SizedBox(height: dp(30)),
+        SizedBox(height: pageGap(30)),
         Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
           Expanded(child: Text('When you listen', style: SereneType.section)),
           Text('Hour by day', style: SereneType.meta),
         ]),
-        SizedBox(height: dp(14)),
+        SizedBox(height: pageGap(14)),
         HeatmapGrid(heatmap: s.heatmap),
-        SizedBox(height: dp(30)),
+        SizedBox(height: pageGap(30)),
         Text('By weekday', style: SereneType.section),
-        SizedBox(height: dp(8)),
+        SizedBox(height: pageGap(8)),
         WeekdayBars(minutes: _lastBars, today: DateTime.now().weekday - 1),
-        SizedBox(height: dp(26)),
+        SizedBox(height: pageGap(26)),
         Text('Top ${_title.toLowerCase()}', style: SereneType.section),
-        SizedBox(height: dp(18)),
+        SizedBox(height: pageGap(18)),
         ChipRow(
           labels: const ['Songs', 'Artists', 'Albums', 'Genres'],
           selected: _top,
           onSelected: (i) => setState(() => _top = i),
           padding: EdgeInsets.zero,
         ),
-        SizedBox(height: dp(6)),
+        SizedBox(height: pageGap(6)),
         ..._rows(s),
-        SizedBox(height: dp(30)),
+        SizedBox(height: pageGap(30)),
         SettingsGroup(children: [
           NavRow(
             key: const Key('historyRow'),

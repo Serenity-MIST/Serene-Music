@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
 import 'alarm_settings.dart';
 import 'playback_page.dart' show MkGroup, MkItem, MkLabel, MkPage, sleepFadeKey, volumeSpoken;
@@ -117,9 +118,9 @@ class AlarmPage extends ConsumerWidget {
             ]),
           )),
         ]),
-        const MkLabel('Lock screen preview'),
+        if (!isDesktop) const MkLabel('Lock screen preview'),
         // Only a picture of how the alarm looks: dimmed, no taps, no ripple, not read as a button.
-        Semantics(
+        if (!isDesktop) Semantics(
           label: 'Preview of how the alarm looks on the lock screen',
           excludeSemantics: true,
           child: IgnorePointer(
@@ -132,7 +133,9 @@ class AlarmPage extends ConsumerWidget {
         ),
         Padding(
           padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapGroup)),
-          child: Center(child: Text("Alarms stay on this phone and don't sync", style: SereneType.meta)),
+          child: isDesktop
+              ? Text('It rings while this PC is awake and Serene is open. To let you close the window, turn on “Keep playing when the window is closed” in This PC.', style: SereneType.meta)
+              : Center(child: Text("Alarms stay on this phone and don't sync", style: SereneType.meta)),
         ),
       ]);
     }

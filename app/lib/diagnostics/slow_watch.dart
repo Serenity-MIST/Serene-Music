@@ -19,13 +19,17 @@ abstract final class ScreenNow {
   static final Map<int, List<String>> _pages = {};
   static int tab = 0;
 
-  static String get name => _over.lastOrNull ?? _pages[tab]?.lastOrNull ?? tabs[tab];
+  /// The PC's page; it has no tabs.
+  static String? pc;
+
+  static String get name => _over.lastOrNull ?? pc ?? _pages[tab]?.lastOrNull ?? tabs[tab];
 
   @visibleForTesting
   static void reset() {
     _over.clear();
     _pages.clear();
     tab = 0;
+    pc = null;
   }
 }
 

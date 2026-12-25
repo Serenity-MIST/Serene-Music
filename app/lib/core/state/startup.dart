@@ -10,9 +10,12 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui/mobile/you/alarm_settings.dart' show alarmProvider;
 import '../alarm/alarm.dart';
 import '../bridge/bridge.dart' as api;
 import '../car/car_services.dart';
+import '../desktop/desktop.dart';
+import '../desktop/desktop_key.dart';
 import '../device/device_info.dart';
 import '../device/device_key.dart';
 import '../device/device_links.dart' show appLog;
@@ -83,10 +86,18 @@ Future<void> runStartup(
 
   // The key for saved AI keys: beside the rest, nothing waits for it.
   if (SereneNative.onAndroid) unawaited(giveCoreItsKey());
+  if (isDesktop) unawaited(giveCoreItsKey(read: desktopDeviceKey));
 
   final alarm = container.read(sereneAlarmProvider);
+  // Nothing outside Serene keeps a PC's alarm: set the next one at each start and after each ring.
+  Future<void> setPcAlarm({bool rang = false}) => _guard('alarm set', () async {
+    final s = await container.read(alarmProvider.future);
+    if (s.on) await container.read(alarmProvider.notifier).save(rang && s.days.isEmpty ? s.copyWith(on: false) : s);
+  });
+  if (isDesktop) unawaited(setPcAlarm());
   // The alarm can also fire while the app is already open.
   alarm.onAlarmFired(() async {
+    if (isDesktop) unawaited(setPcAlarm(rang: true));
     if (await _guard('alarm launch check', alarm.consumeAlarmLaunch) ?? false) {
       await _alarmPlayback(player);
     }

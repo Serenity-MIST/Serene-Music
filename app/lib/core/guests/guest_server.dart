@@ -17,6 +17,8 @@ import 'dart:typed_data';
 import '../../ui/mobile/moments/core_hooks.dart' show GuestServer;
 import '../bridge/bridge.dart' as api;
 import '../bridge/bridge.dart' show Track;
+import '../desktop/desktop.dart';
+import '../desktop/desktop_guests.dart';
 import '../device/device_links.dart' show appLog;
 import 'guest_page.dart';
 
@@ -158,8 +160,10 @@ class PhoneGuestServer implements GuestServer {
   final Map<String, Set<String>> _added = {};
   final Set<String> _adding = {};
 
-  static Future<InternetAddress?> _phoneAddress() async =>
-      pickGuestAddress([for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) (i.name, i.addresses)]);
+  static Future<InternetAddress?> _phoneAddress() async {
+    final found = [for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) (i.name, i.addresses)];
+    return isDesktop ? pickPcGuestAddress(found) : pickGuestAddress(found);
+  }
 
   @override
   bool get available => true;
@@ -178,7 +182,7 @@ class PhoneGuestServer implements GuestServer {
   Future<void> _start() async {
     if (_server != null) return;
     final a = await _address();
-    if (a == null) throw StateError('Turn on Wi-Fi or your hotspot first');
+    if (a == null) throw StateError(isDesktop ? 'Connect this PC to a network first' : 'Turn on Wi-Fi or your hotspot first');
     if (!isPrivateIpv4(a) && !a.isLoopback) throw StateError('This network is open to everyone, so sharing stays off');
     final r = Random.secure();
     _token = [for (var i = 0; i < 16; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();

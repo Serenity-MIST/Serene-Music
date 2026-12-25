@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import 'account_sheet.dart';
@@ -108,7 +109,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         if (sync) const DataLabel('What syncs'),
         if (sync) const DataGroup(children: [
           DataItem(leading: DataIcon(SereneIcons.sync), title: 'Everywhere', subtitle: 'Library, playlists, history, sources, provider priority, edits, settings, where you left off'),
-          DataItem(leading: DataIcon(SereneIcons.phone), title: 'Only this phone', subtitle: 'Downloads, smart download rules, music folders, alarms'),
+          DataItem(leading: DataIcon(SereneIcons.phone), title: 'Only this $deviceWord', subtitle: 'Downloads, smart download rules, music folders, alarms'),
         ]),
         const DataLabel('Backups'),
         snaps.when(
@@ -189,7 +190,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         ),
         SizedBox(width: SereneFit.realDp(context, SereneSizes.gapInside)),
         DataTag('Roll back', tone: DataTagTone.ghost, onTap: () async {
-          if (!await confirmSheet(context, 'Roll back?', 'This replaces what is on this phone with the $date backup.', 'Roll back')) return;
+          if (!await confirmSheet(context, 'Roll back?', 'This replaces what is on this $deviceWord with the $date backup.', 'Roll back')) return;
           if (!mounted) return;
           final all = providersOf(context);
           await guarded(context, () async {
@@ -209,7 +210,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   });
 
   Future<void> _import() async {
-    if (!await confirmSheet(context, 'Import backup?', 'This replaces what is on this phone with the backup file.', 'Import')) return;
+    if (!await confirmSheet(context, 'Import backup?', 'This replaces what is on this $deviceWord with the backup file.', 'Import')) return;
     if (!mounted) return;
     final all = providersOf(context);
     await guarded(context, () async {

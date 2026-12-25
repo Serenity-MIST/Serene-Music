@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../../../diagnostics/update_check.dart';
 import 'update_install.dart';
 import 'update_providers.dart';
@@ -140,10 +142,15 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
         Text(st.message, key: const Key('updateError'), style: SereneType.meta),
         gap,
         Row(children: [
-          Expanded(child: PrimaryButton(key: const Key('updateRetry'), label: 'Retry', expand: true, onPressed: n.start)),
+          if (isDesktop) PcButton('Try again', key: const Key('updateRetry'), strong: true, onTap: n.start) else Expanded(child: PrimaryButton(key: const Key('updateRetry'), label: 'Retry', expand: true, onPressed: n.start)),
           SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
           SereneTextButton('Not now', onPressed: () => ref.read(updateDismissedProvider.notifier).dismiss(u.version)),
         ]),
+      ]),
+      _ when isDesktop => Row(children: [
+        PcButton('Install update', key: const Key('updateInstall'), strong: true, onTap: n.start),
+        SizedBox(width: px(8)),
+        PcButton('Not now', quiet: true, onTap: () => ref.read(updateDismissedProvider.notifier).dismiss(u.version)),
       ]),
       _ => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PrimaryButton(key: const Key('updateInstall'), label: 'Download and install', expand: true, onPressed: n.start),
@@ -157,8 +164,8 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
     return Container(
       key: const Key('updateCard'),
       width: double.infinity,
-      padding: EdgeInsets.all(SereneFit.realDp(context, SereneSizes.gutter)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      padding: EdgeInsets.all(isDesktop ? px(16) : SereneFit.realDp(context, SereneSizes.gutter)),
+      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SereneFitLabel('${u.beta ? 'Beta' : 'Update'} available · v${u.version}', key: const Key('updateTitle'), style: SereneType.rowStrong, textAlign: TextAlign.left),
         if (notes.isNotEmpty) ...[
@@ -167,7 +174,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
             duration: SereneMotion.medium,
             curve: SereneMotion.enter,
             alignment: Alignment.topCenter,
-            child: Text(notes, key: const Key('updateNotes'), style: SereneType.meta, maxLines: _more || !long ? null : 4, overflow: TextOverflow.fade),
+            child: Text(notes, key: const Key('updateNotes'), style: SereneType.meta, maxLines: _more || !long ? null : (isDesktop ? 2 : 4), overflow: TextOverflow.fade),
           ),
           if (long && !busy)
             Align(alignment: Alignment.centerLeft, child: SereneTextButton(_more ? 'Show less' : 'Show more', onPressed: () => setState(() => _more = !_more))),

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'you_common.dart';
 
 /// Wraps one settings row so Settings search can jump to it.
@@ -81,7 +83,7 @@ class _SettingAnchorState extends State<SettingAnchor> with SingleTickerProvider
       builder: (context, child) => DecoratedBox(
         decoration: BoxDecoration(
           color: SereneColors.amber.withValues(alpha: 0.2 * _glow.value),
-          borderRadius: SereneRadii.group,
+          borderRadius: isDesktop ? PcRadius.group : SereneRadii.group,
         ),
         child: child,
       ),

@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/desktop/device_word.dart';
 import '../../ask/ask_entry.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
@@ -176,7 +177,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
             child: SearchField(
               controller: _controller,
-              hint: offline ? 'Search this phone' : 'Songs, albums, artists',
+              hint: offline ? 'Search this $deviceWord' : 'Songs, albums, artists',
               onChanged: _onChanged,
               focusNode: _focus,
               onClear: () {
@@ -195,7 +196,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           if (offline)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
-              child: OfflinePill(label: 'Offline · only songs on this phone'),
+              child: OfflinePill(label: 'Offline · only songs on this $deviceWord'),
             ),
           if (offline && _query.isNotEmpty) SizedBox(height: dp(16)),
           if (_query.isNotEmpty)
@@ -399,7 +400,7 @@ class _Results extends ConsumerWidget {
         if (!hasAny) {
           return SereneEmptyState(
             message: offline
-                ? 'Nothing on this phone matches “$query”. Try again when you are online.'
+                ? 'Nothing on this $deviceWord matches “$query”. Try again when you are online.'
                 : 'No results for “$query”. Check the spelling or try fewer words.',
             actionLabel: 'Clear search',
             onAction: onClear,

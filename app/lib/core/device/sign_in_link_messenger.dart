@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/design.dart';
 import '../../diagnostics/app_log.dart';
 import '../../diagnostics/slow_watch.dart';
+import '../desktop/desktop.dart';
 import 'device_links.dart';
 
 /// The app-wide wrapper for `MaterialApp.builder`: fit to the phone, the launch gate,
@@ -25,8 +26,8 @@ Widget wrapSignInLinkApp({
       SlowWatch.instance.scrolling();
       return false;
     },
-    child: SereneFit(
-      child: SereneLaunchGate(
+    child: _fit(
+      SereneLaunchGate(
         enabled: gateEnabled,
         child: SignInLinkMessenger(
           onSignedIn: onSignedIn,
@@ -37,6 +38,8 @@ Widget wrapSignInLinkApp({
     ),
   ),
 );
+
+Widget _fit(Widget child) => isDesktop ? SereneFit.desktop(child: child) : SereneFit(child: child);
 
 /// Always mounted (sits above every tab): says what happened to a serene://auth
 /// sign-in link, whatever tab is open and however the app was started.

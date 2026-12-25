@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
@@ -62,7 +63,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final starts = [...devices.map((d) => d.firstSeenAt.toInt()), ?firstPlay];
     final first = starts.isEmpty ? null : starts.reduce((a, b) => a < b ? a : b);
     final since = first == null ? null : DateTime.fromMillisecondsSinceEpoch(first);
-    final line = since != null ? 'Since ${_months[since.month - 1]} ${since.year}' : 'On this phone';
+    final line = since != null ? 'Since ${_months[since.month - 1]} ${since.year}' : 'On this $deviceWord';
 
     // The settings video: devices, listening time and shortcuts rise in y +40, 60 ms apart.
     Widget rise(int i, Widget w) => StaggerIn(index: i, delay: SereneMotion.stagger, offset: const Offset(0, 40), child: w);
@@ -116,7 +117,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               // The server ended the sign-in (a weak signal never lands here).
               if (session == null && ref.watch(authSessionProvider).hasError) ...[
                 SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)),
-                Text('Your account signed this phone out. Sign in again to sync.', key: const Key('signInEnded'), style: SereneType.meta),
+                Text('Your account signed this $deviceWord out. Sign in again to sync.', key: const Key('signInEnded'), style: SereneType.meta),
               ],
               if (priv) ...[SizedBox(height: SereneFit.realDp(context, SereneSizes.gapInside)), const SereneTag('Private session', key: Key('privatePill'), icon: SereneIcons.eyeOff, tone: TagTone.outline)],
             ]),

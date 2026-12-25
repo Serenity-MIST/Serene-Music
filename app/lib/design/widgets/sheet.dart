@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../tokens.dart';
 import 'dialog.dart';
 
@@ -31,6 +33,21 @@ class SheetScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final body = scrollable ? Flexible(child: SingleChildScrollView(child: child)) : child;
     final scope = SereneDialogScope.maybeOf(context);
+    if (scope != null && isDesktop) {
+      return Padding(
+        padding: EdgeInsets.all(px(24)),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Semantics(header: true, child: Text(title ?? '', style: PcType.page.copyWith(fontSize: px(20))))),
+            ?trailing,
+            if (scope.dismissible) Transform.translate(offset: Offset(px(8), 0), child: SereneDialogClose(onPressed: scope.close)),
+          ]),
+          if (subtitle != null) Padding(padding: EdgeInsets.only(top: px(4)), child: Text(subtitle!, style: PcType.meta)),
+          SizedBox(height: px(16)),
+          body,
+        ]),
+      );
+    }
     if (scope != null) {
       final end = trailing ?? (scope.dismissible && title != null ? Transform.translate(offset: Offset(dp(24), 0), child: SereneDialogClose(onPressed: scope.close)) : null);
       return Padding(

@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/desktop/device_word.dart';
 import '../async_view.dart' show PageLoading;
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
@@ -692,7 +693,7 @@ class _DownloadCapsule extends StatelessWidget {
     final all = count.all;
     final title = count.any
         ? 'Downloaded · ${count.onPhone} of ${count.total}'
-        : 'Not on this phone yet';
+        : 'Not on this $deviceWord yet';
     final sub = all
         ? 'Kept ${keptBy == null ? 'on this phone' : 'by $keptBy'}'
         : offline
@@ -945,7 +946,7 @@ class PlaylistPageView extends ConsumerWidget {
       onEdit: () => pushFocused(context, EditPlaylistPage(pl.id)),
       onChangeCover: () =>
           showCoverPicker(context, playlistId: pl.id, current: pl.coverUrl),
-      onMoveToFolder: () => _moveToFolder(context, ref, pl),
+      onMoveToFolder: () => askMoveToFolder(context, ref, pl),
       onDelete: () => confirmDeletePlaylist(
         context,
         ref,
@@ -962,7 +963,7 @@ class PlaylistPageView extends ConsumerWidget {
 }
 
 /// Move to folder: the folders plus "No folder". Browse refreshes after.
-Future<void> _moveToFolder(
+Future<void> askMoveToFolder(
   BuildContext context,
   WidgetRef ref,
   Playlist pl,
