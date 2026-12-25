@@ -438,6 +438,8 @@ pub async fn lyrics_with_local(track_id: String) -> anyhow::Result<Option<Lyrics
             return Ok(Some(lyrics_from_local(&track, &l).into()));
         }
     }
+    // Asked just after the start, "none" would only mean "no source yet".
+    state::wait_plugins_ready(&*state::core()?).await;
     Ok(s.lyrics.lyrics(&track).await?.map(Into::into))
 }
 
@@ -458,6 +460,7 @@ pub async fn lyric_words(track_id: String) -> anyhow::Result<Vec<LyricLineWords>
         }
     }
     if let Some(track) = s.catalog.track(&id).await? {
+        state::wait_plugins_ready(&*state::core()?).await;
         let _ = s.lyrics.lyrics(&track).await; // makes sure they are fetched and cached
     }
     let cached = s

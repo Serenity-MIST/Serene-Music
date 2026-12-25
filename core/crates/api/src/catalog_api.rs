@@ -114,15 +114,30 @@ pub async fn save_remote_playlist(
     provider_ref: String,
 ) -> anyhow::Result<Playlist> {
     let core = state::core()?;
+    state::wait_plugins_ready(&core).await;
     let s = &core.services;
     let remote = s.catalog.remote_playlist(&plugin_id, &provider_ref).await?;
     let playlist = s.library.create_playlist(&remote.title, None).await?;
+    let saved = fill_playlist(s, &playlist.id, &remote).await;
+    if saved.is_err() {
+        // No empty playlist left behind.
+        let _ = s.library.delete_playlist(&playlist.id).await;
+    }
+    core.changed();
+    Ok(saved?.into())
+}
+
+async fn fill_playlist(
+    s: &st::traits::Services,
+    id: &st::SereneId,
+    remote: &st::RemotePlaylist,
+) -> anyhow::Result<st::Playlist> {
     let patch = st::PlaylistPatch {
         description: remote.description.clone().map(Some),
         cover_url: remote.artwork_url.clone().map(Some),
         ..Default::default()
     };
-    let mut playlist = s.library.update_playlist(&playlist.id, &patch).await?;
+    let mut playlist = s.library.update_playlist(id, &patch).await?;
     let track_ids: Vec<st::SereneId> = remote.tracks.iter().map(|t| t.id.clone()).collect();
     if !track_ids.is_empty() {
         let at: st::InsertAt = InsertAt {
@@ -130,15 +145,12 @@ pub async fn save_remote_playlist(
             id: None,
         }
         .try_into()?;
-        s.library
-            .add_to_playlist(&playlist.id, &track_ids, at)
-            .await?;
-        if let Some(p) = s.library.playlist(&playlist.id).await? {
+        s.library.add_to_playlist(id, &track_ids, at).await?;
+        if let Some(p) = s.library.playlist(id).await? {
             playlist = p;
         }
     }
-    core.changed();
-    Ok(playlist.into())
+    Ok(playlist)
 }
 
 /// Ask metadata providers for more about a song (credits, genres, better
