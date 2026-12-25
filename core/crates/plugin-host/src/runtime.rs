@@ -20,17 +20,75 @@ use tokio::sync::{mpsc, oneshot};
 struct Call {
     function: &'static str,
     args_json: String,
-    /// Fixed when the call is made, so time spent queued counts too.
-    deadline: Instant,
     /// When the call was queued (for the `start timing:` lines).
     queued_at: Instant,
+    /// Told when the call's turn comes: its own time limit starts there.
+    started: oneshot::Sender<()>,
+    /// Closed when the caller stopped waiting: the call is then skipped.
     reply: oneshot::Sender<Result<String, SereneError>>,
+}
+
+/// The sending ends of a plugin's two queues (see [`QueueRx`]).
+struct QueueTx {
+    first: mpsc::UnboundedSender<Call>,
+    rest: mpsc::UnboundedSender<Call>,
+}
+
+/// The calls waiting for a plugin's worker. Finding the stream of a song
+/// (`resolveStream`) goes ahead of everything else, so a song being started
+/// never waits behind a line of background searches. Each queue is in order.
+struct QueueRx {
+    first: mpsc::UnboundedReceiver<Call>,
+    rest: mpsc::UnboundedReceiver<Call>,
+}
+
+fn call_queue() -> (QueueTx, QueueRx) {
+    let (first_tx, first_rx) = mpsc::unbounded_channel();
+    let (rest_tx, rest_rx) = mpsc::unbounded_channel();
+    (
+        QueueTx {
+            first: first_tx,
+            rest: rest_tx,
+        },
+        QueueRx {
+            first: first_rx,
+            rest: rest_rx,
+        },
+    )
+}
+
+impl QueueTx {
+    fn send(&self, call: Call) -> std::result::Result<(), mpsc::error::SendError<Call>> {
+        if call.function == PluginFunction::ResolveStream.js_name() {
+            self.first.send(call)
+        } else {
+            self.rest.send(call)
+        }
+    }
+}
+
+impl QueueRx {
+    /// The next call somebody still waits for; `None` when the plugin is
+    /// unloaded and both queues are empty.
+    async fn next(&mut self) -> Option<Call> {
+        loop {
+            let call = tokio::select! {
+                biased;
+                Some(c) = self.first.recv() => c,
+                Some(c) = self.rest.recv() => c,
+                else => return None,
+            };
+            if !call.reply.is_closed() {
+                return Some(call);
+            }
+        }
+    }
 }
 
 struct PluginHandle {
     manifest: PluginManifest,
     shared: Arc<Shared>,
-    tx: mpsc::UnboundedSender<Call>,
+    tx: QueueTx,
 }
 
 /// QuickJS implementation of [`PluginRuntime`]. See the crate README.
@@ -113,16 +171,37 @@ impl QuickJsRuntime {
         let function = f.js_name();
         let args_json = serde_json::to_string(&args)?;
         let queued_at = Instant::now();
-        let deadline = queued_at + Duration::from_millis(h.manifest.effective_timeout_ms() as u64);
         let (tx, rx) = oneshot::channel();
+        let (started_tx, started_rx) = oneshot::channel();
         h.tx.send(Call {
             function,
             args_json,
-            deadline,
             queued_at,
+            started: started_tx,
             reply: tx,
         })
         .map_err(|_| worker_gone(plugin_id))?;
+        // Waiting for a turn has its own limit. Returning drops `rx`, so the
+        // worker skips the call when it gets to it.
+        let max_wait = self.config.max_queue_wait;
+        match tokio::time::timeout(max_wait, started_rx).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return Err(worker_gone(plugin_id)),
+            Err(_) => {
+                tracing::warn!(
+                    "start timing: plugin call given up in the queue plugin={plugin_id} fn={function} queued_ms={}",
+                    queued_at.elapsed().as_millis()
+                );
+                return Err(SereneError::plugin(
+                    plugin_id,
+                    PluginErrorCode::Timeout,
+                    format!(
+                        "{plugin_id}.{function} waited more than {} ms for its turn",
+                        max_wait.as_millis()
+                    ),
+                ));
+            }
+        }
         let raw = rx.await.map_err(|_| worker_gone(plugin_id))??;
         let v: Value = serde_json::from_str(&raw).map_err(|e| {
             SereneError::plugin(
@@ -210,7 +289,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value> {
 fn worker(
     shared: Arc<Shared>,
     sources: Sources,
-    mut rx: mpsc::UnboundedReceiver<Call>,
+    mut rx: QueueRx,
     ready: oneshot::Sender<std::result::Result<(), String>>,
     load_deadline: Instant,
 ) {
@@ -244,16 +323,35 @@ fn worker(
             }
         };
 
-        while let Some(call) = rx.recv().await {
+        while let Some(call) = rx.next().await {
             let id = shared.manifest.id.clone();
             let queued_ms = call.queued_at.elapsed().as_millis() as u64;
+            let Call {
+                function,
+                args_json,
+                started,
+                reply: reply_to,
+                ..
+            } = call;
+            if started.send(()).is_err() {
+                continue; // given up a moment ago
+            }
             shared.stats.reset();
             let ran = Instant::now();
-            let outcome =
-                AssertUnwindSafe(handle_call(&shared, &sources, &client, &mut engine, &call))
-                    .catch_unwind()
-                    .await;
-            log_call(&shared, call.function, queued_ms, ran.elapsed(), &outcome);
+            let deadline =
+                ran + Duration::from_millis(shared.manifest.effective_timeout_ms() as u64);
+            let outcome = AssertUnwindSafe(handle_call(
+                &shared,
+                &sources,
+                &client,
+                &mut engine,
+                function,
+                args_json,
+                deadline,
+            ))
+            .catch_unwind()
+            .await;
+            log_call(&shared, function, queued_ms, ran.elapsed(), &outcome);
             let reply = match outcome {
                 Ok(r) => r,
                 Err(_) => {
@@ -265,7 +363,7 @@ fn worker(
                     ))
                 }
             };
-            let _ = call.reply.send(reply);
+            let _ = reply_to.send(reply);
         }
         drop(engine);
     });
@@ -285,6 +383,14 @@ fn log_call(
     let run_ms = ran.as_millis() as u64;
     let total = queued_ms + run_ms;
     let result = match outcome {
+        // An error the plugin threw comes back as `{"err":{"code":..}}`.
+        Ok(Ok(raw)) if raw.starts_with("{\"err\"") => {
+            let code = serde_json::from_str::<Value>(raw)
+                .ok()
+                .and_then(|v| v["err"]["code"].as_str().map(map_code))
+                .unwrap_or(PluginErrorCode::Script);
+            format!("err:{code:?}")
+        }
         Ok(Ok(_)) => "ok".to_string(),
         Ok(Err(SereneError::Plugin { code, .. })) => format!("err:{code:?}"),
         Ok(Err(_)) => "err".to_string(),
@@ -319,7 +425,9 @@ async fn handle_call(
     sources: &Sources,
     client: &reqwest::Client,
     engine: &mut Option<Engine>,
-    call: &Call,
+    function: &'static str,
+    args_json: String,
+    deadline: Instant,
 ) -> Result<String, SereneError> {
     let id = &shared.manifest.id;
     let timeout_err = || {
@@ -329,18 +437,15 @@ async fn handle_call(
             format!(
                 "{}.{} took longer than {} ms",
                 id,
-                call.function,
+                function,
                 shared.manifest.effective_timeout_ms()
             ),
         )
     };
-    if Instant::now() >= call.deadline {
-        return Err(timeout_err());
-    }
     if engine.is_none() {
         // After a timeout the old JS state is thrown away and rebuilt.
         let rebuilding = Instant::now();
-        let built = Engine::build(shared, sources, client, call.deadline).await;
+        let built = Engine::build(shared, sources, client, deadline).await;
         crate::shared::CallStats::add(&shared.stats.rebuild_ms, rebuilding.elapsed());
         match built {
             Ok(e) => *engine = Some(e),
@@ -348,10 +453,7 @@ async fn handle_call(
         }
     }
     let eng = engine.as_mut().expect("engine just built");
-    match eng
-        .call(shared, call.function, call.args_json.clone(), call.deadline)
-        .await
-    {
+    match eng.call(shared, function, args_json, deadline).await {
         Ok(s) => Ok(s),
         Err(EngineFail::Timeout) => {
             *engine = None;
@@ -402,9 +504,10 @@ impl PluginRuntime for QuickJsRuntime {
             deadline: Deadline::new(),
             stats: crate::shared::CallStats::default(),
             host_failures: Mutex::new(Default::default()),
+            host_timeouts: Mutex::new(Default::default()),
         });
         let sources = Sources::new(manifest.entry_file(), bundle.code, &bundle.modules);
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = call_queue();
         let (ready_tx, ready_rx) = oneshot::channel();
         let load_deadline =
             Instant::now() + Duration::from_millis(manifest.effective_timeout_ms() as u64);

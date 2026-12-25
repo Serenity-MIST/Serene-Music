@@ -65,10 +65,19 @@ pub(crate) struct Shared {
     pub deadline: Deadline,
     /// Network time of the call running now (see [`CallStats`]).
     pub stats: CallStats,
-    /// Hosts that just failed hard (5xx, bot wall): host, when, why. Lets a
+    /// Hosts that just failed hard (5xx, bot wall, too busy, hanging). Lets a
     /// source plugin that walks a list of mirror servers skip the dead ones
     /// in milliseconds instead of waiting for each to fail again.
-    pub host_failures: Mutex<std::collections::HashMap<String, (Instant, String)>>,
+    pub host_failures: Mutex<std::collections::HashMap<String, HostDown>>,
+    /// Timeouts in a row, per host.
+    pub host_timeouts: Mutex<std::collections::HashMap<String, u32>>,
+}
+
+/// A host that is not asked again for `cool` after `at`.
+pub(crate) struct HostDown {
+    pub at: Instant,
+    pub why: String,
+    pub cool: Duration,
 }
 
 /// What one plugin call spent on the network, for the `start timing:` lines.
