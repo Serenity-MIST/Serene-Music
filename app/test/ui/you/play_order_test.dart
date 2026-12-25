@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart';
 
@@ -30,7 +29,7 @@ void main() {
     await loadSereneFonts();
     _phone(t);
     final b = RealLikeBackendC();
-    await t.pumpWidget(host(const SourcesListPage(), b));
+    await t.pumpWidget(host(const SourcesPage(), b));
     await _settle(t);
     final row = find.byKey(const Key('playOrderRow'));
     await t.ensureVisible(row);
@@ -99,7 +98,7 @@ void main() {
     await loadSereneFonts();
     _phone(t);
     final b = RealLikeBackendC()..order = api.PlayOrder.onlineFirst;
-    await t.pumpWidget(host(const SourcesListPage(), b));
+    await t.pumpWidget(host(const SourcesPage(), b));
     await _settle(t);
     await t.ensureVisible(find.byKey(const Key('playOrderRow')));
     expect(find.text('Online first'), findsOneWidget);

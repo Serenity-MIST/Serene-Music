@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/ui/mobile/you/plugin_detail_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_data.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_priority_sheet.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart';
@@ -71,7 +70,7 @@ void main() {
 
   testWidgets('built-in plugins are listed and open their page', (t) async {
     _phone(t);
-    await t.pumpWidget(host(const SourcesListPage(), RealLikeBackendC()));
+    await t.pumpWidget(host(const SourcesPage(), RealLikeBackendC()));
     await _settle(t);
     expect(find.text('Built in'), findsOneWidget);
     expect(find.byKey(const ValueKey('builtin:serene.lrclib')), findsOneWidget);

@@ -153,11 +153,6 @@ final creditsProvider = FutureProvider.family<List<Credit>, String>(
   (ref, id) => ref.watch(browseDataProvider).credits(id),
 );
 
-/// Other versions of a song (Search "Other versions").
-final otherVersionsProvider = FutureProvider.family<List<TrackVersion>, String>(
-  (ref, id) => ref.watch(browseDataProvider).otherVersions(id),
-);
-
 /// The user's edits to a song, album or artist; key is `track:id`, `album:id` or `artist:id`.
 final overridesProvider = FutureProvider.family<Map<String, Object?>, String>((ref, key) {
   final i = key.indexOf(':');

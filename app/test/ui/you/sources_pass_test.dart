@@ -7,7 +7,6 @@ import 'package:serene_music/ui/mobile/you/music_folders.dart';
 import 'package:serene_music/ui/mobile/you/plugin_detail_page.dart';
 import 'package:serene_music/ui/mobile/you/setting_anchor.dart';
 import 'package:serene_music/ui/mobile/you/sources_data.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart';
 
@@ -148,7 +147,7 @@ void main() {
 
   testWidgets('S5: one page; the old Sources route opens the same page and Play order stays', (t) async {
     _small(t);
-    await t.pumpWidget(host(_scaled(const SourcesListPage()), RealLikeBackendC()));
+    await t.pumpWidget(host(_scaled(const SourcesPage()), RealLikeBackendC()));
     await _settle(t);
     expect(find.byType(SourcesPage), findsOneWidget);
     expect(find.text('Music sources'), findsOneWidget);

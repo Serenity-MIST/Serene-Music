@@ -8,52 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' show friendlyError;
 import '../../../design/design.dart';
 
-/// A page with the Serene frame, a back-button header and a scrolling list.
-/// Settings pages drop the nav and mini player.
-class YouPage extends StatelessWidget {
-  const YouPage({
-    super.key,
-    required this.title,
-    required this.children,
-    this.subtitle,
-    this.onBack,
-    this.actions = const [],
-    this.tint,
-  });
-  final String title;
-  final String? subtitle;
-  final List<Widget> children;
-  final VoidCallback? onBack;
-  final List<Widget> actions;
-  final Color? tint;
-
-  @override
-  Widget build(BuildContext context) => SereneScaffold(
-    tint: tint ?? SereneColors.ground,
-    body: Column(
-      children: [
-        SizedBox(height: dp(30)),
-        PageHeader(
-          title: title,
-          onBack: onBack ?? () => Navigator.of(context).maybePop(),
-          actions: actions,
-        ),
-        if (subtitle != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(12), SereneSpace.gutter, 0),
-            child: Align(alignment: Alignment.centerLeft, child: Text(subtitle!, style: SereneType.meta)),
-          ),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(24), SereneSpace.gutter, dp(120)),
-            children: [for (var i = 0; i < children.length; i++) StaggerIn(index: i, child: children[i])],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 /// Opens [page] with the settings-video motion. Settings pages go over the whole
 /// app (root navigator), so the nav and mini player drop away; Stats and Recap
 /// pass [inTab] and keep them, as on board 03.

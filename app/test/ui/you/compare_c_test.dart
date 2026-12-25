@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:serene_music/design/design.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_priority_sheet.dart';
 import 'package:serene_music/ui/mobile/you/sync_page.dart';
@@ -41,9 +40,9 @@ void main() {
   StaggerIn.enabled = false;
   compareTest('02-3-music-sources', () => _screen(const SourcesPage(), updateReady: false));
   compareTest('02-3-music-sources-2src', () => ProviderScope(overrides: mockupOverridesC(RealLikeBackendC()), child: const SourcesPage()));
-  compareTest('02-5-sources-and-plugins-builtin', () => ProviderScope(overrides: mockupOverridesC(RealLikeBackendC()), child: const SourcesListPage()));
+  compareTest('02-5-sources-and-plugins-builtin', () => ProviderScope(overrides: mockupOverridesC(RealLikeBackendC()), child: const SourcesPage()));
   compareTest('02-4-your-data', () => _screen(const YourDataPage()));
-  compareTest('02-5-sources-and-plugins', () => _screen(const SourcesListPage()));
+  compareTest('02-5-sources-and-plugins', () => _screen(const SourcesPage()));
   compareTest('02-6-provider-priority', () => _screen(const _WithSheet(), updateReady: false));
   compareTest('02-7-sync-and-restore', () => _screen(const SyncPage()));
   compareTest('02-8-restore-on-a-new-device', () => _screen(const RestoreNewDevicePage()));

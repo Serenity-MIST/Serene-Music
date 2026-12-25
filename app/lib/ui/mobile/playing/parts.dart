@@ -31,32 +31,6 @@ double progressOf(PlayerSnapshot s) {
   return total > 0 ? (s.position.inMilliseconds / total).clamp(0.0, 1.0) : 0.0;
 }
 
-/// Heart button; amber when liked.
-class LikeButton extends ConsumerWidget {
-  const LikeButton({super.key, required this.trackId, this.size});
-  final String trackId;
-  final double? size;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final liked = ref.watch(trackLikedProvider(trackId)).value ?? false;
-    final s = size ?? SereneSpace.roundBtn;
-    return Semantics(
-      button: true,
-      label: liked ? 'Unlike' : 'Like',
-      child: PressableSurface(
-        circle: true,
-        width: s,
-        height: s,
-        alignment: Alignment.center,
-        color: SereneColors.fill,
-        onTap: () => toggleLike(ref, trackId, liked),
-        child: PIcon(liked ? PIcons.heartFilled : PIcons.heart, size: s * 0.42, color: liked ? SereneColors.amber : SereneColors.ink2),
-      ),
-    );
-  }
-}
-
 Future<void> toggleLike(WidgetRef ref, String trackId, bool liked) async {
   final page = ref.context;
   final all = ProviderScope.containerOf(page, listen: false);
@@ -70,34 +44,6 @@ Future<void> toggleLike(WidgetRef ref, String trackId, bool liked) async {
 
 /// Mockup icon for the repeat mode.
 Object repeatSvg(RepeatMode m) => m == RepeatMode.one ? PIcons.repeatOne : PIcons.repeat;
-
-/// "Downloaded", "On this phone" or "Streaming" in small text.
-class OriginLine extends ConsumerWidget {
-  const OriginLine({super.key, required this.snapshot, this.style});
-  final PlayerSnapshot snapshot;
-  final TextStyle? style;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = snapshot.track;
-    if (t == null) return const SizedBox.shrink();
-    final downloaded = ref.watch(trackDownloadedProvider(t.id)).value ?? false;
-    final text = snapshot.buffering
-        ? 'Buffering'
-        : t.isLocal
-            ? 'On this phone'
-            : downloaded
-                ? 'Downloaded, plays offline'
-                : 'Streaming';
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      if (downloaded && !snapshot.buffering) ...[
-        const DownloadedMark(),
-        SizedBox(width: dp(12)),
-      ],
-      Text(text, style: style ?? SereneType.caption),
-    ]);
-  }
-}
 
 /// Gentle one-line error.
 class GentleError extends StatelessWidget {

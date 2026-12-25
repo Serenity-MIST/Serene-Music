@@ -7,7 +7,6 @@ import 'package:serene_music/core/bridge/bridge.dart' as api;
 import 'package:serene_music/design/design.dart';
 import 'package:serene_music/ui/mobile/you/play_order.dart';
 import 'package:serene_music/ui/mobile/you/playback_page.dart';
-import 'package:serene_music/ui/mobile/you/sources_list_page.dart';
 import 'package:serene_music/ui/mobile/you/sources_page.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart' show StaggerIn;
 
@@ -17,7 +16,7 @@ import 'render360.dart';
 
 Widget _sources() => ProviderScope(
   overrides: [...hostOverrides(RealLikeBackendC())],
-  child: const Scaffold(body: SafeArea(child: SourcesListPage())),
+  child: const Scaffold(body: SafeArea(child: SourcesPage())),
 );
 
 class _Opener extends StatefulWidget {
