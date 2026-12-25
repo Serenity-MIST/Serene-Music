@@ -119,7 +119,7 @@ pub async fn set_up_secrets(passphrase: String) -> anyhow::Result<()> {
     let core = state::core()?;
     core.services.secrets.set_up(&passphrase).await?;
     keep(&core.services).await;
-    core.changed();
+    core.sync_soon();
     Ok(())
 }
 
@@ -192,6 +192,6 @@ pub async fn change_passphrase(
         }
     }
     crate::ai::keys::reencrypt(s, &old_params, &old_passphrase).await?;
-    core.changed();
+    core.sync_soon();
     Ok(())
 }

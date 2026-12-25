@@ -529,7 +529,7 @@ async fn drop_dead_pick(
     }
     s.matcher.clear_pick(&t.id).await?;
     core.prepared.lock().remove(&t.id);
-    core.changed();
+    core.sync_soon();
     tracing::info!(track = %t.id, "night work: the chosen version is gone, choice cleared");
     Ok(true)
 }

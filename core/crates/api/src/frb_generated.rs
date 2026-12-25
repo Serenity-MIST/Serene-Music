@@ -13262,7 +13262,8 @@ impl SseDecode for crate::changes_api::LibraryChangeKind {
             1 => crate::changes_api::LibraryChangeKind::Mixes,
             2 => crate::changes_api::LibraryChangeKind::Profile,
             3 => crate::changes_api::LibraryChangeKind::Likes,
-            4 => crate::changes_api::LibraryChangeKind::Synced,
+            4 => crate::changes_api::LibraryChangeKind::Library,
+            5 => crate::changes_api::LibraryChangeKind::Synced,
             _ => unreachable!("Invalid variant for LibraryChangeKind: {}", inner),
         };
     }
@@ -18664,7 +18665,8 @@ impl flutter_rust_bridge::IntoDart for crate::changes_api::LibraryChangeKind {
             Self::Mixes => 1.into_dart(),
             Self::Profile => 2.into_dart(),
             Self::Likes => 3.into_dart(),
-            Self::Synced => 4.into_dart(),
+            Self::Library => 4.into_dart(),
+            Self::Synced => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -22202,7 +22204,8 @@ impl SseEncode for crate::changes_api::LibraryChangeKind {
                 crate::changes_api::LibraryChangeKind::Mixes => 1,
                 crate::changes_api::LibraryChangeKind::Profile => 2,
                 crate::changes_api::LibraryChangeKind::Likes => 3,
-                crate::changes_api::LibraryChangeKind::Synced => 4,
+                crate::changes_api::LibraryChangeKind::Library => 4,
+                crate::changes_api::LibraryChangeKind::Synced => 5,
                 _ => {
                     unimplemented!("");
                 }

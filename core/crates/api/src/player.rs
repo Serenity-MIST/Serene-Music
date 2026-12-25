@@ -1346,7 +1346,7 @@ fn preload_again(core: &Arc<Core>) {
 
 async fn save_state(core: &Core) {
     if save_place(core).await {
-        core.changed();
+        core.sync_soon();
     }
 }
 
@@ -1439,7 +1439,7 @@ async fn finish_listen(core: &Arc<Core>, ended: bool) {
         let s = &core.services;
         match s.library.record_play(&event).await {
             Ok(()) => {
-                core.changed();
+                core.sync_soon();
                 tracing::info!(
                     track = %l.track_id,
                     seconds = event.seconds_played,
@@ -2536,7 +2536,7 @@ pub async fn pick_stream(
         .ok_or_else(|| not_found("source for this song", &format!("{plugin_id}/{source_ref}")))?;
     s.matcher.pick(&candidate).await?;
     core.prepared.lock().remove(&track.id);
-    core.changed();
+    core.sync_soon();
     switch_if_current(&core, &track).await
 }
 
@@ -2546,7 +2546,7 @@ pub async fn clear_stream_pick(track_id: String) -> anyhow::Result<()> {
     let s = &core.services;
     s.matcher.clear_pick(&id(&track_id)).await?;
     core.prepared.lock().remove(&id(&track_id));
-    core.changed();
+    core.sync_soon();
     let Some(track) = s.catalog.track(&id(&track_id)).await? else {
         return Ok(());
     };

@@ -100,7 +100,8 @@ pub async fn delete_play(play_id: String) -> anyhow::Result<()> {
     list.push(play_id);
     lib.set_setting(serene_library::DELETED_PLAYS_KEY, &serde_json::json!(list))
         .await?;
-    core.changed();
+    core.sync_soon();
+    crate::changes_api::plays_edited(&core);
     Ok(())
 }
 

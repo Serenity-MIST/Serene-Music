@@ -897,7 +897,8 @@ pub async fn import_listening_history(path: String) -> anyhow::Result<ImportHist
         result.added += 1;
     }
     if result.added > 0 {
-        core.changed();
+        core.sync_soon();
+        crate::changes_api::plays_edited(&core);
     }
     Ok(result)
 }

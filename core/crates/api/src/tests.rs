@@ -4361,3 +4361,21 @@ async fn a_refused_link_is_replaced_before_the_player_opens_it() {
         old.url
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_made_here_reaches_the_app_once_per_burst() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    let mut rx = core.changes.subscribe();
+    for _ in 0..20 {
+        core.changed();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    let mut n = 0;
+    while let Ok(c) = rx.try_recv() {
+        if c.kind == crate::changes_api::LibraryChangeKind::Library {
+            n += 1;
+        }
+    }
+    assert_eq!(n, 1);
+}

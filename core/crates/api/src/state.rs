@@ -42,6 +42,8 @@ pub(crate) struct Core {
     pub(crate) mix_rebuild: Mutex<MixRebuild>,
     /// Tables pulled from other devices, waiting for the debounce to fire.
     pub(crate) remote_pending: Mutex<crate::changes_api::RemotePending>,
+    /// Changes made here that the app is not told of yet.
+    pub(crate) local_pending: Arc<Mutex<crate::changes_api::LocalPending>>,
     /// Flips to true once the plugins are loaded (they load in the
     /// background after `init_core` returns). See [`wait_plugins_ready`].
     pub(crate) plugins_ready: tokio::sync::watch::Sender<bool>,
@@ -456,6 +458,7 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         changes,
         mix_rebuild: Mutex::new(MixRebuild::default()),
         remote_pending: Mutex::new(Default::default()),
+        local_pending: Arc::default(),
         plugins_ready: tokio::sync::watch::channel(false).0,
         search_engine: RwLock::new(None),
         prepared: Mutex::new(PreparedStreams::default()),
@@ -506,8 +509,15 @@ impl Core {
         let _ = self.events.send(update);
     }
 
-    /// Tell sync that new outbox rows exist.
+    /// The library was changed here: the app re-reads it and sync sends it.
     pub(crate) fn changed(&self) {
+        self.sync_soon();
+        crate::changes_api::library_changed(self);
+    }
+
+    /// Only tell sync that new outbox rows exist: nothing a list shows changed
+    /// (the place in a song, a saved play, a setting).
+    pub(crate) fn sync_soon(&self) {
         self.services.sync.notify_local_change();
     }
 

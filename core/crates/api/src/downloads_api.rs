@@ -231,13 +231,14 @@ pub fn download_events(sink: StreamSink<DownloadEvent>) -> anyhow::Result<()> {
 
 /// Add a music folder on this device and scan it. Used by: Settings > Local files.
 pub async fn add_local_folder(path: String) -> anyhow::Result<LocalFolder> {
-    let s = state::services()?;
-    let folder = s.local_files.add_folder(&path).await?;
-    let local = s.local_files.clone();
+    let core = state::core()?;
+    let folder = core.services.local_files.add_folder(&path).await?;
+    let local = core.services.local_files.clone();
     state::runtime().spawn(async move {
         if let Err(e) = local.scan(Some(&path)).await {
             tracing::warn!(error = %e, "local folder scan failed");
         }
+        crate::changes_api::library_changed(&core);
     });
     Ok(folder.into())
 }
@@ -245,7 +246,10 @@ pub async fn add_local_folder(path: String) -> anyhow::Result<LocalFolder> {
 /// Remove a music folder (its songs stop playing from this device).
 /// Used by: Settings > Local files.
 pub async fn remove_local_folder(path: String) -> anyhow::Result<()> {
-    Ok(state::services()?.local_files.remove_folder(&path).await?)
+    let core = state::core()?;
+    core.services.local_files.remove_folder(&path).await?;
+    crate::changes_api::library_changed(&core);
+    Ok(())
 }
 
 /// Music folders added on this device. Used by: Settings > Local files.
@@ -258,9 +262,8 @@ pub async fn local_folders() -> anyhow::Result<Vec<LocalFolder>> {
 /// Scan one folder (or all when None) for new, changed and deleted files.
 /// Used by: Settings > Local files "Scan now".
 pub async fn scan_local_folders(path: Option<String>) -> anyhow::Result<ScanReport> {
-    Ok(state::services()?
-        .local_files
-        .scan(path.as_deref())
-        .await?
-        .into())
+    let core = state::core()?;
+    let report = core.services.local_files.scan(path.as_deref()).await?;
+    crate::changes_api::library_changed(&core);
+    Ok(report.into())
 }

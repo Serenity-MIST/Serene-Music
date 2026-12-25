@@ -28,6 +28,9 @@ pub enum LibraryChangeKind {
     Profile,
     /// A song was liked or unliked (see `track_id`).
     Likes,
+    /// Something was changed here: playlists, saves, follows, hidden songs,
+    /// pins, stars, folders, sources. Sent at most every two seconds.
+    Library,
     /// Data arrived from another device (sync): library lists, playlists,
     /// pins, settings, sources changed. Re-read them; `tables` says which.
     Synced,
@@ -111,6 +114,12 @@ pub(crate) fn plays_imported(core: &Core) {
         None,
         Vec::new(),
     ));
+}
+
+/// A play was taken out of the history: stats, Home and the mixes change.
+pub(crate) fn plays_edited(core: &Arc<Core>) {
+    plays_imported(core);
+    schedule_mix_rebuild(core, false);
 }
 
 /// Rebuild the mixes in the background. `full` also builds Release Radar
@@ -201,6 +210,48 @@ pub(crate) fn likes_changed(core: &Core, track_id: &str) {
         Some(track_id.to_string()),
         Vec::new(),
     ));
+}
+
+/// A change made here waits this long, so a few at once are told once.
+const LOCAL_FIRST: Duration = Duration::from_millis(300);
+/// The least time between two such messages (an import changes the library
+/// many times a second).
+const LOCAL_EVERY: Duration = Duration::from_secs(2);
+
+/// When the app was last told of a change made here.
+#[derive(Default)]
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) struct LocalPending {
+    waiting: bool,
+    last: Option<std::time::Instant>,
+}
+
+/// Something in the library was changed on this device: tell the app soon.
+pub(crate) fn library_changed(core: &Core) {
+    let wait = {
+        let mut p = core.local_pending.lock();
+        if p.waiting {
+            return;
+        }
+        p.waiting = true;
+        p.last.map_or(LOCAL_FIRST, |t| {
+            LOCAL_EVERY.saturating_sub(t.elapsed()).max(LOCAL_FIRST)
+        })
+    };
+    let (changes, pending) = (core.changes.clone(), core.local_pending.clone());
+    state::runtime().spawn(async move {
+        tokio::time::sleep(wait).await;
+        {
+            let mut p = pending.lock();
+            p.waiting = false;
+            p.last = Some(std::time::Instant::now());
+        }
+        let _ = changes.send(LibraryChange::new(
+            LibraryChangeKind::Library,
+            None,
+            Vec::new(),
+        ));
+    });
 }
 
 // ---- changes that arrive from other devices (sync) ----
