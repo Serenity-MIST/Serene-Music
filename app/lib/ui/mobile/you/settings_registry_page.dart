@@ -14,6 +14,8 @@ import 'playback_page.dart' show MkChoiceCard, MkGroup, MkItem, MkLabel, MkPage,
 import 'setting_anchor.dart';
 import 'settings_registry.dart';
 import 'you_backend.dart';
+import '../../../core/car/nightly.dart' show nightlyKey;
+import '../../../core/device/native_bridge.dart' show SereneNative;
 import 'you_common.dart';
 
 
@@ -67,6 +69,13 @@ Future<void> writeSetting(WidgetRef ref, SettingEntry e, Object value) async {
     await b.setDeviceSetting(e.key!, out);
   }
   ref.invalidate(deviceSettingProvider(e.key!));
+  if (e.key == nightlyKey && SereneNative.onAndroid) {
+    try {
+      await const SereneNative().call<void>('nightSchedule', {'on': value == true});
+    } catch (_) {
+      // Set at the next start.
+    }
+  }
   if (e.key == 'haptics_enabled') SereneHaptics.enabled = value == true;
   if (_playerPages.contains(e.page)) {
     try {

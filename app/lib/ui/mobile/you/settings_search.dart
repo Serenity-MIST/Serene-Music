@@ -10,12 +10,14 @@ import 'settings_registry.dart';
 const alarmPageId = 'alarm';
 const downloadsPageId = 'downloads';
 const aiPageId = 'ai';
+const crashLogPageId = 'crash';
 
 /// Titles of the pages that are not in [settingPages].
 const _extraPageTitles = {
   alarmPageId: 'Alarm',
   downloadsPageId: 'Downloads',
   aiPageId: 'AI',
+  crashLogPageId: 'Crash log',
 };
 
 String searchPageTitle(String page) => _extraPageTitles[page] ?? pageById(page).title;
@@ -44,6 +46,8 @@ class SearchRow {
 /// Rows that are not in the registry. Keep in step with the pages (ids as used by SettingAnchor).
 const nonRegistryRows = <SearchRow>[
   SearchRow(id: 'alarm', page: 'alarm', title: 'Alarm', subtitle: 'Wake-up alarm and sleep timer fade', isPage: true, keywords: 'wake up clock sleep timer'),
+  SearchRow(id: 'about', page: 'about', title: 'About Serene', subtitle: 'Version, check for updates, beta updates', isPage: true, keywords: 'app version core licence new release update beta early'),
+  SearchRow(id: crashLogPageId, page: crashLogPageId, title: 'Crash log', subtitle: 'What went wrong, kept on this phone', isPage: true, keywords: 'crashes error report problem'),
   SearchRow(id: 'ai', page: 'ai', title: 'AI', subtitle: 'Your own keys for Ask Serene', isPage: true, keywords: 'keys gemini chatgpt claude artificial intelligence'),
   SearchRow(id: 'playback.quality.wifi', page: 'playback', title: 'Wi-Fi', keywords: 'quality low normal high very high streaming'),
   SearchRow(id: 'playback.quality.mobile', page: 'playback', title: 'Mobile data', keywords: 'quality low normal high very high streaming cellular'),
@@ -63,7 +67,7 @@ const nonRegistryRows = <SearchRow>[
   SearchRow(id: 'downloads.liked', page: 'downloads', title: 'Liked songs', keywords: 'what counts'),
   SearchRow(id: 'downloads.mixes', page: 'downloads', title: 'Daily mixes', keywords: 'what counts'),
   SearchRow(id: 'downloads.storage', page: 'downloads', title: 'Storage', keywords: 'size limit space gb recommended'),
-  SearchRow(id: 'downloads.charging', page: 'downloads', title: 'Only while charging', keywords: 'battery'),
+  SearchRow(id: 'downloads.charging', page: 'downloads', title: 'Only while charging', subtitle: 'Smart downloads only', keywords: 'battery'),
   SearchRow(id: 'downloads.songs', page: 'downloads', title: 'Songs on this phone', subtitle: 'Remove songs or keep smart ones', keywords: 'downloaded files'),
 ];
 

@@ -41,11 +41,12 @@ class DownloadsPage extends ConsumerWidget {
         const DownloadingNowSection(),
         const MkSubtitle('What this phone keeps, and when. Rules stay on this phone.', top: 14),
         const MkLabel('Download over', top: 24, bottom: 10),
-        SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
+        // On Wi-Fi only there is no cap to show: a search for it points here.
+        SettingAnchor(id: mobile ? 'downloads.over' : 'downloads.cap', child: SettingAnchor(id: 'downloads.network', child: SereneSegmented<int>(
           segments: indexSegments(const ['Wi-Fi only', 'Wi-Fi and mobile data']),
           selected: mobile ? 1 : 0,
           onChanged: (i) => n.edit((c) => copyRules(c, network: i == 0 ? api.NetworkPolicy.wifiOnly : api.NetworkPolicy.any)),
-        )),
+        ))),
         if (mobile) ...[
           SizedBox(height: dp(20)),
           SettingAnchor(id: 'downloads.cap', child: _LimitBlock(
@@ -82,7 +83,7 @@ class DownloadsPage extends ConsumerWidget {
         if (smart != null) SettingAnchor(id: 'downloads.storage', child: _StorageBlock(settings: smart)),
         SizedBox(height: dp(20)),
         MkGroup(children: [
-          SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
+          SettingAnchor(id: 'downloads.charging', child: MkToggle(icon: SereneIcons.bolt, title: 'Only while charging', subtitle: 'Smart downloads only', value: r.onlyWhileCharging, onChanged: (v) => n.edit((c) => copyRules(c, onlyWhileCharging: v)))),
           SettingAnchor(id: 'downloads.songs', child: MkNav(icon: SereneIcons.download, title: 'Songs on this phone · $files', subtitle: 'Remove songs or keep smart ones', onTap: () => pushYou(context, const DownloadsListPage()))),
         ]),
       ];

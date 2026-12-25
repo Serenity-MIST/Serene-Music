@@ -21,6 +21,7 @@ import 'sources_page.dart';
 import 'your_data_page.dart';
 import 'sources_data.dart';
 import 'you_common.dart';
+import 'crash_log_page.dart' show CrashLogPage;
 import 'you_providers.dart';
 
 const _pageIcons = {
@@ -51,7 +52,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     super.dispose();
   }
 
-  bool _show(String words) => _q.isEmpty || words.contains(_q);
+  bool _show(String words) => _q.split(RegExp(r'\s+')).every(words.contains);
 
   /// Opens a page; from search it also scrolls to the row and glows it ([SettingAnchor]).
   void _openPage(String id, {String? highlight}) => openSettingAt<void>(context, switch (id) {
@@ -60,6 +61,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     alarmPageId => const AlarmPage(),
     downloadsPageId => const DownloadsPage(),
     aiPageId => const AiSettingsPage(),
+    crashLogPageId => const CrashLogPage(),
     _ => RegistryPage(pageId: id, highlight: highlight),
   }, highlight);
 
@@ -152,6 +154,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ),
                   ]),
                 ],
+                if (_q.trim().isNotEmpty && hits.isEmpty && cats.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapSectionTop)),
+                    child: Text('No setting found for "${_q.trim()}"', textAlign: TextAlign.center, style: SereneType.meta),
+                  ),
                 for (var i = 0; i < cats.length; i++) ...[
                   SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
                   StaggerIn(index: i, child: cats[i]),
