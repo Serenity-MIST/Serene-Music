@@ -2086,3 +2086,40 @@ async fn imported_files_count_at_once_and_track_their_songs() {
     );
     assert_eq!(s.import_files().await.unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn hidden_edited_pinned_and_downloaded_go_along_with_a_merge() {
+    use serene_types::traits::DeviceStore;
+    let s = store();
+    let a = put_artist(&s, "a1", "A").await;
+    let b = put_artist(&s, "a2", "A").await;
+    put_track(&s, "dup", "Song", &a).await;
+    put_track(&s, "keep", "Song", &a).await;
+    s.hide(EntityType::Track, &sid("dup")).await.unwrap();
+    s.hide(EntityType::Artist, &b.id).await.unwrap();
+    s.set_override(EntityType::Track, &sid("dup"), "title", &json!("Mine"))
+        .await
+        .unwrap();
+    let d: serene_types::DownloadItem = serde_json::from_value(json!({
+        "trackId": "dup", "track_id": "dup", "origin": "manual", "status": "done",
+        "file_path": "/x.mp3", "filePath": "/x.mp3", "requested_at": 1, "requestedAt": 1,
+        "bytes_done": 0, "bytesDone": 0, "attempts": 0, "allow_mobile": false
+    }))
+    .unwrap();
+    s.upsert_download(&d).await.unwrap();
+    s.merge_entities(EntityType::Track, &sid("dup"), &sid("keep"))
+        .await
+        .unwrap();
+    s.merge_entities(EntityType::Artist, &b.id, &a.id)
+        .await
+        .unwrap();
+    assert!(s.is_track_hidden(&sid("keep")).await.unwrap());
+    let hidden: Vec<_> = s.hidden().await.unwrap();
+    assert!(hidden.iter().any(|h| h.entity_id == a.id));
+    assert!(!hidden.iter().any(|h| h.entity_id == sid("dup")));
+    let d = s.download(&sid("keep")).await.unwrap().unwrap();
+    assert_eq!(d.file_path.as_deref(), Some("/x.mp3"));
+    assert!(s.download(&sid("dup")).await.unwrap().is_none());
+    let edits = s.overrides(EntityType::Track, &sid("keep")).await.unwrap();
+    assert_eq!(edits.len(), 1);
+}

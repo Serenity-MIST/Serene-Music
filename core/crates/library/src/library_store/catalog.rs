@@ -71,14 +71,40 @@ fn move_flag(
     Ok(())
 }
 
-/// What else points at an album besides its songs, saves and provider links:
-/// a pin in the library list, the user's own edits (an edit on the kept album
-/// wins), and the artist credits when the kept album has none.
-fn move_album_extras(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
+/// What else points at a song, album or artist (`kind`) besides its likes and
+/// links: hidden or blocked, a pin in the library list, and the user's own edits
+/// (an edit on the kept one wins).
+fn move_extras(ctx: &Ctx, kind: &str, from: &str, into: &str) -> Result<()> {
     let conn: &Connection = ctx.tx;
+    let hidden: Option<i64> = conn
+        .query_row(
+            "SELECT hidden_at FROM hidden WHERE entity_type = ?1 AND entity_id = ?2 AND deleted = 0",
+            [kind, from],
+            |r| r.get(0),
+        )
+        .optional()
+        .db()?;
+    if let Some(at) = hidden {
+        conn.execute(
+            "INSERT INTO hidden (entity_type, entity_id, hidden_at, updated_at, updated_by, deleted) \
+             VALUES (?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(entity_type, entity_id) DO UPDATE SET \
+             hidden_at = CASE WHEN deleted = 0 THEN hidden_at ELSE excluded.hidden_at END, \
+             updated_at = excluded.updated_at, updated_by = excluded.updated_by, deleted = 0",
+            params![kind, into, at, ctx.now, ctx.device],
+        )
+        .db()?;
+        ctx.record_change(
+            "hidden",
+            key_json(&[("entity_type", kind), ("entity_id", into)]),
+            OutboxOp::Upsert,
+        )?;
+        tombstone(ctx, "hidden", &[("entity_type", kind), ("entity_id", from)])?;
+    }
+
     let pin: Option<String> = conn
         .query_row(
-            "SELECT position FROM pins WHERE entity_type = 'album' AND entity_id = ?1 AND deleted = 0",
+            &format!(
+"SELECT position FROM pins WHERE entity_type = '{kind}' AND entity_id = ?1 AND deleted = 0"),
             [from],
             |r| r.get(0),
         )
@@ -87,34 +113,33 @@ fn move_album_extras(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
     if let Some(position) = pin {
         let into_live: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pins WHERE entity_type = 'album' AND entity_id = ?1 AND deleted = 0)",
+                &format!(
+"SELECT EXISTS(SELECT 1 FROM pins WHERE entity_type = '{kind}' AND entity_id = ?1 AND deleted = 0)"),
                 [into],
                 |r| r.get(0),
             )
             .db()?;
         if !into_live {
             conn.execute(
-                "INSERT INTO pins (entity_type, entity_id, position, updated_at, updated_by, deleted)                  VALUES ('album', ?1, ?2, ?3, ?4, 0) ON CONFLICT(entity_type, entity_id) DO UPDATE SET                  position = excluded.position, updated_at = excluded.updated_at,                  updated_by = excluded.updated_by, deleted = 0",
+                &format!(
+"INSERT INTO pins (entity_type, entity_id, position, updated_at, updated_by, deleted)                  VALUES ('{kind}', ?1, ?2, ?3, ?4, 0) ON CONFLICT(entity_type, entity_id) DO UPDATE SET                  position = excluded.position, updated_at = excluded.updated_at,                  updated_by = excluded.updated_by, deleted = 0"),
                 params![into, position, ctx.now, ctx.device],
             )
             .db()?;
             ctx.record_change(
                 "pins",
-                key_json(&[("entity_type", "album"), ("entity_id", into)]),
+                key_json(&[("entity_type", kind), ("entity_id", into)]),
                 OutboxOp::Upsert,
             )?;
         }
-        tombstone(
-            ctx,
-            "pins",
-            &[("entity_type", "album"), ("entity_id", from)],
-        )?;
+        tombstone(ctx, "pins", &[("entity_type", kind), ("entity_id", from)])?;
     }
 
     let edits: Vec<(String, String)> = {
         let mut stmt = conn
             .prepare(
-                "SELECT field, value_json FROM overrides                  WHERE entity_type = 'album' AND entity_id = ?1 AND deleted = 0 ORDER BY field",
+                &format!(
+"SELECT field, value_json FROM overrides                  WHERE entity_type = '{kind}' AND entity_id = ?1 AND deleted = 0 ORDER BY field"),
             )
             .db()?;
         stmt.query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -125,21 +150,23 @@ fn move_album_extras(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
     for (field, value) in edits {
         let into_live: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM overrides WHERE entity_type = 'album'                    AND entity_id = ?1 AND field = ?2 AND deleted = 0)",
+                &format!(
+"SELECT EXISTS(SELECT 1 FROM overrides WHERE entity_type = '{kind}'                    AND entity_id = ?1 AND field = ?2 AND deleted = 0)"),
                 params![into, field],
                 |r| r.get(0),
             )
             .db()?;
         if !into_live {
             conn.execute(
-                "INSERT INTO overrides (entity_type, entity_id, field, value_json, updated_at, updated_by, deleted)                  VALUES ('album', ?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(entity_type, entity_id, field) DO UPDATE SET                  value_json = excluded.value_json, updated_at = excluded.updated_at,                  updated_by = excluded.updated_by, deleted = 0",
+                &format!(
+"INSERT INTO overrides (entity_type, entity_id, field, value_json, updated_at, updated_by, deleted)                  VALUES ('{kind}', ?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(entity_type, entity_id, field) DO UPDATE SET                  value_json = excluded.value_json, updated_at = excluded.updated_at,                  updated_by = excluded.updated_by, deleted = 0"),
                 params![into, field, value, ctx.now, ctx.device],
             )
             .db()?;
             ctx.record_change(
                 "overrides",
                 key_json(&[
-                    ("entity_type", "album"),
+                    ("entity_type", kind),
                     ("entity_id", into),
                     ("field", &field),
                 ]),
@@ -150,12 +177,35 @@ fn move_album_extras(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
             ctx,
             "overrides",
             &[
-                ("entity_type", "album"),
+                ("entity_type", kind),
                 ("entity_id", from),
                 ("field", &field),
             ],
         )?;
     }
+    Ok(())
+}
+
+/// A song's download and files on this device go along with it. The kept song's
+/// own download wins; the other row then stays for the downloads code to clear.
+fn move_files(conn: &Connection, from: &str, into: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE downloads SET track_id = ?1 WHERE track_id = ?2 AND status = 'done' \
+         AND NOT EXISTS (SELECT 1 FROM downloads WHERE track_id = ?1)",
+        params![into, from],
+    )
+    .db()?;
+    conn.execute(
+        "UPDATE local_files SET track_id = ?1 WHERE track_id = ?2",
+        params![into, from],
+    )
+    .db()?;
+    Ok(())
+}
+
+/// A merged album keeps the artist credits of the other one when it has none.
+fn move_album_credits(ctx: &Ctx, from: &str, into: &str) -> Result<()> {
+    let conn: &Connection = ctx.tx;
 
     let has_credits: bool = conn
         .query_row(
@@ -607,6 +657,8 @@ impl SqliteStore {
                         tombstone(ctx, "stream_picks", &[("track_id", from)])?;
                     }
                     move_wrong_uploads(ctx, from, into)?;
+                    move_extras(ctx, "track", from, into)?;
+                    move_files(conn, from, into)?;
                 }
                 EntityType::Album => {
                     move_flag(ctx, "saved_albums", "album_id", "saved_at", from, into)?;
@@ -623,7 +675,8 @@ impl SqliteStore {
                         .db()?;
                         ctx.record_change("tracks", json!({"id": t}), OutboxOp::Upsert)?;
                     }
-                    move_album_extras(ctx, from, into)?;
+                    move_extras(ctx, "album", from, into)?;
+                    move_album_credits(ctx, from, into)?;
                 }
                 EntityType::Artist => {
                     move_flag(
@@ -655,6 +708,7 @@ impl SqliteStore {
                             bump(ctx, owner_table, &id)?;
                         }
                     }
+                    move_extras(ctx, "artist", from, into)?;
                 }
                 _ => {}
             }
