@@ -26,6 +26,14 @@ pub(crate) fn is_live(table: &str, row: &Value) -> bool {
 impl SupabaseSync {
     pub(crate) async fn do_send_live(&self, name: &str, value: Value) -> Result<()> {
         let (api, session) = self.connect().await?;
+        // One at a time per name, so the last one sent is the last to arrive.
+        let turn = self
+            .live_send
+            .lock()
+            .entry(name.to_string())
+            .or_default()
+            .clone();
+        let _turn = turn.lock().await;
         // The server drops a write that isn't newer than the last one.
         let now = now_ms();
         let at = match self.live_clock.fetch_max(now, SeqCst) {

@@ -47,6 +47,8 @@ struct Page {
     rows: Vec<Value>,
     /// The newest change time among them.
     newest: Option<String>,
+    /// As many rows as a page holds: there may be more after it.
+    full: bool,
 }
 
 enum Work {
@@ -68,6 +70,7 @@ fn rank(table: &str) -> u8 {
 fn page_of(table: &str, raw: Vec<Value>) -> Page {
     let mut newest: Option<(chrono::DateTime<chrono::Utc>, String)> = None;
     let mut rows = Vec::with_capacity(raw.len());
+    let full = raw.len() >= PAGE;
     for mut r in raw {
         if let Some(ts) = r.get("server_updated_at").and_then(Value::as_str) {
             if let Some(d) = parse_ts(ts) {
@@ -84,6 +87,7 @@ fn page_of(table: &str, raw: Vec<Value>) -> Page {
     Page {
         rows,
         newest: newest.map(|(_, raw)| raw),
+        full,
     }
 }
 
@@ -215,7 +219,7 @@ impl SupabaseSync {
                     );
                 } else {
                     let bad: Vec<Value> = r.bad.iter().map(|i| rows[*i].clone()).collect();
-                    self.park_rows(table, bad).await?;
+                    kept = self.park_rows(table, bad).await?;
                 }
             }
         }
@@ -311,11 +315,20 @@ impl SupabaseSync {
                 }
                 Work::Parts(mut p) => {
                     while p.next < p.total {
-                        let page = pages
+                        let mut page = pages
                             .next()
                             .await
                             .ok_or_else(|| SereneError::Other("a page is missing".into()))??;
                         let last = p.next + PAGE >= p.total;
+                        // Rows added meanwhile push others past the counted end.
+                        let mut offset = p.next + PAGE;
+                        while last && page.full {
+                            let q = Self::page_query(t, p.since.as_deref(), offset);
+                            let more = page_of(t, api.get_rows(t, &q).await?);
+                            page.rows.extend(more.rows);
+                            page.full = more.full;
+                            offset += PAGE;
+                        }
                         let (mut later, mut rows) = page
                             .rows
                             .into_iter()
