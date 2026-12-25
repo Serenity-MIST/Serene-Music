@@ -403,6 +403,10 @@ fn spawn_on_plugins_ready(core: &Arc<Core>) {
     });
 }
 
+/// Pins, snoozes and ratings are each one stored list: read, change and write
+/// under this lock, so two quick changes both stay.
+pub(crate) static LIST_EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The start-up work that needs the plugins. Never fails anything.
 pub(crate) async fn on_plugins_ready(core: &Arc<Core>) {
     // A history import left waiting (the app was closed) carries on.

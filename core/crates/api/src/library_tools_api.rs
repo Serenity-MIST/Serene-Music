@@ -170,6 +170,7 @@ pub async fn set_rating(
         anyhow::bail!("invalid input: a rating is 1 to 5 stars");
     }
     let lib = core.services.library.as_ref();
+    let _one = state::LIST_EDIT.lock().await;
     let mut map = read_ratings(lib, key).await?;
     match stars {
         Some(n) => map.insert(id, n),
@@ -955,6 +956,8 @@ fn path_key(p: &str) -> String {
 /// Used by: Library "Import playlist file".
 pub async fn import_m3u(path: String) -> anyhow::Result<Playlist> {
     let core = state::core()?;
+    // Songs that are not on the phone are searched for.
+    state::wait_plugins_ready(&core).await;
     let s = core.services.clone();
     let file = std::path::Path::new(&path);
     if !file.is_file() {
@@ -1019,8 +1022,14 @@ pub async fn import_m3u(path: String) -> anyhow::Result<Playlist> {
     let lib = s.library.as_ref();
     let playlist = lib.create_playlist(&name, None).await?;
     if !ids.is_empty() {
-        lib.add_to_playlist(&playlist.id, &ids, st::InsertAt::End)
-            .await?;
+        if let Err(e) = lib
+            .add_to_playlist(&playlist.id, &ids, st::InsertAt::End)
+            .await
+        {
+            // No empty playlist left behind.
+            let _ = lib.delete_playlist(&playlist.id).await;
+            return Err(e.into());
+        }
     }
     core.changed();
     let fresh = lib.playlist(&playlist.id).await?.unwrap_or(playlist);

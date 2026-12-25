@@ -2172,6 +2172,23 @@ async fn history_edit_pages_removes_and_groups_by_day() {
     ] {
         lib.record_play(&e).await.unwrap();
     }
+    // Three at the very same time, longer ago than one read goes back.
+    let same = at(1, 0) - 90 * 86_400_000;
+    for id in ["t1", "t2", "t3"] {
+        lib.record_play(&ev(id, data::TRACK_06, same, false, 0, 5))
+            .await
+            .unwrap();
+    }
+    let tied = history_edit_api::recent_plays(2, Some(at(1, 0)))
+        .await
+        .unwrap();
+    assert_eq!(tied.len(), 3, "the next page would skip the third");
+    let after = history_edit_api::recent_plays(2, Some(same)).await.unwrap();
+    assert!(after.iter().all(|p| !p.play_id.starts_with('t')));
+    history_edit_api::delete_play("t1".into()).await.unwrap();
+    history_edit_api::delete_play("t2".into()).await.unwrap();
+    history_edit_api::delete_play("t3".into()).await.unwrap();
+
     let from = at(1, 0);
     let page1 = history_edit_api::recent_plays(2, Some(at(30, 0)))
         .await
@@ -2400,6 +2417,44 @@ async fn first_mix_rebuild_waits_for_its_start_delay() {
         .unwrap();
     assert_eq!(change.kind, changes_api::LibraryChangeKind::Mixes);
     assert!(began.elapsed() >= Duration::from_millis(400));
+}
+
+#[tokio::test]
+async fn plays_rebuild_the_mixes_once_in_a_while_and_a_wish_at_once() {
+    let _l = LOCK.lock().await;
+    let core = fresh();
+    changes_api::schedule_mix_rebuild_after(&core, false, Duration::ZERO);
+    let rebuilt = async |ms: u64| {
+        for _ in 0..ms / 10 {
+            if core.mix_rebuild.lock().last.is_some() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    };
+    assert!(rebuilt(5000).await);
+    changes_api::play_saved(&core, data::TRACK_01);
+    let due = core.mix_rebuild.lock().due.unwrap();
+    assert!(due > tokio::time::Instant::now() + Duration::from_secs(9 * 60));
+    // Something the person did does not wait for that.
+    core.mix_rebuild.lock().last = None;
+    changes_api::schedule_mix_rebuild_after(&core, false, Duration::from_millis(20));
+    assert!(rebuilt(5000).await);
+}
+
+#[tokio::test]
+async fn quick_changes_to_pins_all_stay() {
+    use crate::home_extras_api::{PinKind, pin_to_home};
+    let _l = LOCK.lock().await;
+    let _core = fresh();
+    let (a, b, c) = tokio::join!(
+        pin_to_home(PinKind::Song, data::TRACK_01.into()),
+        pin_to_home(PinKind::Song, data::TRACK_02.into()),
+        pin_to_home(PinKind::Song, data::TRACK_03.into()),
+    );
+    a.and(b).and(c).unwrap();
+    assert_eq!(crate::home_extras_api::home_pins().await.unwrap().len(), 3);
 }
 
 #[test]
