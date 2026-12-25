@@ -351,6 +351,9 @@ pub(crate) struct Heard {
     /// has another file.
     #[serde(rename = "x", skip_serializing_if = "Option::is_none")]
     pub(crate) failed: Option<String>,
+    /// Its loudness was listened for too (older entries were not).
+    #[serde(rename = "l", skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) loud: bool,
 }
 
 pub(crate) async fn stored_sounds(core: &Core) -> Arc<HashMap<String, Heard>> {

@@ -567,3 +567,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: the "Saving songs" notification counted songs that only wait for the charger, so it stayed for hours. A listening history can be picked as the zip it comes in. The music can move between two devices.
 - Who needs it: downloads, api.
 - Status: done (24 Dec 2026)
+
+### Loudness of Opus songs
+- Chat: cloud session, 25 Dec 2026 (asked for by the user in that chat)
+- What: `core/crates/downloads` uses the `opus-pure` crate (pinned, BSD-3-Clause, pure Rust) and symphonia's `mkv` feature. `Cargo.lock` gains both; `types` and the workspace `Cargo.toml` are unchanged.
+- Why: most songs are saved as Opus, which could not be measured, so "Normalise volume" skipped them.
+- Who needs it: downloads, api (night work).
+- Status: done (25 Dec 2026)

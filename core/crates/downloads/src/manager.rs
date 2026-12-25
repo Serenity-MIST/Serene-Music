@@ -1659,12 +1659,6 @@ impl DownloadManager {
             self.store_loudness(id, lufs).await;
             return;
         }
-        // symphonia has no Opus decoder: those files stay unmeasured.
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if matches!(ext, "webm" | "opus") {
-            tracing::debug!("no loudness measured for {id}: {ext} can't be decoded here");
-            return;
-        }
         let tx = self.loudness_tx.get_or_init(|| {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             tokio::spawn(loudness_worker(self.me.clone(), rx));

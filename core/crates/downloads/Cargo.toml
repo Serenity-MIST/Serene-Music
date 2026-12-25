@@ -25,8 +25,10 @@ tracing.workspace = true
 uuid.workspace = true
 # Loudness measurement (pure Rust, no C library, so Android builds work).
 # Versions are pinned here on purpose; they are not in the workspace list.
-symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "aac", "isomp4", "ogg", "vorbis", "flac", "wav", "pcm"] }
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "aac", "isomp4", "mkv", "ogg", "vorbis", "flac", "wav", "pcm"] }
 ebur128 = "0.1.10"
+# Opus, which symphonia has no decoder for (most songs are saved as Opus).
+opus-pure = "=0.2.7"
 
 [dev-dependencies]
 wiremock.workspace = true

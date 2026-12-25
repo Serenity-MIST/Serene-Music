@@ -32,7 +32,9 @@ const REPORT_KEY: &str = "moments.nightly";
 const CHECKED_KEY: &str = "moments.nightly_checked";
 const SAVE_MAX: usize = 40;
 const CHECK_MAX: usize = 60;
-const LISTEN_MAX: u32 = 20;
+const LISTEN_MAX: u32 = 200;
+/// Longest time to listen to saved songs in one go.
+const LISTEN_FOR: Duration = Duration::from_secs(5 * 60);
 /// Songs saved at a time, so the rules are looked at in between.
 const SAVE_AT_ONCE: usize = 5;
 /// One look at a song, whatever the sources do.
@@ -551,7 +553,8 @@ pub(crate) async fn sound_of(core: &Core, track_id: &str) -> Option<SongSound> {
         })
 }
 
-/// Listen to up to `limit` saved songs nobody listened to yet, one at a time,
+/// Listen to up to `limit` saved songs nobody listened to yet (how they sound,
+/// and how loud they are for "Normalise volume"), one at a time,
 /// away from the threads that serve the app. Returns how many worked.
 pub(crate) async fn listen_to_saved(core: &Core, limit: u32) -> Result<u32> {
     let Ok(_one) = core.listening.try_lock() else {
@@ -571,17 +574,25 @@ pub(crate) async fn listen_to_saved(core: &Core, limit: u32) -> Result<u32> {
     }
     let mut all = (*stored_sounds(core).await).clone();
     let mut worked = 0;
+    let began = std::time::Instant::now();
     let mut unsaved = 0;
     for (id, path) in files {
-        if worked >= limit {
+        if worked >= limit || began.elapsed() > LISTEN_FOR {
             break;
         }
-        // Done before, or this very file failed before.
-        let known = all
-            .get(id.as_str())
-            .is_some_and(|h| h.failed.as_ref().is_none_or(|p| *p == path));
-        if known {
-            continue;
+        // Done before, or this very file failed before. An entry from before
+        // loudness was listened for goes once more, unless it is known.
+        if let Some(h) = all.get(id.as_str()) {
+            let same = h.failed.as_ref().is_none_or(|p| *p == path);
+            let done = h.loud
+                || (h.failed.is_none()
+                    && s.library
+                        .track(&id)
+                        .await?
+                        .is_none_or(|t| t.loudness_lufs.is_some()));
+            if same && done {
+                continue;
+            }
         }
         let file = PathBuf::from(&path);
         if !file.is_file() {
@@ -593,18 +604,23 @@ pub(crate) async fn listen_to_saved(core: &Core, limit: u32) -> Result<u32> {
         let entry = match heard {
             Ok(Ok(x)) => {
                 worked += 1;
+                if let Some(lufs) = x.lufs {
+                    keep_loudness(core, &id, lufs).await?;
+                }
                 Heard {
                     bpm: x.bpm,
                     energy: x.energy,
                     first_beat_ms: x.first_beat_ms,
                     intro_end_ms: x.intro_end_ms,
                     failed: None,
+                    loud: true,
                 }
             }
             Ok(Err(why)) => {
                 tracing::info!(track = %id, "how this song sounds can't be worked out: {why}");
                 Heard {
                     failed: Some(path),
+                    loud: true,
                     ..Default::default()
                 }
             }
@@ -612,6 +628,7 @@ pub(crate) async fn listen_to_saved(core: &Core, limit: u32) -> Result<u32> {
                 tracing::warn!(track = %id, error = %e, "listening to a song stopped");
                 Heard {
                     failed: Some(path),
+                    loud: true,
                     ..Default::default()
                 }
             }
@@ -637,4 +654,14 @@ pub(crate) async fn tests_elsewhere(core: &Core) -> Vec<st::SereneId> {
     let pool = pool(core).await.unwrap();
     let songs = played_elsewhere(core, &pool, &taste).await.unwrap();
     songs.into_iter().map(|t| t.id).collect()
+}
+
+/// Only when the song has none: a tag or an earlier measurement stays.
+async fn keep_loudness(core: &Core, id: &st::SereneId, lufs: f32) -> Result<()> {
+    let lib = &core.services.library;
+    if let Some(mut t) = lib.track(id).await?.filter(|t| t.loudness_lufs.is_none()) {
+        t.loudness_lufs = Some(lufs);
+        lib.upsert_track(&t).await?;
+    }
+    Ok(())
 }

@@ -1059,8 +1059,32 @@ async fn saved_songs_are_listened_to_once() {
             .await
             .unwrap();
     }
+    // One already listened to by an older version, before loudness was kept.
+    let mut song = core
+        .services
+        .library
+        .track(&sid(data::TRACK_01))
+        .await
+        .unwrap()
+        .unwrap();
+    song.loudness_lufs = None;
+    core.services.library.upsert_track(&song).await.unwrap();
     assert_eq!(api::song_sound(data::TRACK_01.into()).await.unwrap(), None);
+    super::save_sounds(
+        &core,
+        [(data::TRACK_01.to_string(), Default::default())].into(),
+    )
+    .await
+    .unwrap();
     assert_eq!(api::analyse_saved_songs(5).await.unwrap(), 1);
+    let song = core
+        .services
+        .library
+        .track(&sid(data::TRACK_01))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(song.loudness_lufs.is_some_and(|l| l < 0.0), "{song:?}");
     // Read back from storage, not from memory.
     core.moments.lock().sounds = None;
     let s = api::song_sound(data::TRACK_01.into())

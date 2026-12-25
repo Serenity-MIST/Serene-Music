@@ -5,6 +5,7 @@
 //! kept. Blocking and heavy, so run it in `spawn_blocking`, one at a time.
 
 use crate::decode::decode_file;
+use crate::loudness::Loudness;
 use std::path::Path;
 
 /// What was heard in one file.
@@ -18,6 +19,8 @@ pub struct Sound {
     /// Where the full sound comes in: the first lasting rise in level, only
     /// when it is after 8 s and before 40 % of the song.
     pub intro_end_ms: Option<i64>,
+    /// How loud the whole song is (LUFS), None for silence.
+    pub lufs: Option<f32>,
 }
 
 /// Frames kept per second.
@@ -106,14 +109,7 @@ impl Meter {
 
 /// Listen to a saved file. `Err` says in plain words why it can't be done.
 pub fn analyse_sound(path: &Path) -> Result<Sound, String> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if matches!(ext.as_str(), "webm" | "opus") {
-        return Err("Opus files can't be listened to here yet.".into());
-    }
+    let mut loud = Loudness::default();
     let mut meter: Option<Meter> = None;
     decode_file(path, |rate, channels, samples| {
         let m = meter.get_or_insert_with(|| Meter::new(rate));
@@ -123,7 +119,7 @@ pub fn analyse_sound(path: &Path) -> Result<Sound, String> {
                 m.push(sum / channels.max(1) as f64);
             }
         }
-        Ok(())
+        Ok(loud.add(rate, channels, samples)? || !m.full())
     })?;
     let m = meter.ok_or("no audio could be decoded")?;
     let fps = m.fps();
@@ -137,6 +133,7 @@ pub fn analyse_sound(path: &Path) -> Result<Sound, String> {
         energy: energy(&m.frames, &onsets, fps),
         first_beat_ms: beat.and_then(|b| first_beat(&onsets, fps, b)),
         intro_end_ms: intro_end(&m.frames, fps),
+        lufs: loud.lufs()?,
     })
 }
 
@@ -442,11 +439,18 @@ mod tests {
     }
 
     #[test]
+    fn an_opus_song_is_heard_and_its_loudness_measured() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/clips/st.webm");
+        let s = analyse_sound(&p).unwrap();
+        assert!((s.lufs.unwrap() + 30.8).abs() < 0.3, "{s:?}");
+    }
+
+    #[test]
     fn what_cannot_be_heard_is_a_plain_error() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("a.webm");
         std::fs::write(&p, b"x").unwrap();
-        assert!(analyse_sound(&p).unwrap_err().contains("Opus"));
+        assert!(analyse_sound(&p).is_err());
         let p = wav(dir.path(), "s.wav", 1.0, |t| tone(t, 440.0));
         assert!(analyse_sound(&p).unwrap_err().contains("too short"));
         assert!(analyse_sound(&dir.path().join("gone.mp3")).is_err());

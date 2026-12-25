@@ -1,20 +1,30 @@
 //! Integrated loudness (EBU R128) of a decoded audio file, in LUFS.
 //!
-//! Pure Rust (`symphonia` decodes, `ebur128` measures), so it builds for
-//! Android. Decodes mp3, aac/m4a, ogg vorbis, flac and wav. Opus (ogg or
-//! webm) has no decoder in symphonia: those files are reported as unsupported
-//! and the caller skips them.
+//! Pure Rust (see `decode`), so it builds for Android.
 
 use crate::decode::decode_file;
 use ebur128::{EbuR128, Mode};
 use std::path::Path;
 
-/// Loudness in LUFS, `Ok(None)` for silence. `Err` says why the file could
-/// not be measured (unsupported codec, broken file, no audio).
-pub(crate) fn measure_lufs(path: &Path) -> Result<Option<f32>, String> {
-    let mut meter: Option<EbuR128> = None;
-    decode_file(path, |rate, channels, samples| {
-        let m = match &mut meter {
+/// Anything after this is not listened to (a DJ set says enough by then).
+const MAX_SECS: u64 = 20 * 60;
+
+/// Adds up the loudness of decoded samples.
+#[derive(Default)]
+pub(crate) struct Loudness {
+    meter: Option<EbuR128>,
+    frames: u64,
+}
+
+impl Loudness {
+    /// False once enough was heard.
+    pub(crate) fn add(
+        &mut self,
+        rate: u32,
+        channels: usize,
+        samples: &[f32],
+    ) -> Result<bool, String> {
+        let m = match &mut self.meter {
             Some(m) => m,
             none => none.insert(
                 EbuR128::new(channels as u32, rate, Mode::I)
@@ -22,13 +32,29 @@ pub(crate) fn measure_lufs(path: &Path) -> Result<Option<f32>, String> {
             ),
         };
         m.add_frames_f32(samples)
-            .map_err(|e| format!("measuring failed: {e:?}"))
+            .map_err(|e| format!("measuring failed: {e:?}"))?;
+        self.frames += (samples.len() / channels.max(1)) as u64;
+        Ok(self.frames < MAX_SECS * u64::from(rate))
+    }
+
+    /// In LUFS, `None` for silence.
+    pub(crate) fn lufs(&self) -> Result<Option<f32>, String> {
+        let m = self.meter.as_ref().ok_or("no audio could be decoded")?;
+        let l = m
+            .loudness_global()
+            .map_err(|e| format!("measuring failed: {e:?}"))?;
+        Ok((l.is_finite() && l < 10.0).then_some(l as f32))
+    }
+}
+
+/// Loudness in LUFS, `Ok(None)` for silence. `Err` says why the file could
+/// not be measured (unsupported codec, broken file, no audio).
+pub(crate) fn measure_lufs(path: &Path) -> Result<Option<f32>, String> {
+    let mut l = Loudness::default();
+    decode_file(path, |rate, channels, samples| {
+        l.add(rate, channels, samples)
     })?;
-    let m = meter.ok_or("no audio could be decoded")?;
-    let l = m
-        .loudness_global()
-        .map_err(|e| format!("measuring failed: {e:?}"))?;
-    Ok((l.is_finite() && l < 10.0).then_some(l as f32))
+    l.lufs()
 }
 
 #[cfg(test)]
@@ -86,5 +112,40 @@ mod tests {
         std::fs::write(&b, b"this is not audio at all, just some words").unwrap();
         assert!(measure_lufs(&b).is_err());
         assert!(measure_lufs(&dir.path().join("missing.flac")).is_err());
+    }
+
+    fn clip(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/clips")
+            .join(name)
+    }
+
+    /// What ffmpeg's `ebur128` filter says about the same files.
+    #[test]
+    fn opus_files_measure_like_ffmpeg() {
+        for (name, want) in [("st.webm", -30.8), ("mono.webm", -34.7), ("st.opus", -30.8)] {
+            let got = measure_lufs(&clip(name)).unwrap().unwrap();
+            assert!((got - want).abs() < 0.3, "{name}: {got}");
+        }
+    }
+
+    #[test]
+    fn damaged_opus_files_never_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = std::fs::read(clip("st.webm")).unwrap();
+        let p = dir.path().join("cut.webm");
+        std::fs::write(&p, &whole[..whole.len() / 2]).unwrap();
+        // No number, or about the right one.
+        if let Ok(Some(got)) = measure_lufs(&p) {
+            assert!((got + 30.8).abs() < 1.5, "{got}");
+        }
+        let mut bad = whole;
+        for (i, b) in bad.iter_mut().enumerate().skip(2000).step_by(7) {
+            *b ^= i as u8;
+        }
+        std::fs::write(&p, &bad).unwrap();
+        let _ = measure_lufs(&p);
+        std::fs::write(&p, b"not a song").unwrap();
+        assert!(measure_lufs(&p).is_err());
     }
 }
