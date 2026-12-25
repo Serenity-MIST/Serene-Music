@@ -70,8 +70,13 @@ pub(crate) struct Core {
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct MixRebuild {
     pub(crate) running: bool,
-    pub(crate) again: bool,
+    /// When the next rebuild starts; None when none is wanted.
+    pub(crate) due: Option<tokio::time::Instant>,
     pub(crate) full: bool,
+    /// When the last one ended.
+    pub(crate) last: Option<tokio::time::Instant>,
+    /// Wakes a waiting rebuild when `due` came closer.
+    pub(crate) sooner: std::sync::Arc<tokio::sync::Notify>,
 }
 
 /// One listen of the current song, finished into a `PlayEvent`.

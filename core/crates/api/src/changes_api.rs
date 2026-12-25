@@ -93,6 +93,9 @@ pub fn library_changes(sink: StreamSink<LibraryChange>) -> anyhow::Result<()> {
 /// rebuild once).
 const REBUILD_DELAY: Duration = Duration::from_secs(2);
 
+/// Plays rebuild the mixes at most this often.
+const PLAYS_GAP: Duration = Duration::from_secs(10 * 60);
+
 /// First rebuild after start-up waits this long after the plugins are ready,
 /// so Home's first screen has the core to itself.
 pub(crate) const START_REBUILD_DELAY: Duration = Duration::from_secs(10);
@@ -104,7 +107,12 @@ pub(crate) fn play_saved(core: &Arc<Core>, track_id: &str) {
         Some(track_id.to_string()),
         Vec::new(),
     ));
-    schedule_mix_rebuild(core, false);
+    // Every rebuild reads the whole history: not after every single song.
+    let last = core.mix_rebuild.lock().last;
+    let wait = last.map_or(REBUILD_DELAY, |at| {
+        PLAYS_GAP.saturating_sub(at.elapsed()).max(REBUILD_DELAY)
+    });
+    schedule_mix_rebuild_after(core, false, wait);
 }
 
 /// Many listens were saved at once (a history import): tell the app once.
@@ -128,40 +136,67 @@ pub(crate) fn schedule_mix_rebuild(core: &Arc<Core>, full: bool) {
     schedule_mix_rebuild_after(core, full, REBUILD_DELAY);
 }
 
-/// Like [`schedule_mix_rebuild`], but the first run waits `first_delay`
-/// (later runs of the same chain keep the normal delay).
-pub(crate) fn schedule_mix_rebuild_after(core: &Arc<Core>, full: bool, first_delay: Duration) {
+/// Clears the mark when a rebuild ends, also when it crashed: the next one
+/// can then still start.
+#[flutter_rust_bridge::frb(ignore)]
+struct Rebuilding(Arc<Core>, bool);
+
+impl Drop for Rebuilding {
+    fn drop(&mut self) {
+        if self.1 {
+            self.0.mix_rebuild.lock().running = false;
+        }
+    }
+}
+
+/// Like [`schedule_mix_rebuild`], but it starts after `delay`. One rebuild
+/// waits at a time, for the soonest time asked.
+pub(crate) fn schedule_mix_rebuild_after(core: &Arc<Core>, full: bool, delay: Duration) {
+    let due = tokio::time::Instant::now() + delay;
     {
         let mut r = core.mix_rebuild.lock();
         r.full |= full;
+        r.due = Some(r.due.map_or(due, |d| d.min(due)));
         if r.running {
-            r.again = true;
+            r.sooner.notify_one();
             return;
         }
         r.running = true;
     }
     let core = core.clone();
     state::runtime().spawn(async move {
-        let mut delay = first_delay;
+        let mut busy = Rebuilding(core.clone(), true);
+        let sooner = core.mix_rebuild.lock().sooner.clone();
         loop {
-            tokio::time::sleep(delay).await;
-            delay = REBUILD_DELAY;
+            let due = {
+                let mut r = core.mix_rebuild.lock();
+                let Some(due) = r.due else {
+                    // Under the lock, so a call right now starts a new one.
+                    r.running = false;
+                    busy.1 = false;
+                    return;
+                };
+                due
+            };
+            if due > tokio::time::Instant::now() {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(due) => {}
+                    _ = sooner.notified() => {}
+                }
+                continue;
+            }
             let full = {
                 let mut r = core.mix_rebuild.lock();
-                r.again = false;
+                r.due = None;
                 std::mem::take(&mut r.full)
             };
             rebuild_mixes(&core, full).await;
+            core.mix_rebuild.lock().last = Some(tokio::time::Instant::now());
             let _ = core.changes.send(LibraryChange::new(
                 LibraryChangeKind::Mixes,
                 None,
                 Vec::new(),
             ));
-            let mut r = core.mix_rebuild.lock();
-            if !r.again {
-                r.running = false;
-                break;
-            }
         }
     });
 }
