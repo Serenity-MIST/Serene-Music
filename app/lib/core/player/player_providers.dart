@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../desktop/desktop.dart';
 import 'player_types.dart';
 import 'serene_player.dart';
 import 'track_preparer.dart';
@@ -18,8 +19,24 @@ final serenePlayerProvider = Provider<SerenePlayer>(
 final playerSnapshotProvider = StreamProvider<PlayerSnapshot>((ref) async* {
   final player = ref.watch(serenePlayerProvider);
   yield player.snapshot;
-  yield* player.snapshots;
+  yield* isDesktop ? visibleChanges(player.snapshot, player.snapshots) : player.snapshots;
 });
+
+/// Every change as it comes, for what must follow the song closely (its lyrics).
+/// Listen and act on what you need; showing each one costs a picture each.
+final playerTicksProvider = Provider<Stream<PlayerSnapshot>>((ref) => ref.watch(serenePlayerProvider).snapshots);
+
+/// [all] without the ones where only the place in the song moved within the same
+/// second. The player tells its place many times a second, each time costs a whole
+/// new picture of a PC window, and the clock and the line show seconds.
+Stream<PlayerSnapshot> visibleChanges(PlayerSnapshot first, Stream<PlayerSnapshot> all) {
+  var last = first;
+  return all.where((s) {
+    if (s.copyWith(position: last.position).sameAs(last) && s.position.inSeconds == last.position.inSeconds) return false;
+    last = s;
+    return true;
+  });
+}
 
 /// Gets a song ready when a finger touches its row (see `track_preparer.dart`)
 /// and notes the touch time so the player can log tap to sound.

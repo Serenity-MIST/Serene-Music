@@ -4,6 +4,8 @@
 /// Ids are the [SettingAnchor] ids the pages wrap their rows in.
 library;
 
+import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/device_word.dart';
 import 'settings_registry.dart';
 
 /// Where a hand-drawn row or page lives.
@@ -59,26 +61,30 @@ const nonRegistryRows = <SearchRow>[
   SearchRow(id: 'alarm.volume', page: 'alarm', title: 'Volume', shownTitle: 'Alarm volume', keywords: 'alarm loud'),
   SearchRow(id: 'downloads.network', page: 'downloads', title: 'Download over', keywords: 'wi-fi mobile data'),
   SearchRow(id: 'downloads.cap', page: 'downloads', title: 'Monthly mobile data cap', keywords: 'limit'),
-  SearchRow(id: 'downloads.smart', page: 'downloads', title: 'Smart downloads', subtitle: 'Keeps what you play lately on this phone', keywords: 'cache recent'),
+  SearchRow(id: 'downloads.smart', page: 'downloads', title: 'Smart downloads', subtitle: 'Keeps what you play lately on this $deviceWord', keywords: 'cache recent'),
   SearchRow(id: 'downloads.liked', page: 'downloads', title: 'Liked songs', keywords: 'what counts'),
   SearchRow(id: 'downloads.mixes', page: 'downloads', title: 'Daily mixes', keywords: 'what counts'),
   SearchRow(id: 'downloads.storage', page: 'downloads', title: 'Storage', keywords: 'size limit space gb recommended'),
   SearchRow(id: 'downloads.charging', page: 'downloads', title: 'Only while charging', keywords: 'battery'),
-  SearchRow(id: 'downloads.songs', page: 'downloads', title: 'Songs on this phone', subtitle: 'Remove songs or keep smart ones', keywords: 'downloaded files'),
+  SearchRow(id: 'downloads.songs', page: 'downloads', title: 'Songs on this $deviceWord', subtitle: 'Remove songs or keep smart ones', keywords: 'downloaded files'),
 ];
+
+bool _phoneRow(SearchRow r) =>
+    r.page == alarmPageId || const {'playback.quality.mobile', 'playback.datasaver', 'playback.carmode', 'downloads.network', 'downloads.cap'}.contains(r.id);
 
 /// Rows whose page title, row title, subtitle or keywords contain every word of [query].
 /// Registry notes are left out. The Alarm page comes first, then the rest in page order.
 List<SearchRow> searchIndex(String query) {
   final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) return const [];
+  final others = [for (final r in nonRegistryRows) if (!isDesktop || !_phoneRow(r)) r];
   final all = <SearchRow>[
-    for (final r in nonRegistryRows)
+    for (final r in others)
       if (r.isPage) r,
     for (final e in settingEntries)
       if (e.kind != SettingKind.note)
         SearchRow(id: e.id, page: e.page, title: e.title, subtitle: e.subtitle, keywords: '${e.section} ${e.keywords}'),
-    for (final r in nonRegistryRows)
+    for (final r in others)
       if (!r.isPage) r,
   ];
   return [

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/desktop/desktop.dart';
 import 'app_log.dart';
 import 'device_events.dart' show deviceModelLine;
 import 'log_markdown.dart';
@@ -158,7 +159,7 @@ Future<File> buildLogBundle({
       'Made': when.toIso8601String(),
       'App version': red(appVersion),
       'Core version': red(coreVersion),
-      'Phone': red(phone ?? defaultDeviceLine()),
+      isDesktop ? 'PC' : 'Phone': red(phone ?? defaultDeviceLine()),
     },
     sources: [for (final s in sources) red(s)],
     core: parseLog(texts['core'] ?? '', 'core'),

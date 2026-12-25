@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/desktop/device_word.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../extras/import/import.dart';
@@ -590,7 +591,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                               ),
                               child: MediaRow(
                                 key: const ValueKey('library-local-folders'),
-                                title: 'Folders on this phone',
+                                title: 'Folders on this $deviceWord',
                                 subtitle:
                                     '${sereneCount(localCount, 'song')} in your music files',
                                 cover: CoverArt(
@@ -780,7 +781,7 @@ class _LocalFoldersTile extends StatelessWidget {
           ),
           SizedBox(height: dp(12)),
           Text(
-            'Folders on this phone',
+            'Folders on this $deviceWord',
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,

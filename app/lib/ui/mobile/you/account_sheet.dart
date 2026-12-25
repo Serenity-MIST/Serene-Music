@@ -2,9 +2,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../diagnostics/app_log.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
+import '../../desktop/pc_dialogs.dart' show PcLabelled;
 import 'data_parts.dart';
 import 'edit_profile.dart';
 import 'sync_page.dart' show refreshSync;
@@ -43,14 +47,20 @@ class AccountPanel extends StatelessWidget {
 
 /// A text field 56 real dp tall, in the same look as the other fields.
 class _PanelField extends StatelessWidget {
-  const _PanelField({required this.controller, required this.hint, this.obscure = false, this.keyboard, this.onChanged});
+  const _PanelField({required this.controller, required this.hint, this.obscure = false, this.keyboard, this.onChanged, this.onSubmitted});
   final TextEditingController controller;
   final String hint;
   final bool obscure;
   final TextInputType? keyboard;
   final ValueChanged<String>? onChanged;
+
+  /// Enter, on a PC.
+  final VoidCallback? onSubmitted;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => isDesktop ? Padding(
+    padding: EdgeInsets.only(bottom: px(14)),
+    child: PcLabelled(hint, PcField(controller: controller, hint: '', label: hint, obscure: obscure, keyboardType: keyboard, onChanged: onChanged, onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!())),
+  ) : Container(
     margin: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapGroup)),
     padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.pillSidePad)),
     height: SereneFit.realDp(context, SereneSizes.searchField),
@@ -219,7 +229,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     final (title, subtitle) = switch (_mode) {
       _Mode.password => (_creating ? 'Create account' : 'Sign in', 'Keep your library on every device.'),
-      _Mode.checkEmail => ('Check your email', 'We sent a link to $_mail. Open it on this phone to finish.'),
+      _Mode.checkEmail => ('Check your email', 'We sent a link to $_mail. Open it on this $deviceWord to finish.'),
       _Mode.emailLink => ('Email link', 'We send a 6-digit code to your email.'),
       _Mode.code => ('Type your code', 'Sent to $_mail'),
     };
@@ -232,7 +242,7 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
         child: Column(children: [
           if (_mode == _Mode.password) ...[
             _PanelField(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress, onChanged: (_) => _clearError()),
-            _PanelField(controller: _pass, hint: 'Password', obscure: true, onChanged: (_) => _clearError()),
+            _PanelField(controller: _pass, hint: 'Password', obscure: true, onChanged: (_) => _clearError(), onSubmitted: _submit),
             if (_creating) Padding(
               padding: EdgeInsets.only(bottom: SereneFit.realDp(context, SereneSizes.gapGroup)),
               child: Text('At least $_minPassword characters', key: const Key('passwordHint'), style: SereneType.meta.copyWith(color: SereneColors.ink3)),
@@ -253,12 +263,12 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
             SereneTextButton('Back to sign in', key: const Key('backToSignIn'), tone: TextButtonTone.ink, strong: false, onPressed: () => _switch(false)),
           ],
           if (_mode == _Mode.emailLink) ...[
-            _PanelField(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress),
+            _PanelField(controller: _email, hint: 'Email', keyboard: TextInputType.emailAddress, onSubmitted: _sendLink),
             PrimaryButton(label: 'Send me a code', expand: true, onPressed: _sendLink),
             SereneTextButton('Use my password instead', tone: TextButtonTone.ink, strong: false, onPressed: () => setState(() => _mode = _Mode.password)),
           ],
           if (_mode == _Mode.code) ...[
-            _PanelField(controller: _code, hint: '6-digit code', keyboard: TextInputType.number),
+            _PanelField(controller: _code, hint: '6-digit code', keyboard: TextInputType.number, onSubmitted: _verify),
             PrimaryButton(label: 'Sign in', expand: true, onPressed: _verify),
             SereneTextButton('Send a new code', tone: TextButtonTone.ink, strong: false, onPressed: _sendLink),
           ],

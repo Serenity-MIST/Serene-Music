@@ -1,0 +1,123 @@
+#include "serene_native.h"
+
+#include <flutter/standard_method_codec.h>
+#include <netlistmgr.h>
+#include <shlobj.h>
+#include <wrl/client.h>
+
+#include "pc_facts.h"
+
+namespace {
+
+constexpr wchar_t kWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr wchar_t kMutexName[] = L"Local\\SereneMusicSingleInstance";
+
+bool IsCharging() {
+  SYSTEM_POWER_STATUS status;
+  if (!::GetSystemPowerStatus(&status)) return true;
+  // A desktop PC has no battery and is always on mains power.
+  return status.ACLineStatus != 0;
+}
+
+bool IsMetered() {
+  Microsoft::WRL::ComPtr<INetworkCostManager> costs;
+  if (FAILED(::CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL,
+                                IID_PPV_ARGS(&costs)))) {
+    return false;
+  }
+  DWORD cost = NLM_CONNECTION_COST_UNKNOWN;
+  if (FAILED(costs->GetCost(&cost, nullptr))) return false;
+  return (cost & (NLM_CONNECTION_COST_FIXED | NLM_CONNECTION_COST_VARIABLE)) !=
+         0;
+}
+
+int64_t FreeBytes() {
+  PWSTR path = nullptr;
+  ULARGE_INTEGER free = {};
+  if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr,
+                                       &path))) {
+    ::GetDiskFreeSpaceExW(path, &free, nullptr, nullptr);
+  }
+  ::CoTaskMemFree(path);
+  return static_cast<int64_t>(free.QuadPart);
+}
+
+}  // namespace
+
+SereneNative::SereneNative(flutter::BinaryMessenger* messenger,
+                           std::string initial_link)
+    : channel_(std::make_unique<
+               flutter::MethodChannel<flutter::EncodableValue>>(
+          messenger, "music.serene/device",
+          &flutter::StandardMethodCodec::GetInstance())),
+      initial_link_(std::move(initial_link)) {
+  channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const std::string& method = call.method_name();
+        if (method == "initialLink") {
+          // Given once, so a restart of the listener does not sign in twice.
+          if (initial_link_.empty()) {
+            result->Success();
+          } else {
+            result->Success(flutter::EncodableValue(initial_link_));
+            initial_link_.clear();
+          }
+        } else if (method == "isCharging") {
+          result->Success(flutter::EncodableValue(IsCharging()));
+        } else if (method == "isMetered") {
+          result->Success(flutter::EncodableValue(IsMetered()));
+        } else if (method == "freeBytes") {
+          result->Success(flutter::EncodableValue(FreeBytes()));
+        } else if (method == "pcFacts") {
+          result->Success(flutter::EncodableValue(PcFacts()));
+        } else if (method == "pcMemory") {
+          result->Success(flutter::EncodableValue(PcMemory()));
+        } else if (method == "releaseMemory") {
+          ReleaseFreedMemory();
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
+}
+
+void SereneNative::OnLink(const std::string& link) {
+  channel_->InvokeMethod("onLink",
+                         std::make_unique<flutter::EncodableValue>(link));
+}
+
+std::string FindSereneLink(const std::vector<std::string>& arguments) {
+  for (const auto& a : arguments) {
+    if (a.rfind("serene://", 0) == 0) return a;
+  }
+  return std::string();
+}
+
+bool HandOverToRunningSerene(const std::string& link) {
+  // Kept until this process ends, so a later copy finds it.
+  ::CreateMutexW(nullptr, FALSE, kMutexName);
+  if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
+
+  // The first copy may still be opening its window.
+  HWND window = nullptr;
+  for (int i = 0; i < 50 && window == nullptr; i++) {
+    window = ::FindWindowW(kWindowClass, L"Serene Music");
+    if (window == nullptr) ::Sleep(100);
+  }
+  if (window == nullptr) return true;
+
+  ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  ::SetForegroundWindow(window);
+  if (!link.empty()) {
+    COPYDATASTRUCT data = {};
+    data.dwData = kSereneLinkMessage;
+    data.cbData = static_cast<DWORD>(link.size());
+    data.lpData = const_cast<char*>(link.data());
+    ::SendMessageTimeoutW(window, WM_COPYDATA, 0,
+                          reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
+                          5000, nullptr);
+  }
+  return true;
+}

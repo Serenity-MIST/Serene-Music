@@ -119,6 +119,7 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
   }
 
   Future<void> _openZip(String zip) =>
+      pushOnDesktop<void>(ImportZipPage(path: zip)) ??
       Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportZipPage'), builder: (_) => ImportZipPage(path: zip)));
 
   Future<void> _runHistory(List<String> paths) async {
@@ -159,7 +160,8 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
     }
     if (isPlaylistTable(path)) {
       final file = path;
-      await Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportPlaylistPage'), builder: (_) => ImportPlaylistPage(file: file)));
+      await (pushOnDesktop<void>(ImportPlaylistPage(file: file)) ??
+          Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'ImportPlaylistPage'), builder: (_) => ImportPlaylistPage(file: file))));
       return;
     }
     setState(() => _state = const _Running('Making your playlist…'));
@@ -244,10 +246,12 @@ class _ImportFilesPageState extends ConsumerState<ImportFilesPage> {
                 actionLabel: history ? 'See each file' : (playlist == null ? 'Done' : 'View playlist'),
                 onAction: () {
                   if (history) {
-                    Navigator.of(context).push(MaterialPageRoute<void>(
-                      settings: const RouteSettings(name: 'HistoryImportProgressPage'),
-                      builder: (_) => HistoryImportProgressPage(read: ref.read(importHistoryProgressFnProvider)),
-                    ));
+                    final page = HistoryImportProgressPage(read: ref.read(importHistoryProgressFnProvider));
+                    pushOnDesktop<void>(page) ??
+                        Navigator.of(context).push(MaterialPageRoute<void>(
+                          settings: const RouteSettings(name: 'HistoryImportProgressPage'),
+                          builder: (_) => page,
+                        ));
                   } else if (playlist == null) {
                     Navigator.of(context).maybePop();
                   } else {

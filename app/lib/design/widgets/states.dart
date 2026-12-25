@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/desktop/device_word.dart';
 import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
@@ -9,7 +10,7 @@ import 'buttons.dart';
 /// Calm offline signal (`.offline`): 40 dp pill, cloud-off icon and a line. Home, Search (offline).
 /// Not an error: there is no offline screen or switch.
 class OfflinePill extends StatelessWidget {
-  const OfflinePill({super.key, this.label = "Offline · showing what's on this phone"});
+  const OfflinePill({super.key, this.label = "Offline · showing what's on this $deviceWord"});
   final String label;
   @override
   Widget build(BuildContext context) => Align(

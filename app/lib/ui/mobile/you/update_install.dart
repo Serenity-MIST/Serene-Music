@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/desktop_updates.dart';
 import '../../../diagnostics/apk_download.dart';
 import '../../../diagnostics/apk_installer.dart';
 import '../../../diagnostics/update_check.dart';
@@ -182,8 +184,8 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
       try {
         abi = await installer.deviceAbi();
       } catch (_) {}
-      final asset = pickApkAsset(update.assets, abi);
-      if (asset == null) throw const DownloadFailure('This release has no app file for this phone');
+      final asset = isDesktop ? pickWindowsAsset(update.assets) : pickApkAsset(update.assets, abi);
+      if (asset == null) throw DownloadFailure('This release has no app file for this ${isDesktop ? 'PC' : 'phone'}');
       if (!await installer.canInstall()) {
         if (!stale()) state = const InstallNeedsPermission();
         return;
@@ -191,6 +193,8 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
       if (stale()) return;
       final expectedSha = await _expectedSha(update, asset);
       if (stale()) return;
+      // The setup file is not signed, so its checksum is the only proof it is ours.
+      if (isDesktop && expectedSha == null) throw const DownloadFailure('This update has no checksum, so Serene will not install it');
 
       final dir = await ref.read(updateDirProvider)();
       await dir.create(recursive: true);

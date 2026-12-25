@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
 import '../tokens.dart';
 import 'controls.dart';
+import 'dialog.dart' show SereneDialogScope;
 import 'fit_label.dart';
 export 'fit_label.dart';
 import 'pressable.dart';
@@ -136,6 +139,16 @@ class SerenePillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      // Only as wide as asked: a PC button is as wide as its words.
+      if (expand && SereneDialogScope.maybeOf(context) != null) return PcButton(label, onTap: onPressed, icon: pcGlyph(icon), wide: true, strong: kind == ButtonKind.primary || kind == ButtonKind.amber);
+      return Align(
+        alignment: Alignment.centerLeft,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: PcButton(label, onTap: onPressed, icon: pcGlyph(icon), strong: kind == ButtonKind.primary || kind == ButtonKind.amber),
+      );
+    }
     double r(double v) => SereneFit.realDp(context, v);
     final (bg, pressed, fg, border) = switch (kind) {
       ButtonKind.primary => (SereneColors.ink, SereneColors.inkPressed, SereneColors.ground, null),
@@ -202,6 +215,7 @@ class SereneTextButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) return Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1, child: PcButton(label, onTap: onPressed, quiet: true));
     final tap = SereneFit.minTapOf(context);
     final colour = tone == TextButtonTone.amber ? SereneColors.amber : SereneColors.ink;
     final base = strong ? SereneType.rowStrong : SereneType.meta;
@@ -266,6 +280,8 @@ class IconCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pc = isDesktop ? pcGlyph(icon) : null;
+    if (pc != null) return PcIcon(pc, name: semanticLabel ?? tooltip ?? sereneIconLabel(icon) ?? '', onTap: onPressed, on: amber, color: SereneColors.ink);
     final box = size ?? SereneFit.realDp(context, SereneSizes.iconButtonVisible);
     final tap = SereneFit.minTapOf(context);
     final glyph = iconSize ?? (size == null ? SereneFit.realDp(context, SereneSizes.iconButtonGlyph) : size! * 0.5);
@@ -288,6 +304,13 @@ class IconCircleButton extends StatelessWidget {
     );
   }
 }
+
+/// The Serene icon for [icon], which may be an old Material one.
+SereneIconData? pcGlyph(Object? icon) => switch (icon) {
+  final SereneIconData i => i,
+  final IconData i => sereneIconFor(i),
+  _ => null,
+};
 
 /// A spoken name for an icon-only control, from the icon's own name. Null for icons with
 /// no plain meaning (the caller must then pass a label).
@@ -348,6 +371,23 @@ class SereneChip extends StatelessWidget {
   final bool amber;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      final i = pcGlyph(icon);
+      return PcTap(
+        onTap: onTap,
+        selected: selected,
+        color: selected ? PcColors.selected : SereneColors.transparent,
+        child: Container(
+          height: PcSize.control,
+          padding: EdgeInsets.symmetric(horizontal: px(12)),
+          decoration: BoxDecoration(borderRadius: PcRadius.control, border: Border.all(color: PcColors.line, width: px(1))),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (i != null) ...[SereneIcon(i, size: px(14), color: SereneColors.ink), SizedBox(width: px(8))],
+            Text(label, style: PcType.cell.copyWith(color: selected ? SereneColors.ink : PcColors.quiet)),
+          ]),
+        ),
+      );
+    }
     final on = selected;
     final bg = on ? (amber ? SereneColors.amber : SereneColors.ink) : SereneColors.fill;
     final style = on ? SereneType.chipOn : SereneType.chip;
@@ -403,6 +443,12 @@ class _ChipRowState extends State<ChipRow> {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return Padding(
+        padding: widget.padding,
+        child: Wrap(spacing: px(6), runSpacing: px(6), children: [for (var i = 0; i < widget.labels.length; i++) SereneChip(label: widget.labels[i], selected: i == widget.selected, onTap: () => widget.onSelected(i))]),
+      );
+    }
     final fade = SereneFit.realDp(context, 24);
     return SizedBox(
       // A scroller needs a height: the 48 dp touch area, taller when the text scale makes the label taller.
@@ -489,6 +535,7 @@ class SearchField extends StatelessWidget {
   final FocusNode? focusNode;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) return PcField(controller: controller, focus: focusNode, hint: hint, label: semanticLabel, icon: SereneIcons.search, autofocus: autofocus, onChanged: onChanged, onTap: onTap, onClear: onClear);
     double r(double v) => SereneFit.realDp(context, v);
     final fieldStyle = settings ? SereneType.row.copyWith(height: 1.2) : SereneType.field;
     // The text box is as tall as the pill, so the whole pill is one tap target for a

@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../desktop/desktop.dart';
+import '../desktop/desktop_alarm.dart';
+
 /// Thrown when Android refuses exact alarms (Android 12+ setting is off).
 class AlarmPermissionException implements Exception {
   const AlarmPermissionException([
@@ -75,4 +78,4 @@ class SereneAlarm {
   }
 }
 
-final sereneAlarmProvider = Provider<SereneAlarm>((ref) => const SereneAlarm());
+final sereneAlarmProvider = Provider<SereneAlarm>((ref) => isDesktop ? DesktopAlarm() : const SereneAlarm());

@@ -271,6 +271,9 @@ abstract final class SereneIcons {
   /// Like button, liked (was fixed amber fill).
   static const heartFilled = SereneIconData('heart_filled');
 
+  /// The same outline as [heart], filled: the PC app.
+  static const heartSolid = SereneIconData('pc_heart');
+
   /// Daily mix.
   static const mix = SereneIconData('mix', lucide: LucideIcons.blend);
 
@@ -419,6 +422,7 @@ abstract final class SereneIcons {
     skipNext,
     heart,
     heartFilled,
+    heartSolid,
     mix,
     chevronDown,
     waveform,

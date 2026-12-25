@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/desktop/device_word.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../actions.dart';
@@ -163,7 +164,7 @@ class LikedSongsPage extends ConsumerWidget {
         failedLabel: 'Couldn’t load your liked songs · Try again',
         onRetry: () => ref.invalidate(likedTracksProvider),
         builder: (tracks) => _SongsPage(
-          emptyMessage: 'No liked songs yet. Tap the heart on one you love.',
+          emptyMessage: 'No liked songs yet. $tapWordFirst the heart on one you love.',
           title: 'Liked Songs',
           meta: sereneCount(tracks.length, 'song'),
           cover: CoverArt(
@@ -201,7 +202,7 @@ class DownloadedSongsPage extends ConsumerWidget {
         builder: (tracks) => _SongsPage(
           emptyMessage: 'No downloads yet. Find something to keep.',
           title: 'Downloaded songs',
-          meta: '${sereneCount(tracks.length, 'song')} on this phone',
+          meta: '${sereneCount(tracks.length, 'song')} on this $deviceWord',
           cover: CoverArt(
             color: SereneColors.amberFaint,
             size: dp(260),

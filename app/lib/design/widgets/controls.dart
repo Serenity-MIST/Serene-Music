@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../haptics.dart';
 import '../text_format.dart';
@@ -70,11 +72,11 @@ class _SereneSwitchState extends State<SereneSwitch> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final w = SereneFit.realDp(context, SereneSizes.switchW);
-    final h = SereneFit.realDp(context, SereneSizes.switchH);
-    final knob = SereneFit.realDp(context, SereneSizes.switchKnob);
+    final w = isDesktop ? px(40) : SereneFit.realDp(context, SereneSizes.switchW);
+    final h = isDesktop ? px(20) : SereneFit.realDp(context, SereneSizes.switchH);
+    final knob = isDesktop ? px(12) : SereneFit.realDp(context, SereneSizes.switchKnob);
     final pad = (h - knob) / 2;
-    final tapH = math.max(h, SereneFit.minTapOf(context));
+    final tapH = isDesktop ? h : math.max(h, SereneFit.minTapOf(context));
     final enabled = widget.onChanged != null;
     return Semantics(
       container: true,
@@ -162,6 +164,16 @@ class SereneSegmented<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: px(180)),
+          child: PcDropdown<T>(width: null, options: [for (final s in segments) (s.value, s.label)], value: selected, onChanged: onChanged),
+        ),
+      );
+    }
     final pad = SereneFit.realDp(context, 4);
     final gap = SereneFit.realDp(context, 2);
     // The drawn thumb is segH (40 real dp); each option's tap area is the whole track,
@@ -377,10 +389,10 @@ class _SereneSliderState extends State<SereneSlider> with SingleTickerProviderSt
     final enabled = widget.onChanged != null;
     final f = _fraction(widget.value);
     double r(double v) => SereneFit.realDp(context, v);
-    final trackH = r(SereneSizes.sliderTrack);
-    final knobRest = r(SereneSizes.sliderKnob);
+    final trackH = isDesktop ? px(4) : r(SereneSizes.sliderTrack);
+    final knobRest = isDesktop ? px(16) : r(SereneSizes.sliderKnob);
     final knobHeld = knobRest * SereneSlider.knobHeldPx / SereneSlider.knobPx;
-    final boxH = math.max(knobHeld, SereneFit.minTapOf(context));
+    final boxH = isDesktop ? px(32) : math.max(knobHeld, SereneFit.minTapOf(context));
     final step = widget.divisions != null && widget.divisions! > 0 ? (widget.max - widget.min) / widget.divisions! : (widget.max - widget.min) / 20;
     return Semantics(
       container: true,
@@ -490,7 +502,7 @@ class _ValuePill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         key: const Key('sliderValuePill'),
         padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 14), vertical: SereneFit.realDp(context, 6)),
-        decoration: const BoxDecoration(color: SereneColors.ink, borderRadius: SereneRadii.pill),
+        decoration: BoxDecoration(color: SereneColors.ink, borderRadius: isDesktop ? PcRadius.control : SereneRadii.pill),
         child: Text(text, maxLines: 1, style: SereneType.chipOn.copyWith(color: SereneColors.ground).tabular),
       );
 }

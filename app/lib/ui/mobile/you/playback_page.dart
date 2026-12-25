@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/audio_settings_provider.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import '../playing/car_mode.dart';
 import 'alarm_page.dart';
 import 'play_order.dart';
@@ -47,7 +49,7 @@ class MkLabel extends StatelessWidget {
   final double? top, bottom;
   final bool bold;
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => isDesktop ? PcGroupName(text) : Padding(
     padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, SereneSizes.gutter), SereneFit.realDp(context, top ?? SereneSizes.gapSectionTop), 0, SereneFit.realDp(context, bottom ?? SereneSizes.gapSectionBottom)),
     child: Semantics(header: true, child: Text(text, style: bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta)),
   );
@@ -58,7 +60,7 @@ class MkGroup extends StatelessWidget {
   const MkGroup({super.key, required this.children});
   final List<Widget> children;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => isDesktop ? PcGroup(children: children) : Container(
     padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
     decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(children: [
@@ -104,20 +106,20 @@ class MkItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     double r(double v) => SereneFit.realDp(context, v);
-    final base = minHeight == null ? r(compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH) : dp(minHeight!);
+    final base = isDesktop ? px(56) : minHeight == null ? r(compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH) : dp(minHeight!);
     Widget row = AnimatedContainer(
       duration: SereneMotion.medium,
       curve: SereneMotion.enter,
-      constraints: BoxConstraints(minHeight: onTap == null ? base : math.max(base, SereneFit.minTapOf(context))),
-      padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.gutter), vertical: vPad == null ? r(SereneSizes.gapInside) : dp(vPad!)),
+      constraints: BoxConstraints(minHeight: onTap == null ? base : isDesktop ? base : math.max(base, SereneFit.minTapOf(context))),
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? px(16) : r(SereneSizes.gutter), vertical: vPad == null ? r(SereneSizes.gapInside) : dp(vPad!)),
       decoration: BoxDecoration(color: color ?? const Color(0x00000000), borderRadius: SereneRadii.group),
       alignment: Alignment.centerLeft,
       child: Row(children: [
-        if (icon != null) ...[SereneIcon(icon!, size: r(SereneSizes.rowIcon), color: SereneColors.ink), SizedBox(width: r(14))],
+        if (icon != null) ...[SereneIcon(icon!, size: isDesktop ? px(18) : r(SereneSizes.rowIcon), color: SereneColors.ink), SizedBox(width: r(14))],
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: SereneType.row),
-            if (subtitle != null) Padding(padding: EdgeInsets.only(top: r(2)), child: Text(subtitle!, style: SereneType.meta)),
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: isDesktop ? PcType.row : SereneType.row),
+            if (subtitle != null) Padding(padding: EdgeInsets.only(top: r(2)), child: Text(subtitle!, style: isDesktop ? PcType.meta : SereneType.meta)),
             ?extra,
           ]),
         ),
@@ -211,6 +213,11 @@ class MkChoiceCard extends StatelessWidget {
   final Color? color;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return MkGroup(children: [
+        MkItem(icon: icon, title: title, subtitle: subtitle, color: color, dim: dim, trailing: SizedBox(width: px(180), child: control)),
+      ]);
+    }
     final pad = SereneFit.realDp(context, SereneSizes.gapGroup);
     return MkGroup(children: [
       MkItem(icon: icon, title: title, subtitle: subtitle, color: color),
@@ -253,7 +260,7 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
     final audio = ref.watch(audioSettingsProvider);
     final n = ref.read(audioSettingsProvider.notifier);
     final highlight = widget.highlight;
-    double gap() => SereneFit.realDp(context, SereneSizes.gapGroup);
+    double gap() => isDesktop ? px(4) : SereneFit.realDp(context, SereneSizes.gapGroup);
 
     Widget quality(String anchor, SereneIconData icon, String label, api.StreamQuality q, ValueChanged<api.StreamQuality>? set, {String? note}) => SettingAnchor(
       id: anchor,
@@ -272,6 +279,11 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
 
     List<Widget> body(api.AudioSettings a) => [
       const MkLabel('Quality', bold: true),
+      if (isDesktop) MkGroup(children: [
+        quality('playback.quality.wifi', SereneIcons.radioWaves, 'Streaming quality', a.wifiQuality, n.setWifiQuality, note: 'For songs that are not on this PC'),
+        quality('playback.quality.download', SereneIcons.download, 'Download quality', a.downloadQuality, n.setDownloadQuality),
+        PlayOrderNavRow(highlight: highlight == playOrderEntryId),
+      ]) else ...[
       quality('playback.quality.wifi', SereneIcons.wifi, 'Wi-Fi', a.wifiQuality, n.setWifiQuality),
       SizedBox(height: gap()),
       // Data saver plays mobile data at Low whatever is picked, so the row says so and stays still.
@@ -283,17 +295,18 @@ class _PlaybackPageState extends ConsumerState<PlaybackPage> {
         SettingAnchor(id: 'playback.datasaver', child: MkToggle(title: 'Data saver', subtitle: 'Use less mobile data', value: a.dataSaver, onChanged: n.setDataSaver)),
         PlayOrderNavRow(highlight: highlight == playOrderEntryId),
       ]),
+      ],
       const MkLabel('Volume', bold: true),
       MkGroup(children: [
         SettingAnchor(id: 'playback.normalise', child: MkToggle(title: 'Normalise volume', subtitle: 'Loud and quiet songs play at one level', value: a.normalisation, onChanged: n.setNormalisation)),
         SettingAnchor(id: 'playback.mono', child: MkToggle(title: 'Mono audio', value: a.mono, onChanged: n.setMono)),
       ]),
       ...registrySections('playback', highlight: highlight),
-      SizedBox(height: gap()),
+      if (isDesktop) const MkLabel('Waking up and falling asleep', bold: true) else SizedBox(height: gap()),
       MkGroup(children: [
         SettingAnchor(id: 'playback.alarm', child: MkNav(icon: SereneIcons.moon, title: 'Alarm', subtitle: 'Wake-up alarm and sleep timer fade', onTap: () => pushYou(context, const AlarmPage()))),
         // TODO(you): the Playing chat's CarModePage reads the player snapshot, so it only works inside the full app.
-        SettingAnchor(id: 'playback.carmode', child: MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage()))),
+        if (!isDesktop) SettingAnchor(id: 'playback.carmode', child: MkNav(icon: SereneIcons.steeringWheel, title: 'Car mode', onTap: () => pushYou(context, const CarModePage()))),
       ]),
     ];
 

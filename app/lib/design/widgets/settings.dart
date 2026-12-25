@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
@@ -23,7 +25,7 @@ class GroupLabel extends StatelessWidget {
   final double? top;
   final double? bottom;
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => isDesktop ? PcGroupName(text) : Padding(
         padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), top ?? SereneFit.realDp(context, compact ? 16 : 24), 0, bottom ?? SereneFit.realDp(context, 8)),
         child: Semantics(header: true, child: Text(text, style: bold ? SereneType.meta.copyWith(color: SereneColors.ink, fontWeight: FontWeight.w700) : SereneType.meta)),
       );
@@ -37,7 +39,7 @@ class SettingsGroup extends StatelessWidget {
   final List<Widget> children;
   final bool flush;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => isDesktop ? PcGroup(children: children) : Container(
         padding: EdgeInsets.symmetric(vertical: flush ? 0 : SereneFit.realDp(context, 6)),
         decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
         child: Column(children: [
@@ -74,9 +76,9 @@ class _RowText extends StatelessWidget {
   final bool pill;
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _Line(title, SereneType.row),
+        _Line(title, isDesktop ? PcType.row : SereneType.row),
         if (subtitleWidget != null) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, subtitleGap)), child: subtitleWidget)
-        else if (subtitle != null) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, subtitleGap)), child: _Line(subtitle!, SereneType.meta)),
+        else if (subtitle != null) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, subtitleGap)), child: _Line(subtitle!, isDesktop ? PcType.meta : SereneType.meta)),
       ]);
 }
 
@@ -105,11 +107,11 @@ class ToggleRow extends StatelessWidget {
         announceWhenDisabled: true,
         onTap: onChanged == null ? null : () => onChanged!(!value),
         child: Container(
-          constraints: BoxConstraints(minHeight: SereneFit.realDp(context, compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH)),
+          constraints: BoxConstraints(minHeight: isDesktop ? px(56) : SereneFit.realDp(context, compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH)),
           padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 20), vertical: SereneFit.realDp(context, 8)),
           alignment: Alignment.centerLeft,
           child: Row(children: [
-            if (icon != null) ...[sereneGlyph(icon, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink), SizedBox(width: SereneFit.realDp(context, 14))],
+            if (icon != null) ...[sereneGlyph(icon, size: isDesktop ? px(18) : SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink), SizedBox(width: SereneFit.realDp(context, 14))],
             Expanded(child: _RowText(title, subtitle, null)),
             SizedBox(width: SereneFit.realDp(context, 14)),
             ExcludeSemantics(child: SereneSwitch(value: value, onChanged: onChanged)),
@@ -145,10 +147,16 @@ class NavRow extends StatelessWidget {
   final bool compact;
   @override
   Widget build(BuildContext context) {
+    // Alone, it is a group of one.
+    if (isDesktop && !grouped) {
+      return PcGroup(children: [
+        NavRow(title: title, subtitle: subtitle, subtitleWidget: subtitleWidget, icon: icon, leading: leading, trailing: trailing, onTap: onTap, chevron: chevron, grouped: true),
+      ]);
+    }
     double r(double v) => SereneFit.realDp(context, v);
-    final chev = SereneIcon(SereneIcons.chevronRight, size: r(SereneSizes.chevron), color: SereneColors.ink3);
+    final chev = SereneIcon(SereneIcons.chevronRight, size: isDesktop ? px(16) : r(SereneSizes.chevron), color: SereneColors.ink3);
     if (grouped) {
-      final lead = leading ?? (icon != null ? sereneGlyph(icon, size: r(SereneSizes.rowIcon), color: SereneColors.ink) : null);
+      final lead = leading ?? (icon != null ? sereneGlyph(icon, size: isDesktop ? px(18) : r(SereneSizes.rowIcon), color: SereneColors.ink) : null);
       return PressableSurface(
         onTap: onTap,
         button: true,
@@ -156,7 +164,7 @@ class NavRow extends StatelessWidget {
         pressed: SereneColors.surface2,
         padding: EdgeInsets.symmetric(horizontal: r(20), vertical: r(8)),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: r(compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH) - r(16)),
+          constraints: BoxConstraints(minHeight: isDesktop ? px(56) - r(16) : r(compact ? SereneSizes.settingsRowHCompact : SereneSizes.settingsRowH) - r(16)),
           child: Row(children: [
             if (lead != null) ...[lead, SizedBox(width: r(14))],
             Expanded(child: _RowText(title, subtitle, subtitleWidget)),
@@ -180,7 +188,7 @@ class NavRow extends StatelessWidget {
             height: r(SereneSizes.navPillDisc),
             alignment: Alignment.center,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
-            child: sereneGlyph(icon, size: r(SereneSizes.rowIcon), color: SereneColors.ink),
+            child: sereneGlyph(icon, size: isDesktop ? px(18) : r(SereneSizes.rowIcon), color: SereneColors.ink),
           ),
           SizedBox(width: r(14)),
           Expanded(child: _RowText(title, subtitle, subtitleWidget, subtitleGap: 2, pill: true)),
@@ -307,13 +315,13 @@ class SliderRow extends StatelessWidget {
     final labelStyle = SereneType.meta.copyWith(fontWeight: FontWeight.w700).tabular;
     return Container(
       padding: hasFoot || inlineLabels ? padding : padding.copyWith(bottom: math.max(0.0, padding.bottom - edge)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(children: [
         // The slider below already speaks the title and the value.
         ExcludeSemantics(
           child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-            Expanded(child: _Line(title, SereneType.row)),
-            _Line(valueLabel, (valueMuted ? SereneType.meta : SereneType.value).tabular),
+            Expanded(child: _Line(title, isDesktop ? PcType.row : SereneType.row)),
+            _Line(valueLabel, (isDesktop ? PcType.cell : valueMuted ? SereneType.meta : SereneType.value).tabular),
           ]),
         ),
         SizedBox(height: gap),
@@ -364,6 +372,21 @@ class ChoiceRow extends StatelessWidget {
   final double? titleTop;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      final lead = pcGlyph(icon);
+      return PcGroup(children: [
+        Container(
+          constraints: BoxConstraints(minHeight: px(56)),
+          padding: EdgeInsets.symmetric(horizontal: px(16), vertical: px(8)),
+          child: Row(children: [
+            if (lead != null) ...[SereneIcon(lead, size: px(18), color: SereneColors.ink), SizedBox(width: px(14))],
+            Expanded(child: _RowText(title, subtitle, null)),
+            SizedBox(width: px(14)),
+            PcDropdown<int>(name: title, options: [for (final (i, o) in options.indexed) (i, o)], value: selected, onChanged: onChanged),
+          ]),
+        ),
+      ]);
+    }
     final h = segHeight ?? SereneFit.realDp(context, compact ? SereneSizes.segH - 4 : SereneSizes.segH);
     double r(double v) => SereneFit.realDp(context, v);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

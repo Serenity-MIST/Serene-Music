@@ -1,0 +1,146 @@
+# Builds the Windows app and its installer, installs it, opens it and takes a picture.
+# release.yml calls it for a release (with sync compiled in). A push that touches the
+# PC app runs it as a check; the installer it makes then has no sync and is not published.
+name: Windows build
+
+on:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: true }
+      version: { type: string, required: true }
+      build: { type: string, required: true }
+      release: { type: boolean, default: false }
+    secrets:
+      SUPABASE_URL: { required: false }
+      SUPABASE_ANON_KEY: { required: false }
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - app/windows/**
+      - app/lib/ui/desktop/**
+      - app/lib/core/desktop/**
+      - app/pubspec.lock
+      - .github/workflows/windows-build.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ !inputs.release }}
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  build:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Ready-made assembly for the encryption library, so the runner needs no NASM.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Version
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          line=$(grep -E '^version:' app/pubspec.yaml | sed -E 's/version: *//' | tr -d '\r')
+          echo "VERSION=${VERSION:-${line%%+*}}" >> "$GITHUB_ENV"
+          echo "BUILD=${BUILD:-${line##*+}}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: windows-x64
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build the Rust core (serene_api.dll)
+        working-directory: core
+        run: cargo build -p serene-api --release
+      - name: Defines (sync is compiled in, so test copies can sign in too)
+        env:
+          RELEASE: ${{ inputs.release }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ "$RELEASE" = "true" ]; then
+            if [ -z "$SUPABASE_URL" ]; then echo "::error::SUPABASE_URL secret is not set (a release without sync must not ship)"; exit 1; fi
+            if [ -z "$SUPABASE_ANON_KEY" ]; then echo "::error::SUPABASE_ANON_KEY secret is not set (a release without sync must not ship)"; exit 1; fi
+            jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" \
+              '{SERENE_DESKTOP: "true", SERENE_SUPABASE_URL: $url, SERENE_SUPABASE_ANON_KEY: $key}' > app/defines.json
+          elif [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" \
+              '{SERENE_DESKTOP: "true", SERENE_SUPABASE_URL: $url, SERENE_SUPABASE_ANON_KEY: $key}' > app/defines.json
+          else
+            # A fork has no secrets: its test copy works, without signing in.
+            echo '{"SERENE_DESKTOP": "true"}' > app/defines.json
+          fi
+      - name: Build the app
+        working-directory: app
+        run: |
+          flutter pub get
+          # The parts only a real Windows can check, such as its voice.
+          flutter test test/core/desktop
+          flutter build windows --release --dart-define-from-file=defines.json --build-name "$VERSION" --build-number "$BUILD"
+      - name: Remove the defines
+        if: always()
+        run: rm -f app/defines.json
+      - name: Put Microsoft's runtime files beside the app (not every PC has them)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "Microsoft's runtime files were not found" }
+          foreach ($f in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item (Join-Path $crt.FullName $f) app/build/windows/x64/runner/Release
+          }
+      - name: Check every part is there
+        run: |
+          cd app/build/windows/x64/runner/Release
+          ls -l
+          for f in SereneMusic.exe serene_api.dll flutter_windows.dll libmpv-2.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll data/app.so data/icudtl.dat; do
+            test -s "$f" || { echo "::error::missing $f"; exit 1; }
+          done
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; if ($LASTEXITCODE) { throw 'Inno Setup could not be installed' } }
+          & $iscc "/DAppVersion=$env:VERSION" app/windows/installer.iss
+          if ($LASTEXITCODE) { throw "The installer was not made ($LASTEXITCODE)" }
+      - name: Install it, open it, take a picture
+        shell: pwsh
+        run: app/windows/try-installer.ps1 -Version $env:VERSION
+      - name: Checksum (goes in the release notes)
+        run: |
+          mkdir -p checksums
+          (cd dist && sha256sum *.exe | sed 's/ \*/  /') > checksums/sha256.txt
+          cat checksums/sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: pictures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-checksums
+          path: checksums/sha256.txt
+          if-no-files-found: error

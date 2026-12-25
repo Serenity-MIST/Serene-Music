@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../bridge/bridge.dart';
+import '../desktop/desktop.dart';
 import 'device_info.dart';
 import 'screen_up.dart';
 
@@ -20,6 +21,7 @@ AudioPermission audioPermissionFromString(String? s) => switch (s) {
 };
 
 Future<AudioPermission> requestAudioPermission() async {
+  if (isDesktop) return AudioPermission.granted; // a PC has nothing to ask
   try {
     final s = await SereneDevice.channel.invokeMethod<String>(
       'requestAudioPermission',

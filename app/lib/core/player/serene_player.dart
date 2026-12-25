@@ -16,6 +16,8 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import '../bridge/bridge.dart' as core;
 import '../bridge/bridge.dart' hide Playlist;
+import '../desktop/desktop.dart';
+import '../desktop/desktop_voice.dart';
 import '../device/device_links.dart' show appLog, networkDropRequests, publishAppMessage;
 import '../device/native_bridge.dart';
 import 'audio_filter_guard.dart';
@@ -763,6 +765,15 @@ class SerenePlayer implements EqOutput, MixHost {
       unawaited(_leaveEqOutput());
       return;
     }
+    if (isDesktop && isAudioOutputError(message)) {
+      // No speakers or headphones: every song would fail the same way, so none is skipped.
+      if (_snap.playing) {
+        appLog('[player] no sound device: ${logSafe(message)}');
+        publishAppMessage('No speakers or headphones found. Connect some, then press play.');
+        unawaited(pause());
+      }
+      return;
+    }
     if (isAudioFilterError(message)) {
       // Never the song's fault: drop the filter, play on. No failure, no skip.
       unawaited(_onAudioFilterRefused());
@@ -1408,6 +1419,16 @@ class SerenePlayer implements EqOutput, MixHost {
     }
   }
 
+  /// The PC's equaliser, as mpv filters.
+  String _eqFilter = '';
+
+  /// False when this engine could not make the filters.
+  Future<bool> setEqualiserFilter(String af) async {
+    _eqFilter = af;
+    await _syncAf();
+    return af.isEmpty || _unsupported.isEmpty;
+  }
+
   /// Sets mpv's `af` for mono, balance and skip silence, only when the wanted
   /// string differs from what mpv has.
   Future<void> _syncAf() async {
@@ -1416,7 +1437,7 @@ class SerenePlayer implements EqOutput, MixHost {
     if (a == null || platform is! mk.NativePlayer) return;
     final change = _af.change(
       // Balance and skip silence are ignored whatever was saved.
-      _unsupported.strip(planAudioOutput(mono: a.mono).af),
+      _unsupported.strip(isDesktop ? _eqFilter : planAudioOutput(mono: a.mono).af),
     );
     if (change != null) await platform.setProperty('af', change);
   }
@@ -1428,6 +1449,9 @@ class SerenePlayer implements EqOutput, MixHost {
     final mode = normaliseModeFor(enabled: _audio?.normalisation ?? false, lufs: lufs);
     appLog(normaliseLogLine(mode, lufs));
   }
+
+  /// The volume the person chose, 0..1 (before normalising and fades).
+  double get userVolume => _userVolume;
 
   /// The user's own volume, 0..1.
   Future<void> setUserVolume(double v) async {
@@ -1522,8 +1546,8 @@ class SerenePlayer implements EqOutput, MixHost {
 
   DjVoice _voice() => _djVoice ??= DjVoice(
     line: moments.djLine,
-    speak: (t) async => await const SereneNative().call<bool>('speak', {'text': t}) ?? false,
-    stopSpeaking: () => const SereneNative().call<void>('stopSpeaking'),
+    speak: (t) async => isDesktop ? await speakOnPc(t) : await const SereneNative().call<bool>('speak', {'text': t}) ?? false,
+    stopSpeaking: () => isDesktop ? stopSpeakingOnPc() : const SereneNative().call<void>('stopSpeaking'),
     duck: (on) {
       _voiceDuck = on ? 0.3 : 1.0;
       _applyVolume();

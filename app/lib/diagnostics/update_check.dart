@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../core/desktop/desktop.dart';
+import '../core/desktop/desktop_updates.dart' show pickWindowsAsset;
+
 sealed class UpdateResult {
   const UpdateResult();
 }
@@ -100,11 +103,11 @@ class UpdateAvailable extends UpdateResult {
 }
 
 /// Reads sha256 values out of release notes: `sha256: <hex>` (all files) or
-/// `<hex>  file.apk` / `sha256: <hex> file.apk` (one file).
+/// `<hex>  file.apk` / `sha256: <hex> file.apk` (one file; `.exe` for a PC).
 Map<String, String> parseNoteHashes(String body) {
   final out = <String, String>{};
-  final tagged = RegExp(r'sha-?256\W{0,6}([0-9a-fA-F]{64})(?:[\s:*]+([^\s`]+\.apk))?', caseSensitive: false);
-  final plain = RegExp(r'^\s*([0-9a-fA-F]{64})\s+\*?([^\s`]+\.apk)\s*$', multiLine: true);
+  final tagged = RegExp(r'sha-?256\W{0,6}([0-9a-fA-F]{64})(?:[\s:*]+([^\s`]+\.(?:apk|exe)))?', caseSensitive: false);
+  final plain = RegExp(r'^\s*([0-9a-fA-F]{64})\s+\*?([^\s`]+\.(?:apk|exe))\s*$', multiLine: true);
   for (final m in tagged.allMatches(body)) {
     out[m[2] ?? '*'] = m[1]!.toLowerCase();
   }
@@ -266,6 +269,8 @@ UpdateResult parseRelease(String body, String currentVersion) {
         found.add(ReleaseAsset(name: n, url: u, size: sz is num ? sz.toInt() : null));
       }
     }
+    // A release made only for phones is no update for a PC.
+    if (isDesktop && pickWindowsAsset(found) == null) return const UpdateUpToDate();
     final notes = ((m['body'] ?? '') as String).trim();
     return UpdateAvailable(
       version: SemVer.tryParse(tag)!.toString(),

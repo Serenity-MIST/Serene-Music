@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'boot/boot_timing.dart';
 import '../diagnostics/app_log.dart' show serenelogsDir;
+import 'desktop/desktop.dart';
 import 'bridge/bridge.dart';
 
 Future<void> startSereneCore() async {
@@ -21,7 +22,8 @@ Future<void> startSereneCore() async {
   final dirs = await Future.wait<Directory?>([
     getApplicationSupportDirectory(),
     getTemporaryDirectory(),
-    getExternalStorageDirectory(),
+    // Android only; on a PC the call is an error.
+    if (Platform.isAndroid) getExternalStorageDirectory() else Future.value(),
   ]);
   final support = dirs[0]!;
   final cache = dirs[1]!;
@@ -47,8 +49,8 @@ Future<void> startSereneCore() async {
       dataDir: support.path,
       downloadDir: downloads.path,
       cacheDir: cache.path,
-      platform: DevicePlatform.android,
-      deviceName: 'Phone',
+      platform: isDesktop ? DevicePlatform.windows : DevicePlatform.android,
+      deviceName: isDesktop ? Platform.localHostname : 'Phone',
       country: locale.countryCode ?? 'GB',
       locale: locale.toLanguageTag(),
     ),

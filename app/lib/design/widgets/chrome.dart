@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
 import '../cover_colors.dart';
 import '../covers.dart';
 import '../fit.dart';
@@ -20,6 +22,15 @@ import 'pressable.dart';
 /// Page header: the 64 px title with an optional 96 px round back button (24 px gap,
 /// ink arrow: Settings pages) or a [leading] mark (the logo on Home: 16 px gap), and
 /// trailing round buttons 20 px apart (Library: search + "+").
+/// Pages below draw no back button of their own: the PC window has one that
+/// stays in the same place.
+class OwnBackHidden extends InheritedWidget {
+  const OwnBackHidden({super.key, required super.child});
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<OwnBackHidden>() != null;
+  @override
+  bool updateShouldNotify(OwnBackHidden oldWidget) => false;
+}
+
 class PageHeader extends StatelessWidget {
   const PageHeader({super.key, required this.title, this.onBack, this.actions = const [], this.leading, this.subtitle, this.padding = const EdgeInsets.fromLTRB(SereneSpace.gutter, 0, SereneSpace.gutter, 0)});
   final String title;
@@ -34,6 +45,21 @@ class PageHeader extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return Padding(
+        padding: padding.add(EdgeInsets.only(bottom: px(4))),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.page)),
+              if (subtitle != null) Padding(padding: EdgeInsets.only(top: px(3)), child: Text(subtitle!, style: PcType.meta)),
+            ]),
+          ),
+          for (final a in actions) ...[SizedBox(width: px(4)), a],
+        ]),
+      );
+    }
+    final onBack = OwnBackHidden.of(context) ? null : this.onBack;
     // The back circle is drawn 40 real dp inside a 48 dp touch area (fix #21).
     final btn = SereneFit.realDp(context, SereneSizes.iconButton);
     final slop = onBack == null ? 0.0 : math.max(0.0, (SereneFit.minTapOf(context) - btn) / 2);
@@ -42,11 +68,11 @@ class PageHeader extends StatelessWidget {
       slop: EdgeInsets.symmetric(vertical: slop),
       xLimit: left + btn + slop,
       minX: left,
-      child: _body(context, slop),
+      child: _body(context, slop, onBack),
     );
   }
 
-  Widget _body(BuildContext context, double slop) => Padding(
+  Widget _body(BuildContext context, double slop, VoidCallback? onBack) => Padding(
         padding: padding,
         child: Row(children: [
           if (onBack != null) ...[
@@ -617,6 +643,8 @@ class SereneScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // On a PC the window draws the frame; this is only the page.
+    if (isDesktop) return Material(color: PcColors.content, child: body);
     final mq = MediaQuery.of(context);
     final hasChrome = miniPlayer != null || nav != null;
     // On a phone with a gesture or button bar keep the nav clear of it.

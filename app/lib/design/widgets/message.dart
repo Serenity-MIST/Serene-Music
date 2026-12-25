@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/desktop/desktop.dart';
+import '../desktop/pc_kit.dart';
+import '../fit.dart';
 import '../tokens.dart';
 
 /// Short message pop-up (fix #13, design/MOTION.md section 8): a small pill just above the
@@ -38,6 +41,22 @@ const Duration kSereneMessageLong = Duration(seconds: 7);
 SnackBar sereneMessageBar(BuildContext context, Object message, {String? action, VoidCallback? onAction, Duration? duration}) {
   final chrome = SereneChromeInset.of(context);
   final hasAction = action != null;
+  if (isDesktop) {
+    final free = MediaQuery.sizeOf(context).width - px(420);
+    return SnackBar(
+      content: Text(sereneMessageText(message), maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.cell),
+      action: hasAction ? SnackBarAction(label: action, textColor: SereneColors.amber, onPressed: onAction ?? () {}) : null,
+      persist: false,
+      backgroundColor: PcColors.flyout,
+      elevation: 0,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: PcRadius.flyout, side: BorderSide(color: PcColors.edge, width: px(1))),
+      padding: EdgeInsets.fromLTRB(px(16), px(hasAction ? 2 : 12), px(hasAction ? 6 : 16), px(hasAction ? 2 : 12)),
+      margin: EdgeInsets.fromLTRB(free / 2, 0, free / 2, px(16) + SereneFit.playerBar),
+      duration: duration ?? (hasAction ? kSereneMessageLong : kSereneMessageShort),
+    );
+  }
+  final side = ((MediaQuery.sizeOf(context).width - 520) / 2).clamp(dp(40), double.infinity);
   return SnackBar(
     content: Text(
       sereneMessageText(message),
@@ -54,7 +73,7 @@ SnackBar sereneMessageBar(BuildContext context, Object message, {String? action,
     behavior: SnackBarBehavior.floating,
     shape: const StadiumBorder(),
     padding: EdgeInsets.fromLTRB(dp(44), dp(hasAction ? 4 : 16), dp(hasAction ? 24 : 44), dp(hasAction ? 4 : 16)),
-    margin: EdgeInsets.fromLTRB(dp(40), 0, dp(40), dp(30) + chrome),
+    margin: EdgeInsets.fromLTRB(side, 0, side, dp(30) + chrome + SereneFit.playerBar),
     duration: duration ?? (hasAction ? kSereneMessageLong : kSereneMessageShort),
   );
 }

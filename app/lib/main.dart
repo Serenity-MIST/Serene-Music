@@ -12,6 +12,8 @@ import 'core/alarm/alarm.dart';
 import 'core/boot/boot_timing.dart';
 import 'core/boot/deferred.dart';
 import 'core/bridge/bridge.dart';
+import 'core/desktop/desktop.dart';
+import 'core/desktop/desktop_window.dart';
 import 'core/device/device_links.dart';
 import 'core/device/screen_up.dart';
 import 'core/device/sign_in_link_messenger.dart';
@@ -24,6 +26,7 @@ import 'design/design.dart';
 import 'diagnostics/app_log.dart';
 import 'diagnostics/crash_log.dart';
 import 'diagnostics/slow_watch.dart';
+import 'ui/desktop/pc_shell.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
 import 'ui/mobile/you/sync_page.dart' show refreshSync;
@@ -57,6 +60,7 @@ Future<void> main() async {
 
 Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (isDesktop) await DesktopWindow.prepare();
   await AppLog.start();
   unawaited(logPhoneAndExitReasons());
   watchNetwork();
@@ -99,6 +103,7 @@ Future<Widget> _boot() async {
     final container = ProviderContainer(
       overrides: [serenePlayerProvider.overrideWithValue(player), ...coreHookOverrides(player)],
     );
+    if (isDesktop) await DesktopWindow.start(player);
     // Once the app is up (not before it can show).
     unawaited(Future<void>(() => _afterBoot(container)));
     return UncontrolledProviderScope(
@@ -147,10 +152,11 @@ Future<void> _afterBoot(ProviderContainer container) async {
         ],
         // About 1.5 s after the first frame, all at the same time.
         later: [
-          () => askScreen(
-            'notification permission',
-            container.read(sereneAlarmProvider).requestNotificationPermission,
-          ),
+          if (!isDesktop)
+            () => askScreen(
+              'notification permission',
+              container.read(sereneAlarmProvider).requestNotificationPermission,
+            ),
           () => startConditions(container),
           () => refreshReposAgain(),
           () => container.read(updateProvider.notifier).autoCheck(),
@@ -241,6 +247,6 @@ class SereneMusicApp extends StatelessWidget {
     // Fit the 1080 px mockup width to this phone's real width (design/fit.dart).
     // The sign-in message sits inside the fit and the launch gate (sign_in_link_messenger.dart).
     builder: (context, child) => wrapSignInLinkApp(onSignedIn: refreshSync, child: child!),
-    home: const AppShell(),
+    home: isDesktop ? const PcShell() : const AppShell(),
   );
 }

@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'data_parts.dart';
 import 'profile_page.dart' show syncHealth, syncPhaseText, syncShownPhase, syncWaiting, syncWaitingText;
 import 'you_common.dart' show timeAgo;
@@ -77,6 +79,20 @@ class _SyncCapsuleState extends State<SyncCapsule> {
     final (lead, tail, h) = syncCapsuleWords(status);
     final waiting = syncWaiting(status);
     final color = waiting ? SereneColors.ink2 : HealthDot.colorOf(h);
+    if (isDesktop) {
+      return KeyedSubtree(
+        key: const Key('syncStatusCard'),
+        child: PcGroup(children: [
+          DataItem(
+            leading: SizedBox(width: px(18), child: Center(child: SizedBox.square(dimension: px(8), child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: color))))),
+            title: '$lead$tail',
+            subtitle: line,
+            chevron: chevron,
+            onTap: onTap,
+          ),
+        ]),
+      );
+    }
     double r(double v) => SereneFit.realDp(context, v);
     // Real dp from the size tokens: a 64 dp pill, the disc in the nav-pill disc size.
     final height = r(SereneSizes.navPillH);
