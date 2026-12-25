@@ -17,19 +17,6 @@ import 'you_common.dart';
 
 const _qualityNames = ['Low', 'Normal', 'High', 'Very high'];
 
-String balanceLabel(double b) {
-  final pct = (b.abs() * 100).round();
-  if (pct == 0) return 'Centre';
-  return b < 0 ? 'Left $pct%' : 'Right $pct%';
-}
-
-/// The balance as it is spoken: "Centred", "20 % left".
-String balanceSpoken(double b) {
-  final pct = (b.abs() * 100).round();
-  if (pct == 0) return 'Centred';
-  return b < 0 ? '$pct % left' : '$pct % right';
-}
-
 /// The alarm volume as it is spoken: "60 percent".
 String volumeSpoken(double v) => '${(v * 100).round()} percent';
 

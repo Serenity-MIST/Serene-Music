@@ -2,20 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/player/player_math.dart';
 
 void main() {
-  group('buildAudioFilter has no loudness filter', () {
-    test('nothing on: empty', () {
-      expect(buildAudioFilter(mono: false, balance: 0), '');
-    });
-
-    test('never contains a levelling or loudness filter', () {
-      for (final mono in [false, true]) {
-        for (final skip in [false, true]) {
-          expect(buildAudioFilter(mono: mono, balance: 0.3, skipSilence: skip), '');
-        }
-      }
-    });
-  });
-
   group('normaliseModeFor', () {
     test('lufs known: gain only', () {
       expect(normaliseModeFor(enabled: true, lufs: -9.0), NormaliseMode.gain);

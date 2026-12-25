@@ -132,7 +132,7 @@ class SerenePlayer implements EqOutput, MixHost {
   AudioSettings? _audio;
   double? _currentLufs;
 
-  /// The `af` value mpv has (mono, balance, skip silence): set only on change.
+  /// The `af` value mpv has (mono): set only on change.
   final AfTracker _af = AfTracker();
 
   /// Filters this phone's mpv refused (never set again) and the one-reopen guard.
@@ -1331,6 +1331,7 @@ class SerenePlayer implements EqOutput, MixHost {
   /// [byPerson]: false when a call or another app is the reason.
   Future<void> pause({bool instant = false, bool byPerson = true}) async {
     if (byPerson) onPersonStopped?.call();
+    if (_snap.playing) appLog('[player] pause at ${_lastPosition.inSeconds} s (${byPerson ? 'asked for' : 'another app or a call'})');
     _skip.notePause();
     _wantPlay = false;
     _stuckTimer?.cancel();
@@ -1463,7 +1464,7 @@ class SerenePlayer implements EqOutput, MixHost {
   // Volume and audio settings
   // ===========================================================================
 
-  /// Applies normalisation, mono and balance from the app's audio settings.
+  /// Applies normalisation and mono from the app's audio settings.
   Future<void> applyAudioSettings(AudioSettings s) async {
     _audio = s;
     await _syncChannels();
@@ -1486,14 +1487,13 @@ class SerenePlayer implements EqOutput, MixHost {
     }
   }
 
-  /// Sets mpv's `af` for mono, balance and skip silence, only when the wanted
+  /// Sets mpv's `af` for mono, only when the wanted
   /// string differs from what mpv has.
   Future<void> _syncAf() async {
     final a = _audio;
     final platform = _player.platform;
     if (a == null || platform is! mk.NativePlayer) return;
     final change = _af.change(
-      // Balance and skip silence are ignored whatever was saved.
       _unsupported.strip(planAudioOutput(mono: a.mono).af),
     );
     if (change != null) await platform.setProperty('af', change);

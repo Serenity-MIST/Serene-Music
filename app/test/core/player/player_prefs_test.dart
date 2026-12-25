@@ -3,7 +3,6 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/player/bootstrap.dart';
 import 'package:serene_music/core/player/lockscreen_art.dart';
-import 'package:serene_music/core/player/player_math.dart';
 import 'package:serene_music/core/player/player_prefs.dart';
 
 void main() {
@@ -14,7 +13,6 @@ void main() {
       expect(p.pauseOnCall, true);
       expect(p.pauseOnVolumeZero, false);
       expect(p.duckOnNotification, true);
-      expect(p.skipSilence, false);
       expect(p.fadeMs, 0);
       expect(p.notifLikeButton, true);
       expect(p.lockscreenCoverBlur, false);
@@ -38,13 +36,11 @@ void main() {
         'resume_on_connect': '"true"',
         'pause_on_call': 'false',
         'fade_ms': '"150"',
-        'skip_silence': 'true',
       };
       final p = PlayerPrefs.fromRaw((k) => raw[k]);
       expect(p.resumeOnConnect, true);
       expect(p.pauseOnCall, false);
       expect(p.fadeMs, 150);
-      expect(p.skipSilence, true);
     });
   });
 
@@ -67,13 +63,6 @@ void main() {
       expect(isExternalOutput(AudioDeviceType.bluetoothA2dp), true);
       expect(isExternalOutput(AudioDeviceType.wiredHeadphones), true);
       expect(isExternalOutput(AudioDeviceType.builtInSpeaker), false);
-    });
-  });
-
-  group('skip silence is ignored', () {
-    test('a saved skip_silence never builds a filter', () {
-      expect(buildAudioFilter(mono: false, balance: 0, skipSilence: true), '');
-      expect(buildAudioFilter(mono: true, balance: 0, skipSilence: true), '');
     });
   });
 

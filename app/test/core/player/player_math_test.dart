@@ -64,15 +64,6 @@ void main() {
     });
   });
 
-  group('buildAudioFilter (always no filter)', () {
-    test('empty whatever is set', () {
-      expect(buildAudioFilter(mono: false, balance: 0), '');
-      expect(buildAudioFilter(mono: false, balance: 0.5), '');
-      expect(buildAudioFilter(mono: true, balance: -0.25), '');
-      expect(buildAudioFilter(mono: true, balance: 1, skipSilence: true), '');
-    });
-  });
-
   group('GaplessBook', () {
     test('preload adds after current and replaces an older one', () {
       final b = GaplessBook()..reset('a');

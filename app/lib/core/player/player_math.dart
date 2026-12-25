@@ -89,27 +89,10 @@ double sleepFadeFactor({required int remainingMs, required int windowMs}) {
 /// filter needed), `auto-safe` is mpv's default.
 String audioChannelsFor({required bool mono}) => mono ? 'mono' : 'auto-safe';
 
-/// The mpv `af` property value. Always empty: this phone's libmpv has no
-/// usable lavfi audio filters, so Balance and Skip silence are gone and any
-/// saved value of them is ignored. Mono is done by `audio-channels`
-/// ([audioChannelsFor]), not by a filter. Empty string = no filter (clears
-/// any earlier one).
-String buildAudioFilter({
-  bool mono = false,
-  double balance = 0,
-  bool skipSilence = false,
-}) => '';
-
-/// What the player sets in mpv for the audio settings: the `af` string and
-/// the `audio-channels` value. Balance and skip silence are ignored.
-({String af, String channels}) planAudioOutput({
-  required bool mono,
-  double balance = 0,
-  bool skipSilence = false,
-}) => (
-  af: buildAudioFilter(mono: mono, balance: balance, skipSilence: skipSilence),
-  channels: audioChannelsFor(mono: mono),
-);
+/// What the player sets in mpv for the audio settings: the `af` string and the
+/// `audio-channels` value. No filter is ever set: this phone's libmpv has no usable
+/// lavfi audio filters. Mono is done by `audio-channels` ([audioChannelsFor]).
+({String af, String channels}) planAudioOutput({required bool mono}) => (af: '', channels: audioChannelsFor(mono: mono));
 
 /// What to change in the media_kit playlist for a `Preload`.
 class PreloadPlan {

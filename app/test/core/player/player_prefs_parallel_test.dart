@@ -27,25 +27,24 @@ void main() {
       expect(loaded.pauseOnCall, expected.pauseOnCall);
       expect(loaded.pauseOnVolumeZero, expected.pauseOnVolumeZero);
       expect(loaded.duckOnNotification, expected.duckOnNotification);
-      expect(loaded.skipSilence, expected.skipSilence);
       expect(loaded.fadeMs, 300);
       expect(loaded.notifLikeButton, expected.notifLikeButton);
       expect(loaded.lockscreenCoverBlur, true);
       expect(loaded.goodPartStart, false);
       expect(loaded.djMixSeconds, 0);
       expect(loaded.djVoice, false);
-      expect(peak, 11, reason: 'all the reads are in flight together');
+      expect(peak, 10, reason: 'all the reads are in flight together');
     });
 
     test('a failing read gives that setting its default', () async {
       final loaded = await PlayerPrefs.load(
         read: (k) async {
           if (k == 'pause_on_call') throw StateError('x');
-          return k == 'skip_silence' ? 'true' : null;
+          return k == 'pause_on_volume_zero' ? 'true' : null;
         },
       );
       expect(loaded.pauseOnCall, true);
-      expect(loaded.skipSilence, true);
+      expect(loaded.pauseOnVolumeZero, true);
     });
   });
 }
