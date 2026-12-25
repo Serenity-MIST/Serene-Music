@@ -89,11 +89,11 @@ Finder _dimmed() => find.descendant(of: find.byType(AlbumTrackRow), matching: fi
 void main() {
   group('Header is one row at 360 dp', () {
     for (final scale in [1.0, 1.3]) {
-      testWidgets('album, ${scale}x: Play, Shuffle, heart, download', (t) async {
+      testWidgets('album, ${scale}x: Play, Shuffle, heart, radio, download', (t) async {
         await _noFitWarnings(t, () async {
           await _pump(t, const AlbumPageView('al1'), FakeData(tracks: _songs), scale);
-          _expectOneRow(t, 4);
-          final x = [for (final k in ['actionPlay', 'actionShuffle', 'albumHeart', 'albumDownload']) t.getRect(find.byKey(Key(k))).left];
+          _expectOneRow(t, 5);
+          final x = [for (final k in ['actionPlay', 'actionShuffle', 'albumHeart', 'albumRadio', 'albumDownload']) t.getRect(find.byKey(Key(k))).left];
           expect([...x]..sort(), x, reason: 'order: Play, Shuffle, heart, download');
           expect(find.byKey(const Key('albumHeart')), findsOneWidget);
           expect(find.byKey(const Key('albumDownload')), findsOneWidget);

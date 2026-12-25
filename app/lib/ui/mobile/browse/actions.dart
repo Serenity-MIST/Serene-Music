@@ -90,6 +90,31 @@ Future<void> toggleLike(WidgetRef ref, Track t, bool liked) async {
   all.invalidate(likedTracksProvider);
 }
 
+/// Plays songs like this artist's, album's or playlist's.
+Future<void> playRadio(BuildContext context, WidgetRef ref, RadioSeedKind kind, String id) async {
+  try {
+    await ref.read(browseDataProvider).startRadio(kind, id);
+  } catch (_) {
+    SereneHaptics.reject();
+    if (context.mounted) showSereneMessage(context, "Couldn't start a radio from this.");
+  }
+}
+
+/// Opens the page of something played lately; songs and radio play at once.
+Future<void> openRecent(BuildContext context, WidgetRef ref, RecentItem r) async {
+  switch (r.contextType) {
+    case ContextType.radio || ContextType.search || ContextType.local || ContextType.other:
+      try {
+        await ref.read(browseDataProvider).playRecent(r);
+      } catch (_) {
+        SereneHaptics.reject();
+        if (context.mounted) showSereneMessage(context, "Couldn't play ${r.title}.");
+      }
+    default:
+      openContext(context, r.contextType, r.contextId);
+  }
+}
+
 /// Runs a download request. If the core wants mobile data confirmed, asks and
 /// retries with `allowMobile: true`.
 Future<void> runDownload(

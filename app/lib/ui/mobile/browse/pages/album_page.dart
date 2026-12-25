@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/bridge/bridge.dart';
 import '../../../../design/design.dart';
 import '../../extras/edit/edit_sheet.dart';
+import '../../extras/share/share.dart';
 import '../actions.dart';
 import '../async_view.dart';
 import '../collection_actions.dart';
@@ -327,13 +328,28 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
                     Positioned(
                       right: SereneSpace.gutter,
                       top: barH + dp(8),
-                      child: MenuPill(
-                        label: 'Edit album info',
-                        icon: SereneIcons.edit,
-                        onTap: () {
-                          setState(() => _menu = false);
-                          showEditAlbum(context, ref, a);
-                        },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MenuPill(
+                            label: 'Edit album info',
+                            icon: SereneIcons.edit,
+                            onTap: () {
+                              setState(() => _menu = false);
+                              showEditAlbum(context, ref, a);
+                            },
+                          ),
+                          SizedBox(height: dp(14)),
+                          MenuPill(
+                            label: 'Share',
+                            icon: SereneIcons.share,
+                            onTap: () {
+                              setState(() => _menu = false);
+                              showShareSheet(context, target: ShareTarget.album(a));
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -348,6 +364,9 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
   Widget _actions(PlayContext ctx, bool canPlay) {
     final a = widget.album;
     final tracks = widget.tracks;
+    final offline = ref.watch(isOfflineProvider);
+    final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
+    final saved = tracks.isNotEmpty && tracks.every((t) => t.isLocal || dl.contains(t.id));
     // One Row, never a Wrap: Play and Shuffle share the width and shrink their labels,
     // then the heart and the download as round buttons.
     return KeyedSubtree(
@@ -374,15 +393,25 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
             onPressed: widget.onToggleSaved,
           ),
           CollectionRound(
-            key: const Key('albumDownload'),
-            icon: SereneIcons.download,
-            tooltip: 'Download album',
-            onPressed: () => runDownload(
-              context,
-              ref,
-              (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m),
-            ),
+            key: const Key('albumRadio'),
+            icon: SereneIcons.radioWaves,
+            tooltip: 'Album radio',
+            onPressed: offline ? null : () => playRadio(context, ref, RadioSeedKind.album, a.id),
           ),
+          if (saved || !offline)
+            CollectionRound(
+              key: const Key('albumDownload'),
+              icon: saved ? SereneIcons.downloadedArrow : SereneIcons.download,
+              amber: saved,
+              tooltip: saved ? 'Downloaded' : 'Download album',
+              onPressed: saved
+                  ? null
+                  : () => runDownload(
+                      context,
+                      ref,
+                      (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m),
+                    ),
+            ),
         ],
       ),
     );
