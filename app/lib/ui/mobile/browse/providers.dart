@@ -170,6 +170,8 @@ final mixProvider = FutureProvider.family<Mix?, String>(
 
 /// Refresh everything that a like, save, download, hide or playlist edit can change.
 void refreshBrowse(WidgetRef ref) {
+  // The page is closed: the lists follow the library by themselves.
+  if (!ref.context.mounted) return;
   ref.invalidate(overridesProvider);
   ref.invalidate(downloadedIdsProvider);
   ref.invalidate(likedIdsProvider);
