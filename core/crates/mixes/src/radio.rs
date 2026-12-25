@@ -215,12 +215,10 @@ impl MixService {
         }
 
         // Filter, then pick with a cap on one artist's share.
+        let hidden = self.hidden_set().await?;
         let mut eligible = Vec::new();
         for t in cands {
-            if !excluded.contains(&t.id)
-                && !snoozed.contains(&t.id)
-                && !self.library.is_track_hidden(&t.id).await?
-            {
+            if !excluded.contains(&t.id) && !snoozed.contains(&t.id) && !hidden.is_hidden(&t) {
                 eligible.push(t);
             }
         }

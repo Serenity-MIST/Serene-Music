@@ -53,6 +53,8 @@ pub struct Resolver<'a> {
     tracks: HashMap<SereneId, Option<Track>>,
     artists: HashMap<SereneId, Option<Artist>>,
     albums: HashMap<SereneId, Option<Album>>,
+    /// Every album of an artist.
+    albums_by: HashMap<SereneId, Vec<Album>>,
 }
 
 impl<'a> Resolver<'a> {
@@ -62,6 +64,7 @@ impl<'a> Resolver<'a> {
             tracks: HashMap::new(),
             artists: HashMap::new(),
             albums: HashMap::new(),
+            albums_by: HashMap::new(),
         }
     }
 
@@ -84,8 +87,14 @@ impl<'a> Resolver<'a> {
                 self.tracks.insert(id, Some(t));
             }
         } else {
+            // Only a merged or missing one needs a look of its own.
+            let mut by_id: HashMap<SereneId, Track> =
+                batch.into_iter().map(|t| (t.id.clone(), t)).collect();
             for id in ids {
-                let t = self.library.track(&id).await?;
+                let t = match by_id.remove(&id) {
+                    Some(t) => Some(t),
+                    None => self.library.track(&id).await?,
+                };
                 self.tracks.insert(id, t);
             }
         }
@@ -222,12 +231,14 @@ impl<'a> Resolver<'a> {
                 (Some(a), _, _) => Some(a),
                 (None, Some(title), Some(artist)) if !title.trim().is_empty() => {
                     let want = title.trim().to_lowercase();
-                    let found = self
-                        .library
-                        .artist_albums(&artist)
-                        .await?
-                        .into_iter()
-                        .find(|a| a.title.trim().to_lowercase() == want);
+                    if !self.albums_by.contains_key(&artist) {
+                        let all = self.library.artist_albums(&artist).await?;
+                        self.albums_by.insert(artist.clone(), all);
+                    }
+                    let found = self.albums_by[&artist]
+                        .iter()
+                        .find(|a| a.title.trim().to_lowercase() == want)
+                        .cloned();
                     by_title += u32::from(found.is_some());
                     found
                 }
