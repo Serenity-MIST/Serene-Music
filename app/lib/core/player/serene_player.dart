@@ -159,6 +159,9 @@ class SerenePlayer implements EqOutput, MixHost {
   /// Ramp of the play/pause fade (separate from [fadeIn], which the alarm owns).
   Timer? _softTimer;
   bool _ducked = false;
+
+  /// About -16 dB (mpv's scale is cubic), close to what Android does itself.
+  static const _duckedTo = 0.55;
   Timer? _fadeInTimer;
 
   // --- extras: all of these do nothing while their setting is off ----------
@@ -1590,7 +1593,7 @@ class SerenePlayer implements EqOutput, MixHost {
     final v = computeVolume(
       userVolume: _userVolume,
       normGain: gain,
-      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0) * _mixFade * _voiceDuck,
+      fadeFactor: _sleepFade * _fadeIn * (_ducked ? _duckedTo : 1.0) * _mixFade * _voiceDuck,
     );
     _emit(_snap.copyWith(volume: v));
     // media_kit uses 0..100; an old song waiting for a skip is muted.
@@ -1701,7 +1704,7 @@ class SerenePlayer implements EqOutput, MixHost {
         lufs: next == null ? _currentLufs : _lufsOf(next.track, next.stream),
         enabled: _audio?.normalisation ?? false,
       ),
-      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0) * _voiceDuck,
+      fadeFactor: _sleepFade * _fadeIn * (_ducked ? _duckedTo : 1.0) * _voiceDuck,
     );
   }
 
