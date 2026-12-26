@@ -913,7 +913,7 @@ async fn a_song_saved_whole_before_plays_without_its_source() {
     let data = pattern(MIB + 3);
     std::fs::write(part_of(&env, T02), &data).unwrap();
     let map = serde_json::json!({
-        "source_ref": format!("ref-{T02}"), "total": data.len(), "have": "11111",
+        "source_ref": format!("ref-{T02}"), "total": data.len(), "have": "1".repeat(17),
     });
     std::fs::write(
         env.dir.path().join(format!("{T02}.relaymap")),
@@ -1022,4 +1022,36 @@ async fn an_empty_answer_is_tried_again_and_not_taken_for_another_version() {
     serve_ranged(&env, T10, data.clone(), 0, None).await;
     let url = env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
     assert_eq!(get(&url, None).await.bytes().await.unwrap(), data);
+}
+
+#[tokio::test]
+async fn the_song_playing_loads_its_start_before_the_next_one_asks() {
+    let env = env().await;
+    env.set_net(NetworkKind::Mobile, false).await;
+    env.rules(|r| r.network = NetworkPolicy::Any).await;
+    let data = pattern(4 * MIB);
+    serve_ranged(&env, T01, data.clone(), 700, None).await;
+    serve_ranged(&env, T02, data, 0, None).await;
+    env.mgr.relay_keep(&[sid(T01), sid(T02)]);
+    let (one, two) = (stream(&env, T01), stream(&env, T02));
+    let started = std::time::Instant::now();
+    let next = async {
+        env.mgr.relay_url(&two).await.unwrap();
+        started.elapsed()
+    };
+    let (playing, next) = tokio::join!(env.mgr.relay_url(&one), next);
+    assert!(playing.unwrap().starts_with("http://127.0.0.1"));
+    assert!(next >= Duration::from_millis(700), "asked after {next:?}");
+    assert!(next < Duration::from_secs(5), "waited too long: {next:?}");
+}
+
+#[tokio::test]
+async fn the_next_song_does_not_wait_for_one_the_relay_never_sees() {
+    let env = env().await;
+    serve_ranged(&env, T02, pattern(MIB), 0, None).await;
+    // T01 plays from a file.
+    env.mgr.relay_keep(&[sid(T01), sid(T02)]);
+    let started = std::time::Instant::now();
+    env.mgr.relay_url(&stream(&env, T02)).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2));
 }
