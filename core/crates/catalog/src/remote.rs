@@ -830,6 +830,16 @@ impl CatalogService {
             }
             let started = Instant::now();
             let res = self.slot(rt.get_album(&l.plugin_id, &l.provider_ref)).await;
+            // It has no albums to give: neither asked nor failed.
+            if matches!(
+                &res,
+                Err(SereneError::Plugin {
+                    code: PluginErrorCode::Unsupported,
+                    ..
+                })
+            ) {
+                continue;
+            }
             self.record(&l.plugin_id, PluginFunction::GetAlbum, started, &res)
                 .await;
             let ms = started.elapsed().as_millis() as u64;
