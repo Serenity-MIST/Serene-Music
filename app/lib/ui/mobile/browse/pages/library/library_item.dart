@@ -74,8 +74,6 @@ class LibraryItem {
     };
   }
 
-  bool get downloaded => e.kind == LibraryEntryKind.playlist && ready.contains(id);
-
   /// The hero id for covers that fly into a page (album, playlist, artist).
   String? get heroId => switch (e.kind) {
     LibraryEntryKind.playlist || LibraryEntryKind.album || LibraryEntryKind.artist => id,

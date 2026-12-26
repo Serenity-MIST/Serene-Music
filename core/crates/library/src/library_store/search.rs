@@ -24,7 +24,46 @@ fn match_expr(text: &str, prefix: bool) -> Option<String> {
     }
 }
 
+fn tracks_matching(c: &Connection, q: &str, limit: i64) -> Result<Vec<Track>> {
+    query_tracks(
+        c,
+        "JOIN (SELECT x.pk AS pk, f.rank AS best FROM tracks_fts f JOIN tracks x ON x.pk = f.rowid \
+           WHERE f.tracks_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
+           ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = t.pk \
+         ORDER BY hit.best, t.id",
+        params![q, limit],
+    )
+}
+
+fn albums_matching(c: &Connection, q: &str, limit: i64) -> Result<Vec<Album>> {
+    query_albums(
+        c,
+        "JOIN (SELECT x.pk AS pk, f.rank AS best FROM albums_fts f JOIN albums x ON x.pk = f.rowid \
+           WHERE f.albums_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
+           ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = al.pk \
+         ORDER BY hit.best, al.id",
+        params![q, limit],
+    )
+}
+
 impl SqliteStore {
+    /// Asked for each found song while it is being saved: on the connection
+    /// that saves, whose pages are still in memory (another one reads them
+    /// again after every write), and never in the way of the other reads.
+    pub(super) fn search_tracks_sync(&self, text: &str, limit: u32) -> Result<Vec<Track>> {
+        match match_expr(text, true) {
+            Some(q) => self.read(|c| tracks_matching(c, &q, i64::from(limit))),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    pub(super) fn search_albums_sync(&self, text: &str, limit: u32) -> Result<Vec<Album>> {
+        match match_expr(text, true) {
+            Some(q) => self.read(|c| albums_matching(c, &q, i64::from(limit))),
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub(super) fn search_sync(&self, text: &str, limit: u32) -> Result<LibrarySearchResults> {
         let Some(q) = match_expr(text, true) else {
             return Ok(LibrarySearchResults::default());
@@ -34,22 +73,8 @@ impl SqliteStore {
         self.read_only(|c| {
             // The best ones are picked first: only their details are read.
             Ok(LibrarySearchResults {
-                tracks: query_tracks(
-                    c,
-                    "JOIN (SELECT x.pk AS pk, f.rank AS best FROM tracks_fts f JOIN tracks x ON x.pk = f.rowid \
-                       WHERE f.tracks_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
-                       ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = t.pk \
-                     ORDER BY hit.best, t.id",
-                    params![q, limit],
-                )?,
-                albums: query_albums(
-                    c,
-                    "JOIN (SELECT x.pk AS pk, f.rank AS best FROM albums_fts f JOIN albums x ON x.pk = f.rowid \
-                       WHERE f.albums_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
-                       ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = al.pk \
-                     ORDER BY hit.best, al.id",
-                    params![q, limit],
-                )?,
+                tracks: tracks_matching(c, &q, limit)?,
+                albums: albums_matching(c, &q, limit)?,
                 artists: query_artists(
                     c,
                     "JOIN (SELECT x.pk AS pk, f.rank AS best FROM artists_fts f JOIN artists x ON x.pk = f.rowid \

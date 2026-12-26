@@ -250,9 +250,8 @@ pub async fn search_library(query: String, limit: u32) -> anyhow::Result<Vec<Lib
     // The store's own search first (finds songs outside the pool too).
     let mut all = s
         .library
-        .search(&query, (limit * 2).clamp(1, 100) as u32)
+        .search_tracks(&query, (limit * 2).clamp(1, 100) as u32)
         .await
-        .map(|r| r.tracks)
         .unwrap_or_default();
     all.extend(pool.iter().cloned());
     for t in &all {

@@ -52,13 +52,13 @@ void main() {
     expect(logs, ['[player] relay unavailable, direct link']);
   });
 
-  test('a relay that takes more than 16 s falls back (fake clock)', () {
+  test('a relay that takes more than 24 s falls back (fake clock)', () {
     fakeAsync((fa) {
       OpenTarget? got;
       final logs = <String>[];
       choose(relay: () => Future<String>.delayed(const Duration(seconds: 60), () => relayed), logs: logs).then((t) => got = t);
-      fa.elapse(const Duration(seconds: 15));
-      expect(got, isNull, reason: 'still waiting at 15 s');
+      fa.elapse(const Duration(seconds: 23));
+      expect(got, isNull, reason: 'still waiting at 23 s');
       fa.elapse(const Duration(seconds: 2));
       expect(got!.url, source);
       expect(got!.headers, hdr);

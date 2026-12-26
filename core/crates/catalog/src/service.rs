@@ -24,6 +24,8 @@ pub(crate) struct State {
     pub(crate) fetched: HashSet<SereneId>,
     /// One fetch at a time per album; concurrent page calls share it.
     pub(crate) album_gates: HashMap<SereneId, Arc<tokio::sync::Mutex<()>>>,
+    /// Sources that said they are asked too often, and when.
+    pub(crate) resting: HashMap<PluginId, std::time::Instant>,
     /// Albums not to fetch again before this time.
     pub(crate) album_cooldown: HashMap<SereneId, (std::time::Instant, u64)>,
 }
@@ -88,7 +90,7 @@ impl CatalogService {
         Ok(prio)
     }
 
-    fn is_merged(&self, id: &SereneId) -> bool {
+    pub(crate) fn is_merged(&self, id: &SereneId) -> bool {
         self.st().merged.contains(id)
     }
 
@@ -186,14 +188,12 @@ impl CatalogService {
     /// Covers of the artist's own albums and songs. A source can give an
     /// album or video cover as an artist "photo"; that is not a photo.
     pub(crate) async fn own_covers(&self, id: &SereneId) -> HashSet<String> {
-        let mut covers = HashSet::new();
-        if let Ok(albums) = self.library.artist_albums(id).await {
-            covers.extend(albums.into_iter().filter_map(|a| a.artwork_url));
-        }
-        if let Ok(tracks) = self.library.artist_tracks(id, 30).await {
-            covers.extend(tracks.into_iter().filter_map(|t| t.artwork_url));
-        }
-        covers
+        self.library
+            .artist_covers(id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect()
     }
 
     pub(crate) async fn finish_artist(
@@ -203,7 +203,9 @@ impl CatalogService {
         is_new: bool,
         prio: &ProviderPriority,
     ) -> Result<Artist> {
-        let covers = if is_new {
+        let pictured =
+            base.artwork_url.is_some() || data.iter().any(|(_, p)| !p.artwork.is_empty());
+        let covers = if is_new || !pictured {
             HashSet::new()
         } else {
             self.own_covers(&base.id).await

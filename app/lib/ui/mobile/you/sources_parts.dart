@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/state/bundled_plugins.dart' show compareVersions;
 import '../../../core/state/library_changes_provider.dart';
 import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
@@ -28,6 +29,12 @@ void refreshSources(ProviderContainer all) {
 
 /// A row subtitle that wraps to two lines before it is cut.
 Widget wrapSub(String text) => Text(text, style: SereneType.meta, maxLines: 2, overflow: TextOverflow.ellipsis);
+
+/// What changed after version [have], newest first, one line each.
+List<String> changesSince(List<api.PluginChange> changes, String have) => [
+  for (final c in changes)
+    if (compareVersions(c.version, have) > 0) ...c.text.split('\n'),
+];
 
 /// How often pending sources are looked at again while some are still coming.
 const pendingPoll = Duration(milliseconds: 2500);
@@ -208,9 +215,9 @@ class AvailableGroup extends ConsumerWidget {
             key: ValueKey('available:${a.id}'),
             leading: SourceBadge(letter: a.name.isEmpty ? '?' : a.name.substring(0, 1).toUpperCase()),
             title: a.name,
-            subtitleWidget: wrapSub(a.updateAvailable && a.installedVersion != null
-                ? 'v${a.installedVersion} to v${a.version}'
-                : (a.description ?? 'v${a.version}')),
+            subtitleWidget: a.updateAvailable && a.installedVersion != null
+                ? Text(['v${a.installedVersion} to v${a.version}', ...changesSince(a.changes, a.installedVersion!)].join('\n'), style: SereneType.meta)
+                : wrapSub(a.description ?? 'v${a.version}'),
             trailing: a.installedVersion == null
                 ? DataTag('Install', key: ValueKey('install:${a.id}'), tone: DataTagTone.ink, onTap: () => _change(context, () => b.installPlugin(a.repoUrl, a.id), '${a.name} installed'))
                 : DataTag('Update', key: ValueKey('update:${a.id}'), tone: DataTagTone.ink, onTap: () => _change(context, () => b.updatePlugin(a.id), '${a.name} updated')),

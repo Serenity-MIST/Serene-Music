@@ -43,6 +43,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
 /// `device_settings` key holding this install's id.
 pub(crate) const DEVICE_ID_KEY: &str = "device_id";
 
+/// Memory for pages of the database (negative = KiB): enough for the search
+/// index and the songs it points at, so a search does not read them again.
+const CACHE_KIB: i32 = -8192;
+
 /// The real store: all four store traits on one SQLite file. Cheap to clone
 /// (an `Arc` inside); the Join chat wraps one instance in four `Arc<dyn ...>`.
 #[derive(Clone)]
@@ -178,6 +182,7 @@ impl SqliteStore {
         }
         conn.pragma_update(None, "synchronous", "NORMAL").db()?;
         conn.set_prepared_statement_cache_capacity(128);
+        conn.pragma_update(None, "cache_size", CACHE_KIB).db()?;
         migrate(&mut conn)?;
         let device_id = load_or_make_device_id(&conn)?;
         keep_changes_newest(&conn, &device_id)?;
@@ -187,6 +192,7 @@ impl SqliteStore {
             let c =
                 Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
             c.busy_timeout(std::time::Duration::from_secs(5)).ok()?;
+            c.set_prepared_statement_cache_capacity(64);
             Some(Mutex::new(c))
         });
         let store = SqliteStore {

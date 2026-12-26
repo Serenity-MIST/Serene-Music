@@ -690,11 +690,9 @@ impl SqliteStore {
     pub(super) fn setting_sync(&self, key: &str) -> Result<Option<Value>> {
         self.read(|c| {
             let v: Option<String> = c
-                .query_row(
-                    "SELECT value_json FROM settings WHERE key = ?1 AND deleted = 0",
-                    [key],
-                    |r| r.get(0),
-                )
+                .prepare_cached("SELECT value_json FROM settings WHERE key = ?1 AND deleted = 0")
+                .db()?
+                .query_row([key], |r| r.get(0))
                 .optional()
                 .db()?;
             Ok(v.map(|s| serde_json::from_str(&s).unwrap_or(Value::Null)))

@@ -6,6 +6,8 @@ import 'package:serene_music/ui/mobile/browse/feature_providers.dart' show album
 import 'package:serene_music/ui/mobile/browse/features/home_extras.dart';
 import 'package:serene_music/ui/mobile/browse/features/smart_playlist_page.dart';
 import 'package:serene_music/ui/mobile/browse/features/snooze.dart';
+import 'package:serene_music/ui/mobile/browse/pages/library/library_item.dart';
+import 'package:serene_music/ui/mobile/browse/pages/library/library_parts.dart';
 import 'package:serene_music/ui/mobile/browse/pages/library_page.dart';
 
 import 'fakes.dart';
@@ -104,6 +106,21 @@ void main() {
     await t.tap(find.text('Delete'));
     await t.pump(const Duration(milliseconds: 500));
     expect(lib.calls, ['deletePlaylist:p1']);
+  });
+
+  testWidgets('a downloaded playlist looks like any other in Library, as rows and as a grid', (t) async {
+    final data = FakeData(
+      library: LibraryView(pinned: const [], items: [LibraryEntry(kind: LibraryEntryKind.playlist, count: 3, playlist: fakePlaylist('p1', 'Night drive'))]),
+      lists: [fakePlaylist('p1', 'Night drive')],
+      ready: {'p1'},
+    );
+    await pumpBrowse(t, const LibraryPage(), data: data);
+    expect(find.text('Night drive'), findsOneWidget);
+    expect(find.byType(SereneDownloadMark), findsNothing);
+    final item = LibraryItem(data.library.items.first, offline: false, ready: const {'p1'});
+    await pumpBrowse(t, LibraryGridTile(item: item, onTap: () {}, onLongPress: () {}), data: data);
+    expect(find.text('Night drive'), findsOneWidget);
+    expect(find.byType(SereneDownloadMark), findsNothing);
   });
 
   testWidgets('a playlist in Library can be pinned to Home, then unpinned', (t) async {

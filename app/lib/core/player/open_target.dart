@@ -14,8 +14,9 @@ import 'network_wait.dart' show isLocalUrl;
 /// Asks the core for the relay URL of a stream.
 typedef RelayCall = Future<String> Function();
 
-/// The core can spend up to 15 s on one source request; give up a second later.
-const relayTimeout = Duration(seconds: 16);
+/// The core can spend up to 15 s on one source request, and a next song first
+/// lets the one playing load its start (up to 8 s); give up a second later.
+const relayTimeout = Duration(seconds: 24);
 
 /// An address nothing answers on (debug network-drop hook only).
 const unreachableUrl = 'http://10.255.255.1/serene-network-drop.mp3';

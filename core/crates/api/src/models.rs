@@ -1127,6 +1127,15 @@ pub struct AvailablePlugin {
     pub icon: Option<String>,
     pub installed_version: Option<String>,
     pub update_available: bool,
+    /// What each version changed, newest first (empty when the repo says nothing).
+    pub changes: Vec<PluginChange>,
+}
+
+/// What one version of a plugin changed, in plain words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginChange {
+    pub version: String,
+    pub text: String,
 }
 
 /// Type of a plugin setting.

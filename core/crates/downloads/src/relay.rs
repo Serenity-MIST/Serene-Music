@@ -30,12 +30,20 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
-/// Size of one tracked piece of the file.
-const CHUNK: u64 = 256 * 1024;
+/// Size of one tracked piece of the file. The player gets its first sound once
+/// one is in, so it is small: 3 seconds of music, not 13.
+const CHUNK: u64 = 64 * 1024;
 /// Chunks fetched with one upstream request (1.5 MiB).
-const PIECE_CHUNKS: usize = 6;
+const PIECE_CHUNKS: usize = 24;
 /// A wanted chunk this close ahead of the fetcher is waited for, not jumped to.
-const NEAR_CHUNKS: usize = 8;
+const NEAR_CHUNKS: usize = 32;
+/// The song playing has the connection to itself until this much of it is in
+/// (about 25 seconds of music); the songs after it load from then on.
+const START_CHUNKS: usize = 8;
+/// The songs after it wait no longer than this for that.
+const START_LIMIT: Duration = Duration::from_secs(8);
+/// How long the song playing gets to turn up here before the next one asks.
+const START_GRACE: Duration = Duration::from_millis(300);
 /// On mobile data, for a song that is not playing or next: how far past the highest requested offset to fetch.
 const MOBILE_WINDOW: u64 = 4 * 1024 * 1024;
 /// The song playing and the next two, first in the list given to `relay_keep`.
@@ -318,6 +326,14 @@ pub(crate) struct RelayCore {
     ahead: Mutex<Vec<SereneId>>,
 }
 
+/// May a song after the one playing load now?
+enum Turn {
+    Now,
+    Wait,
+    /// Nothing is known of the song playing (a file, or not asked for yet).
+    Unknown,
+}
+
 impl RelayCore {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(RelayCore {
@@ -476,6 +492,43 @@ impl RelayCore {
     fn is_ahead(&self, id: &SereneId) -> bool {
         let a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
         a.contains(id)
+    }
+
+    /// The song playing is still loading its start, so `id`, a song after it,
+    /// leaves the connection to it.
+    fn after_start(&self, id: &SereneId) -> Turn {
+        let playing = {
+            let a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
+            match a.first() {
+                Some(p) if p != id && a.contains(id) => p.clone(),
+                _ => return Turn::Now,
+            }
+        };
+        if let Some(s) = self.get(&playing) {
+            let st = s.sl();
+            let loading = st.status == Status::Active
+                && st.have_count < START_CHUNKS.min(st.have.len())
+                && st.started.elapsed() < START_LIMIT;
+            return if loading { Turn::Wait } else { Turn::Now };
+        }
+        // Asked for, no answer yet: whoever asks holds this lock.
+        let m = self.create.lock().unwrap_or_else(|e| e.into_inner());
+        match m.get(&playing) {
+            Some(l) if l.try_lock().is_err() => Turn::Wait,
+            _ => Turn::Unknown,
+        }
+    }
+
+    /// Wait for [`Self::after_start`], never longer than [`START_LIMIT`].
+    async fn wait_for_start(&self, id: &SereneId) {
+        let since = Instant::now();
+        while since.elapsed() < START_LIMIT {
+            match self.after_start(id) {
+                Turn::Now => return,
+                Turn::Unknown if since.elapsed() >= START_GRACE => return,
+                _ => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
     }
 
     /// A player is connected and reading this song right now.
@@ -874,8 +927,14 @@ impl Session {
 
     /// May the fetcher read this chunk now? On mobile data any song but the
     /// one playing and the next two stays within a small window past what the
-    /// player asked for.
+    /// player asked for. A song nobody reads yet lets the song playing load its
+    /// start first.
     fn allowed(&self, core: &RelayCore, chunk: usize) -> bool {
+        if self.readers.load(Ordering::Relaxed) == 0
+            && matches!(core.after_start(&self.track_id), Turn::Wait)
+        {
+            return false;
+        }
         if !core.gated() || core.is_ahead(&self.track_id) {
             return true;
         }
@@ -1245,6 +1304,7 @@ impl DownloadManager {
         };
         let url = format!("http://127.0.0.1:{port}/{}/{id}", self.relay.token);
 
+        self.relay.wait_for_start(&id).await;
         let create = self.relay.create_lock(&id);
         let _one = create.lock().await;
         self.relay.refused().remove(&id);

@@ -18,7 +18,6 @@ class SearchGridItem {
     required this.onTap,
     this.image,
     this.round = false,
-    this.downloaded = false,
     this.heroTag,
     this.keyValue,
     this.artBuilder,
@@ -27,7 +26,6 @@ class SearchGridItem {
   final String subtitle;
   final ImageProvider? image;
   final bool round;
-  final bool downloaded;
   final Object? heroTag;
   final VoidCallback onTap;
   final String? keyValue;
@@ -80,10 +78,10 @@ class SearchGridCell extends StatelessWidget {
             children: [
               ExcludeSemantics(key: const ValueKey('search-grid-cover'), child: art),
               SizedBox(height: SereneFit.realDp(context, 8)),
-              Row(children: [
-                if (item.downloaded) ...[const DownloadedMark(), SizedBox(width: dp(10))],
-                Expanded(child: Text(item.title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: item.round ? TextAlign.center : TextAlign.start, style: SereneType.rowStrong)),
-              ]),
+              SizedBox(
+                width: double.infinity,
+                child: Text(item.title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: item.round ? TextAlign.center : TextAlign.start, style: SereneType.rowStrong),
+              ),
               SizedBox(
                 width: double.infinity,
                 child: Text(item.subtitle, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: item.round ? TextAlign.center : TextAlign.start, style: SereneType.caption),

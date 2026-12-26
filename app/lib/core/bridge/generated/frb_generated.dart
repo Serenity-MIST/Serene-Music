@@ -11555,8 +11555,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AvailablePlugin dco_decode_available_plugin(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return AvailablePlugin(
       repoUrl: dco_decode_String(arr[0]),
       id: dco_decode_String(arr[1]),
@@ -11567,6 +11567,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       icon: dco_decode_opt_String(arr[6]),
       installedVersion: dco_decode_opt_String(arr[7]),
       updateAvailable: dco_decode_bool(arr[8]),
+      changes: dco_decode_list_plugin_change(arr[9]),
     );
   }
 
@@ -12842,6 +12843,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PluginChange> dco_decode_list_plugin_change(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_plugin_change).toList();
+  }
+
+  @protected
   List<PluginFailure> dco_decode_list_plugin_failure(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_plugin_failure).toList();
@@ -13736,6 +13743,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pluginId: dco_decode_String(arr[0]),
       sourceId: dco_decode_opt_String(arr[1]),
       url: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
+  PluginChange dco_decode_plugin_change(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PluginChange(
+      version: dco_decode_String(arr[0]),
+      text: dco_decode_String(arr[1]),
     );
   }
 
@@ -15122,6 +15141,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_icon = sse_decode_opt_String(deserializer);
     var var_installedVersion = sse_decode_opt_String(deserializer);
     var var_updateAvailable = sse_decode_bool(deserializer);
+    var var_changes = sse_decode_list_plugin_change(deserializer);
     return AvailablePlugin(
       repoUrl: var_repoUrl,
       id: var_id,
@@ -15132,6 +15152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       icon: var_icon,
       installedVersion: var_installedVersion,
       updateAvailable: var_updateAvailable,
+      changes: var_changes,
     );
   }
 
@@ -16819,6 +16840,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PluginChange> sse_decode_list_plugin_change(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PluginChange>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_plugin_change(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<PluginFailure> sse_decode_list_plugin_failure(
     SseDeserializer deserializer,
   ) {
@@ -18232,6 +18267,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sourceId: var_sourceId,
       url: var_url,
     );
+  }
+
+  @protected
+  PluginChange sse_decode_plugin_change(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_version = sse_decode_String(deserializer);
+    var var_text = sse_decode_String(deserializer);
+    return PluginChange(version: var_version, text: var_text);
   }
 
   @protected
@@ -19718,6 +19761,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.icon, serializer);
     sse_encode_opt_String(self.installedVersion, serializer);
     sse_encode_bool(self.updateAvailable, serializer);
+    sse_encode_list_plugin_change(self.changes, serializer);
   }
 
   @protected
@@ -21169,6 +21213,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_plugin_change(
+    List<PluginChange> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_plugin_change(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_plugin_failure(
     List<PluginFailure> self,
     SseSerializer serializer,
@@ -22413,6 +22469,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.pluginId, serializer);
     sse_encode_opt_String(self.sourceId, serializer);
     sse_encode_opt_String(self.url, serializer);
+  }
+
+  @protected
+  void sse_encode_plugin_change(PluginChange self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.version, serializer);
+    sse_encode_String(self.text, serializer);
   }
 
   @protected

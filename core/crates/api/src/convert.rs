@@ -1039,6 +1039,15 @@ impl From<st::AvailablePlugin> for m::AvailablePlugin {
             icon: a.entry.icon,
             installed_version: a.installed_version,
             update_available: a.update_available,
+            changes: a
+                .entry
+                .changes
+                .into_iter()
+                .map(|c| m::PluginChange {
+                    version: c.version,
+                    text: c.text,
+                })
+                .collect(),
         }
     }
 }

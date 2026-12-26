@@ -102,13 +102,23 @@ void main() {
     });
 
     test('probesize is never below mpv\'s minimum of 32', () {
-      for (final k in [OpenKind.local, OpenKind.network]) {
+      for (final k in OpenKind.values) {
         expect(int.parse(openOptionsFor(k)['demuxer-lavf-probesize']!), greaterThanOrEqualTo(32), reason: '$k');
       }
     });
 
     test('same keys for both, so a switch never leaves one behind', () {
-      expect(openOptionsFor(OpenKind.local).keys.toSet(), openOptionsFor(OpenKind.network).keys.toSet());
+      for (final k in OpenKind.values) {
+        expect(openOptionsFor(k).keys.toSet(), openOptionsFor(OpenKind.network).keys.toSet());
+      }
+    });
+
+    test('a slow song from the relay is waited for, a dead link is not', () {
+      int wait(String u) => int.parse(openOptionsFor(openKindOf(u))['network-timeout']!);
+      expect(wait('http://127.0.0.1:41234/tok/t1'), greaterThan(20));
+      expect(wait('https://cdn.example.com/a.webm'), 5);
+      // The next song from the relay is added while a saved file plays.
+      expect(wait('file:///a.m4a'), greaterThan(20));
     });
 
     test('the switcher only returns options when the kind changes', () {
@@ -118,7 +128,7 @@ void main() {
       final local = s.change('file:///a.m4a');
       expect(local, openOptionsFor(OpenKind.local));
       expect(s.change('file:///b.m4a'), isNull);
-      expect(s.change('http://127.0.0.1:1/t'), openOptionsFor(OpenKind.network), reason: 'restored before a network url');
+      expect(s.change('http://127.0.0.1:1/t'), openOptionsFor(OpenKind.relay), reason: 'restored before a network url');
     });
   });
 }

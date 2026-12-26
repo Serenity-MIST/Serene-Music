@@ -79,6 +79,28 @@ impl CatalogService {
         self.library.is_track_hidden(&t.id).await
     }
 
+    /// `true` while a source is left alone because it was asked too often.
+    pub(crate) fn is_resting(&self, plugin: &str) -> bool {
+        self.st()
+            .resting
+            .get(plugin)
+            .is_some_and(|since| since.elapsed() < REST)
+    }
+
+    /// Leaves a source alone for a while when it says it is asked too often:
+    /// asking it again only makes every search and page wait for the same no.
+    pub(crate) fn rest_if_asked_too_often(&self, plugin: &str, ms: u64, e: &SereneError) {
+        let too_often = match e {
+            // 0 ms: not asked at all, it is resting already.
+            SereneError::Plugin { code, .. } => ms > 0 && *code == PluginErrorCode::RateLimited,
+            _ => false,
+        };
+        if too_often {
+            tracing::info!(plugin, "asked too often: left alone for a while");
+            self.st().resting.insert(plugin.to_string(), Instant::now());
+        }
+    }
+
     /// The old, unbudgeted search (each plugin keeps its own time limit).
     pub(crate) async fn search_impl(
         &self,
@@ -124,21 +146,26 @@ impl CatalogService {
         self.library.is_track_hidden(&t.id).await
     }
 
-    /// Ingest everything one plugin returned. The lock is taken for each item,
-    /// so an artist or album page opened meanwhile gets its turn. Stops early
-    /// when `newer` says that another search has begun.
-    async fn ingest_batch(
+    /// Ingest the next [`STORED_AT_ONCE`] of each kind one plugin returned
+    /// into `b`, from the best match on; `true` when that was all. The lock is
+    /// taken for each item, so an artist or album page opened meanwhile gets
+    /// its turn. Stops early when `newer` says that another search has begun.
+    async fn ingest_some(
         &self,
-        plugin: &str,
-        r: ProviderSearchResults,
+        left: &mut Left,
+        b: &mut Batch,
         want: &(dyn Fn(SearchKind) -> bool + Sync),
         newer: &Newer,
-    ) -> Batch {
-        let mut b = Batch::default();
+    ) -> bool {
+        let plugin = left.plugin.as_str();
+        let r = &mut left.results;
+        let from = left.from;
+        left.from += STORED_AT_ONCE;
         if want(SearchKind::Track) {
-            for (i, t) in r.tracks.into_iter().enumerate() {
+            for (n, t) in next_of(&mut r.tracks).enumerate() {
+                let i = from + n;
                 if newer.is_here() {
-                    return b;
+                    return true;
                 }
                 let _guard = self.ingest_lock.lock().await;
                 match self.ingest_track_inner(plugin, &t, None).await {
@@ -148,9 +175,10 @@ impl CatalogService {
             }
         }
         if want(SearchKind::Album) {
-            for (i, a) in r.albums.into_iter().enumerate() {
+            for (n, a) in next_of(&mut r.albums).enumerate() {
+                let i = from + n;
                 if newer.is_here() {
-                    return b;
+                    return true;
                 }
                 let _guard = self.ingest_lock.lock().await;
                 match self.ingest_album_inner(plugin, &a, false).await {
@@ -160,9 +188,10 @@ impl CatalogService {
             }
         }
         if want(SearchKind::Artist) {
-            for (i, mut a) in r.artists.into_iter().enumerate() {
+            for (n, mut a) in next_of(&mut r.artists).enumerate() {
+                let i = from + n;
                 if newer.is_here() {
-                    return b;
+                    return true;
                 }
                 let _guard = self.ingest_lock.lock().await;
                 // Artist items from a source that is not an artist catalogue
@@ -181,7 +210,7 @@ impl CatalogService {
         }
         if want(SearchKind::Playlist) {
             let mut seen = HashSet::new();
-            for p in r.playlists {
+            for p in std::mem::take(&mut r.playlists) {
                 if seen.insert(p.id.clone()) {
                     b.playlists.push(RemotePlaylist {
                         plugin_id: plugin.to_string(),
@@ -196,7 +225,9 @@ impl CatalogService {
                 }
             }
         }
-        b
+        (r.tracks.is_empty() || !want(SearchKind::Track))
+            && (r.albums.is_empty() || !want(SearchKind::Album))
+            && (r.artists.is_empty() || !want(SearchKind::Artist))
     }
 
     /// Re-merge the local library rows (cheap once merged this session).
@@ -476,7 +507,12 @@ impl CatalogService {
             }
             let sources = self.sources.clone();
             let q = query.clone();
+            let resting = self.is_resting(&id);
             set.spawn(async move {
+                if resting {
+                    let no = resting_error(&id);
+                    return (idx, id, 0, Some(Err(no)));
+                }
                 let t = Instant::now();
                 let call = sources.search_all(&q, Some(vec![id.clone()]));
                 let cut = if late {
@@ -547,11 +583,52 @@ impl CatalogService {
         // Late mode: one update at the budget, then keep waiting.
         let tick_at = tokio::time::Instant::now() + budget.unwrap_or_default();
         let mut tick_due = late && budget.is_some() && !pending.is_empty();
+        // Answers that are in, waiting to be stored.
+        let mut work: Vec<Left> = Vec::new();
         while listening {
+            if newer.is_here() {
+                break;
+            }
+            // What is there goes first; only with nothing to store it waits.
+            let answered = match set.try_join_next() {
+                None if !work.is_empty() => {
+                    // The best matches of every source before the rest of any.
+                    let at = (0..work.len()).min_by_key(|i| work[*i].from).unwrap_or(0);
+                    let mut left = work.swap_remove(at);
+                    let first = left.from == 0;
+                    let mut b = batches[left.idx]
+                        .take()
+                        .and_then(Arc::into_inner)
+                        .unwrap_or_default();
+                    let all = self.ingest_some(&mut left, &mut b, &want, &newer).await;
+                    let b = Arc::new(b);
+                    batches[left.idx] = Some(b.clone());
+                    if all && left.found > 0 && !newer.is_here() {
+                        self.recent.put((left.plugin.clone(), query_key.clone()), b);
+                    }
+                    if !all {
+                        work.push(left);
+                    }
+                    if pending.is_empty() && work.is_empty() {
+                        break;
+                    }
+                    if let Some(f) = emit.as_mut().filter(|_| first || all) {
+                        let partial = self.assemble(&batches, &local, &hidden, lim).await?;
+                        listening = f(SearchProgress {
+                            results: partial,
+                            done: false,
+                            pending_plugins: pending.clone(),
+                            failed_plugins: failed.clone(),
+                        });
+                    }
+                    continue;
+                }
+                got => got,
+            };
             let joined = tokio::select! {
                 biased;
                 _ = newer.comes() => break,
-                j = set.join_next() => j,
+                j = async { match answered { Some(j) => Some(j), None => set.join_next().await } } => j,
                 _ = tokio::time::sleep_until(tick_at), if tick_due => {
                     tick_due = false;
                     if let Some(f) = emit.as_mut() {
@@ -588,6 +665,7 @@ impl CatalogService {
                 }
                 Some(Err(e)) => {
                     tracing::warn!(plugin = %id, ms, "search skipped: {e}");
+                    self.rest_if_asked_too_often(&id, ms, &e);
                     failed.push(PluginFailure {
                         plugin_name: name_of(&id),
                         plugin_id: id.clone(),
@@ -597,14 +675,17 @@ impl CatalogService {
                 Some(Ok(r)) => {
                     let n = r.tracks.len() + r.albums.len() + r.artists.len() + r.playlists.len();
                     tracing::info!(ms, plugin = %id, results = n, "plugin search");
-                    let b = Arc::new(self.ingest_batch(&id, r, &want, &newer).await);
-                    if n > 0 && !newer.is_here() {
-                        self.recent.put((id.clone(), query_key.clone()), b.clone());
-                    }
-                    batches[idx] = Some(b);
+                    work.push(Left {
+                        idx,
+                        plugin: id,
+                        results: r,
+                        found: n,
+                        from: 0,
+                    });
+                    continue;
                 }
             }
-            if pending.is_empty() {
+            if pending.is_empty() && work.is_empty() {
                 break;
             }
             if let Some(f) = emit.as_mut() {
@@ -654,6 +735,39 @@ impl CatalogService {
         Ok((results, stats))
     }
 }
+
+/// How many songs, albums and artists of one source are stored before the
+/// next source gets its turn.
+const STORED_AT_ONCE: usize = 8;
+
+/// One source's answer, on its way into the library.
+struct Left {
+    /// The source's place among those asked.
+    idx: usize,
+    plugin: PluginId,
+    /// What is not stored yet, best match first.
+    results: ProviderSearchResults,
+    /// How much it answered.
+    found: usize,
+    /// The rank of the first one left.
+    from: usize,
+}
+
+fn resting_error(plugin: &str) -> SereneError {
+    SereneError::Plugin {
+        plugin_id: plugin.into(),
+        code: PluginErrorCode::RateLimited,
+        message: "asked too often, trying again in a few minutes".into(),
+    }
+}
+
+fn next_of<T>(list: &mut Vec<T>) -> std::vec::IntoIter<T> {
+    let rest = list.split_off(STORED_AT_ONCE.min(list.len()));
+    std::mem::replace(list, rest).into_iter()
+}
+
+/// How long a source that says it is asked too often is left alone.
+const REST: Duration = Duration::from_secs(3 * 60);
 
 /// Tells a search that a newer one has begun (`None`: it is never told).
 struct Newer(Option<tokio::sync::watch::Receiver<u64>>);
@@ -812,7 +926,18 @@ mod artist_photo_tests {
         let b = FakeBundle::empty();
         let c = CatalogService::new(b.store.clone(), b.sources.clone());
         let all = |_k: SearchKind| true;
-        let batch = c.ingest_batch(plugin, r, &all, &Newer(None)).await;
+        let mut left = Left {
+            idx: 0,
+            plugin: plugin.into(),
+            results: r,
+            found: 1,
+            from: 0,
+        };
+        let mut batch = Batch::default();
+        assert!(
+            c.ingest_some(&mut left, &mut batch, &all, &Newer(None))
+                .await
+        );
         let out = c
             .assemble(
                 &[Some(Arc::new(batch))],

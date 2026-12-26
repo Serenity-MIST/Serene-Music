@@ -261,7 +261,6 @@ class LibraryGridTile extends ConsumerWidget {
           libraryCover(item, dp(170)),
           SizedBox(height: dp(12)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (item.downloaded) ...[const SereneDownloadMark(status: SereneDownloadStatus.done), SizedBox(width: dp(10))],
             if (from) ...[const PlayingMark(), SizedBox(width: dp(10))],
             Flexible(
               child: Text(

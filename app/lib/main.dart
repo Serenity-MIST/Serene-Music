@@ -31,6 +31,7 @@ import 'ui/desktop/pc_shell.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
 import 'ui/mobile/you/alarm_settings.dart' show alarmProvider;
+import 'ui/mobile/you/source_updates.dart';
 import 'ui/mobile/you/sync_page.dart' show refreshSync;
 import 'ui/mobile/you/update_providers.dart';
 
@@ -162,7 +163,7 @@ Future<void> _afterBoot(ProviderContainer container) async {
             ),
           () => startConditions(container),
           () => _watchAlarm(container),
-          () => refreshReposAgain(),
+          () => watchSourceUpdates(container),
           () => _watchUpdates(container),
         ],
       ),

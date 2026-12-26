@@ -63,16 +63,12 @@ Future<void> _reportFreshNetwork(SereneDevice device) async {
   );
 }
 
-/// Repo lists live in memory only: fetch them again so added sources show
-/// updates and "available" plugins. Network. Deferred by main.dart.
-Future<void> refreshReposAgain() => _guard('refresh repos', api.refreshRepos);
-
 /// [container] is a ProviderContainer (or use ProviderScope.containerOf).
 ///
 /// The alarm check stays early so an alarm launch plays promptly. Restoring
 /// the saved song waits for [firstFrame] (when given) so Home isn't held up.
-/// Conditions and repo refresh are not here: see [startConditions] and
-/// [refreshReposAgain].
+/// Conditions and source updates are not here: see [startConditions] and
+/// `watchSourceUpdates`.
 Future<void> runStartup(
   ProviderContainer container, {
   Future<void>? firstFrame,

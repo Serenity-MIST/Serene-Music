@@ -268,6 +268,9 @@ class SerenePlayer implements EqOutput, MixHost {
   /// The last NowPlaying that arrived: an older one still waiting its turn is
   /// not opened any more.
   PlaybackUpdate? _newestSong;
+
+  /// Completes when a newer song than [_newestSong] arrives.
+  Completer<void> _newerSong = Completer<void>();
   bool _outdated(PlaybackUpdate u) {
     if (identical(u, _newestSong)) return false;
     appLog('[player] a newer song came, this one is not opened');
@@ -422,6 +425,8 @@ class SerenePlayer implements EqOutput, MixHost {
           if (u.kind == PlaybackUpdateKind.nowPlaying) {
             _receivedAt[u] = DateTime.now();
             _newestSong = u;
+            _newerSong.complete();
+            _newerSong = Completer<void>();
           }
           _eventChain = _eventChain
             .then((_) => _handle(u))
@@ -957,7 +962,7 @@ class SerenePlayer implements EqOutput, MixHost {
   Future<mk.Media> _mediaFor(ResolvedStream s, {Duration? start}) async {
     // Order: the test-tone override, then the debug network-drop hook (an
     // unreachable address, no relay), then the core's relay, which saves the
-    // song while it plays (direct link if it fails or takes over 16 s).
+    // song while it plays (direct link if it fails or takes over 24 s).
     final o = await streamOverride?.call(s);
     final t = await chooseOpenTarget(
       url: o?.url ?? s.url,
@@ -1061,7 +1066,17 @@ class SerenePlayer implements EqOutput, MixHost {
     if (prefs.goodPartStart && autoplay && !isRetry && (pos ?? Duration.zero) == Duration.zero) {
       good = _GoodStart(moments.goodPartStart(track.id));
     }
-    var media = await _mediaFor(stream, start: pos);
+    // A newer song doesn't wait for this one's address (up to 24 s when its
+    // source is slow or refuses: 7 s in the 26 Dec log).
+    final found = await Future.any<mk.Media?>([
+      _mediaFor(stream, start: pos),
+      _newerSong.future.then((_) => null),
+    ]);
+    if (found == null) {
+      _outdated(u);
+      return;
+    }
+    var media = found;
     if (good != null) {
       final at = _sensibleStart(await good.soon(), track);
       if (at != null) {
@@ -1167,7 +1182,7 @@ class SerenePlayer implements EqOutput, MixHost {
   int _preloadToken = 0;
 
   /// Get the next song ready without holding up anything else. Finding its
-  /// address can take up to 16 s on weak signal (the relay's first answer), so
+  /// address can take up to 24 s on weak signal (the relay's first answer), so
   /// that happens off the event chain; only the quick add to the playlist goes
   /// on it, and only if nothing changed meanwhile. (In the 23 Dec log a song
   /// the person tapped waited 15 s behind the next song's preload.)

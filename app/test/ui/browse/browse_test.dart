@@ -64,7 +64,9 @@ void main() {
       expect(find.text('Needs a connection'), findsOneWidget);
       // Downloaded playlist sits above the greyed one.
       expect(tester.getTopLeft(find.text('Night drive')).dy, lessThan(tester.getTopLeft(find.text('Work')).dy));
-      expect(find.byType(DownloadedMark), findsWidgets);
+      // Serene is for playing: no download marks (the user, 26 Dec 2026).
+      expect(find.byType(DownloadedMark), findsNothing);
+      expect(find.byType(SereneDownloadMark), findsNothing);
     });
 
     testWidgets('shows an error with retry', (tester) async {

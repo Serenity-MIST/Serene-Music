@@ -170,8 +170,8 @@ void main() {
   testWidgets('S7: demo plugins are not offered to install', (t) async {
     _small(t);
     final b = _B(avail: const [
-      api.AvailablePlugin(repoUrl: 'https://r/repo.json', id: 'archive-org', name: 'Internet Archive', version: '1.0.0', description: 'Example source plugin', kinds: [api.PluginKind.source], updateAvailable: false),
-      api.AvailablePlugin(repoUrl: 'https://r/repo.json', id: 'harbor-air', name: 'Harbor Air', version: '1.0.0', description: 'Plays songs', kinds: [api.PluginKind.source], updateAvailable: false),
+      api.AvailablePlugin(repoUrl: 'https://r/repo.json', id: 'archive-org', name: 'Internet Archive', version: '1.0.0', description: 'Example source plugin', kinds: [api.PluginKind.source], updateAvailable: false, changes: []),
+      api.AvailablePlugin(repoUrl: 'https://r/repo.json', id: 'harbor-air', name: 'Harbor Air', version: '1.0.0', description: 'Plays songs', kinds: [api.PluginKind.source], updateAvailable: false, changes: []),
     ]);
     await t.pumpWidget(host(_scaled(const SourcesPage()), b));
     await _settle(t);

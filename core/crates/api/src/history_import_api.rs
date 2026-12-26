@@ -458,9 +458,12 @@ fn norm(s: &str) -> String {
 /// A song already in the library with this title and artist, if any.
 async fn library_song(lib: &dyn LibraryStore, title: &str, artist: &str) -> Option<st::Track> {
     let own = name_track_id(title, artist);
-    let found = lib.search(&format!("{title} {artist}"), 8).await.ok()?;
+    let found = lib
+        .search_tracks(&format!("{title} {artist}"), 8)
+        .await
+        .ok()?;
     let (t, a) = (norm(title), norm(artist));
-    found.tracks.into_iter().find(|tr| {
+    found.into_iter().find(|tr| {
         tr.id != own
             && norm(&tr.title) == t
             && (norm(&tr.artist_display) == a || tr.artists.iter().any(|c| norm(&c.name) == a))

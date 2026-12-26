@@ -45,7 +45,6 @@ class HomeCapsule extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.artworkUrl,
-    this.downloaded = false,
     this.onTap,
     this.hero = true,
   });
@@ -53,7 +52,6 @@ class HomeCapsule extends StatelessWidget {
   final String title;
   final String subtitle;
   final String? artworkUrl;
-  final bool downloaded;
   final VoidCallback? onTap;
   final bool hero;
 
@@ -83,7 +81,7 @@ class HomeCapsule extends StatelessWidget {
           ),
           // Names scroll (MOTION.md 11); the line keeps the height the plain text had.
           Positioned(left: 0, right: 0, top: dp(304), child: SizedBox(height: fitText(context, _name.fontSize! * _name.height!), child: SereneMarquee(title, textAlign: TextAlign.center, style: nameStyle, scroll: true))),
-          Positioned(left: dp(20), right: dp(20), top: dp(356), child: SubtitleLine(subtitle, downloaded: downloaded, center: true, gap: dp(10), style: _sub.copyWith(color: colors.sub))),
+          Positioned(left: dp(20), right: dp(20), top: dp(356), child: SubtitleLine(subtitle, center: true, gap: dp(10), style: _sub.copyWith(color: colors.sub))),
         ]),
       ),
     );
@@ -100,14 +98,12 @@ class HomeMixCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.artworkUrl,
-    this.downloaded = false,
     this.onTap,
   });
   final String id;
   final String title;
   final String subtitle;
   final String? artworkUrl;
-  final bool downloaded;
   final VoidCallback? onTap;
 
   @override
@@ -138,7 +134,7 @@ class HomeMixCard extends StatelessWidget {
               ),
               SizedBox(height: dp(14)),
               SizedBox(height: nameH, child: MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling), child: WordSafeTitle(title, textAlign: TextAlign.center, style: nameStyle))),
-              SubtitleLine(subtitle, downloaded: downloaded, center: true, gap: dp(10), style: subStyle),
+              SubtitleLine(subtitle, center: true, gap: dp(10), style: subStyle),
             ]),
           ),
         );
@@ -147,12 +143,11 @@ class HomeMixCard extends StatelessWidget {
 
 /// Two-up pill tile: 110 px surface pill, 90 px cover, bold title, second line with the disc.
 class HomeTile extends StatelessWidget {
-  const HomeTile({super.key, required this.id, required this.title, required this.subtitle, required this.artworkUrl, this.downloaded = false, this.liked = false, this.onTap, this.hero = true});
+  const HomeTile({super.key, required this.id, required this.title, required this.subtitle, required this.artworkUrl, this.liked = false, this.onTap, this.hero = true});
   final String id;
   final String title;
   final String subtitle;
   final String? artworkUrl;
-  final bool downloaded;
   final bool liked;
   final VoidCallback? onTap;
   final bool hero;
@@ -182,7 +177,7 @@ class HomeTile extends StatelessWidget {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _title),
             SizedBox(height: dp(2)),
-            SubtitleLine(subtitle, downloaded: downloaded, style: SereneType.caption),
+            SubtitleLine(subtitle, style: SereneType.caption),
           ]),
         ),
       ]),
