@@ -92,6 +92,7 @@ class EqController implements Equaliser {
   }
 
   Future<void> _set(List<double> gains) async {
+    log('[eq] on, bands in dB: ${gains.join(' ')}');
     final session = await calls.session();
     if (session <= 0 || !await _out.useSession(session)) throw StateError("The equaliser didn't start on this $deviceWord.");
     if (!await calls.apply(true, gains)) throw StateError("This $deviceWord doesn't offer an equaliser.");
@@ -120,6 +121,7 @@ class EqController implements Equaliser {
       // The way out stays as it is until the next start: changing it back
       // would be a gap in the music for nothing.
       await calls.apply(false, const []);
+      log('[eq] off');
     }
   }
 }
