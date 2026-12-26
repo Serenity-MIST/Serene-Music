@@ -4,6 +4,14 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.2] (27 Dec 2026)
+
+Everything from the three test versions below, and one more fix.
+
+### Fixed
+- **App updates start downloading at once.** Serene downloads them itself. Android's own downloader could leave them at 0 MB for minutes.
+- **An app update carries on by itself** after a lost connection or a closed app, and the log says why it waits.
+
 ## [1.1.2-beta.3] (26 Dec 2026)
 
 The third test version of 1.1.2. Search is much quicker, songs start sooner on a slow signal, and sources update by themselves.
