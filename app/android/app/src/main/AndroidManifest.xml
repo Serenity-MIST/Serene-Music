@@ -73,6 +73,11 @@
             android:name=".SongDownloadService"
             android:foregroundServiceType="dataSync"
             android:exported="false"/>
+        <!-- Keeps the app's own update downloading while Serene is hidden. -->
+        <service
+            android:name=".UpdateDownloadService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"/>
         <!-- Night work on Wi-Fi and the charger. -->
         <service
             android:name=".NightJob"

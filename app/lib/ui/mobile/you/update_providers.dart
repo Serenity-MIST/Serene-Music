@@ -27,11 +27,8 @@ const updateDismissedKey = 'update_dismissed';
 /// Swapped for a fake in tests.
 final releaseFetcherProvider = Provider<ReleaseFetcher>((ref) => httpFetch);
 
-/// Android's own downloader, with the one inside the app as its stand-in.
-final updateDownloaderProvider = Provider<UpdateDownloader>((ref) => UpdateDownloader());
-
 /// Saves the update file. Swapped for a fake in tests.
-final apkDownloaderProvider = Provider<ApkDownloader>((ref) => ref.watch(updateDownloaderProvider).download);
+final apkDownloaderProvider = Provider<ApkDownloader>((ref) => UpdateDownloader().download);
 
 /// The folder the update file goes in (the app cache, so Android may clear it).
 final updateDirProvider = Provider<Future<Directory> Function()>(

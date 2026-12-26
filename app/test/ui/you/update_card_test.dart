@@ -13,7 +13,7 @@ import 'package:serene_music/diagnostics/apk_download.dart';
 import 'package:serene_music/diagnostics/app_version.dart' show fallbackAppVersion, runningVersionProvider;
 import 'package:serene_music/diagnostics/apk_installer.dart';
 import 'package:serene_music/diagnostics/sha256.dart';
-import 'package:serene_music/diagnostics/update_check.dart' show ReleaseFetcher;
+import 'package:serene_music/diagnostics/update_check.dart';
 import 'package:serene_music/ui/mobile/you/profile_page.dart';
 import 'package:serene_music/ui/mobile/you/update_card.dart';
 import 'package:serene_music/ui/mobile/you/update_install.dart';
@@ -248,6 +248,24 @@ void main() {
       expect(c.read(updateInstallProvider), isA<InstallIdle>());
       expect(rig.installer.calls, isEmpty);
       expect(rig.dir.listSync(), isEmpty);
+    });
+
+    test('a download cut off by a restart carries on by itself; without a part nothing starts', () async {
+      await found();
+      c.read(updateInstallProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(rig.downloads.urls, isEmpty);
+
+      final a = pickApkAsset((c.read(updateProvider)! as UpdateAvailable).assets, await rig.installer.deviceAbi())!;
+      final part = '${rig.dir.path}/${a.name}.part';
+      File(part).writeAsBytesSync([1]);
+      File('$part.json').writeAsStringSync(jsonEncode({'url': a.url, 'validator': '"x"', 'total': 9}));
+      final again = rig.container();
+      await again.read(updateProvider.notifier).check();
+      again.read(updateInstallProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(rig.downloads.urls, [a.url]);
+      expect(again.read(updateInstallProvider), isA<InstallHandedOff>());
     });
 
     test('not allowed: asks first, then installs after the person comes back', () async {

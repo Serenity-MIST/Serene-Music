@@ -129,8 +129,6 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
       title: a.title,
     );
     final canPlay = tracks.any((t) => trackPlayable(t, dl, offline));
-    final allDownloaded =
-        tracks.isNotEmpty && tracks.every((t) => dl.contains(t.id));
     final shown = filterTracks(
       tracks,
       ref.watch(listSearchProvider('album-${a.id}')),
@@ -217,20 +215,6 @@ class _AlbumBodyState extends ConsumerState<_AlbumBody> {
                 overflow: TextOverflow.ellipsis,
                 style: SereneType.meta,
               ),
-              if (allDownloaded) ...[
-                SizedBox(height: dp(12)),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SereneDownloadMark(
-                      status: SereneDownloadStatus.done,
-                      markSize: SereneDownloadMarkSize.big,
-                    ),
-                    SizedBox(width: dp(12)),
-                    Text('Downloaded', style: SereneType.caption),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
