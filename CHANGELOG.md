@@ -4,6 +4,19 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.2-beta.3] (26 Dec 2026)
+
+The third test version of 1.1.2. Search is much quicker, songs start sooner on a slow signal, and sources update by themselves.
+
+### Added
+- **Sources update by themselves** when you open Serene. Turn it off in Settings, Music sources, Updates.
+- **What a source update changes** is shown with the update, and on the source's own page.
+
+### Fixed
+- **Songs on a slow signal** are no longer dropped and started over after 5 seconds of loading.
+- **A song starts sooner on a slow signal:** it plays once the first 3 seconds are in, not 13, and the songs after it wait until its start has loaded.
+- **A song you tap** no longer waits for the one before it to find its address.
+
 ### Changed
 - **Search shows results much sooner:** the best matches of every source come first, and the rest is saved behind them.
 - **Saving what a search finds** takes about half the time, and much less when it was found before.
