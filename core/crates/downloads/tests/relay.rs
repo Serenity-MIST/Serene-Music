@@ -429,12 +429,36 @@ async fn smart_downloads_off_hls_and_files_pass_the_url_through() {
     assert_eq!(env.mgr.relay_url(&file).await.unwrap(), file.url);
     // Nothing was fetched for any of them.
     assert_eq!(env.audio_requests().await, 0);
+}
 
+#[tokio::test]
+async fn with_smart_downloads_off_songs_load_ahead_but_are_not_kept() {
+    let env = env().await;
     env.rules(|r| r.enabled = false).await;
+    let data = pattern(2 * MIB + 500_000);
+    serve_ranged(&env, T01, data.clone(), 0, None).await;
     let s = stream(&env, T01);
-    assert_eq!(env.mgr.relay_url(&s).await.unwrap(), s.url);
-    assert_eq!(env.audio_requests().await, 0);
+    let url = env.mgr.relay_url(&s).await.unwrap();
+    assert_ne!(url, s.url, "saved while it plays");
+    let r = get(&url, None).await;
+    assert_eq!(r.bytes().await.unwrap().as_ref(), &data[..]);
+    // Even a play that counts, and saving the setting again, change nothing.
+    env.mgr
+        .record_listen(&sid(T01), 60_000, Some(180_000), false)
+        .await
+        .unwrap();
+    env.rules(|r| r.include_liked = false).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let r = get(&url, Some("bytes=5-9")).await;
+    assert_eq!(r.bytes().await.unwrap().as_ref(), &data[5..10]);
     assert!(row(&env, T01).await.is_none());
+    env.mgr.relay_keep(&[]);
+    until("the temporary file is gone", || async {
+        !part_of(&env, T01).exists()
+    })
+    .await;
+    assert!(row(&env, T01).await.is_none());
+    assert!(!env.file_of(T01, "mp3").exists());
 }
 
 #[tokio::test]

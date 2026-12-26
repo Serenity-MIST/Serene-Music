@@ -460,13 +460,6 @@ impl RelayCore {
         }
     }
 
-    pub(crate) fn drop_all(&self, why: &str) {
-        let gone: Vec<Arc<Session>> = self.map().drain().map(|(_, s)| s).collect();
-        for s in gone {
-            s.release(why);
-        }
-    }
-
     /// A relay session already covers this song: its bytes are being saved
     /// (or are saved), so no second download is needed.
     pub(crate) fn covers(&self, id: &SereneId) -> bool {
@@ -1245,11 +1238,8 @@ impl DownloadManager {
         {
             return pass();
         }
-        let rules = self.devices.download_rules().await?;
-        if !rules.enabled {
-            self.relay.drop_all("smart downloads are off");
-            return pass();
-        }
+        // Also with smart downloads off: songs still load ahead, so they start
+        // at once and survive a lost signal. They are only not kept afterwards.
         let Some(port) = self.relay.port(&self.download_dir).await else {
             return pass();
         };

@@ -1952,9 +1952,6 @@ impl Downloads for DownloadManager {
                 "storage limit must be above 0".into(),
             ));
         }
-        if !rules.enabled {
-            self.relay.drop_all("smart downloads are off");
-        }
         self.devices.set_download_rules(&rules).await
     }
 
