@@ -32,26 +32,30 @@ impl SqliteStore {
         let limit = i64::from(limit);
         // Not behind the writes: a search runs while others are being saved.
         self.read_only(|c| {
+            // The best ones are picked first: only their details are read.
             Ok(LibrarySearchResults {
                 tracks: query_tracks(
                     c,
-                    "JOIN tracks_fts ON tracks_fts.rowid = t.pk \
-                     WHERE tracks_fts MATCH ?1 AND t.deleted = 0 AND t.merged_into IS NULL \
-                     ORDER BY tracks_fts.rank, t.id LIMIT ?2",
+                    "JOIN (SELECT x.pk AS pk, f.rank AS best FROM tracks_fts f JOIN tracks x ON x.pk = f.rowid \
+                       WHERE f.tracks_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
+                       ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = t.pk \
+                     ORDER BY hit.best, t.id",
                     params![q, limit],
                 )?,
                 albums: query_albums(
                     c,
-                    "JOIN albums_fts ON albums_fts.rowid = al.pk \
-                     WHERE albums_fts MATCH ?1 AND al.deleted = 0 AND al.merged_into IS NULL \
-                     ORDER BY albums_fts.rank, al.id LIMIT ?2",
+                    "JOIN (SELECT x.pk AS pk, f.rank AS best FROM albums_fts f JOIN albums x ON x.pk = f.rowid \
+                       WHERE f.albums_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
+                       ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = al.pk \
+                     ORDER BY hit.best, al.id",
                     params![q, limit],
                 )?,
                 artists: query_artists(
                     c,
-                    "JOIN artists_fts ON artists_fts.rowid = ar.pk \
-                     WHERE artists_fts MATCH ?1 AND ar.deleted = 0 AND ar.merged_into IS NULL \
-                     ORDER BY artists_fts.rank, ar.id LIMIT ?2",
+                    "JOIN (SELECT x.pk AS pk, f.rank AS best FROM artists_fts f JOIN artists x ON x.pk = f.rowid \
+                       WHERE f.artists_fts MATCH ?1 AND x.deleted = 0 AND x.merged_into IS NULL \
+                       ORDER BY f.rank, x.id LIMIT ?2) hit ON hit.pk = ar.pk \
+                     ORDER BY hit.best, ar.id",
                     params![q, limit],
                 )?,
                 playlists: query_playlists(
