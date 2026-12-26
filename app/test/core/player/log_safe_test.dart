@@ -2,6 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/player/log_safe.dart';
 
 void main() {
+  test('why something failed: one short line, without its web address', () {
+    final e = Exception('no answer from https://abc.example.com/rest?key=SECRET\nstack');
+    expect(logReason(e), 'Exception: no answer from https://abc.example.com/…');
+    expect(logReason(Exception('x' * 500)).length, 201);
+  });
+
   test('strips the path and the query, keeps the host', () {
     expect(logSafe('open https://cdn.example.com/a/b/song.mp3?token=SECRET&x=1 failed'), 'open https://cdn.example.com/… failed');
   });

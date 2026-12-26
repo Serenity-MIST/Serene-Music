@@ -19,6 +19,7 @@ import '../guests/guest_server.dart';
 import '../player/audio_handler.dart' show otherMusicActive;
 import '../player/bootstrap.dart' show sereneEqualiser;
 import '../player/focus_policy.dart' show mayStartAutomatically;
+import '../player/log_safe.dart' show logReason;
 import '../player/remote_link.dart';
 import '../player/serene_player.dart';
 import '../voice/voice.dart';
@@ -42,8 +43,9 @@ Future<void> startCarAndNight(SerenePlayer player) async {
     // Back on screen: the connection may need a moment first.
     _back ??= AppLifecycleListener(onResume: () => Timer(const Duration(seconds: 3), () => unawaited(link.ask())));
     unawaited(link.start());
+    _logPhoneVolume();
   } catch (e) {
-    appLog('[devices] not started: ${e.runtimeType}');
+    appLog('[devices] not started: ${logReason(e)}');
   }
   if (!SereneNative.onAndroid) {
     DesktopNightly(
@@ -99,6 +101,22 @@ RemoteLink? _remote;
 AppLifecycleListener? _back;
 
 /// The other signed-in devices: see and control them, and be controlled.
+/// The phone's own volume in the log, once it has settled: a sound that goes up
+/// and down by itself is then known to come from there or not.
+void _logPhoneVolume() {
+  if (!SereneNative.onAndroid) return;
+  Timer? soon;
+  SereneNative.volumeKeys.stream.listen((_) {
+    soon?.cancel();
+    soon = Timer(const Duration(seconds: 1), () async {
+      try {
+        final v = await const SereneNative().call<double>('mediaVolume');
+        if (v != null) appLog("[audio] the phone's volume is now ${(v * 100).round()}%");
+      } catch (_) {}
+    });
+  });
+}
+
 RemoteLink _makeRemoteLink(SerenePlayer player) {
   const native = SereneNative();
   return RemoteLink(RemoteLinkHost(
