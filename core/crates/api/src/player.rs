@@ -1119,21 +1119,48 @@ fn fill_artwork_in_background(
     state::runtime().spawn(async move {
         let s = &core.services;
         let limit = |secs| Duration::from_secs(secs);
-        if let Some(aid) = album_id {
-            let missing =
-                matches!(s.library.album(&aid).await, Ok(Some(a)) if a.artwork_url.is_none());
-            if missing {
-                // Only the cover is fetched here, from the providers already
-                // linked: the catalog editions are for an opened album page.
-                let engine = core.search_engine.read().clone();
-                match engine {
-                    Some(e) => {
-                        let _ = tokio::time::timeout(limit(8), e.album_for_artwork(&aid)).await;
-                    }
-                    None => {
-                        let _ = tokio::time::timeout(limit(8), s.catalog.album(&aid)).await;
+        // The song's cover is what is on screen: it does not wait for the album
+        // or the artists, and its sources get time to answer when they are busy.
+        let song = async {
+            if shown_art.is_none() {
+                let asked = s.catalog.enrich_track(&track_id);
+                if tokio::time::timeout(limit(20), asked).await.is_err() {
+                    tracing::info!(track = %track_id, "no cover yet: the sources took too long");
+                }
+            }
+        };
+        let album = async {
+            if let Some(aid) = album_id {
+                let missing =
+                    matches!(s.library.album(&aid).await, Ok(Some(a)) if a.artwork_url.is_none());
+                if missing {
+                    // Only the cover is fetched here, from the providers already
+                    // linked: the catalog editions are for an opened album page.
+                    let engine = core.search_engine.read().clone();
+                    match engine {
+                        Some(e) => {
+                            let _ = tokio::time::timeout(limit(8), e.album_for_artwork(&aid)).await;
+                        }
+                        None => {
+                            let _ = tokio::time::timeout(limit(8), s.catalog.album(&aid)).await;
+                        }
                     }
                 }
+            }
+        };
+        tokio::join!(song, album);
+        // Tell the player when the cover it shows has changed.
+        let still_current = s.queue.current().is_some_and(|i| i.track_id == track_id);
+        if still_current && let Ok(Some(t)) = s.catalog.track(&track_id).await {
+            let t = with_album_art(s, t).await;
+            if shown_art.is_none() && t.artwork_url.is_none() {
+                tracing::info!(track = %track_id, "no source has a cover for this song");
+            }
+            if t.artwork_url.is_some() && t.artwork_url != shown_art {
+                core.emit(PlaybackUpdate {
+                    track: Some(t.into()),
+                    ..update(PlaybackUpdateKind::TrackUpdated)
+                });
             }
         }
         for id in artist_ids.iter().take(2) {
@@ -1141,23 +1168,6 @@ fn fill_artwork_in_background(
                 matches!(s.library.artist(id).await, Ok(Some(a)) if a.artwork_url.is_none());
             if missing {
                 let _ = tokio::time::timeout(limit(8), s.catalog.artist(id)).await;
-            }
-        }
-        if shown_art.is_none() {
-            let _ = tokio::time::timeout(limit(6), s.catalog.enrich_track(&track_id)).await;
-        }
-        // Tell the player when the cover it shows has changed.
-        let still_current = s.queue.current().is_some_and(|i| i.track_id == track_id);
-        if !still_current {
-            return;
-        }
-        if let Ok(Some(t)) = s.catalog.track(&track_id).await {
-            let t = with_album_art(s, t).await;
-            if t.artwork_url.is_some() && t.artwork_url != shown_art {
-                core.emit(PlaybackUpdate {
-                    track: Some(t.into()),
-                    ..update(PlaybackUpdateKind::TrackUpdated)
-                });
             }
         }
     });
