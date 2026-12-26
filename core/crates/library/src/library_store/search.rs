@@ -30,7 +30,8 @@ impl SqliteStore {
             return Ok(LibrarySearchResults::default());
         };
         let limit = i64::from(limit);
-        self.read(|c| {
+        // Not behind the writes: a search runs while others are being saved.
+        self.read_only(|c| {
             Ok(LibrarySearchResults {
                 tracks: query_tracks(
                     c,
@@ -86,10 +87,13 @@ impl SqliteStore {
             }
             if found.is_empty() {
                 // The FTS tokeniser doesn't fold every letter that `normalise`
-                // does (for example "o with stroke"), so fall back to a scan.
+                // does (for example "o with stroke"), so fall back to a scan. A
+                // name in plain letters is always found above, so only the
+                // others are read: most new artists would read every artist here.
                 let all = query_artists(
                     c,
-                    "WHERE ar.deleted = 0 AND ar.merged_into IS NULL ORDER BY ar.pk",
+                    "INDEXED BY artists_other_letters WHERE ar.name GLOB '*[^ -~]*' \
+                     AND ar.deleted = 0 AND ar.merged_into IS NULL ORDER BY ar.pk",
                     [],
                 )?;
                 found = all

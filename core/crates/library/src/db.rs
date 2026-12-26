@@ -37,6 +37,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     ),
     (7, include_str!("../migrations/0007_import_songs.sql")),
     (8, include_str!("../migrations/0008_indexes.sql")),
+    (9, include_str!("../migrations/0009_other_letters.sql")),
 ];
 
 /// `device_settings` key holding this install's id.
