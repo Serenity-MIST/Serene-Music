@@ -399,3 +399,63 @@ async fn late_search_keeps_the_slow_plugin_and_delivers_it_when_it_answers() {
         "the late plugin's results are in the final list"
     );
 }
+
+/// Typing "neon", then "neon tides": the first search must not go on beside
+/// the second and keep the sources and the library busy.
+#[tokio::test]
+async fn a_newer_search_ends_the_one_before() {
+    let (c, _b) = slow_catalog(&[(data::PLUGIN_DEEZER, 10_000)]);
+    let t = Instant::now();
+    let mut last: Option<SearchProgress> = None;
+    let mut emit = |p: SearchProgress| {
+        last = Some(p);
+        true
+    };
+    let old = c.search_progressive_late(
+        "Neon",
+        &[SearchKind::Track],
+        20,
+        Duration::from_secs(4),
+        Some(&mut emit),
+    );
+    let newer = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let next = c.search_progressive_late(
+            "Neon Tides",
+            &[SearchKind::Track],
+            20,
+            Duration::from_secs(4),
+            None,
+        );
+        // Only its start matters here.
+        let _ = tokio::time::timeout(Duration::from_millis(300), next).await;
+    };
+    let (old, ()) = tokio::join!(old, newer);
+    old.unwrap();
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    let last = last.unwrap();
+    assert!(last.done, "whoever still listens is told that it ended");
+    assert!(last.results.tracks.iter().any(|t| t.title == "Neon Tides"));
+}
+
+/// The page of an artist without a photo asks for one, but shows the songs
+/// when the answer does not come.
+#[tokio::test]
+async fn an_artist_page_does_not_wait_long_for_a_photo() {
+    let (c, _b) = slow_catalog(&[(data::PLUGIN_DEEZER, 30_000)]);
+    let found = c
+        .ingest_artist(
+            data::PLUGIN_TEST_SOURCE,
+            &ProviderArtist {
+                id: "nobody-1".into(),
+                name: "Nobody Known".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let t = Instant::now();
+    let page = c.artist(&found.id).await.unwrap().unwrap();
+    assert_eq!(page.artist.name, "Nobody Known");
+    assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
+}

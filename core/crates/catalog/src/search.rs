@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 /// Plugins whose artist items carry a real artist photo (an artist entity of
 /// a catalogue). Every other source's artist pictures are dropped from search.
-const ARTIST_PHOTO_PLUGINS: [&str; 1] = ["serene.deezer"];
+pub(crate) const ARTIST_PHOTO_PLUGINS: [&str; 1] = ["serene.deezer"];
 
 /// Items with a relevance score. Every voter (a provider, or the local store)
 /// adds `1 / (10 + rank)`, so a song several providers return near the top
@@ -123,17 +123,23 @@ impl CatalogService {
         self.library.is_track_hidden(&t.id).await
     }
 
-    /// Ingest everything one plugin returned under ONE lock acquisition.
+    /// Ingest everything one plugin returned. The lock is taken for each item,
+    /// so an artist or album page opened meanwhile gets its turn. Stops early
+    /// when `newer` says that another search has begun.
     async fn ingest_batch(
         &self,
         plugin: &str,
         r: ProviderSearchResults,
         want: &(dyn Fn(SearchKind) -> bool + Sync),
+        newer: &Newer,
     ) -> Batch {
         let mut b = Batch::default();
-        let _guard = self.ingest_lock.lock().await;
         if want(SearchKind::Track) {
             for (i, t) in r.tracks.into_iter().enumerate() {
+                if newer.is_here() {
+                    return b;
+                }
+                let _guard = self.ingest_lock.lock().await;
                 match self.ingest_track_inner(plugin, &t, None).await {
                     Ok(x) => b.tracks.push((i, x)),
                     Err(e) => tracing::warn!(plugin = %plugin, "track skipped: {e}"),
@@ -142,6 +148,10 @@ impl CatalogService {
         }
         if want(SearchKind::Album) {
             for (i, a) in r.albums.into_iter().enumerate() {
+                if newer.is_here() {
+                    return b;
+                }
+                let _guard = self.ingest_lock.lock().await;
                 match self.ingest_album_inner(plugin, &a, false).await {
                     Ok(x) => b.albums.push((i, x)),
                     Err(e) => tracing::warn!(plugin = %plugin, "album skipped: {e}"),
@@ -150,6 +160,10 @@ impl CatalogService {
         }
         if want(SearchKind::Artist) {
             for (i, mut a) in r.artists.into_iter().enumerate() {
+                if newer.is_here() {
+                    return b;
+                }
+                let _guard = self.ingest_lock.lock().await;
                 // Artist items from a source that is not an artist catalogue
                 // (and any video frame) carry a cover or thumbnail, not a photo.
                 if !ARTIST_PHOTO_PLUGINS.contains(&plugin) {
@@ -189,20 +203,30 @@ impl CatalogService {
         &self,
         raw: &LibrarySearchResults,
         want: &(dyn Fn(SearchKind) -> bool + Sync),
+        newer: &Newer,
     ) -> Result<Local> {
         let mut l = Local::default();
         if want(SearchKind::Track) {
             for row in raw.tracks.iter().cloned() {
+                if newer.is_here() {
+                    return Ok(l);
+                }
                 l.tracks.push(self.load_track(row).await?);
             }
         }
         if want(SearchKind::Album) {
             for row in raw.albums.iter().cloned() {
+                if newer.is_here() {
+                    return Ok(l);
+                }
                 l.albums.push(self.load_album(row).await?);
             }
         }
         if want(SearchKind::Artist) {
             for row in raw.artists.iter().cloned() {
+                if newer.is_here() {
+                    return Ok(l);
+                }
                 l.artists.push(self.load_artist(row).await?);
             }
         }
@@ -399,6 +423,12 @@ impl CatalogService {
             }
             return Ok((SearchResults::default(), stats));
         }
+        // Text typed on the Search screen: each pause in the typing is a search,
+        // and only the last one is still wanted.
+        let mut newer = Newer(late.then(|| {
+            self.searches.send_modify(|n| *n += 1);
+            self.searches.subscribe()
+        }));
         let kinds: Vec<SearchKind> = if kinds.is_empty() {
             SearchKind::ALL.to_vec()
         } else {
@@ -485,8 +515,8 @@ impl CatalogService {
         let mut local = Local::default();
         let mut listening = true;
         if emit.is_some() {
-            local = self.load_local(&read_raw().await, &want).await?;
-            if !ids.is_empty() {
+            local = self.load_local(&read_raw().await, &want, &newer).await?;
+            if !newer.is_here() && !ids.is_empty() {
                 let first = self.assemble(&batches, &local, &hidden, lim).await?;
                 if let Some(f) = emit.as_mut() {
                     listening = f(SearchProgress {
@@ -505,6 +535,8 @@ impl CatalogService {
         let mut tick_due = late && budget.is_some() && !ids.is_empty();
         while listening {
             let joined = tokio::select! {
+                biased;
+                _ = newer.comes() => break,
                 j = set.join_next() => j,
                 _ = tokio::time::sleep_until(tick_at), if tick_due => {
                     tick_due = false;
@@ -551,7 +583,7 @@ impl CatalogService {
                 Some(Ok(r)) => {
                     let n = r.tracks.len() + r.albums.len() + r.artists.len() + r.playlists.len();
                     tracing::info!(ms, plugin = %id, results = n, "plugin search");
-                    batches[idx] = Some(self.ingest_batch(&id, r, &want).await);
+                    batches[idx] = Some(self.ingest_batch(&id, r, &want, &newer).await);
                 }
             }
             if pending.is_empty() {
@@ -568,8 +600,28 @@ impl CatalogService {
             }
         }
 
+        if newer.is_here() {
+            // Ends the calls that still wait for a source.
+            drop(set);
+            tracing::info!(
+                ms = started.elapsed().as_millis() as u64,
+                waiting = pending.len(),
+                "search stopped: a newer one has begun"
+            );
+            let results = self.assemble(&batches, &local, &hidden, lim).await?;
+            if let Some(f) = emit.as_mut().filter(|_| listening) {
+                f(SearchProgress {
+                    results: results.clone(),
+                    done: true,
+                    pending_plugins: Vec::new(),
+                    failed_plugins: failed,
+                });
+            }
+            return Ok((results, stats));
+        }
+
         // Final: local rows re-merged after the ingests, as the plain search did.
-        let local = self.load_local(&read_raw().await, &want).await?;
+        let local = self.load_local(&read_raw().await, &want, &newer).await?;
         let results = self.assemble(&batches, &local, &hidden, lim).await?;
         if listening {
             if let Some(f) = emit.as_mut() {
@@ -582,6 +634,32 @@ impl CatalogService {
             }
         }
         Ok((results, stats))
+    }
+}
+
+/// Tells a search that a newer one has begun (`None`: it is never told).
+struct Newer(Option<tokio::sync::watch::Receiver<u64>>);
+
+impl Newer {
+    fn is_here(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|n| n.has_changed().unwrap_or(false))
+    }
+
+    /// Returns once a newer search begins.
+    async fn comes(&mut self) {
+        match self.0.as_mut() {
+            Some(n) => {
+                if n.changed().await.is_ok() {
+                    // So that `is_here` still says it.
+                    n.mark_changed();
+                    return;
+                }
+                std::future::pending().await
+            }
+            None => std::future::pending().await,
+        }
     }
 }
 
@@ -687,7 +765,7 @@ mod artist_photo_tests {
         let b = FakeBundle::empty();
         let c = CatalogService::new(b.store.clone(), b.sources.clone());
         let all = |_k: SearchKind| true;
-        let batch = c.ingest_batch(plugin, r, &all).await;
+        let batch = c.ingest_batch(plugin, r, &all, &Newer(None)).await;
         let out = c
             .assemble(&[Some(batch)], &Local::default(), &Hidden::default(), 10)
             .await

@@ -36,6 +36,8 @@ pub struct CatalogService {
     pub(crate) sources: Arc<dyn SourceManager>,
     /// Serialises ingest so two searches never create the same song twice.
     pub(crate) ingest_lock: tokio::sync::Mutex<()>,
+    /// Counts the searches of the Search screen: a new one ends the one before.
+    pub(crate) searches: tokio::sync::watch::Sender<u64>,
     /// Album fetches running at once, across every album.
     pub(crate) edition_slots: tokio::sync::Semaphore,
     /// "album edition: open" lines logged, one per open.
@@ -50,6 +52,7 @@ impl CatalogService {
             library,
             sources,
             ingest_lock: tokio::sync::Mutex::new(()),
+            searches: tokio::sync::watch::Sender::new(0),
             edition_slots: tokio::sync::Semaphore::new(crate::remote::MAX_ALBUM_FETCHES),
             open_lines: std::sync::atomic::AtomicUsize::new(0),
             state: Mutex::new(State::default()),
@@ -477,7 +480,7 @@ impl Catalog for CatalogService {
     }
 
     async fn similar_artists(&self, id: &SereneId, limit: u32) -> Result<Vec<Artist>> {
-        self.similar_artists_impl(id, limit).await
+        self.similar_artists_impl(id, limit, None).await
     }
 
     async fn new_releases(&self, artist_ids: &[SereneId], since: &str) -> Result<Vec<Album>> {
