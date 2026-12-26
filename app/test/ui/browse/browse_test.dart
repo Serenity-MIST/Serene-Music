@@ -116,7 +116,7 @@ void main() {
       expect(find.byType(TopResultCard), findsNothing);
       final rows = tester.widgetList<TrackRow>(find.byType(TrackRow)).toList();
       expect(rows.length, 2);
-      expect(rows.every((r) => r.downloaded), true);
+      expect(rows.any((r) => r.unavailableOffline), false);
       expect(find.text('Green Hour'), findsNothing);
     });
 
