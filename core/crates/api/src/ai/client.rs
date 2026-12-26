@@ -270,20 +270,24 @@ async fn send(
 
 /// Ask one key, and again when the company is only overloaded: twice more
 /// after a short wait, then its lighter model. A try that hangs goes straight
-/// to the next model. All within `timeout`.
+/// to the next model. All within `timeout`. `once`: another free key is ready,
+/// so this one gets a single try.
 async fn ask_patiently(
     k: &Usable,
     system: &str,
     user: &str,
     json_only: bool,
     timeout: Duration,
+    once: bool,
 ) -> Result<String, Fail> {
     let end = tokio::time::Instant::now() + timeout;
     let usual = k.rec.model.as_str();
     let backup = backup_model(&k.rec.provider, usual);
     let mut tries: Vec<(Duration, &str)> = vec![(Duration::ZERO, usual)];
-    tries.extend(BUSY_WAITS.map(|w| (w, usual)));
-    tries.extend(backup.map(|m| (Duration::ZERO, m)));
+    if !once {
+        tries.extend(BUSY_WAITS.map(|w| (w, usual)));
+        tries.extend(backup.map(|m| (Duration::ZERO, m)));
+    }
     let last_try = tries.len() - 1;
     let mut last = Fail::Down;
     let mut hung = false;
@@ -307,7 +311,7 @@ async fn ask_patiently(
         // overloaded a silent try is most likely stuck, so it gets half of
         // what is left. The last try always gets all of it.
         let cap = match n {
-            0 if backup.is_some() => left * 2 / 3,
+            0 if once || backup.is_some() => left * 2 / 3,
             0 => left,
             _ if n < last_try => left / 2,
             _ => left,
@@ -377,11 +381,15 @@ pub(crate) async fn ask(
     let mut free_before = false;
     let mut paid_waiting = false;
     let mut why: Option<String> = None;
-    for k in &all {
+    let ready = |k: &Usable| {
+        k.secret.is_some() && (k.rec.daily_limit == 0 || k.used_today < k.rec.daily_limit)
+    };
+    // The first key that was only overloaded or slow and got a single try.
+    let mut hurried: Option<&Usable> = None;
+    for (i, k) in all.iter().enumerate() {
         free_before |= !k.rec.paid;
         if k.rec.paid && (pay == Pay::Never || (pay == Pay::AskFirst && free_before)) {
-            paid_waiting |=
-                k.secret.is_some() && (k.rec.daily_limit == 0 || k.used_today < k.rec.daily_limit);
+            paid_waiting |= ready(k);
             continue;
         }
         if k.secret.is_none() {
@@ -399,7 +407,8 @@ pub(crate) async fn ask(
         }
         keys::count(s, &k.rec.id).await?;
         let began = std::time::Instant::now();
-        match ask_patiently(k, system, user, json_only, timeout).await {
+        let once = all[i + 1..].iter().any(|n| !n.rec.paid && ready(n));
+        match ask_patiently(k, system, user, json_only, timeout, once).await {
             Ok(text) => {
                 tracing::info!(provider = %k.rec.provider, ms = began.elapsed().as_millis() as u64, "AI answered");
                 return Ok(Asked::Got(Answer {
@@ -409,11 +418,34 @@ pub(crate) async fn ask(
             }
             Err(f) => {
                 tracing::warn!(provider = %k.rec.provider, ms = began.elapsed().as_millis() as u64, reason = ?f, "AI gave no answer");
+                if once && matches!(f, Fail::Busy(_) | Fail::Slow) {
+                    hurried.get_or_insert(k);
+                }
                 // No connection may be this one service: the next key is still
                 // asked, and what a reached service said counts for more.
                 if f != Fail::Offline || why.is_none() {
                     why = Some(f.text(&k.rec.label));
                 }
+            }
+        }
+    }
+    // No other key answered: the overloaded one is asked again after all, with
+    // the waits and the lighter model it was not given before.
+    if let Some(k) = hurried
+        && (k.rec.daily_limit == 0 || k.used_today + 1 < k.rec.daily_limit)
+    {
+        keys::count(s, &k.rec.id).await?;
+        match ask_patiently(k, system, user, json_only, timeout, false).await {
+            Ok(text) => {
+                tracing::info!(provider = %k.rec.provider, "AI answered when asked again");
+                return Ok(Asked::Got(Answer {
+                    text,
+                    by: k.rec.label.clone(),
+                }));
+            }
+            Err(f) => {
+                tracing::warn!(provider = %k.rec.provider, reason = ?f, "AI gave no answer again");
+                why = Some(f.text(&k.rec.label));
             }
         }
     }
@@ -441,6 +473,7 @@ pub(crate) async fn test_key(s: &Services, id: &str) -> Result<String> {
         "Say OK.",
         false,
         Duration::from_secs(30),
+        false,
     )
     .await
     {

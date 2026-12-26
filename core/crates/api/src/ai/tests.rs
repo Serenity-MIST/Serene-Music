@@ -868,3 +868,43 @@ async fn a_passphrase_change_that_was_cut_off_is_finished_at_the_next_start() {
     let left = lib.device_setting(secrets_api::CHANGING).await.unwrap();
     assert!(left.unwrap().is_null(), "the old passphrase is not kept");
 }
+
+/// With another free key ready, an overloaded service gets one try only.
+#[tokio::test]
+async fn an_overloaded_service_gives_way_to_the_next_free_key_at_once() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    gemini(&server, "gemini-secret-1111", ResponseTemplate::new(503)).await;
+    claude(&server, "hello").await;
+    for k in [
+        new_key(AiProvider::Gemini, "gemini-secret-1111"),
+        new_key(AiProvider::Claude, "claude-secret-2222"),
+    ] {
+        ai_add_key(k).await.unwrap();
+    }
+    assert_eq!(question(&core, 5_000).await, Ok("hello".into()));
+    assert_eq!(asked(&server, USUAL).await, 1);
+    assert_eq!(asked(&server, LIGHTER).await, 0);
+}
+
+/// The next key fails too: the overloaded one still gets its lighter model.
+#[tokio::test]
+async fn an_overloaded_service_is_asked_again_when_no_other_key_answers() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    model_says(&server, USUAL, 99, ResponseTemplate::new(503)).await;
+    model_says(&server, LIGHTER, 99, gemini_says("hello")).await;
+    Mock::given(method("POST"))
+        .and(path_regex("/v1/messages$"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    for k in [
+        new_key(AiProvider::Gemini, "gemini-secret-1111"),
+        new_key(AiProvider::Claude, "claude-secret-2222"),
+    ] {
+        ai_add_key(k).await.unwrap();
+    }
+    assert_eq!(question(&core, 5_000).await, Ok("hello".into()));
+    assert_eq!(asked(&server, LIGHTER).await, 1);
+}
