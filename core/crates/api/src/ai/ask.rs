@@ -22,6 +22,7 @@ const LOOKUPS_AT_ONCE: usize = 8;
 /// A looked-up song must match what was named at least this well.
 const SAME_SONG: f32 = 0.72;
 const MUSICBRAINZ: &str = "serene.musicbrainz";
+const ITUNES: &str = "serene.itunes";
 const MOST_SONGS: usize = 40;
 /// With this many songs the person does not know yet, the known ones are left out.
 const ENOUGH_NEW: usize = 8;
@@ -153,8 +154,8 @@ async fn look_up(s: &Services, title: &str, artist: &str) -> Option<st::Track> {
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, t)| t)
     };
-    if let Ok(found) = s.library.search(title, 20).await {
-        if let Some(t) = best(found.tracks) {
+    if let Ok(found) = s.library.search_tracks(title, 20).await {
+        if let Some(t) = best(found) {
             return Some(t);
         }
     }
@@ -182,11 +183,27 @@ async fn look_up(s: &Services, title: &str, artist: &str) -> Option<st::Track> {
         artists: vec![artist.into()],
         ..Default::default()
     };
-    first_good(&sources, LOOKUP_MAX, |id| {
+    let (first, last) = asked_in_turn(sources);
+    let ask = |id: st::PluginId| {
         let (matcher, item) = (s.matcher.clone(), item.clone());
         async move { matcher.match_imported_on(&item, &id).await }
-    })
-    .await
+    };
+    match first_good(&first, LOOKUP_MAX, ask).await {
+        Some(t) => Some(t),
+        None => first_good(&last, LOOKUP_MAX, ask).await,
+    }
+}
+
+/// iTunes allows 20 questions a minute: one answer of the AI used them all up,
+/// and the next search then waited for it. It is asked only for the songs the
+/// others do not have.
+pub(super) fn asked_in_turn(sources: Vec<st::PluginId>) -> (Vec<st::PluginId>, Vec<st::PluginId>) {
+    let (last, first): (Vec<_>, Vec<_>) = sources.into_iter().partition(|id| id == ITUNES);
+    if first.is_empty() {
+        (last, first)
+    } else {
+        (first, last)
+    }
 }
 
 /// Ask all sources at once; the first one that has the song well enough wins.

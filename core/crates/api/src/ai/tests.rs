@@ -909,6 +909,24 @@ async fn an_overloaded_service_is_asked_again_when_no_other_key_answers() {
     assert_eq!(asked(&server, LIGHTER).await, 1);
 }
 
+/// iTunes allows few questions a minute: it is kept for the songs the other
+/// sources do not have, and still asked when it is the only one.
+#[test]
+fn itunes_is_asked_last() {
+    let ids = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        super::ask::asked_in_turn(ids(&["serene.itunes", "serene.deezer", "serene.dlp"])),
+        (
+            ids(&["serene.deezer", "serene.dlp"]),
+            ids(&["serene.itunes"])
+        )
+    );
+    assert_eq!(
+        super::ask::asked_in_turn(ids(&["serene.itunes"])),
+        (ids(&["serene.itunes"]), vec![])
+    );
+}
+
 #[tokio::test]
 async fn the_first_source_that_has_the_song_wins_over_slow_and_failing_ones() {
     let ids: Vec<st::PluginId> = ["fails", "none", "poor", "quick", "slow"]
