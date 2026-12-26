@@ -85,6 +85,7 @@ fn source_repo() -> Served {
         files: vec![file("manifest.json", &manifest), file("plugin.js", &js)],
         min_core_version: None,
         icon: None,
+        changes: Vec::new(),
     };
     let mut real = Served::real();
     real.index.plugins = vec![entry];

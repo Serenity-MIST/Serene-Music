@@ -612,6 +612,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PlaylistSourceRef> dco_decode_list_playlist_source_ref(dynamic raw);
 
   @protected
+  List<PluginChange> dco_decode_list_plugin_change(dynamic raw);
+
+  @protected
   List<PluginFailure> dco_decode_list_plugin_failure(dynamic raw);
 
   @protected
@@ -948,6 +951,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaylistSourceRef dco_decode_playlist_source_ref(dynamic raw);
+
+  @protected
+  PluginChange dco_decode_plugin_change(dynamic raw);
 
   @protected
   PluginFailure dco_decode_plugin_failure(dynamic raw);
@@ -1847,6 +1853,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PluginChange> sse_decode_list_plugin_change(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PluginFailure> sse_decode_list_plugin_failure(
     SseDeserializer deserializer,
   );
@@ -2267,6 +2278,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlaylistSourceRef sse_decode_playlist_source_ref(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PluginChange sse_decode_plugin_change(SseDeserializer deserializer);
 
   @protected
   PluginFailure sse_decode_plugin_failure(SseDeserializer deserializer);
@@ -3353,6 +3367,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_plugin_change(
+    List<PluginChange> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_plugin_failure(
     List<PluginFailure> self,
     SseSerializer serializer,
@@ -3900,6 +3920,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PlaylistSourceRef self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_plugin_change(PluginChange self, SseSerializer serializer);
 
   @protected
   void sse_encode_plugin_failure(PluginFailure self, SseSerializer serializer);

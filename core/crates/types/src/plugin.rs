@@ -200,6 +200,14 @@ pub struct RepoFile {
     pub size: u64,
 }
 
+/// What one version of a plugin changed, in plain words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginChange {
+    pub version: String,
+    pub text: String,
+}
+
 /// One plugin listed in `repo.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,6 +225,9 @@ pub struct RepoEntry {
     pub min_core_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// What each version changed, newest first. Older repos have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<PluginChange>,
 }
 
 /// `repo.json`. Unknown extra fields are ignored when reading.

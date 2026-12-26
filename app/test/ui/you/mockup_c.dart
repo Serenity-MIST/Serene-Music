@@ -49,7 +49,7 @@ class MockupBackendC extends FakeBackend {
 
   @override
   Future<List<api.AvailablePlugin>> availablePlugins() async => !updateReady ? const [] : const [
-    api.AvailablePlugin(repoUrl: 'https://example.test/repo', id: 'fernmark', name: 'Fernmark', version: '1.5.0', kinds: [api.PluginKind.source], installedVersion: '1.4.0', updateAvailable: true),
+    api.AvailablePlugin(repoUrl: 'https://example.test/repo', id: 'fernmark', name: 'Fernmark', version: '1.5.0', kinds: [api.PluginKind.source], installedVersion: '1.4.0', updateAvailable: true, changes: []),
   ];
 
   @override

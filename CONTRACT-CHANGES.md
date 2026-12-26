@@ -581,3 +581,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: saving what a search found looked up songs, albums, artists and playlists for every song, which was most of the time a search took.
 - Who needs it: library, catalog, api.
 - Status: done (26 Dec 2026)
+
+### What a source update changes
+- Chat: cloud session, 26 Dec 2026 (asked for by the user in that chat)
+- What: `types` gains `PluginChange` (version, text), and `RepoEntry` gains `changes` (left out of `repo.json` when empty, so older repos and older apps carry on). The `api` outline's `AvailablePlugin` gains `changes`.
+- Why: an update to a source said only its version numbers, not what it does.
+- Who needs it: types, sources, api, Music sources.
+- Status: done (26 Dec 2026)

@@ -631,6 +631,7 @@ pub fn sample_repo_index() -> RepoIndex {
                     ],
                     min_core_version: None,
                     icon: None,
+                    changes: Vec::new(),
                 }
             })
             .collect(),

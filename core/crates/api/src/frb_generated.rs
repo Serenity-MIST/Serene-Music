@@ -12621,6 +12621,7 @@ impl SseDecode for crate::models::AvailablePlugin {
         let mut var_icon = <Option<String>>::sse_decode(deserializer);
         let mut var_installedVersion = <Option<String>>::sse_decode(deserializer);
         let mut var_updateAvailable = <bool>::sse_decode(deserializer);
+        let mut var_changes = <Vec<crate::models::PluginChange>>::sse_decode(deserializer);
         return crate::models::AvailablePlugin {
             repo_url: var_repoUrl,
             id: var_id,
@@ -12631,6 +12632,7 @@ impl SseDecode for crate::models::AvailablePlugin {
             icon: var_icon,
             installed_version: var_installedVersion,
             update_available: var_updateAvailable,
+            changes: var_changes,
         };
     }
 }
@@ -14148,6 +14150,18 @@ impl SseDecode for Vec<crate::playlist_tools_api::PlaylistSourceRef> {
     }
 }
 
+impl SseDecode for Vec<crate::models::PluginChange> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::models::PluginChange>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::search::PluginFailure> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -15618,6 +15632,18 @@ impl SseDecode for crate::playlist_tools_api::PlaylistSourceRef {
             plugin_id: var_pluginId,
             source_id: var_sourceId,
             url: var_url,
+        };
+    }
+}
+
+impl SseDecode for crate::models::PluginChange {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_version = <String>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        return crate::models::PluginChange {
+            version: var_version,
+            text: var_text,
         };
     }
 }
@@ -17935,6 +17961,7 @@ impl flutter_rust_bridge::IntoDart for crate::models::AvailablePlugin {
             self.icon.into_into_dart().into_dart(),
             self.installed_version.into_into_dart().into_dart(),
             self.update_available.into_into_dart().into_dart(),
+            self.changes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -19868,6 +19895,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::playlist_tools_api::PlaylistSource
     for crate::playlist_tools_api::PlaylistSourceRef
 {
     fn into_into_dart(self) -> crate::playlist_tools_api::PlaylistSourceRef {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::models::PluginChange {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.version.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::models::PluginChange {}
+impl flutter_rust_bridge::IntoIntoDart<crate::models::PluginChange>
+    for crate::models::PluginChange
+{
+    fn into_into_dart(self) -> crate::models::PluginChange {
         self
     }
 }
@@ -21896,6 +21941,7 @@ impl SseEncode for crate::models::AvailablePlugin {
         <Option<String>>::sse_encode(self.icon, serializer);
         <Option<String>>::sse_encode(self.installed_version, serializer);
         <bool>::sse_encode(self.update_available, serializer);
+        <Vec<crate::models::PluginChange>>::sse_encode(self.changes, serializer);
     }
 }
 
@@ -23067,6 +23113,16 @@ impl SseEncode for Vec<crate::playlist_tools_api::PlaylistSourceRef> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::playlist_tools_api::PlaylistSourceRef>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::models::PluginChange> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::models::PluginChange>::sse_encode(item, serializer);
         }
     }
 }
@@ -24274,6 +24330,14 @@ impl SseEncode for crate::playlist_tools_api::PlaylistSourceRef {
         <String>::sse_encode(self.plugin_id, serializer);
         <Option<String>>::sse_encode(self.source_id, serializer);
         <Option<String>>::sse_encode(self.url, serializer);
+    }
+}
+
+impl SseEncode for crate::models::PluginChange {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.version, serializer);
+        <String>::sse_encode(self.text, serializer);
     }
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/state/bundled_plugins.dart' show compareVersions;
 import '../../../design/design.dart';
 import 'sources_page.dart' show healthOf, healthWord, pluginLetter;
 import 'data_parts.dart';
@@ -37,6 +38,9 @@ class PluginDetailPage extends ConsumerWidget {
       return const DataFrame(title: 'Plugin', children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]);
     }
     final values = ref.watch(_pluginSettingsProvider(pluginId)).value ?? const <api.PluginSettingValue>[];
+    // What this version and the ones before it changed (a newer one waits in the list of updates).
+    final listed = ref.watch(availablePluginsProvider).value?.where((a) => a.id == pluginId).firstOrNull?.changes ?? const <api.PluginChange>[];
+    final changes = [for (final c in listed) if (compareVersions(c.version, plugin.version) <= 0) c];
     final needsKeys = ref.watch(needsKeyInfoProvider).value?[plugin.id];
     final version = 'v${plugin.version}${plugin.author == null ? '' : ' · ${plugin.author}'}${plugin.repoUrl == null ? ' · Built in' : ''}';
     return DataFrame(
@@ -117,6 +121,10 @@ class PluginDetailPage extends ConsumerWidget {
               onTap: () => pushYou<void>(context, const PassphrasePage()),
             ),
           ]),
+        ],
+        if (changes.isNotEmpty) ...[
+          const GroupLabel("What's new"),
+          for (final c in changes.take(3)) NoteLine('v${c.version}\n${c.text}'),
         ],
         const GroupLabel('Log'),
         asyncBody<List<api.PluginLogLine>>(ref.watch(_pluginLogsProvider(pluginId)), (logs) {
