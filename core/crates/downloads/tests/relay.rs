@@ -904,11 +904,31 @@ async fn a_song_saved_whole_before_plays_without_its_source() {
     assert!(upstream_starts(&env).await.is_empty());
 }
 
+/// Serves `data` at `/again`, and a stream of `id` that points there.
+async fn another_version(env: &Env, id: &str, data: Vec<u8>) -> ResolvedStream {
+    Mock::given(path("/again"))
+        .respond_with(Ranged {
+            data: Arc::new(data),
+            delay: Duration::ZERO,
+            ok_requests: None,
+            seen: AtomicUsize::new(0),
+        })
+        .mount(&env.server)
+        .await;
+    ResolvedStream {
+        url: format!("{}/again", env.server.uri()),
+        ..stream(env, id)
+    }
+}
+
+/// The 26 Dec 2026 log: a song stopped at 1:36 because its new link was
+/// another version, and nobody asked for that one until the sound ran out.
 #[tokio::test]
 async fn a_new_link_to_another_version_never_mixes_the_two() {
     let env = env().await;
     // Two pieces come, then the link dies.
-    serve_ranged(&env, T10, pattern(8 * MIB), 0, Some(2)).await;
+    let first = pattern(8 * MIB);
+    serve_ranged(&env, T10, first.clone(), 0, Some(2)).await;
     let url = env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
     until("the first link died", || async {
         upstream_starts(&env).await.len() >= 3
@@ -916,22 +936,66 @@ async fn a_new_link_to_another_version_never_mixes_the_two() {
     .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let other = vec![9u8; 7 * MIB];
-    Mock::given(path("/again"))
-        .respond_with(Ranged {
-            data: Arc::new(other.clone()),
-            delay: Duration::ZERO,
-            ok_requests: None,
-            seen: AtomicUsize::new(0),
-        })
+    let again = another_version(&env, T10, other.clone()).await;
+    env.mgr.relay_url(&again).await.unwrap();
+    // Nobody asks again, yet the new version is saved.
+    wait_complete(&env, T10, other.len()).await;
+
+    // The player still at the old address gets the old version's saved part
+    // and nothing of the new one.
+    let part = get(&url, Some("bytes=1048576-2097151")).await;
+    assert_eq!(part.bytes().await.unwrap(), first[MIB..2 * MIB]);
+    assert!(get(&url, Some("bytes=6291456-")).await.status().as_u16() >= 500);
+
+    // Its next try gets the whole new version, from another address.
+    let new_url = env.mgr.relay_url(&again).await.unwrap();
+    assert_ne!(new_url, url);
+    assert_eq!(get(&new_url, None).await.bytes().await.unwrap(), other);
+    // Leaving the song takes both files with it.
+    env.mgr.relay_keep(&[]);
+    until("no file is left", || async {
+        std::fs::read_dir(env.dir.path())
+            .unwrap()
+            .flatten()
+            .all(|f| !f.file_name().to_string_lossy().contains("relay"))
+    })
+    .await;
+}
+
+/// A play that counted before the change still keeps the song.
+#[tokio::test]
+async fn a_new_version_of_a_song_that_counted_is_kept() {
+    let env = env().await;
+    serve_ranged(&env, T10, pattern(8 * MIB), 0, Some(2)).await;
+    env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
+    until("the first link died", || async {
+        upstream_starts(&env).await.len() >= 3
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    counted(&env, T10);
+    let other = vec![9u8; 7 * MIB];
+    let again = another_version(&env, T10, other.clone()).await;
+    env.mgr.relay_url(&again).await.unwrap();
+    wait_done(&env, T10).await;
+    let saved = row(&env, T10).await.unwrap().file_path.unwrap();
+    assert_eq!(std::fs::read(saved).unwrap(), other);
+}
+
+/// The 26 Dec 2026 log: "another size now (Some(0), was 6789828)".
+#[tokio::test]
+async fn an_empty_answer_is_tried_again_and_not_taken_for_another_version() {
+    let env = env().await;
+    let data = pattern(4 * MIB);
+    // The second question gets nothing, once.
+    Mock::given(path(format!("/audio/{T10}")))
+        .and(wiremock::matchers::header("range", "bytes=1572864-3145727"))
+        .respond_with(ResponseTemplate::new(200))
+        .up_to_n_times(1)
+        .with_priority(1)
         .mount(&env.server)
         .await;
-    let again = ResolvedStream {
-        url: format!("{}/again", env.server.uri()),
-        ..stream(&env, T10)
-    };
-    env.mgr.relay_url(&again).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    // The sizes differ, so the player's next try starts afresh.
-    env.mgr.relay_url(&again).await.unwrap();
-    assert_eq!(get(&url, None).await.bytes().await.unwrap(), other);
+    serve_ranged(&env, T10, data.clone(), 0, None).await;
+    let url = env.mgr.relay_url(&stream(&env, T10)).await.unwrap();
+    assert_eq!(get(&url, None).await.bytes().await.unwrap(), data);
 }

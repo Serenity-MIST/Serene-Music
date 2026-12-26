@@ -44,6 +44,10 @@ const AHEAD_SONGS: usize = 3;
 const RETRIES: u32 = 3;
 /// How long relay_url waits for the first upstream answer.
 const FIRST_ANSWER: Duration = Duration::from_secs(15);
+/// How long a new version of a song has to answer (the player may be waiting).
+const NEW_VERSION_ANSWER: Duration = Duration::from_secs(10);
+/// A source whose file changes with every link is not followed for ever.
+const MOST_VERSIONS: u32 = 3;
 /// Most bytes sent to the player per read of the file.
 const READ_BLOCK: usize = 128 * 1024;
 /// A player connection waiting this long for a chunk is closed.
@@ -114,6 +118,8 @@ struct Sess {
     /// Counted and left the queue window: still fetching to the end; goes
     /// away when it finishes or fails.
     outside: bool,
+    /// The link that turned out to be another version of the song.
+    newer: Option<ResolvedStream>,
     started: Instant,
 }
 
@@ -125,6 +131,22 @@ pub(crate) struct Session {
     wake: Notify,
     cancel: CancellationToken,
     readers: AtomicUsize,
+    /// Counts up each time the song's file turns out to be another one. The
+    /// address says which one the player opened, so it never gets a mix.
+    version_no: u32,
+    /// The version before this one. What was saved of it plays on.
+    before: Option<Arc<Session>>,
+    /// Replaced by a newer version: the file goes with the last user.
+    replaced: AtomicBool,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.replaced.load(Ordering::Relaxed) {
+            let path = self.sl().path.clone();
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 impl Sess {
@@ -146,6 +168,7 @@ impl Sess {
             released: false,
             counted: false,
             outside: false,
+            newer: None,
             started: Instant::now(),
         }
     }
@@ -153,6 +176,10 @@ impl Sess {
 
 impl Session {
     fn new(part: PathBuf, st: Sess) -> Arc<Self> {
+        Self::after(None, part, st)
+    }
+
+    fn after(before: Option<Arc<Session>>, part: PathBuf, st: Sess) -> Arc<Self> {
         let (version, _) = watch::channel(0u64);
         Arc::new(Session {
             track_id: st.stream.track_id.clone(),
@@ -165,7 +192,27 @@ impl Session {
             wake: Notify::new(),
             cancel: CancellationToken::new(),
             readers: AtomicUsize::new(0),
+            version_no: before.as_ref().map_or(0, |b| b.version_no + 1),
+            before,
+            replaced: AtomicBool::new(false),
         })
+    }
+
+    /// This version of the song, if it is still here.
+    fn numbered(self: &Arc<Self>, no: u32) -> Option<Arc<Self>> {
+        let mut s = self;
+        while s.version_no != no {
+            s = s.before.as_ref()?;
+        }
+        Some(s.clone())
+    }
+
+    /// `url` with the version, once there is more than one.
+    fn address(&self, url: &str) -> String {
+        match self.version_no {
+            0 => url.to_string(),
+            n => format!("{url}?v={n}"),
+        }
     }
 
     /// A song saved whole by an earlier run: played from the phone, without
@@ -600,9 +647,17 @@ async fn handle(core: Arc<RelayCore>, mut sock: TcpStream) -> std::io::Result<()
     if tok != core.token || id.is_empty() || seg.next().is_some() {
         return send_status(&mut sock, 404, "Not Found", "").await;
     }
-    let Some(sess) = core.get(&SereneId::from(id)) else {
+    let Some(newest) = core.get(&SereneId::from(id)) else {
         return send_status(&mut sock, 404, "Not Found", "").await;
     };
+    let asked_no = target
+        .split_once("?v=")
+        .and_then(|(_, v)| v.parse().ok())
+        .unwrap_or(0);
+    let Some(sess) = newest.numbered(asked_no) else {
+        return send_status(&mut sock, 404, "Not Found", "").await;
+    };
+    drop(newest);
     let _reader = ReaderGuard::new(&sess);
     let (total, ctype) = {
         let st = sess.sl();
@@ -672,6 +727,8 @@ async fn read_at(sess: &Session, pos: u64, buf: &mut [u8]) -> std::io::Result<us
     for _ in 0..4 {
         let path = sess.sl().path.clone();
         match tokio::fs::File::open(&path).await {
+            // Moved in between: this may be another version's file by now.
+            Ok(_) if sess.sl().path != path => continue,
             Ok(mut f) => {
                 f.seek(SeekFrom::Start(pos)).await?;
                 let mut got = 0;
@@ -898,8 +955,22 @@ async fn run_fetcher(
                 core.forget(&sess);
             }
             sess.bump();
+            if !gone
+                && sess.sl().newer.is_some()
+                && let Some(m) = mgr.upgrade()
+            {
+                tokio::spawn(new_version(m, sess));
+            }
         }
     }
+}
+
+/// Boxed: the new version's fetcher is [`run_fetcher`] again.
+fn new_version(
+    m: Arc<DownloadManager>,
+    old: Arc<Session>,
+) -> futures::future::BoxFuture<'static, ()> {
+    Box::pin(async move { m.relay_new_version(&old).await })
 }
 
 async fn fetch_all(
@@ -1017,10 +1088,20 @@ async fn fetch_piece(
         206 => content_range_total(&resp),
         _ => resp.content_length(),
     };
+    if size == Some(0) {
+        // A dead link can answer "fine" with nothing in it.
+        return Err(FetchErr {
+            msg: "the server sent an empty answer".into(),
+            retryable: true,
+        });
+    }
     if size.is_some_and(|t| t != total) {
         let _ = std::fs::remove_file(map_path(&sess.part));
         // Matches no link any more, so the next one gets a session of its own.
-        sess.sl().stream.source_ref.clear();
+        let mut st = sess.sl();
+        st.newer = Some(st.stream.clone());
+        st.stream.source_ref.clear();
+        drop(st);
         return Err(FetchErr {
             msg: format!("the song has another size now ({size:?}, was {total})"),
             retryable: false,
@@ -1180,7 +1261,7 @@ impl DownloadManager {
         let mut old = None;
         if let Some(s) = self.relay.get(&id) {
             match self.relay_reuse(&s, stream) {
-                Reuse::Yes => return Ok(url),
+                Reuse::Yes => return Ok(s.address(&url)),
                 Reuse::No => old = Some(s),
             }
         }
@@ -1198,7 +1279,7 @@ impl DownloadManager {
                     "relay: the new link gives nothing, keeping the saved copy track={}",
                     s.track_id
                 );
-                return Ok(url.clone());
+                return Ok(s.address(&url));
             }
             drop_old();
             pass()
@@ -1304,6 +1385,92 @@ impl DownloadManager {
             Some(first),
         ));
         Ok(url)
+    }
+
+    /// A new link turned out to be another version of the song. Its saving
+    /// starts at once, while the player still has the old version's saved part
+    /// to play, so the new one is ready by the time that runs out.
+    async fn relay_new_version(&self, old: &Arc<Session>) {
+        let id = old.track_id.clone();
+        let Some(stream) = old.sl().newer.clone() else {
+            return;
+        };
+        if old.version_no >= MOST_VERSIONS {
+            return;
+        }
+        let create = self.relay.create_lock(&id);
+        let _one = create.lock().await;
+        let current = |r: &RelayCore| r.get(&id).is_some_and(|s| Arc::ptr_eq(&s, old));
+        if !current(&self.relay) {
+            return;
+        }
+        let asked = request(&self.client, &stream, 0, PIECE_CHUNKS as u64 * CHUNK - 1);
+        let first = match tokio::time::timeout(NEW_VERSION_ANSWER, asked).await {
+            Ok(Ok(r)) => r,
+            _ => {
+                tracing::warn!("relay: the new version gives no answer track={id}");
+                return;
+            }
+        };
+        let status = first.status().as_u16();
+        let total = match status {
+            206 => content_range_total(&first),
+            200 => first.content_length(),
+            _ => None,
+        };
+        let Some(total) = total.filter(|t| *t > 0) else {
+            tracing::warn!("relay: the new version can't be used track={id} answer={status}");
+            return;
+        };
+        let content_type = first
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let sess = {
+            let mut map = self.relay.map();
+            // Left the queue while we asked.
+            if !map.get(&id).is_some_and(|s| Arc::ptr_eq(s, old)) {
+                return;
+            }
+            let mut st = old.sl();
+            let aside = old
+                .part
+                .with_extension(format!("old{}.relay", old.version_no));
+            if let Err(e) = std::fs::rename(&old.part, &aside) {
+                tracing::warn!("relay: could not set the old version aside track={id}: {e}");
+                return;
+            }
+            st.path = aside;
+            old.replaced.store(true, Ordering::Relaxed);
+            let sess = Session::after(
+                Some(old.clone()),
+                old.part.clone(),
+                Sess {
+                    total,
+                    content_type,
+                    have: vec![false; sess_chunks(total)],
+                    range_ok: status == 206,
+                    fetcher_running: true,
+                    counted: st.counted,
+                    outside: st.outside,
+                    released: st.released,
+                    ..Sess::blank(&stream)
+                },
+            );
+            drop(st);
+            map.insert(id.clone(), sess.clone());
+            sess
+        };
+        tracing::info!("relay: saving the new version already track={id} bytes={total}");
+        tokio::spawn(run_fetcher(
+            self.me.clone(),
+            self.relay.clone(),
+            sess,
+            self.client.clone(),
+            Some(first),
+        ));
     }
 
     /// An existing session for this song: reuse it, switch it to a refreshed
