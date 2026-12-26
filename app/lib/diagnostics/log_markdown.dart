@@ -56,6 +56,8 @@ String categoryOf(String source, String text) {
     return 'Crashes and app closes';
   }
   if (source.contains('slow')) return 'Slow moments';
+  // Before Bluetooth: these lines name the speaker the song plays on.
+  if (has(['[sound]', '[volume]', 'loudness of the song'])) return 'Playback';
   if (has(['[bluetooth]', 'bluetooth', 'media-button', 'headset', '[audio]', '[focus]', 'unplugged', 'becoming noisy'])) {
     return 'Bluetooth and car';
   }

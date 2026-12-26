@@ -225,7 +225,8 @@ pub async fn run_smart_downloads() -> anyhow::Result<SmartPassReport> {
 
 /// The URL the player should open for this stream: a local relay that saves
 /// the song while it plays, or the stream's own URL when the song is already
-/// on the phone, is HLS, or smart downloads are off. Call it for every stream
+/// on the phone or is HLS. With smart downloads off the song still loads ahead,
+/// it is only not kept afterwards. Call it for every stream
 /// the core sends (NowPlaying, Preload, StreamRefreshed). Used by: the player service.
 pub async fn relay_url(stream: ResolvedStream) -> anyhow::Result<String> {
     let stream = st::ResolvedStream {

@@ -345,6 +345,52 @@ async fn the_next_key_takes_over_but_a_paid_one_is_asked_first() {
     assert_eq!(ai_keys().await.unwrap()[0].used_today, used);
 }
 
+/// "I have a headache, something soothing" gave songs from the person's own lists.
+#[tokio::test]
+async fn songs_the_person_already_has_only_fill_up_a_short_list() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    let lib = core.services.library.clone();
+    let songs = data::sample_tracks();
+    let plays = songs.len();
+    assert!(plays >= 12);
+
+    // Enough new songs: the known ones are left out, the order stays.
+    let known = songs[..3].iter().map(|t| t.id.clone()).collect();
+    let new = super::ask::new_first(songs.clone(), &known);
+    assert_eq!(new, songs[3..].to_vec());
+    // Too few: known ones fill it up, after the new ones.
+    let known = songs[2..].iter().map(|t| t.id.clone()).collect();
+    let few = super::ask::new_first(songs.clone(), &known);
+    assert_eq!(few, songs[..8].to_vec());
+
+    // A liked song and one in a playlist are known.
+    lib.like_track(&songs[0].id).await.unwrap();
+    let list = lib.create_playlist("Mine", None).await.unwrap();
+    lib.add_to_playlist(&list.id, &[songs[1].id.clone()], st::InsertAt::End)
+        .await
+        .unwrap();
+    let known = super::ask::known(&core.services).await;
+    assert!(known.contains(&songs[0].id) && known.contains(&songs[1].id));
+
+    // Asked for their own songs: those are what they get.
+    let answer = json!({
+        "action": "playlist", "title": "Yours", "message": "Your songs.", "own_songs": true,
+        "songs": songs.iter().map(|t| json!({ "title": t.title, "artist": t.artist_display })).collect::<Vec<_>>(),
+    });
+    gemini(
+        &server,
+        "gemini-secret-1111",
+        gemini_says(&answer.to_string()),
+    )
+    .await;
+    ai_add_key(new_key(AiProvider::Gemini, "gemini-secret-1111"))
+        .await
+        .unwrap();
+    let r = ask_serene("my favourites".into(), false).await.unwrap();
+    assert_eq!(r.tracks.len(), plays);
+}
+
 #[tokio::test]
 async fn one_service_that_cannot_be_reached_does_not_stop_the_next_key() {
     let _l = LOCK.lock().await;
@@ -821,4 +867,74 @@ async fn a_passphrase_change_that_was_cut_off_is_finished_at_the_next_start() {
     assert!(!ai_keys().await.unwrap()[0].locked);
     let left = lib.device_setting(secrets_api::CHANGING).await.unwrap();
     assert!(left.unwrap().is_null(), "the old passphrase is not kept");
+}
+
+/// With another free key ready, an overloaded service gets one try only.
+#[tokio::test]
+async fn an_overloaded_service_gives_way_to_the_next_free_key_at_once() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    gemini(&server, "gemini-secret-1111", ResponseTemplate::new(503)).await;
+    claude(&server, "hello").await;
+    for k in [
+        new_key(AiProvider::Gemini, "gemini-secret-1111"),
+        new_key(AiProvider::Claude, "claude-secret-2222"),
+    ] {
+        ai_add_key(k).await.unwrap();
+    }
+    assert_eq!(question(&core, 5_000).await, Ok("hello".into()));
+    assert_eq!(asked(&server, USUAL).await, 1);
+    assert_eq!(asked(&server, LIGHTER).await, 0);
+}
+
+/// The next key fails too: the overloaded one still gets its lighter model.
+#[tokio::test]
+async fn an_overloaded_service_is_asked_again_when_no_other_key_answers() {
+    let _l = LOCK.lock().await;
+    let (core, server) = setup().await;
+    model_says(&server, USUAL, 99, ResponseTemplate::new(503)).await;
+    model_says(&server, LIGHTER, 99, gemini_says("hello")).await;
+    Mock::given(method("POST"))
+        .and(path_regex("/v1/messages$"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    for k in [
+        new_key(AiProvider::Gemini, "gemini-secret-1111"),
+        new_key(AiProvider::Claude, "claude-secret-2222"),
+    ] {
+        ai_add_key(k).await.unwrap();
+    }
+    assert_eq!(question(&core, 5_000).await, Ok("hello".into()));
+    assert_eq!(asked(&server, LIGHTER).await, 1);
+}
+
+#[tokio::test]
+async fn the_first_source_that_has_the_song_wins_over_slow_and_failing_ones() {
+    let ids: Vec<st::PluginId> = ["fails", "none", "poor", "quick", "slow"]
+        .map(String::from)
+        .to_vec();
+    let track = |title: &str| st::Track {
+        title: title.into(),
+        ..Default::default()
+    };
+    let began = std::time::Instant::now();
+    let got = super::ask::first_good(&ids, Duration::from_secs(5), |id| async move {
+        match id.as_str() {
+            "fails" => Err(st::SereneError::Network("down".into())),
+            "none" => Ok(None),
+            "poor" => Ok(Some((track("poor"), 0.3))),
+            "quick" => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(Some((track("quick"), 0.9)))
+            }
+            _ => {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                Ok(Some((track("slow"), 1.0)))
+            }
+        }
+    })
+    .await;
+    assert_eq!(got.unwrap().title, "quick");
+    assert!(began.elapsed() < Duration::from_secs(2));
 }

@@ -134,3 +134,49 @@ jobs:
           SERENE_SETTING_SERENE_SPOTIFY_IMPORT_clientId: ${{ secrets.SPOTIFY_CLIENT_ID }}
           SERENE_SETTING_SERENE_SPOTIFY_IMPORT_clientSecret: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         run: node --experimental-vm-modules --no-warnings runner/test-plugins.mjs --with-youtube --with-examples
+
+  # Merging a new version number releases it, and a release needs the Windows
+  # installer too. So such a pull request builds and tries it before the merge.
+  version:
+    name: New version?
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.look.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the merge commit and main, its first parent
+      - id: look
+        run: |
+          now=$(grep -m1 '^version:' app/pubspec.yaml)
+          before=$(git show HEAD^1:app/pubspec.yaml | grep -m1 '^version:')
+          echo "main: $before, here: $now"
+          if [ "$now" = "$before" ]; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows
+    needs: version
+    if: needs.version.outputs.changed == 'true'
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ""
+      build: ""
+
+  # Always gives an answer, so it can be a required check on main.
+  release-ready:
+    name: Release ready
+    needs: [version, windows]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          LOOKED: ${{ needs.version.result }}
+          CHANGED: ${{ needs.version.outputs.changed }}
+          WINDOWS: ${{ needs.windows.result }}
+        run: |
+          if [ "$LOOKED" != "success" ]; then echo "::error::could not compare the version numbers"; exit 1; fi
+          if [ "$CHANGED" = "false" ]; then echo "Same version as main: merging this releases nothing"; exit 0; fi
+          if [ "$WINDOWS" != "success" ]; then echo "::error::new version, but the Windows installer did not pass ($WINDOWS)"; exit 1; fi
+          echo "New version, and its Windows installer works"

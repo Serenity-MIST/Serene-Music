@@ -13,7 +13,6 @@ import '../../../../core/player/player_providers.dart'
     show trackPreparerProvider;
 import '../actions.dart';
 import '../collection_actions.dart';
-import '../download_activity.dart';
 import '../feature_providers.dart';
 import '../list_tools.dart';
 import '../selection/selection.dart' show SongSelectScope, selectionProvider;
@@ -627,7 +626,6 @@ class PlaylistLayout extends ConsumerWidget {
                             track: shown[i],
                             child: _PlaylistRow(
                               track: shown[i],
-                              showMarks: !kept,
                               playlistId: skippable ? id : null,
                               skipped: skippedIds.contains(shown[i].id),
                               onPlay: () => playCollection(
@@ -767,18 +765,16 @@ class _DownloadCapsule extends StatelessWidget {
   }
 }
 
-/// A song row of the playlist page. Once every song is on the phone the rows
-/// drop their arrow marks (board 03): the capsule already says so.
+/// A song row of the playlist page. No download marks: the capsule above the
+/// list already says how much is on the phone.
 class _PlaylistRow extends ConsumerWidget {
   const _PlaylistRow({
     required this.track,
-    required this.showMarks,
     required this.onPlay,
     this.playlistId,
     this.skipped = false,
   });
   final Track track;
-  final bool showMarks;
   final VoidCallback onPlay;
 
   /// Set on a real playlist: the menu then offers "Skip in this playlist".
@@ -792,7 +788,6 @@ class _PlaylistRow extends ConsumerWidget {
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final isDl = dl.contains(track.id);
-    final mark = downloadMarkFor(ref, track.id, isDl);
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
     final animate =
@@ -822,9 +817,6 @@ class _PlaylistRow extends ConsumerWidget {
         coverImage: imageFor(track.artworkUrl),
         coverGradient: coverFor(track.artworkUrl, track.albumId ?? track.id),
         duration: durationText(track.durationMs),
-        downloaded: isDl && showMarks,
-        downloadStatus: showMarks ? mark.status : null,
-        downloadProgress: showMarks ? mark.progress : null,
         unavailableOffline: !playable,
         nowPlaying: playing,
         isPlayingAnimation: animate,

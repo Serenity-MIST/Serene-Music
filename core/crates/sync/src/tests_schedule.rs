@@ -234,13 +234,29 @@ async fn a_burst_of_changes_shares_one_upload() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_round_runs_every_period_with_no_changes() {
-    let w = world(true).await;
+async fn a_round_runs_every_period_without_the_live_connection() {
+    let w = world(false).await;
     let e = w.engine().clone();
     e.set_schedule(quick(60_000, 500, 30_000));
     e.start().await.unwrap();
     // Rounds keep coming on their own: at least three in a few seconds.
     until("periodic rounds", 15, || rounds(&e) >= 3).await;
+    e.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rounds_that_move_nothing_come_less_often_while_live() {
+    let w = world(true).await;
+    let e = w.engine().clone();
+    e.set_schedule(quick(60_000, 500, 30_000));
+    e.start().await.unwrap();
+    until("the live connection", 10, || e.listening.load(SeqCst)).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let before = rounds(&e);
+    tokio::time::sleep(Duration::from_millis(6_000)).await;
+    // Twelve periods: about two rounds, not twelve, and never none.
+    let ran = rounds(&e) - before;
+    assert!((1..=4).contains(&ran), "{ran} rounds");
     e.stop().await.unwrap();
 }
 

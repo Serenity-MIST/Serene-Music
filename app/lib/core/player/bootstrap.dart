@@ -121,7 +121,13 @@ void _listenToSession(AudioSession session, SerenePlayer player) {
     if (s.playing && !wasPlaying) {
       player.setDucked(false);
       unawaited(() async {
-        final ok = await _guard(() => session.setActive(true)) ?? true;
+        final ok = await _guard(
+          // Android then tells us instead of turning Serene down behind our
+          // back, which ignored "Lower the volume for notifications". (Said
+          // here and not in the session's configuration, where audio_session
+          // would make it a pause.)
+          () => session.setActive(true, androidWillPauseWhenDucked: true),
+        ) ?? true;
         appLog('[focus] Android ${ok ? 'gave' : 'refused'} Serene the sound');
         if (!ok) {
           appLog('[focus] sound refused, pausing');

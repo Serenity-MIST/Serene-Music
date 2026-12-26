@@ -72,9 +72,14 @@ pub(crate) struct Shared {
     /// source plugin that walks a list of mirror servers skip the dead ones
     /// in milliseconds instead of waiting for each to fail again.
     pub host_failures: Mutex<std::collections::HashMap<String, HostDown>>,
+    /// Cache writes on their way to the database: `(key, value and ttl)`,
+    /// `None` = delete. The first one is being written.
+    pub cache_writes: Mutex<std::collections::VecDeque<CacheWrite>>,
     /// Timeouts in a row, per host.
     pub host_timeouts: Mutex<std::collections::HashMap<String, u32>>,
 }
+
+pub(crate) type CacheWrite = (String, Option<(serde_json::Value, u32)>);
 
 /// A host that is not asked again for `cool` after `at`.
 pub(crate) struct HostDown {

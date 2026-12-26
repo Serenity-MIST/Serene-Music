@@ -20,6 +20,7 @@ import 'package:serene_music/ui/mobile/browse/pages/search_page.dart';
 import 'package:serene_music/ui/mobile/browse/providers.dart';
 import 'package:serene_music/ui/mobile/browse/selection/download_picked.dart';
 import 'package:serene_music/ui/mobile/browse/selection/selection.dart';
+import 'package:serene_music/ui/mobile/browse/swipe_row.dart';
 
 import '../../../tool/compare/harness.dart' show loadSereneFonts;
 import 'fakes.dart';
@@ -51,8 +52,6 @@ Future<void> _download(WidgetTester t) async {
 
 DownloadEvent _ev(DownloadEventKind k, String id, {int? done, int? total}) =>
     DownloadEvent(kind: k, trackId: id, bytesDone: done, bytesTotal: total);
-
-List<SereneDownloadMark> _marks(WidgetTester t) => t.widgetList<SereneDownloadMark>(find.byType(SereneDownloadMark)).toList();
 
 void main() {
   group('Download from the tray', () {
@@ -167,27 +166,24 @@ void main() {
     });
   });
 
-  group('Live marks', () {
-    testWidgets('rows go queued, then %, then done; the done mark needs no page change', (t) async {
-      final events = StreamController<DownloadEvent>.broadcast();
-      addTearDown(events.close);
-      final data = FakeData(tracks: _songs);
-      await pumpBrowse(t, const PlaylistPageView('p1'), data: data, extra: [downloadEventsProvider.overrideWithValue(() => events.stream)]);
-      expect(_marks(t), isEmpty);
-
-      events.add(_ev(DownloadEventKind.queued, 't1'));
-      await settle(t);
-      expect([for (final m in _marks(t)) m.status], [SereneDownloadStatus.queued]);
-
-      events.add(_ev(DownloadEventKind.progress, 't1', done: 40, total: 100));
-      await settle(t);
-      expect(_marks(t).single.status, SereneDownloadStatus.downloading);
-      expect(_marks(t).single.progress, closeTo(0.4, 0.001));
-
-      events.add(_ev(DownloadEventKind.done, 't1'));
-      await settle(t);
-      expect(_marks(t).single.status, SereneDownloadStatus.done);
-    });
+  group('No download marks on songs', () {
+    for (final (name, page) in [('playlist', const PlaylistPageView('p1')), ('album', const AlbumPageView('al1')), ('list', const LikedSongsPage())]) {
+      testWidgets('$name: waiting, downloading or saved, a row shows only the song', (t) async {
+        final events = StreamController<DownloadEvent>.broadcast();
+        addTearDown(events.close);
+        final data = FakeData(tracks: _songs, downloaded: {'t2'});
+        await pumpBrowse(t, page as Widget, data: data, extra: [downloadEventsProvider.overrideWithValue(() => events.stream)]);
+        await _tall(t);
+        expect(find.text('Drift Line'), findsWidgets);
+        events.add(_ev(DownloadEventKind.progress, 't1', done: 40, total: 100));
+        await settle(t);
+        final rows = find.byType(SwipeSongRow);
+        expect(rows, findsWidgets);
+        for (final mark in [SereneDownloadMark, DownloadedMark]) {
+          expect(find.descendant(of: rows, matching: find.byType(mark)), findsNothing);
+        }
+      });
+    }
   });
 
   group('Add to… and the list above the tray', () {

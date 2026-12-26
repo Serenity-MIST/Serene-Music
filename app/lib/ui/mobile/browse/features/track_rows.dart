@@ -1,4 +1,4 @@
-/// The extra rows in the song "more" menu: Pin to Home, Snooze, Rate.
+/// The extra rows in the song "more" menu: Skip and Remove (in a playlist), Pin to Home, Snooze, Rate.
 library;
 
 import 'package:flutter/material.dart';
@@ -9,6 +9,7 @@ import '../../../../design/design.dart';
 import 'home_extras.dart';
 import 'pins.dart';
 import 'rating.dart';
+import 'remove_from_playlist.dart';
 import 'skip_in_playlist.dart';
 import 'snooze.dart';
 
@@ -32,6 +33,17 @@ List<Widget> trackFeatureRows(BuildContext sheet, BuildContext outer, WidgetRef 
         onTap: () {
           close();
           setSkipInPlaylist(outer, ref, playlistId, t.id, !skipped);
+        },
+      ),
+    if (playlistId != null)
+      NavRow(
+        grouped: true,
+        chevron: false,
+        icon: SereneIcons.minus,
+        title: 'Remove from this playlist',
+        onTap: () {
+          close();
+          removeFromPlaylist(outer, ref, playlistId, t);
         },
       ),
     NavRow(

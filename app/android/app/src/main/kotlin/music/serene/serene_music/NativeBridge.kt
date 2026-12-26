@@ -40,6 +40,7 @@ object NativeBridge {
             it.setMethodCallHandler { call, result -> onCall(app, call, result) }
         }
         watchVolume(app)
+        SoundLog.watch(app, main)
     }
 
     private var watchingVolume = false
@@ -125,6 +126,7 @@ object NativeBridge {
                     val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     result.success(am.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max)
                 }
+                "soundState" -> background(result) { SoundLog.state(app) }
                 "setMediaVolume" -> {
                     val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                     val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)

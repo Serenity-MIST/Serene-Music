@@ -324,7 +324,9 @@ class PlaybackRecovery {
   }
 
   Future<void> _loop(int epoch) async {
-    var n = 0;
+    // [n] picks the next delay. A try whose link opened proves the connection
+    // is there, so the delays start short again (a little less short each time).
+    var n = 0, opened = 0, tries = 0;
     while (_epoch == epoch && isWaiting) {
       // A restore that arrived during the last try skips the delay.
       if (_restores == _handledRestores) {
@@ -333,8 +335,9 @@ class PlaybackRecovery {
       if (_epoch != epoch || !isWaiting) return;
       _handledRestores = _restores;
       n++;
-      _retries = n;
-      log('network retry $n');
+      _retries = ++tries;
+      final nr = tries;
+      log('network retry $nr');
       final outcome = _outcome = Completer<bool>();
       final wake = _wake = Completer<void>();
       var asked = false;
@@ -343,7 +346,7 @@ class PlaybackRecovery {
           await retry(_saved, wantsToPlay());
           asked = true;
         } catch (e) {
-          log('network retry $n failed: $e');
+          log('network retry $nr failed: $e');
           if (!outcome.isCompleted) outcome.complete(false);
         }
       }());
@@ -357,6 +360,7 @@ class PlaybackRecovery {
       if (wake.isCompleted && asked && !outcome.isCompleted && _epoch == epoch && isWaiting) {
         await Future.any<void>([outcome.future, _sleep(restoreGrace)]);
       }
+      if (asked) n = ++opened;
     }
   }
 

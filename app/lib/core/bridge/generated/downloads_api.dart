@@ -97,7 +97,8 @@ Future<SmartPassReport> runSmartDownloads() =>
 
 /// The URL the player should open for this stream: a local relay that saves
 /// the song while it plays, or the stream's own URL when the song is already
-/// on the phone, is HLS, or smart downloads are off. Call it for every stream
+/// on the phone or is HLS. With smart downloads off the song still loads ahead,
+/// it is only not kept afterwards. Call it for every stream
 /// the core sends (NowPlaying, Preload, StreamRefreshed). Used by: the player service.
 Future<String> relayUrl({required ResolvedStream stream}) =>
     RustLib.instance.api.crateDownloadsApiRelayUrl(stream: stream);

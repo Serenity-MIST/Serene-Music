@@ -24,6 +24,9 @@ pub(crate) const TICK: Duration = Duration::from_secs(30);
 pub const DEBOUNCE: Duration = Duration::from_secs(8);
 /// A full round (upload and pull) at least this often while the app runs.
 pub const PERIOD: Duration = Duration::from_secs(300);
+/// While the live connection is up and rounds find nothing to do, only every
+/// this many periods has one (half an hour), to spare the battery.
+const QUIET_PERIODS: u32 = 6;
 /// A round that got nothing done for this long is given up on, so a hung
 /// request can never hold the round lock (and block every later round)
 /// forever. A long download that keeps coming in may take as long as it needs.
@@ -118,6 +121,8 @@ pub struct SupabaseSync {
     pub(crate) resume_pending: std::sync::atomic::AtomicBool,
     /// The app is back on screen: is the live connection still alive?
     pub(crate) relisten: Notify,
+    /// The live connection is up: what others change comes in by itself.
+    pub(crate) listening: std::sync::atomic::AtomicBool,
     /// Live notes taken, by key: the newest `updated_at`.
     pub(crate) live_seen: Mutex<HashMap<String, i64>>,
     /// When a round last got something done (see [`SupabaseSync::round`]).
@@ -172,6 +177,7 @@ impl SupabaseSync {
             rounds_done: std::sync::atomic::AtomicU32::new(0),
             resume_pending: std::sync::atomic::AtomicBool::new(false),
             relisten: Notify::new(),
+            listening: std::sync::atomic::AtomicBool::new(false),
             live_seen: Mutex::new(HashMap::new()),
             progress_at: Mutex::new(tokio::time::Instant::now()),
             filling: std::sync::atomic::AtomicBool::new(false),
@@ -540,6 +546,10 @@ impl SupabaseSync {
         let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
         let period = self.schedule().period;
         let mut periodic = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        // Periods passed since the last round, and whether that one moved
+        // nothing. The start and a resume count as busy.
+        let mut skipped = 0;
+        let mut quiet = false;
         // When the upload of local changes is due (None = nothing waiting).
         let mut due: Option<tokio::time::Instant> = None;
         loop {
@@ -551,6 +561,7 @@ impl SupabaseSync {
                     if self.resume_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
                         due = None;
                         self.round().await?;
+                        (skipped, quiet) = (0, false);
                     } else if due.is_none() {
                         due = Some(tokio::time::Instant::now() + self.schedule().debounce);
                     }
@@ -560,7 +571,14 @@ impl SupabaseSync {
                     self.upload_only().await?;
                 }
                 _ = periodic.tick() => {
-                    self.round().await?;
+                    skipped += 1;
+                    let live = self.listening.load(std::sync::atomic::Ordering::SeqCst);
+                    if quiet && live && skipped < QUIET_PERIODS {
+                        continue;
+                    }
+                    let r = self.round().await?;
+                    skipped = 0;
+                    quiet = r.uploaded == 0 && r.downloaded == 0 && self.parked_total().await == 0;
                 }
                 _ = tick.tick() => {
                     self.upload_only().await?;
@@ -574,7 +592,10 @@ impl SupabaseSync {
         let mut backoff = BACKOFF_START;
         loop {
             let began = tokio::time::Instant::now();
-            if let Err(e) = self.realtime_session().await {
+            let ended = self.realtime_session().await;
+            self.listening
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            if let Err(e) = ended {
                 // The status is about the rounds, which go on without it.
                 tracing::warn!(error = %e, "realtime stopped");
             }
@@ -738,6 +759,8 @@ impl SyncEngine for SupabaseSync {
         if let Some(t) = self.task.lock().take() {
             t.abort();
         }
+        self.listening
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         self.refresh_basic_status().await;
         Ok(())
     }

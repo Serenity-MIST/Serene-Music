@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 const PRELUDE: &str = include_str!("prelude.js");
 /// The cache only saves work: a busy database must not hold up the plugin.
-const BRIDGE_MAX_WAIT: Duration = Duration::from_secs(2);
+const BRIDGE_MAX_WAIT: Duration = Duration::from_millis(500);
 
 /// The module sources of one bundle (entry + other files), by normalised path.
 pub(crate) struct Sources {
@@ -153,6 +153,40 @@ fn bridge<T: Send + 'static>(
     rx.recv_timeout(wait).ok()
 }
 
+/// Saves (or with `None` forgets) something a plugin caches, without making
+/// the plugin wait for a busy database. In order, one at a time; until it is
+/// saved, `cacheGet` answers from the list.
+fn cache_write(sh: &Arc<Shared>, key: String, what: Option<(serde_json::Value, u32)>) {
+    {
+        let mut list = sh.cache_writes.lock();
+        list.push_back((key, what));
+        if list.len() > 1 {
+            return; // the task below is already at work
+        }
+    }
+    let sh = sh.clone();
+    sh.handle.clone().spawn(async move {
+        loop {
+            let Some((key, what)) = sh.cache_writes.lock().front().cloned() else {
+                return;
+            };
+            let id = &sh.manifest.id;
+            let done = match &what {
+                Some((v, ttl)) => sh.store.cache_set(id, &key, v, *ttl).await,
+                None => sh.store.cache_delete(id, &key).await,
+            };
+            if let Err(e) = done {
+                tracing::warn!(plugin = %id, "cache write failed: {e}");
+            }
+            let mut list = sh.cache_writes.lock();
+            list.pop_front();
+            if list.is_empty() {
+                return;
+            }
+        }
+    });
+}
+
 const LENIENT_B64: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
     GeneralPurposeConfig::new()
@@ -204,6 +238,9 @@ fn make_natives<'js>(
         n.set(
             "cacheGet",
             Func::from(move |key: String| -> Option<String> {
+                if let Some(w) = sh.cache_writes.lock().iter().rev().find(|w| w.0 == key) {
+                    return w.1.as_ref().map(|(v, _)| v.to_string());
+                }
                 let store = sh.store.clone();
                 let id = sh.manifest.id.clone();
                 let got = bridge(&sh, async move { store.cache_get(&id, &key).await });
@@ -231,20 +268,7 @@ fn make_natives<'js>(
                     return;
                 };
                 let ttl = ttl.clamp(1.0, u32::MAX as f64) as u32;
-                let store = sh.store.clone();
-                let id = sh.manifest.id.clone();
-                match bridge(
-                    &sh,
-                    async move { store.cache_set(&id, &key, &value, ttl).await },
-                ) {
-                    Some(Ok(())) => {}
-                    Some(Err(e)) => {
-                        tracing::warn!(plugin = %sh.manifest.id, "cache set failed: {e}")
-                    }
-                    None => {
-                        tracing::warn!(plugin = %sh.manifest.id, "cache set gave no answer in time")
-                    }
-                }
+                cache_write(&sh, key, Some((value, ttl)));
             }),
         )?;
     }
@@ -253,13 +277,7 @@ fn make_natives<'js>(
         n.set(
             "cacheDelete",
             Func::from(move |key: String| {
-                let store = sh.store.clone();
-                let id = sh.manifest.id.clone();
-                match bridge(&sh, async move { store.cache_delete(&id, &key).await }) {
-                    Some(Ok(())) => {}
-                    Some(Err(e)) => tracing::warn!(plugin = %sh.manifest.id, "cache delete failed: {e}"),
-                    None => tracing::warn!(plugin = %sh.manifest.id, "cache delete gave no answer in time"),
-                }
+                cache_write(&sh, key, None);
             }),
         )?;
     }

@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../bridge/bridge.dart' as api;
+import 'log_safe.dart';
 import 'player_types.dart';
 
 /// Another device that is on, with what it plays.
@@ -134,7 +135,7 @@ class RemoteLink {
   bool _shared = false;
 
   Future<void> start() async {
-    _events = _h.events().listen(_onEvent, onError: (Object e) => _h.log('[devices] not listening: ${e.runtimeType}'));
+    _events = _h.events().listen(_onEvent, onError: (Object e) => _h.log('[devices] not listening: ${logReason(e)}'));
     _told = _keyOf(_h.now());
     _snaps = _h.snapshots.listen((s) {
       final key = _keyOf(s);
@@ -223,7 +224,7 @@ class RemoteLink {
     } catch (e) {
       wait.cancel();
       if (_waiting[d.id] == wait) _waiting.remove(d.id);
-      _h.log('[devices] ${action.name} not sent: ${e.runtimeType}');
+      _h.log('[devices] ${action.name} not sent: ${logReason(e)}');
       // Nothing changed over there: show it as it was.
       if (others.value.any((o) => o.id == d.id && identical(o.state, guess))) _put(d);
       rethrow;
@@ -435,7 +436,7 @@ class RemoteLink {
     try {
       await run();
     } catch (e) {
-      _h.log('[devices] $what failed: ${e.runtimeType}');
+      _h.log('[devices] $what failed: ${logReason(e)}');
     }
   }
 }

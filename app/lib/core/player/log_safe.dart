@@ -13,6 +13,14 @@ String urlHost(String url) {
   return u.hasPort ? '${u.host}:${u.port}' : u.host;
 }
 
+/// Why something failed, for the log: the error's first line, without its web
+/// addresses, and short.
+String logReason(Object e) {
+  final said = logSafe('$e'.split('\n').first.trim());
+  final text = said.isEmpty ? '${e.runtimeType}' : said;
+  return text.length <= 200 ? text : '${text.substring(0, 200)}…';
+}
+
 /// [text] with every URL replaced by `scheme://host[:port]/…`: no path, no
 /// query, no token. Text without a URL is returned as it is. Local file links
 /// become `file://…`.

@@ -12,7 +12,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
+import '../../diagnostics/app_log.dart' show AppLog;
 import '../../diagnostics/slow_watch.dart';
+import '../player/log_safe.dart';
 
 /// Cache settings for covers (the defaults, 30 days / 200 files, evict too soon).
 const String coverCacheKey = 'sereneCovers';
@@ -29,6 +31,9 @@ var _loads = 0, _loadBytes = 0, _loadBiggest = 0;
   _loads = _loadBytes = _loadBiggest = 0;
   return r;
 }
+
+/// Covers whose failure is in the log already.
+final _failed = <String>{};
 
 /// The shared cover cache. Replaceable in tests.
 CacheManager get coverCacheManager => _manager ??= CacheManager(
@@ -131,7 +136,9 @@ class _CachedCover extends ImageProvider<_CachedCover> {
     final done = SlowWatch.instance.picture();
     try {
       return await _fetch(key, decode);
-    } catch (_) {
+    } catch (e) {
+      // Once for each cover: offline a whole page fails at once.
+      if (_failed.length < 200 && _failed.add(key.url)) AppLog.line('cover', 'not loaded: ${logReason(e)}');
       // Flutter keeps a failed picture under its key: let go of it, so the
       // next screen that shows the cover tries again.
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));

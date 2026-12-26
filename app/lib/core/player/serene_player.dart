@@ -39,6 +39,7 @@ import 'skip_preview.dart';
 import 'stale_event_gate.dart';
 import '../../diagnostics/app_log.dart' show AppLog;
 import 'track_preparer.dart' show TapClock;
+import 'volume_log.dart';
 
 /// Shows the uploads that may be a song no source had a sure match for. The app
 /// shell sets it.
@@ -159,6 +160,9 @@ class SerenePlayer implements EqOutput, MixHost {
   /// Ramp of the play/pause fade (separate from [fadeIn], which the alarm owns).
   Timer? _softTimer;
   bool _ducked = false;
+
+  /// About -16 dB (mpv's scale is cubic), close to what Android does itself.
+  static const _duckedTo = 0.55;
   Timer? _fadeInTimer;
 
   // --- extras: all of these do nothing while their setting is off ----------
@@ -351,6 +355,7 @@ class SerenePlayer implements EqOutput, MixHost {
           final ms = DateTime.now().difference(_openedAt!).inMilliseconds;
           // Read with: adb logcat -s flutter (the core's part: -s serene).
           _timing('first sound $ms ms after open');
+          unawaited(_logSound());
           final id = _book.currentId;
           final tap = id == null ? null : tapClock?.sound(id);
           if (tap != null) appLog(TapClock.line(tap));
@@ -707,6 +712,7 @@ class SerenePlayer implements EqOutput, MixHost {
     _dj?.onAdvanced();
     unawaited(_djVoice?.onAdvanced(adv.newTrackId) ?? Future<void>.value());
     _applyVolume();
+    unawaited(_logSound());
   }
 
   /// mpv could not start the audio filter chain. Drop all filters, remember
@@ -1582,6 +1588,58 @@ class SerenePlayer implements EqOutput, MixHost {
     return done.future;
   }
 
+  final _volumeLog = VolumeLog(appLog);
+
+  /// All there is to know about the sound of the song that just started: which
+  /// copy it is, what the engine makes of it, and where it goes.
+  Future<void> _logSound() async {
+    final s = _currentStream;
+    if (s == null) return;
+    final opened = _openedUrl ?? '';
+    final from = opened.startsWith('http://127.0.0.1')
+        ? 'saved while it plays'
+        : opened.startsWith('http')
+        ? 'straight from its source'
+        : 'a file on this device';
+    final said = [
+      'song ${s.trackId}',
+      'copy ${s.pluginId} ${logSafe(s.sourceRef)}',
+      from,
+      'quality ${s.quality.name}',
+      if (s.format != null) s.format!.name,
+      if (s.bitrateKbps != null) '${s.bitrateKbps} kbps',
+      if (_currentLufs != null) '${_currentLufs!.toStringAsFixed(1)} LUFS',
+    ];
+    final platform = _player.platform;
+    if (platform is mk.NativePlayer) {
+      const ask = {
+        'audio-codec-name': 'codec',
+        'audio-params/samplerate': 'Hz',
+        'audio-params/channel-count': 'channels',
+        'audio-out-params/samplerate': 'Hz out',
+        'current-ao': 'way out',
+        'volume': 'engine volume',
+        'af': 'filters',
+        'speed': 'speed',
+      };
+      for (final e in ask.entries) {
+        try {
+          final v = await platform.getProperty(e.key);
+          if (v.isNotEmpty) said.add('${e.value} $v');
+        } catch (_) {}
+      }
+    }
+    if (_eqSession != null) said.add('equaliser session in use');
+    appLog('[sound] ${said.join(', ')}');
+    if (!SereneNative.onAndroid) return;
+    try {
+      final phone = await const SereneNative().call<String>('soundState');
+      if (phone != null) appLog('[sound] $phone');
+    } catch (e) {
+      appLog('[sound] the phone says nothing: ${logReason(e)}');
+    }
+  }
+
   void _applyVolume() {
     final gain = normalisationGain(
       lufs: _currentLufs,
@@ -1590,8 +1648,18 @@ class SerenePlayer implements EqOutput, MixHost {
     final v = computeVolume(
       userVolume: _userVolume,
       normGain: gain,
-      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0) * _mixFade * _voiceDuck,
+      fadeFactor: _sleepFade * _fadeIn * (_ducked ? _duckedTo : 1.0) * _mixFade * _voiceDuck,
     );
+    _volumeLog.note(_silenced ? 0 : v, {
+      "Serene's own volume": _userVolume,
+      'normalise': gain,
+      'the play or pause fade': _fadeIn,
+      'the sleep timer': _sleepFade,
+      "another app's sound": _ducked ? _duckedTo : 1,
+      'the blend into the next song': _mixFade,
+      'the DJ voice': _voiceDuck,
+      'muted during a skip': _silenced ? 0 : 1,
+    }, _lastPosition.inSeconds);
     _emit(_snap.copyWith(volume: v));
     // media_kit uses 0..100; an old song waiting for a skip is muted.
     if (!_disposed) _player.setVolume(_silenced ? 0 : v * 100);
@@ -1701,7 +1769,7 @@ class SerenePlayer implements EqOutput, MixHost {
         lufs: next == null ? _currentLufs : _lufsOf(next.track, next.stream),
         enabled: _audio?.normalisation ?? false,
       ),
-      fadeFactor: _sleepFade * _fadeIn * (_ducked ? 0.3 : 1.0) * _voiceDuck,
+      fadeFactor: _sleepFade * _fadeIn * (_ducked ? _duckedTo : 1.0) * _voiceDuck,
     );
   }
 
@@ -1796,6 +1864,7 @@ class SerenePlayer implements EqOutput, MixHost {
   }
 
   Future<void> dispose() async {
+    _volumeLog.dispose();
     _disposed = true;
     _dj?.abort('closing', keepPlace: false);
     _djVoice?.stop();

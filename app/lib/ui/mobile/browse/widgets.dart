@@ -10,7 +10,6 @@ import 'async_view.dart';
 import 'helpers.dart';
 import 'nav.dart' show openTrackArtist;
 import '../../../core/player/player_providers.dart' show trackPreparerProvider;
-import 'download_activity.dart';
 import 'providers.dart';
 import 'selection/selection.dart';
 import 'selection/selection_tray.dart';
@@ -86,7 +85,9 @@ class AsyncView<T> extends StatelessWidget {
   Widget build(BuildContext context) => SereneAsyncView<T>(value: value, builder: builder, onRetry: onRetry);
 }
 
-/// A song row wired to likes, downloads, offline greying and the more sheet.
+/// A song row wired to likes, offline greying and the more sheet. It does not say what is
+/// downloaded: Serene is for playing (asked by the user, 26 Dec 2026). Offline, songs that
+/// can't play are grey.
 class BrowseTrackRow extends ConsumerWidget {
   const BrowseTrackRow({
     super.key,
@@ -119,7 +120,6 @@ class BrowseTrackRow extends ConsumerWidget {
     final offline = ref.watch(isOfflineProvider);
     final dl = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final isDl = dl.contains(track.id);
-    final active = ref.watch(downloadActivityProvider.select((v) => v.value?[track.id]));
     final playable = trackPlayable(track, dl, offline);
     final playing = ref.watch(nowPlayingIdProvider) == track.id;
     final animate = ref.watch(isPlayingProvider) && !MediaQuery.disableAnimationsOf(context);
@@ -132,9 +132,6 @@ class BrowseTrackRow extends ConsumerWidget {
         coverImage: imageForSize(context, track.artworkUrl, 96),
         coverGradient: coverFor(track.artworkUrl, track.albumId ?? track.id),
         duration: trailingText ?? formatDuration(track.durationMs),
-        downloaded: isDl,
-        downloadStatus: isDl ? SereneDownloadStatus.done : active?.status,
-        downloadProgress: isDl ? null : active?.progress,
         unavailableOffline: !playable,
         nowPlaying: playing,
         isPlayingAnimation: animate,

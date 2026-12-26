@@ -153,6 +153,12 @@ fn outcome<T>(
 /// Artists asked about in one call for new releases.
 const NEW_RELEASES_GROUP: usize = 15;
 
+/// The most an artist page waits for one source's songs and albums.
+const PAGE_SOURCE_WAIT: Duration = Duration::from_secs(8);
+
+/// The most it waits for what it can do without: the photo, similar artists.
+const PAGE_EXTRA_WAIT: Duration = Duration::from_secs(4);
+
 impl CatalogService {
     /// Report one plugin call to source health.
     pub(crate) async fn record<T: Sync>(
@@ -1201,11 +1207,25 @@ impl CatalogService {
         let mut fetched_top: Vec<Track> = Vec::new();
         let mut fetched_similar: Vec<Artist> = Vec::new();
         let no_photo = artist.artwork_url.is_none();
-        if self.first_fetch(&artist.id, albums.is_empty() || top.is_empty() || no_photo) {
-            (fetched_top, fetched_similar) = self.fetch_artist_page(&artist.id).await;
-            if no_photo {
+        let fetch = async {
+            if !self.first_fetch(&artist.id, albums.is_empty() || top.is_empty() || no_photo) {
+                return None;
+            }
+            let found = self.fetch_artist_page(&artist.id).await;
+            let still_none = matches!(self.library.artist(&artist.id).await,
+                Ok(Some(a)) if a.artwork_url.is_none());
+            if no_photo && still_none {
                 self.fill_artist_photo(&artist).await;
             }
+            Some(found)
+        };
+        // At the same time: the songs must not wait for "similar artists".
+        let (fetched, similar) = tokio::join!(
+            fetch,
+            self.similar_artists_impl(&artist.id, 10, Some(PAGE_EXTRA_WAIT))
+        );
+        if let Some(found) = fetched {
+            (fetched_top, fetched_similar) = found;
             albums = self.library.artist_albums(&artist.id).await?;
             top = self.library.artist_tracks(&artist.id, 10).await?;
             if let Some(row) = self.library.artist(&artist.id).await? {
@@ -1226,10 +1246,7 @@ impl CatalogService {
         }
         let mut albums = self.load_albums(albums).await?;
         albums.sort_by(|a, b| b.release_date.cmp(&a.release_date));
-        let mut similar = self
-            .similar_artists_impl(&artist.id, 10)
-            .await
-            .unwrap_or_default();
+        let mut similar = similar.unwrap_or_default();
         let mut seen: HashSet<SereneId> = similar.iter().map(|a| a.id.clone()).collect();
         seen.insert(artist.id.clone());
         for a in fetched_similar {
@@ -1266,7 +1283,13 @@ impl CatalogService {
                 break;
             }
             let started = Instant::now();
-            let res = rt.get_artist(&l.plugin_id, &l.provider_ref).await;
+            let asked = rt.get_artist(&l.plugin_id, &l.provider_ref);
+            let Ok(res) = tokio::time::timeout(PAGE_SOURCE_WAIT, asked).await else {
+                tracing::warn!(plugin = %l.plugin_id, "artist page: source too slow, asking the next");
+                // Not the whole page: the next visit asks again.
+                self.st().fetched.remove(id);
+                continue;
+            };
             self.record(&l.plugin_id, PluginFunction::GetArtist, started, &res)
                 .await;
             let pa = match res {
@@ -1314,10 +1337,27 @@ impl CatalogService {
             limit: Some(5),
             ..Default::default()
         };
-        let results = match self.sources.search_all(&q, None).await {
-            Ok(r) => r,
-            Err(e) => {
+        // The songs are waiting: ask the catalogue that has the photos, when it
+        // is installed, not every source.
+        let able = self
+            .sources
+            .plugins_providing(PluginFunction::Search)
+            .await
+            .unwrap_or_default();
+        let photos: Vec<PluginId> = able
+            .into_iter()
+            .filter(|p| crate::search::ARTIST_PHOTO_PLUGINS.contains(&p.as_str()))
+            .collect();
+        let from = Some(photos).filter(|p| !p.is_empty());
+        let asked = self.sources.search_all(&q, from);
+        let results = match tokio::time::timeout(PAGE_EXTRA_WAIT, asked).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => {
                 tracing::warn!("artist photo search skipped: {e}");
+                return;
+            }
+            Err(_) => {
+                tracing::warn!("artist photo search skipped: too slow");
                 return;
             }
         };
@@ -1611,6 +1651,7 @@ impl CatalogService {
         &self,
         id: &SereneId,
         limit: u32,
+        wait: Option<Duration>,
     ) -> Result<Vec<Artist>> {
         let row = self
             .library
@@ -1623,6 +1664,7 @@ impl CatalogService {
         let lim = limit as usize;
         let mut out: Vec<Artist> = Vec::new();
         let mut seen = HashSet::from([a.id.clone()]);
+        let began = Instant::now();
         for plugin in self
             .sources
             .plugins_providing(PluginFunction::Related)
@@ -1642,7 +1684,20 @@ impl CatalogService {
                 limit: Some(limit),
             };
             let started = Instant::now();
-            let res = rt.related(&plugin, &q).await;
+            let asked = rt.related(&plugin, &q);
+            let res = match wait {
+                None => asked.await,
+                Some(all) => {
+                    let left = all.saturating_sub(began.elapsed());
+                    match tokio::time::timeout(left, asked).await {
+                        Ok(r) => r,
+                        Err(_) => {
+                            tracing::info!(plugin = %plugin, "similar artists left out: too slow");
+                            break;
+                        }
+                    }
+                }
+            };
             self.record(&plugin, PluginFunction::Related, started, &res)
                 .await;
             let r = match res {
