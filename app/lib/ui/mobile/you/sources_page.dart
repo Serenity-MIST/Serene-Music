@@ -9,6 +9,7 @@ import '../extras/import/import.dart';
 import 'data_parts.dart';
 import 'play_order.dart';
 import 'plugin_detail_page.dart';
+import 'source_updates.dart';
 import 'sources_data.dart';
 import 'sources_parts.dart';
 import 'sources_priority_sheet.dart';
@@ -58,6 +59,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     final prio = ref.watch(providerPriorityProvider).value;
     final picks = ref.watch(betterPicksProvider).value ?? const <BetterPick>[];
     final needsKey = ref.watch(needsKeyProvider).value ?? const <String>{};
+    final auto = ref.watch(sourceAutoUpdateProvider).value ?? true;
     var sources = (plugins.value ?? const <api.InstalledPlugin>[]).where((p) => isSource(p) && !pending.contains(p.id)).toList();
     if (_order != null) {
       int rank(api.InstalledPlugin p) {
@@ -105,6 +107,16 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         ],
         const DataNote(icon: SereneIcons.sync, text: 'When a source is down, songs play from the next working one by themselves.'),
         const AvailableGroup(label: 'Available'),
+        const DataLabel('Updates'),
+        DataGroup(children: [
+          DataItem(
+            leading: const DataIcon(SereneIcons.refresh),
+            title: 'Update sources automatically',
+            subtitleWidget: wrapSub('New versions install when you open Serene. Each source\'s page says what changed.'),
+            trailing: SereneSwitch(key: const Key('sourceAutoUpdate'), value: auto, onChanged: _setAuto),
+            onTap: () => _setAuto(!auto),
+          ),
+        ]),
         const DataLabel('Metadata sources'),
         DataGroup(children: [_priority(context, prio)]),
         const DataLabel('Better picks'),
@@ -141,6 +153,13 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         ],
       ],
     );
+  }
+
+  /// Turned on: what is waiting is installed at once.
+  Future<void> _setAuto(bool on) async {
+    final all = providersOf(context);
+    final ok = await guarded(context, () => ref.read(sourceAutoUpdateProvider.notifier).set(on));
+    if (ok && on) await updateSourcesNow(all);
   }
 
   Future<void> _removeRepo(api.RepoInfo rp) async {
