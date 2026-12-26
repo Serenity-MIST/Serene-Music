@@ -162,6 +162,8 @@ impl SupabaseSync {
                     && topic == TOPIC
                     && v.get("ref").and_then(Value::as_str) == Some("1")
                 {
+                    self.listening
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
                     let pending = self.sync_store.outbox_len().await.unwrap_or(0);
                     self.update_status(|s| {
                         if pending == 0 && !self.is_round_running() {
