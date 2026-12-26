@@ -38,6 +38,19 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$"
         },
+        "changes": {
+          "description": "What each version changed, in plain words, newest first. Shown before an update and on the plugin's page.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["version", "text"],
+            "additionalProperties": false,
+            "properties": {
+              "version": { "type": "string", "minLength": 1 },
+              "text": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "files": {
           "description": "Every file of the plugin, manifest.json included, relative to path.",
           "type": "array",

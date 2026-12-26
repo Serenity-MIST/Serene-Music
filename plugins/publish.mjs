@@ -6,6 +6,9 @@
 //   node plugins/publish.mjs [repo folder] [name ...]
 //   default repo folder: plugin-sdk/dist/serene-plugins, default: every source here
 //
+// Each source's CHANGELOG.md ("## 0.3.5" and lines below it, newest first)
+// goes into its repo.json entry; the app shows it with an update.
+//
 // Copies manifest.json, plugin.js and README.md (LF line endings), adds or
 // replaces the plugin's entry in repo.json and its row in README.md, then
 // re-reads every file in the repo and checks it against repo.json.
@@ -15,6 +18,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildEntries, readNormalised, sha256 } from "../plugin-sdk/runner/repo-lib.mjs";
 import { loadManifest } from "../plugin-sdk/runner/loader.mjs";
+import { readChanges } from "./changes.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(process.argv[2] ?? join(HERE, "..", "plugin-sdk", "dist", "serene-plugins"));
@@ -44,6 +48,10 @@ for (const name of names) {
   for (const f of SHIP) if (await exists(join(src, f))) await writeFile(join(dest, f), await readNormalised(join(src, f)));
 
   const [entry] = await buildEntries([{ dir: dest, path: name }]);
+  // The app shows these before an update: a new version has to say what it changed.
+  const changes = await readChanges(join(src, "CHANGELOG.md"));
+  if (changes.length && changes[0].version !== entry.version) throw new Error(`${name}/CHANGELOG.md says nothing about ${entry.version}`);
+  if (changes.length) entry.changes = changes;
   const i = repo.plugins.findIndex((p) => p.path === name);
   if (i >= 0) repo.plugins[i] = entry;
   else repo.plugins.push(entry);
