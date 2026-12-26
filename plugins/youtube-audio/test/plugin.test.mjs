@@ -159,3 +159,19 @@ test("a server that hangs does not hold up the audio of another", async () => {
   const p = await load();
   assert.ok((await p.call("resolveStream", { id: ID, quality: "normal" })).url);
 });
+
+test("a stable volume copy is told by its link when the server doesn't say so", async () => {
+  const link = (tags) => `https://p.example/videoplayback?itag=140&expire=${EXPIRE}${tags}`;
+  const list = (url, type) => [link("&xtags=drc%3D1"), link("&xtags=acont%3Doriginal")].map((u) => ({ [url]: u, [type]: "audio/mp4", bitrate: 128000 }));
+  const audioStreams = list("url", "mimeType");
+  const adaptiveFormats = list("url", "type");
+  for (const from of [PIPED1, INV]) {
+    fakeNet((u) => {
+      if (!u.startsWith(from)) return undefined;
+      return [200, JSON.stringify(from === INV ? { adaptiveFormats } : { audioStreams })];
+    });
+    const p = await load();
+    const s = await p.call("resolveStream", { id: ID, quality: "normal" });
+    assert.match(s.url, /original/);
+  }
+});
