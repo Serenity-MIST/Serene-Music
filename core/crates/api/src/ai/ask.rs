@@ -21,6 +21,7 @@ const LOOKUPS_MAX: Duration = Duration::from_secs(15);
 const LOOKUPS_AT_ONCE: usize = 8;
 /// A looked-up song must match what was named at least this well.
 const SAME_SONG: f32 = 0.72;
+const MUSICBRAINZ: &str = "serene.musicbrainz";
 const MOST_SONGS: usize = 40;
 /// With this many songs the person does not know yet, the known ones are left out.
 const ENOUGH_NEW: usize = 8;
@@ -157,12 +158,61 @@ async fn look_up(s: &Services, title: &str, artist: &str) -> Option<st::Track> {
             return Some(t);
         }
     }
-    let text = format!("{artist} {title}");
-    let search = s.catalog.search(&text, &[st::SearchKind::Track], 10);
-    match tokio::time::timeout(LOOKUP_MAX, search).await {
-        Ok(Ok(found)) => best(found.tracks),
-        _ => None,
+    // Every source is asked by itself and the first good match wins: waiting
+    // for the slowest one lost songs another had already found. MusicBrainz
+    // allows about one search a second, so it is left out.
+    let sources: Vec<st::PluginId> = s
+        .matcher
+        .import_sources()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| id != MUSICBRAINZ)
+        .collect();
+    if sources.is_empty() {
+        let text = format!("{artist} {title}");
+        let search = s.catalog.search(&text, &[st::SearchKind::Track], 10);
+        return match tokio::time::timeout(LOOKUP_MAX, search).await {
+            Ok(Ok(found)) => best(found.tracks),
+            _ => None,
+        };
     }
+    let item = st::ImportedTrack {
+        title: title.into(),
+        artists: vec![artist.into()],
+        ..Default::default()
+    };
+    first_good(&sources, LOOKUP_MAX, |id| {
+        let (matcher, item) = (s.matcher.clone(), item.clone());
+        async move { matcher.match_imported_on(&item, &id).await }
+    })
+    .await
+}
+
+/// Ask all sources at once; the first one that has the song well enough wins.
+pub(super) async fn first_good<F>(
+    sources: &[st::PluginId],
+    limit: Duration,
+    ask: impl Fn(st::PluginId) -> F,
+) -> Option<st::Track>
+where
+    F: std::future::Future<Output = st::Result<Option<(st::Track, f32)>>>,
+{
+    let mut answers: futures::stream::FuturesUnordered<F> =
+        sources.iter().cloned().map(ask).collect();
+    tokio::time::timeout(limit, async {
+        while let Some(answer) = answers.next().await {
+            if let Ok(Some((track, score))) = answer
+                && score >= SAME_SONG
+            {
+                return Some(track);
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Look every named song up, a few at a time; they come back in the order

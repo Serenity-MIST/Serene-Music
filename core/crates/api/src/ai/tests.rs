@@ -908,3 +908,33 @@ async fn an_overloaded_service_is_asked_again_when_no_other_key_answers() {
     assert_eq!(question(&core, 5_000).await, Ok("hello".into()));
     assert_eq!(asked(&server, LIGHTER).await, 1);
 }
+
+#[tokio::test]
+async fn the_first_source_that_has_the_song_wins_over_slow_and_failing_ones() {
+    let ids: Vec<st::PluginId> = ["fails", "none", "poor", "quick", "slow"]
+        .map(String::from)
+        .to_vec();
+    let track = |title: &str| st::Track {
+        title: title.into(),
+        ..Default::default()
+    };
+    let began = std::time::Instant::now();
+    let got = super::ask::first_good(&ids, Duration::from_secs(5), |id| async move {
+        match id.as_str() {
+            "fails" => Err(st::SereneError::Network("down".into())),
+            "none" => Ok(None),
+            "poor" => Ok(Some((track("poor"), 0.3))),
+            "quick" => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(Some((track("quick"), 0.9)))
+            }
+            _ => {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                Ok(Some((track("slow"), 1.0)))
+            }
+        }
+    })
+    .await;
+    assert_eq!(got.unwrap().title, "quick");
+    assert!(began.elapsed() < Duration::from_secs(2));
+}
