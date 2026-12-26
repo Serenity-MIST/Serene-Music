@@ -75,14 +75,27 @@ const SMART_ON_KEY: &str = "downloads.smart_on_v040";
 
 /// `last_error` of a song whose source kept answering 403/410 (expired or
 /// refused link). Such a row is never retried by itself for a day.
+struct ToMeasure {
+    id: SereneId,
+    path: PathBuf,
+    /// Keep the number on the song. False: a saved song that is heard now, for
+    /// the log only.
+    keep: bool,
+}
+
 /// Measures one file at a time, in the background, while no download is
 /// running. A file that cannot be decoded is logged once and left alone.
 async fn loudness_worker(
     me: std::sync::Weak<DownloadManager>,
-    mut rx: tokio::sync::mpsc::UnboundedReceiver<(SereneId, PathBuf)>,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<ToMeasure>,
 ) {
     let mut failed: HashSet<PathBuf> = HashSet::new();
-    while let Some((id, path)) = rx.recv().await {
+    // Songs whose loudness is in this run's log already.
+    let mut logged: HashSet<SereneId> = HashSet::new();
+    while let Some(ToMeasure { id, path, keep }) = rx.recv().await {
+        if !keep && logged.contains(&id) {
+            continue;
+        }
         // Wait for a quiet moment: never compete with a download batch.
         loop {
             let Some(m) = me.upgrade() else {
@@ -102,11 +115,16 @@ async fn loudness_worker(
         }
         let p = path.clone();
         let began = std::time::Instant::now();
-        match tokio::task::spawn_blocking(move || crate::loudness::measure_lufs(&p)).await {
-            Ok(Ok(Some(lufs))) => {
+        match tokio::task::spawn_blocking(move || crate::loudness::measure(&p)).await {
+            Ok(Ok(Some(found))) => {
+                let lufs = found.lufs;
                 let took = began.elapsed().as_millis() as u64;
                 tracing::info!(track = %id, took_ms = took, "loudness measured: {lufs:.1} LUFS");
-                m.store_loudness(&id, lufs).await;
+                tracing::info!(track = %id, "loudness of the song itself, {}", found.course_text());
+                if keep {
+                    m.store_loudness(&id, lufs).await;
+                }
+                logged.insert(id);
             }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => {
@@ -401,7 +419,7 @@ pub struct DownloadManager {
     /// Where plugins keep their cached stream links (see `set_plugin_store`).
     plugin_store: std::sync::OnceLock<Arc<dyn PluginStore>>,
     /// Songs waiting for a background loudness measurement (see `loudness_worker`).
-    loudness_tx: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<(SereneId, PathBuf)>>,
+    loudness_tx: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<ToMeasure>>,
     sources: Arc<SourceLimits>,
     /// See [`MAX_LOOKUPS`].
     lookups: tokio::sync::Semaphore,
@@ -1664,12 +1682,34 @@ impl DownloadManager {
             self.store_loudness(id, lufs).await;
             return;
         }
+        self.queue_loudness(id, path.to_path_buf(), true);
+    }
+
+    fn queue_loudness(&self, id: &SereneId, path: PathBuf, keep: bool) {
         let tx = self.loudness_tx.get_or_init(|| {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             tokio::spawn(loudness_worker(self.me.clone(), rx));
             tx
         });
-        let _ = tx.send((id.clone(), path.to_path_buf()));
+        let id = id.clone();
+        let _ = tx.send(ToMeasure { id, path, keep });
+    }
+
+    /// A saved song is being heard: how loud it is all along goes in the log,
+    /// so "the sound goes up and down" can be told from the song itself.
+    pub(crate) fn log_loudness_of_saved(&self, id: &SereneId) {
+        let (Some(m), Ok(h)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else {
+            return;
+        };
+        let id = id.clone();
+        h.spawn(async move {
+            if let Ok(Some(d)) = m.devices.download(&id).await
+                && d.status == DownloadStatus::Done
+                && let Some(path) = d.file_path
+            {
+                m.queue_loudness(&id, path.into(), false);
+            }
+        });
     }
 
     /// Keep a loudness on the library song (when it differs from what is there).

@@ -14,6 +14,29 @@ const MAX_SECS: u64 = 20 * 60;
 pub(crate) struct Loudness {
     meter: Option<EbuR128>,
     frames: u64,
+    /// The loudness at every [`STEP_SECS`] of the song, in whole LUFS.
+    course: Vec<Option<i32>>,
+}
+
+/// The course of the loudness has a value for each of these.
+const STEP_SECS: u64 = 5;
+
+/// What was measured of a whole file.
+pub(crate) struct Measured {
+    pub lufs: f32,
+    course: Vec<Option<i32>>,
+}
+
+impl Measured {
+    /// For the log: is the song itself steady, or does it go up and down?
+    pub(crate) fn course_text(&self) -> String {
+        let all: Vec<String> = self
+            .course
+            .iter()
+            .map(|l| l.map_or("silent".into(), |l| l.to_string()))
+            .collect();
+        format!("every {STEP_SECS} s: {}", all.join(" "))
+    }
 }
 
 impl Loudness {
@@ -27,13 +50,19 @@ impl Loudness {
         let m = match &mut self.meter {
             Some(m) => m,
             none => none.insert(
-                EbuR128::new(channels as u32, rate, Mode::I)
+                EbuR128::new(channels as u32, rate, Mode::I | Mode::S)
                     .map_err(|e| format!("cannot measure this audio: {e:?}"))?,
             ),
         };
         m.add_frames_f32(samples)
             .map_err(|e| format!("measuring failed: {e:?}"))?;
         self.frames += (samples.len() / channels.max(1)) as u64;
+        if self.frames >= (self.course.len() as u64 + 1) * STEP_SECS * u64::from(rate) {
+            // The last three seconds.
+            let now = m.loudness_shortterm().ok();
+            self.course
+                .push(now.filter(|l| *l > -70.0).map(|l| l.round() as i32));
+        }
         Ok(self.frames < MAX_SECS * u64::from(rate))
     }
 
@@ -47,19 +76,40 @@ impl Loudness {
     }
 }
 
-/// Loudness in LUFS, `Ok(None)` for silence. `Err` says why the file could
-/// not be measured (unsupported codec, broken file, no audio).
-pub(crate) fn measure_lufs(path: &Path) -> Result<Option<f32>, String> {
+/// How loud a file is, `Ok(None)` for silence. `Err` says why it could not be
+/// measured (unsupported codec, broken file, no audio).
+pub(crate) fn measure(path: &Path) -> Result<Option<Measured>, String> {
     let mut l = Loudness::default();
     decode_file(path, |rate, channels, samples| {
         l.add(rate, channels, samples)
     })?;
-    l.lufs()
+    Ok(l.lufs()?.map(|lufs| Measured {
+        lufs,
+        course: l.course,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn measure_lufs(path: &Path) -> Result<Option<f32>, String> {
+        Ok(measure(path)?.map(|m| m.lufs))
+    }
+
+    #[test]
+    fn the_course_shows_a_song_that_goes_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("s.wav");
+        // Eleven quiet seconds, then nine loud ones, under one header.
+        let mut wav = sine_wav(-30.0, 20);
+        let loud = sine_wav(-10.0, 9);
+        let half = wav.len() - (loud.len() - 44);
+        wav[half..].copy_from_slice(&loud[44..]);
+        std::fs::write(&p, wav).unwrap();
+        let text = measure(&p).unwrap().unwrap().course_text();
+        assert_eq!(text, "every 5 s: -30 -30 -10 -10");
+    }
 
     /// A 16-bit stereo WAV of a 1 kHz sine at `dbfs` for `secs` seconds.
     pub(crate) fn sine_wav(dbfs: f64, secs: u32) -> Vec<u8> {

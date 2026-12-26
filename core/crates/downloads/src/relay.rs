@@ -1528,7 +1528,10 @@ impl DownloadManager {
     /// still fetching = finalise when it completes (even when the song has
     /// been left by then).
     pub(crate) fn relay_mark_counted_impl(&self, id: &SereneId) {
-        let Some(s) = self.relay.get(id) else { return };
+        let Some(s) = self.relay.get(id) else {
+            self.log_loudness_of_saved(id);
+            return;
+        };
         let finish_now = {
             let mut st = s.sl();
             if st.counted {
