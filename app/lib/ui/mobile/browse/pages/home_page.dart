@@ -127,12 +127,11 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
   Widget _gap(double px) => SizedBox(height: dp(px));
 
   /// [covers]: the cover each mix shows (no two the same where another is on offer).
-  Widget _capsule(Mix m, Map<String, DownloadCount> counts, Map<String, String?> covers) => HomeCapsule(
+  Widget _capsule(Mix m, Map<String, String?> covers) => HomeCapsule(
         id: m.id,
         title: m.title,
         subtitle: m.subtitle ?? songsLabel(m.tracks.length),
         artworkUrl: covers[m.id] ?? m.artworkUrls.firstOrNull,
-        downloaded: _isDone(counts, m.id),
         onTap: () => openMix(context, m.id),
       );
 
@@ -173,7 +172,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
     final recent = ref.watch(recentProvider);
     final mixes = ref.watch(homeMixesProvider);
     final lists = ref.watch(playlistsProvider);
-    final counts = _ok(ref.watch(downloadCountsProvider)) ?? const <String, DownloadCount>{};
     final weekAsync = ref.watch(weekListeningProvider);
     final week = _ok(weekAsync);
     final now = ref.watch(playingContextProvider);
@@ -269,7 +267,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
         if (mixes.hasError && !mixes.hasValue) {
           shelves['made'] = ('Made for you', ShelfFailedPill(onRetry: () => ref.invalidate(homeMixesProvider)));
         } else if (orderedMixes.isNotEmpty) {
-          shelves['made'] = ('Made for you', HStrip(height: SereneSpace.capsuleH, gap: dp(30), children: [for (final m in orderedMixes) _capsule(m, counts, mixCovers)]));
+          shelves['made'] = ('Made for you', HStrip(height: SereneSpace.capsuleH, gap: dp(30), children: [for (final m in orderedMixes) _capsule(m, mixCovers)]));
         }
         if (weekAsync.hasError && !weekAsync.hasValue) {
           shelves['week'] = ('This week', ShelfFailedPill(onRetry: () => ref.invalidate(weekListeningProvider)));
@@ -338,7 +336,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
                 title: m.title,
                 subtitle: m.subtitle ?? songsLabel(m.tracks.length),
                 artworkUrl: mixCovers[m.id] ?? m.artworkUrls.firstOrNull,
-                downloaded: _isDone(counts, m.id),
                 onTap: () => openMix(context, m.id),
               ),
           ], keyPrefix: 'home-mix-row'));
@@ -358,7 +355,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
                   title: p.name,
                   subtitle: songsLabel(p.trackCount),
                   round: true,
-                  downloaded: _isDone(counts, p.id),
                   heroTag: CoverHero.tag(p.id),
                   keyValue: 'home-playlist-${p.id}',
                   artBuilder: (size) => PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: size, grey: false),
@@ -386,7 +382,6 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
                 subtitle: _chip == 3 ? (r.subtitle ?? 'Album') : 'Artist',
                 image: imageFor(r.artworkUrl),
                 round: _chip == 4,
-                downloaded: _isDone(counts, r.contextId),
                 heroTag: CoverHero.tag(r.contextId),
                 keyValue: 'home-played-${r.contextType.name}-${r.contextId}',
                 onTap: () => openRecent(context, ref, r),
@@ -491,7 +486,6 @@ class _OfflineHome extends ConsumerWidget {
         title: p.name,
         subtitle: countLine(p.id, p.trackCount, 'Playlist'),
         artworkUrl: p.coverUrl,
-        downloaded: true,
         onTap: () => openPlaylist(context, p.id),
       ));
     }
@@ -509,7 +503,6 @@ class _OfflineHome extends ConsumerWidget {
         subtitle: countLine(key, 0, liked ? 'Liked' : 'Album'),
         artworkUrl: r.artworkUrl,
         liked: liked,
-        downloaded: true,
         onTap: () => openRecent(context, ref, r),
       ));
     }
@@ -520,7 +513,6 @@ class _OfflineHome extends ConsumerWidget {
         subtitle: countLine(likedCountKey, 0, 'Liked'),
         artworkUrl: null,
         liked: true,
-        downloaded: true,
         onTap: () => openContext(context, ContextType.liked, 'liked'),
       ));
     }
@@ -584,7 +576,6 @@ class _OfflineHome extends ConsumerWidget {
                   title: m.title,
                   subtitle: m.subtitle ?? songsLabel(m.tracks.length),
                   artworkUrl: readyCovers[m.id] ?? m.artworkUrls.firstOrNull,
-                  downloaded: true,
                   onTap: () => openMix(context, m.id),
                 ),
             ]),

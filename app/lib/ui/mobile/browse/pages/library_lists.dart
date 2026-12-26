@@ -285,11 +285,6 @@ class FolderPage extends ConsumerWidget {
                               grey: offline && !ready.contains(p.id),
                             ),
                           ),
-                          trailing: ready.contains(p.id)
-                              ? const SereneDownloadMark(
-                                  status: SereneDownloadStatus.done,
-                                )
-                              : null,
                           unavailable: offline && !ready.contains(p.id),
                           onTap: () => openPlaylist(context, p.id),
                         ),

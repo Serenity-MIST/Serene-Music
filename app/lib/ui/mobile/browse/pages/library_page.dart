@@ -516,12 +516,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   cover: _rowCover(e),
                                   trailing: e.isPlayingFrom(playCtx)
                                       ? const PlayingMark()
-                                      : (e.downloaded
-                                            ? const SereneDownloadMark(
-                                                status:
-                                                    SereneDownloadStatus.done,
-                                              )
-                                            : null),
+                                      : null,
                                   unavailable: e.unavailable,
                                   onTap: () => e.open(context),
                                 ),

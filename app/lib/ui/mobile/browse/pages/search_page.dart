@@ -421,7 +421,6 @@ class _Results extends ConsumerWidget {
               title: a.title,
               subtitle: a.artistDisplay.isEmpty ? 'Album' : a.artistDisplay,
               image: _small(context, a.artworkUrl, 240),
-              downloaded: counts[a.id]?.all ?? false,
               heroTag: CoverHero.tag(a.id),
               onTap: () {
                 onOpened();
@@ -445,7 +444,6 @@ class _Results extends ConsumerWidget {
               title: p.name,
               subtitle: 'Playlist',
               image: _small(context, p.coverUrl, 240),
-              downloaded: counts[p.id]?.all ?? false,
               heroTag: CoverHero.tag(p.id),
               onTap: () {
                 onOpened();

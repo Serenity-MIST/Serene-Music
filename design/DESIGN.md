@@ -95,7 +95,7 @@ Depth: only covers cast shadows (0 40 80 at 45% black). Nothing else has shadows
 
 Downloads are not a place you go to listen. The app looks and works the same offline as online.
 
-- Playlists and albums keep all their songs. Songs carry no downloaded mark (the user, 26 Dec 2026: Serene is for playing music); the playlist or album itself says it. Offline, songs that aren't on the phone are greyed out (35% opacity) and skipped.
+- Playlists and albums keep all their songs. No list, card or song carries a downloaded mark (the user, 26 Dec 2026: Serene is for playing music); a playlist or album says it on its own page. Offline, songs that aren't on the phone are greyed out (35% opacity) and skipped.
 - Offline, Home puts what can play first: downloaded playlists, albums and mixes. A calm pill near the top says "Offline". There is no error screen and no offline-mode switch.
 - Songs downloaded on their own, outside a downloaded playlist or album, sit in one "Downloaded songs" item in Library. That is the only downloads list.
 - Search also searches downloaded songs. Online, source results and downloaded songs appear together. Offline, the same search shows only what can play.
