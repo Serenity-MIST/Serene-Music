@@ -574,3 +574,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: most songs are saved as Opus, which could not be measured, so "Normalise volume" skipped them.
 - Who needs it: downloads, api (night work).
 - Status: done (25 Dec 2026)
+
+### Songs or albums alone from the library search
+- Chat: cloud session, 26 Dec 2026 (asked for by the user in that chat)
+- What: `LibraryStore` gains `search_tracks`, `search_albums` and `artist_covers`, all with default bodies, so other implementations need no change.
+- Why: saving what a search found looked up songs, albums, artists and playlists for every song, which was most of the time a search took.
+- Who needs it: library, catalog, api.
+- Status: done (26 Dec 2026)

@@ -39,6 +39,16 @@ pub trait LibraryStore: Send + Sync {
     async fn artist_albums(&self, artist_id: &SereneId) -> Result<Vec<Album>>;
     /// Stored tracks by an artist, most played first.
     async fn artist_tracks(&self, artist_id: &SereneId, limit: u32) -> Result<Vec<Track>>;
+    /// The covers of an artist's albums and songs.
+    async fn artist_covers(&self, artist_id: &SereneId) -> Result<Vec<String>> {
+        let albums = self.artist_albums(artist_id).await?;
+        let tracks = self.artist_tracks(artist_id, 200).await?;
+        Ok(albums
+            .into_iter()
+            .filter_map(|a| a.artwork_url)
+            .chain(tracks.into_iter().filter_map(|t| t.artwork_url))
+            .collect())
+    }
     async fn find_track_by_isrc(&self, isrc: &str) -> Result<Vec<Track>>;
     async fn find_track_by_mbid(&self, mbid: &str) -> Result<Option<Track>>;
     async fn find_album_by_upc(&self, upc: &str) -> Result<Option<Album>>;
@@ -176,6 +186,14 @@ pub trait LibraryStore: Send + Sync {
 
     // --- offline search (FTS5, prefix and accent-insensitive) ---
     async fn search(&self, text: &str, limit: u32) -> Result<LibrarySearchResults>;
+    /// [`Self::search`] for songs only, without the work for the rest.
+    async fn search_tracks(&self, text: &str, limit: u32) -> Result<Vec<Track>> {
+        Ok(self.search(text, limit).await?.tracks)
+    }
+    /// [`Self::search`] for albums only, without the work for the rest.
+    async fn search_albums(&self, text: &str, limit: u32) -> Result<Vec<Album>> {
+        Ok(self.search(text, limit).await?.albums)
+    }
 
     // --- stream picks (synced) ---
     async fn set_stream_pick(

@@ -1287,6 +1287,44 @@ async fn library_list_with_pins() {
 // --- search ------------------------------------------------------------------
 
 #[tokio::test]
+async fn songs_or_albums_alone_are_found_as_in_the_whole_search() {
+    let s = store();
+    let a = put_artist(&s, "a1", "Kabza De Small").await;
+    let credit = ArtistCredit {
+        artist_id: a.id.clone(),
+        name: a.name.clone(),
+        featured: false,
+    };
+    for (id, cover) in [("al1", Some("cover-1")), ("al2", None)] {
+        s.upsert_album(&Album {
+            id: sid(id),
+            title: format!("Pretty {id}"),
+            artists: vec![credit.clone()],
+            artist_display: a.name.clone(),
+            artwork_url: cover.map(String::from),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    }
+    for (id, title) in [("t1", "Pretty Girls"), ("t2", "Pretty"), ("t3", "Other")] {
+        let mut t = track(id, title, &a);
+        t.artwork_url = Some("cover-2".into());
+        s.upsert_track(&t).await.unwrap();
+    }
+    for text in ["pret", "pretty kabza", "nothing", ""] {
+        let all = s.search(text, 10).await.unwrap();
+        assert_eq!(s.search_tracks(text, 10).await.unwrap(), all.tracks);
+        assert_eq!(s.search_albums(text, 10).await.unwrap(), all.albums);
+    }
+    assert_eq!(s.search_tracks("pret", 10).await.unwrap().len(), 2);
+    assert_eq!(s.search_albums("pret", 10).await.unwrap().len(), 2);
+    let mut covers = s.artist_covers(&a.id).await.unwrap();
+    covers.sort();
+    assert_eq!(covers, ["cover-1", "cover-2"]);
+}
+
+#[tokio::test]
 async fn search_is_prefix_and_accent_insensitive() {
     let s = store();
     let a = put_artist(&s, "a1", "Beyonc\u{e9}").await;

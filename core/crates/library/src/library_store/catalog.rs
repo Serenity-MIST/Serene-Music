@@ -449,6 +449,27 @@ impl SqliteStore {
         })
     }
 
+    pub(super) fn artist_covers_sync(&self, artist_id: &SereneId) -> Result<Vec<String>> {
+        self.read(|c| {
+            let mut stmt = c
+                .prepare_cached(
+                    "SELECT al.artwork_url FROM album_artists aa JOIN albums al ON al.id = aa.album_id \
+                       WHERE aa.artist_id = ?1 AND al.deleted = 0 AND al.merged_into IS NULL \
+                         AND al.artwork_url IS NOT NULL \
+                     UNION SELECT t.artwork_url FROM track_artists ta JOIN tracks t ON t.id = ta.track_id \
+                       WHERE ta.artist_id = ?1 AND t.deleted = 0 AND t.merged_into IS NULL \
+                         AND t.artwork_url IS NOT NULL",
+                )
+                .db()?;
+            let list = stmt
+                .query_map([artist_id.as_str()], |r| r.get(0))
+                .db()?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .db()?;
+            Ok(list)
+        })
+    }
+
     pub(super) fn artist_tracks_sync(
         &self,
         artist_id: &SereneId,
@@ -738,7 +759,7 @@ impl SqliteStore {
         let et = entity_str(link.entity_type, false)?;
         self.write(|ctx| {
             ctx.tx
-                .execute(
+                .prepare_cached(
                     "INSERT INTO provider_links (entity_type, plugin_id, provider_ref, entity_id, \
                        match_method, confidence, updated_at, updated_by, deleted) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0) \
@@ -746,17 +767,18 @@ impl SqliteStore {
                        entity_id = excluded.entity_id, match_method = excluded.match_method, \
                        confidence = excluded.confidence, updated_at = excluded.updated_at, \
                        updated_by = excluded.updated_by, deleted = 0",
-                    params![
-                        et,
-                        link.plugin_id,
-                        link.provider_ref,
-                        link.entity_id.as_str(),
-                        to_s(&link.match_method),
-                        f64::from(link.confidence).clamp(0.0, 1.0),
-                        ctx.now,
-                        ctx.device,
-                    ],
                 )
+                .db()?
+                .execute(params![
+                    et,
+                    link.plugin_id,
+                    link.provider_ref,
+                    link.entity_id.as_str(),
+                    to_s(&link.match_method),
+                    f64::from(link.confidence).clamp(0.0, 1.0),
+                    ctx.now,
+                    ctx.device,
+                ])
                 .db()?;
             ctx.record_change(
                 "provider_links",
@@ -808,9 +830,12 @@ impl SqliteStore {
         provider_ref: &str,
     ) -> Result<Option<SereneId>> {
         self.read(|c| {
-            c.query_row(
+            c.prepare_cached(
                 "SELECT entity_id FROM provider_links WHERE entity_type = ?1 AND plugin_id = ?2 \
                  AND provider_ref = ?3 AND deleted = 0",
+            )
+            .db()?
+            .query_row(
                 params![entity_type.as_str(), plugin_id, provider_ref],
                 |r| r.get::<_, String>(0),
             )
@@ -830,11 +855,11 @@ impl SqliteStore {
         let et = entity_str(entity_type, false)?;
         self.write(|ctx| {
             ctx.tx
-                .execute(
+                .prepare_cached(
                     "INSERT INTO provider_data (entity_type, plugin_id, provider_ref, data_json, fetched_at) \
                      VALUES (?1, ?2, ?3, ?4, ?5) \
                      ON CONFLICT(entity_type, plugin_id, provider_ref) DO UPDATE SET \
-                       data_json = excluded.data_json, fetched_at = excluded.fetched_at",
+                       data_json = excluded.data_json, fetched_at = excluded.fetched_at").db()?.execute(
                     params![et, plugin_id, provider_ref, data.to_string(), ctx.now],
                 )
                 .db()?;
@@ -850,9 +875,12 @@ impl SqliteStore {
     ) -> Result<Option<(Value, UnixMs)>> {
         self.read(|c| {
             let row: Option<(String, i64)> = c
-                .query_row(
+                .prepare_cached(
                     "SELECT data_json, fetched_at FROM provider_data \
                      WHERE entity_type = ?1 AND plugin_id = ?2 AND provider_ref = ?3",
+                )
+                .db()?
+                .query_row(
                     params![entity_type.as_str(), plugin_id, provider_ref],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )

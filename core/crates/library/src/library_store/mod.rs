@@ -660,6 +660,15 @@ impl LibraryStore for SqliteStore {
     async fn search(&self, text: &str, limit: u32) -> Result<LibrarySearchResults> {
         self.search_sync(text, limit)
     }
+    async fn search_tracks(&self, text: &str, limit: u32) -> Result<Vec<Track>> {
+        self.search_tracks_sync(text, limit)
+    }
+    async fn search_albums(&self, text: &str, limit: u32) -> Result<Vec<Album>> {
+        self.search_albums_sync(text, limit)
+    }
+    async fn artist_covers(&self, artist_id: &SereneId) -> Result<Vec<String>> {
+        self.artist_covers_sync(artist_id)
+    }
 
     async fn set_stream_pick(
         &self,
