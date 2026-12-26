@@ -175,6 +175,22 @@ void main() {
     expect(await dest.readAsBytes(), s.file);
   });
 
+  test('a part is found again after a restart, only for the same link', () async {
+    s.cuts.addAll([100000]);
+    final cancel = DownloadCancel();
+    final lines = <String>[];
+    final link = s.url();
+    s.afterCut = () => unawaited(s.http.close(force: true));
+    await expectLater(
+      httpDownload(link, dest, onProgress: (_, _) {}, cancel: cancel, giveUpAfter: const Duration(milliseconds: 60), firstWait: const Duration(milliseconds: 20), log: lines.add),
+      throwsA(isA<DownloadFailure>()),
+    );
+    expect(await hasPartOf(dest, '$link'), isTrue);
+    expect(await hasPartOf(dest, 'https://x/b.apk'), isFalse);
+    expect(await hasPartOf(File('${tmp.path}/b.apk'), '$link'), isFalse);
+    expect(lines.first, startsWith('connection broke (cut off) at 0.1 MB'));
+  });
+
   test('a part of another link is not used', () async {
     File('${dest.path}.part').writeAsBytesSync(_bytes(5).sublist(0, 1000));
     File('${dest.path}.part.json').writeAsStringSync(jsonEncode({'url': 'http://x/old.apk', 'validator': '"one"', 'total': 300000}));
