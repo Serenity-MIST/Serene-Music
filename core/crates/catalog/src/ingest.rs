@@ -67,6 +67,7 @@ impl CatalogService {
             .await
     }
 
+    /// Keeps what a source said about an item; `false` when it said it before.
     async fn store_data<T: Serialize>(
         &self,
         entity_type: EntityType,
@@ -74,9 +75,9 @@ impl CatalogService {
         provider_ref: &str,
         item: &T,
         only_if_absent: bool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if provider_ref.trim().is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         let item = serde_json::to_value(item)?;
         // The same song comes back in every search: only news is written.
@@ -86,12 +87,13 @@ impl CatalogService {
             .await?
         {
             if only_if_absent || had == item {
-                return Ok(());
+                return Ok(false);
             }
         }
         self.library
             .put_provider_data(entity_type, plugin_id, provider_ref, &item)
-            .await
+            .await?;
+        Ok(true)
     }
 
     async fn linked(
@@ -303,8 +305,12 @@ impl CatalogService {
                     )
                     .await?;
                 }
-                self.store_data(EntityType::Artist, plugin_id, &a.id, &item, thin)
+                let news = self
+                    .store_data(EntityType::Artist, plugin_id, &a.id, &item, thin)
                     .await?;
+                if f.via_link && !news && self.is_merged(&id) {
+                    return self.load_artist(f.entity).await;
+                }
                 let mut data = self
                     .provider_items::<ProviderArtist>(EntityType::Artist, &id)
                     .await?;
@@ -477,10 +483,9 @@ impl CatalogService {
         // which the first search would miss.
         let mut cands = self
             .library
-            .search(&format!("{} {}", facts.title.query, facts.artist), 50)
-            .await?
-            .albums;
-        for c in self.library.search(&facts.title.query, 50).await?.albums {
+            .search_albums(&format!("{} {}", facts.title.query, facts.artist), 50)
+            .await?;
+        for c in self.library.search_albums(&facts.title.query, 50).await? {
             if !cands.iter().any(|x| x.id == c.id) {
                 cands.push(c);
             }
@@ -537,11 +542,16 @@ impl CatalogService {
                     )
                     .await?;
                 }
-                self.store_data(EntityType::Album, plugin_id, &a.id, &item, thin)
+                let news = self
+                    .store_data(EntityType::Album, plugin_id, &a.id, &item, thin)
                     .await?;
-                let mut data = self
-                    .provider_items::<ProviderAlbum>(EntityType::Album, &id)
-                    .await?;
+                let known = f.via_link && !news && self.is_merged(&id);
+                let mut data = if known {
+                    Vec::new()
+                } else {
+                    self.provider_items::<ProviderAlbum>(EntityType::Album, &id)
+                        .await?
+                };
                 if a.id.trim().is_empty() {
                     data.push((plugin_id.to_string(), item));
                 }
@@ -549,7 +559,11 @@ impl CatalogService {
                 let moved = self
                     .right_people(plugin_id, &a.artists, &mut entity.artists)
                     .await?;
-                let out = self.finish_album(entity, &data, false, &prio).await?;
+                let out = if known {
+                    self.load_album(entity).await?
+                } else {
+                    self.finish_album(entity, &data, false, &prio).await?
+                };
                 if moved {
                     self.library.upsert_album(&out).await?;
                 }
@@ -694,11 +708,10 @@ impl CatalogService {
         }
         let mut cands = self
             .library
-            .search(&format!("{} {}", facts.title.query, facts.artist), 50)
-            .await?
-            .tracks;
+            .search_tracks(&format!("{} {}", facts.title.query, facts.artist), 50)
+            .await?;
         if cands.is_empty() {
-            cands = self.library.search(&facts.title.query, 50).await?.tracks;
+            cands = self.library.search_tracks(&facts.title.query, 50).await?;
         }
         let best = cands
             .into_iter()
@@ -772,7 +785,8 @@ impl CatalogService {
         let item = t.clone();
         match found {
             Some(f) => {
-                let mut base = f.entity;
+                let stored = f.entity;
+                let mut base = stored.clone();
                 let id = base.id.clone();
                 // A song already on another release's row (its single, a
                 // compilation) keeps the numbers it has there.
@@ -811,8 +825,17 @@ impl CatalogService {
                     )
                     .await?;
                 }
-                self.store_data(EntityType::Track, plugin_id, &t.id, &item, false)
+                let news = self
+                    .store_data(EntityType::Track, plugin_id, &t.id, &item, false)
                     .await?;
+                if f.via_link
+                    && !news
+                    && base == stored
+                    && base.artwork_url.is_some()
+                    && self.is_merged(&id)
+                {
+                    return self.load_track(base).await;
+                }
                 let mut data = self
                     .provider_items::<ProviderTrack>(EntityType::Track, &id)
                     .await?;

@@ -28,6 +28,8 @@ struct ScriptRt {
     max_in_flight: std::sync::atomic::AtomicUsize,
     /// Milliseconds each scripted call takes.
     delay_ms: std::sync::atomic::AtomicU64,
+    /// Plugins that take this many milliseconds more.
+    slow: Mutex<HashMap<String, u64>>,
     /// Plugins whose calls time out.
     timing_out: Mutex<std::collections::HashSet<String>>,
 }
@@ -37,7 +39,8 @@ impl ScriptRt {
         use std::sync::atomic::Ordering::SeqCst;
         let now = self.in_flight.fetch_add(1, SeqCst) + 1;
         self.max_in_flight.fetch_max(now, SeqCst);
-        let ms = self.delay_ms.load(SeqCst);
+        let more = self.slow.lock().unwrap().get(p).copied().unwrap_or(0);
+        let ms = self.delay_ms.load(SeqCst) + more;
         if ms > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         } else {
@@ -224,6 +227,7 @@ fn setup() -> (CatalogService, FakeBundle, Arc<ScriptRt>) {
         in_flight: std::sync::atomic::AtomicUsize::new(0),
         max_in_flight: std::sync::atomic::AtomicUsize::new(0),
         delay_ms: std::sync::atomic::AtomicU64::new(0),
+        slow: Mutex::new(Default::default()),
         timing_out: Mutex::new(Default::default()),
     });
     let sources = Arc::new(Scripted {
@@ -2082,4 +2086,29 @@ async fn every_open_logs_exactly_one_line() {
     c.album_for_artwork(&a.id).await.unwrap();
     c.album_local(&a.id).await.unwrap();
     assert_eq!(c.open_log_lines(), 6);
+}
+
+/// Deezer and iTunes give the same list: the page does not wait for the slow
+/// third catalog, and the catalogs are asked at the same time.
+#[tokio::test]
+async fn two_catalogs_that_agree_are_enough() {
+    let (c, _b, rt) = setup();
+    let km = artist();
+    let short = edition(SRC, "yt-pl-1", "Amukelani", &km, 4);
+    script(&rt, SRC, short.clone());
+    for (p, id) in [(DZ, "dz-9"), ("serene.itunes", "it-9"), (IT, "mb-9")] {
+        let full = edition(p, id, "Amukelani", &km, 9);
+        script(&rt, p, full.clone());
+        rt.found.lock().unwrap().insert(p.into(), vec![full]);
+    }
+    rt.slow.lock().unwrap().insert(IT.into(), 5_000);
+    let a = c.ingest_album(SRC, &short).await.unwrap();
+    let began = std::time::Instant::now();
+    let d = c.album(&a.id).await.unwrap().unwrap();
+    assert_eq!(d.tracks.len(), 9);
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
 }

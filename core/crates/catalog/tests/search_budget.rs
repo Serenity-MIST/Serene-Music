@@ -16,6 +16,10 @@ struct Slow {
     slow: Vec<(String, Duration)>,
     /// Plugins whose search always errors.
     fail: Vec<String>,
+    /// Plugins that answer with exactly this.
+    fixed: Vec<(String, ProviderSearchResults)>,
+    /// Plugins that say they are asked too often, and how often they were.
+    too_often: std::sync::Mutex<BTreeMap<String, u32>>,
 }
 
 #[async_trait]
@@ -97,6 +101,17 @@ impl SourceManager for Slow {
             if self.fail.contains(id) {
                 *r = Err(SereneError::Network("connection refused".into()));
             }
+            if let Some((_, x)) = self.fixed.iter().find(|(p, _)| p == id) {
+                *r = Ok(x.clone());
+            }
+            if let Some(n) = self.too_often.lock().unwrap().get_mut(id) {
+                *n += 1;
+                *r = Err(SereneError::plugin(
+                    id.as_str(),
+                    PluginErrorCode::RateLimited,
+                    "too many",
+                ));
+            }
         }
         Ok(out)
     }
@@ -121,6 +136,8 @@ fn slow_catalog(slow: &[(&str, u64)]) -> (CatalogService, FakeBundle) {
             .map(|(id, ms)| (id.to_string(), Duration::from_millis(*ms)))
             .collect(),
         fail: Vec::new(),
+        fixed: Vec::new(),
+        too_often: Default::default(),
     });
     (CatalogService::new(b.store.clone(), sources), b)
 }
@@ -276,6 +293,8 @@ async fn failed_and_late_plugins_are_reported() {
             Duration::from_millis(10_000),
         )],
         fail: vec![data::PLUGIN_MUSICBRAINZ.to_string()],
+        fixed: Vec::new(),
+        too_often: Default::default(),
     });
     let c = CatalogService::new(b.store.clone(), sources);
     let mut updates: Vec<SearchProgress> = Vec::new();
@@ -487,4 +506,99 @@ async fn the_same_search_again_is_there_at_once() {
     assert!(!first.tracks.is_empty());
     let ids = |r: &SearchResults| r.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&first), ids(&again));
+}
+
+/// The best matches of every source are shown before the rest of any source
+/// is stored, and in the end everything is there.
+#[tokio::test]
+async fn the_best_of_every_source_comes_before_the_rest() {
+    let b = FakeBundle::empty();
+    let answer = |p: &str| ProviderSearchResults {
+        tracks: (0..30)
+            .map(|i| ProviderTrack {
+                id: format!("{p}-{i}"),
+                title: format!("{p} song {i}"),
+                artists: vec![ProviderArtistRef {
+                    id: None,
+                    name: format!("{p} singer"),
+                    mbid: None,
+                }],
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let two = [data::PLUGIN_DEEZER, data::PLUGIN_MUSICBRAINZ];
+    let sources = Arc::new(Slow {
+        inner: b.sources.clone(),
+        slow: Vec::new(),
+        fail: Vec::new(),
+        fixed: two.iter().map(|p| (p.to_string(), answer(p))).collect(),
+        too_often: Default::default(),
+    });
+    let c = CatalogService::new(b.store.clone(), sources);
+    let mut updates: Vec<SearchProgress> = Vec::new();
+    let mut emit = |p: SearchProgress| {
+        updates.push(p);
+        true
+    };
+    let (all, _) = c
+        .search_progressive("song", &[SearchKind::Track], 100, None, Some(&mut emit))
+        .await
+        .unwrap();
+    let count = |u: &SearchProgress, p: &str| {
+        let start = format!("{p} song ");
+        u.results
+            .tracks
+            .iter()
+            .filter(|t| t.title.starts_with(&start))
+            .count()
+    };
+    let both = updates
+        .iter()
+        .find(|u| two.iter().all(|p| count(u, p) > 0))
+        .unwrap();
+    for p in two {
+        assert_eq!(count(both, p), 8, "{p}");
+        let mut titles: Vec<&str> = all
+            .tracks
+            .iter()
+            .filter(|t| t.title.starts_with(p))
+            .map(|t| t.title.as_str())
+            .collect();
+        let mut want: Vec<String> = (0..30).map(|i| format!("{p} song {i}")).collect();
+        titles.sort();
+        want.sort();
+        assert_eq!(titles, want, "every one is there in the end");
+    }
+}
+
+/// A source that says it is asked too often is not asked again at once: the
+/// next search does not wait for the same no, and still names it.
+#[tokio::test]
+async fn a_source_asked_too_often_is_left_alone_for_a_while() {
+    let b = FakeBundle::empty();
+    let mb = data::PLUGIN_MUSICBRAINZ;
+    let sources = Arc::new(Slow {
+        inner: b.sources.clone(),
+        slow: vec![(mb.to_string(), Duration::from_millis(50))],
+        fail: Vec::new(),
+        fixed: Vec::new(),
+        too_often: std::sync::Mutex::new(BTreeMap::from([(mb.to_string(), 0)])),
+    });
+    let c = CatalogService::new(b.store.clone(), sources.clone());
+    for text in ["Neon Tides", "Nova Lights"] {
+        let mut last: Option<SearchProgress> = None;
+        let mut emit = |p: SearchProgress| {
+            last = Some(p);
+            true
+        };
+        c.search_progressive(text, &[SearchKind::Track], 20, None, Some(&mut emit))
+            .await
+            .unwrap();
+        let failed = last.unwrap().failed_plugins;
+        assert_eq!(failed.len(), 1, "{text}");
+        assert_eq!(failed[0].plugin_id, mb);
+    }
+    assert_eq!(sources.too_often.lock().unwrap()[mb], 1);
 }

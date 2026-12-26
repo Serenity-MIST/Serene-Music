@@ -7,6 +7,7 @@ use crate::linking::{AlbumFacts, classify_track, fuzzy_album_score};
 use crate::merge::Ranker;
 use crate::normalise::{TitleKey, best_artwork, is_video_thumbnail, title_key};
 use crate::service::CatalogService;
+use futures::StreamExt;
 use serene_types::*;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -916,6 +917,10 @@ impl CatalogService {
                 );
                 (Some(f), false)
             }
+            Err(e) => {
+                self.rest_if_asked_too_often(plugin, started.elapsed().as_millis() as u64, &e);
+                (None, false)
+            }
             _ => (None, false),
         }
     }
@@ -954,6 +959,7 @@ impl CatalogService {
             }
             Err(e) => {
                 tracing::info!(plugin, "album catalog search skipped: {e}");
+                self.rest_if_asked_too_often(plugin, started.elapsed().as_millis() as u64, &e);
                 return None;
             }
         };
@@ -965,6 +971,52 @@ impl CatalogService {
             tracing::info!(album = %id, plugin, "album timing: no catalog match");
         }
         best.map(|pa| pa.id)
+    }
+
+    /// One catalog's edition of the album: the linked one, else the best found
+    /// by `query`. With it: whether the catalog answered at all.
+    async fn catalog_edition(
+        &self,
+        plugin: &str,
+        link: Option<String>,
+        id: &SereneId,
+        query: &ProviderSearchQuery,
+        want: &AlbumFacts,
+    ) -> (bool, Option<Edition>) {
+        if self.is_resting(plugin) {
+            return (false, None);
+        }
+        let mut answered = false;
+        let mut got: Option<(String, ProviderAlbum)> = None;
+        let mut timed_out = false;
+        if let Some(l) = &link {
+            match self.catalog_get(plugin, l).await {
+                (Some(f), _) => got = Some((l.clone(), f)),
+                (None, t) => timed_out = t,
+            }
+        }
+        // No linked edition, or it did not answer: look the album up.
+        if got.is_none() && !timed_out {
+            let hit = self
+                .catalog_find(plugin, id, query, want, &mut answered)
+                .await;
+            if let Some(r) = hit.filter(|r| Some(r) != link.as_ref()) {
+                if let (Some(f), _) = self.catalog_get(plugin, &r).await {
+                    got = Some((r, f));
+                }
+            }
+        }
+        let Some((pref, album)) = got else {
+            return (answered, None);
+        };
+        let songs = edition_songs(&album);
+        let edition = (!songs.is_empty()).then(|| Edition {
+            plugin: plugin.to_string(),
+            pref,
+            album,
+            songs,
+        });
+        (true, edition)
     }
 
     /// Ask every catalog (Deezer, iTunes, MusicBrainz: the one already linked,
@@ -1000,43 +1052,32 @@ impl CatalogService {
         };
         let mut answered = false;
         let mut found: Vec<Edition> = Vec::new();
-        for plugin in CATALOG_ALBUM_PROVIDERS {
-            let mut tried: Option<String> = None;
-            let mut got: Option<(String, ProviderAlbum)> = None;
-            let mut timed_out = false;
-            if let Some(l) = linked.iter().find(|l| l.plugin_id == plugin) {
-                tried = Some(l.provider_ref.clone());
-                match self.catalog_get(plugin, &l.provider_ref).await {
-                    (Some(f), _) => got = Some((l.provider_ref.clone(), f)),
-                    (None, t) => timed_out = t,
-                }
-            }
-            // No linked edition, or it did not answer: look the album up.
-            if got.is_none() && !timed_out {
-                let hit = self
-                    .catalog_find(plugin, id, &query, &want, &mut answered)
-                    .await;
-                if let Some(r) = hit.filter(|r| Some(r) != tried.as_ref()) {
-                    if let (Some(f), _) = self.catalog_get(plugin, &r).await {
-                        got = Some((r, f));
-                    }
-                }
-            }
-            let Some((pref, full)) = got else {
+        // All at the same time: the page waits for this. Two that agree are
+        // enough, so the third (often a slow one) is then not waited for.
+        let mut asked: futures::stream::FuturesUnordered<_> = CATALOG_ALBUM_PROVIDERS
+            .iter()
+            .map(|plugin| {
+                let link = linked
+                    .iter()
+                    .find(|l| l.plugin_id == *plugin)
+                    .map(|l| l.provider_ref.clone());
+                self.catalog_edition(plugin, link, id, &query, &want)
+            })
+            .collect();
+        while let Some((said, edition)) = asked.next().await {
+            answered |= said;
+            let Some(e) = edition else {
                 continue;
             };
-            answered = true;
-            let songs = edition_songs(&full);
-            if songs.is_empty() {
-                continue;
+            let sure = found.iter().any(|f| editions_agree(&f.songs, &e.songs));
+            found.push(e);
+            if sure {
+                break;
             }
-            found.push(Edition {
-                plugin: plugin.to_string(),
-                pref,
-                album: full,
-                songs,
-            });
         }
+        drop(asked);
+        // In the order of the catalogs, whoever answered first.
+        found.sort_by_key(|e| CATALOG_ALBUM_PROVIDERS.iter().position(|p| *p == e.plugin));
         if found.is_empty() {
             return (answered, false);
         }
