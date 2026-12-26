@@ -104,10 +104,23 @@ class _Partial {
   }
 }
 
+/// Is part of [url] here, from a download of [dest] that was cut off?
+Future<bool> hasPartOf(File dest, String url) async {
+  try {
+    final m = jsonDecode(await File('${dest.path}.part.json').readAsString()) as Map<String, dynamic>;
+    return m['url'] == url && await File('${dest.path}.part').exists();
+  } catch (_) {
+    return false;
+  }
+}
+
 /// The connection failed in a way that may pass: try again.
 class _TryAgain implements Exception {
-  const _TryAgain(this.line);
+  const _TryAgain(this.line, this.why);
   final String line;
+
+  /// For the log: the kind of error only, never a link.
+  final String why;
 }
 
 const _offline = 'No connection. Check your internet and try again';
@@ -125,7 +138,8 @@ Future<void> httpDownload(
   required DownloadCancel cancel,
   Duration giveUpAfter = const Duration(minutes: 10),
   Duration firstWait = const Duration(seconds: 1),
-  Duration idle = const Duration(seconds: 30),
+  Duration idle = const Duration(seconds: 15),
+  void Function(String line)? log,
 }) async {
   final cancelled = Completer<void>();
   HttpClient? client;
@@ -167,8 +181,9 @@ Future<void> httpDownload(
         }
         if (spent >= giveUpAfter) throw DownloadFailure(e.line);
         cancel.note('Waiting for the network');
+        log?.call('connection broke (${e.why}) at ${(have / (1024 * 1024)).toStringAsFixed(1)} MB, again in ${wait.inSeconds} s');
         await Future.any([Future<void>.delayed(wait), cancelled.future]);
-        if (wait < const Duration(seconds: 30)) wait *= 2;
+        if (wait < const Duration(seconds: 8)) wait *= 2;
       } finally {
         c.close(force: true);
       }
@@ -220,7 +235,7 @@ Future<void> _fetchRest(
         if (!sameFile) {
           // Some servers ignore If-Range: never join two different files.
           await part.delete();
-          throw const _TryAgain(_stalled);
+          throw const _TryAgain(_stalled, 'another file came back');
         }
       case 200:
         have = 0;
@@ -229,9 +244,9 @@ Future<void> _fetchRest(
           ..total = res.contentLength >= 0 ? res.contentLength : null;
       case 416:
         await part.delete(); // what is here doesn't fit the file there
-        throw const _TryAgain(_stalled);
+        throw const _TryAgain(_stalled, '416');
       case 408 || 425 || 429 || >= 500:
-        throw _TryAgain('The download failed (${res.statusCode})');
+        throw _TryAgain('The download failed (${res.statusCode})', '${res.statusCode}');
       default:
         await part.delete();
         throw DownloadFailure(res.statusCode == 404 ? 'The update file was not found' : 'The download failed (${res.statusCode})');
@@ -255,16 +270,16 @@ Future<void> _fetchRest(
       }
     }
     await out.flush();
-    if (total != null && have < total) throw const _TryAgain(_stalled);
+    if (total != null && have < total) throw const _TryAgain(_stalled, 'ended early');
     onProgress(have, total);
   } on TimeoutException {
-    throw const _TryAgain(_stalled);
-  } on SocketException {
-    throw const _TryAgain(_offline);
+    throw const _TryAgain(_stalled, 'nothing came in time');
+  } on SocketException catch (e) {
+    throw _TryAgain(_offline, 'network ${e.osError?.errorCode ?? ''}'.trim());
   } on HttpException {
-    throw const _TryAgain(_offline);
+    throw const _TryAgain(_offline, 'cut off');
   } on TlsException {
-    throw const _TryAgain(_offline);
+    throw const _TryAgain(_offline, 'secure connection failed');
   } finally {
     try {
       await out?.close();

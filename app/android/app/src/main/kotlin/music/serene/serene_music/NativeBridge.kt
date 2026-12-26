@@ -95,12 +95,11 @@ object NativeBridge {
     private fun onCall(app: Context, call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
-                "updateStart" -> background(result) {
-                    UpdateDownload.start(app, call.argument<String>("url")!!, call.argument<String>("name")!!, call.argument<String>("title") ?: "Serene update")
+                "updateShow" -> result.success(UpdateDownloadService.show(app, call.argument<Int>("percent") ?: 0))
+                "updateStop" -> {
+                    UpdateDownloadService.stop(app)
+                    result.success(null)
                 }
-                "updateStatus" -> background(result) { UpdateDownload.status(app) }
-                "updateFinish" -> background(result) { UpdateDownload.finish(app, call.argument<String>("dest")!!) }
-                "updateCancel" -> background(result) { UpdateDownload.cancel(app); null }
                 "songSavingShow" -> result.success(SongDownloadService.show(app, call.argument<Int>("left") ?: 0))
                 "songSavingStop" -> {
                     SongDownloadService.stop(app)

@@ -107,8 +107,7 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
 
   @override
   InstallState build() {
-    // Serene was closed while Android went on downloading: show that download
-    // again (or its finished file) instead of starting over.
+    // Serene was closed part-way through a download: carry on with it.
     ref.listen<UpdateResult?>(updateProvider, (_, now) {
       if (now is UpdateAvailable) unawaited(Future.microtask(() => _joinOngoing(now)));
     }, fireImmediately: true);
@@ -117,11 +116,15 @@ class UpdateInstallNotifier extends Notifier<InstallState> {
 
   Future<void> _joinOngoing(UpdateAvailable u) async {
     if (!ref.mounted || state is! InstallIdle || _run > 0) return;
-    final d = ref.read(updateDownloaderProvider);
-    for (final a in u.assets) {
-      if (!a.name.toLowerCase().endsWith('.apk') || !await d.hasOngoing(a.url)) continue;
-      if (ref.mounted && state is InstallIdle && _run == 0) await _go();
-      return;
+    try {
+      final dir = await ref.read(updateDirProvider)();
+      for (final a in u.assets) {
+        if (!a.name.toLowerCase().endsWith('.apk') || !await hasPartOf(File('${dir.path}/${_safeName(a.name)}'), a.url)) continue;
+        if (ref.mounted && state is InstallIdle && _run == 0) await _go();
+        return;
+      }
+    } catch (_) {
+      // No folder to look in: the card's button starts it.
     }
   }
 
