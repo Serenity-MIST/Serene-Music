@@ -151,6 +151,24 @@ void main() {
       expect(h.logs.any((l) => l.startsWith('network recovered after')), isTrue);
     });
 
+    test('a link that opened and broke again is tried again soon', () async {
+      final h = _Harness();
+      final done = Completer<void>();
+      h.onRetry = (n) async {
+        if (n <= 6) throw 'no connection';
+        if (n == 7) {
+          // Opened, then the stream broke.
+          Timer.run(h.r.attemptFailed);
+          return;
+        }
+        if (!done.isCompleted) done.complete();
+      };
+      await h.r.onFailure('tcp: Connection timed out');
+      await done.future;
+      expect(h.sleeps.take(8).map((d) => d.inSeconds), [1, 2, 4, 8, 15, 15, 30, 2]);
+      h.r.recovered();
+    });
+
     test('a paused song stays paused after the recovery', () async {
       final h = _Harness()..play = false;
       h.onRetry = (_) async => h.r.recovered();
