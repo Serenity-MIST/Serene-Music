@@ -38,6 +38,8 @@ pub struct CatalogService {
     pub(crate) ingest_lock: tokio::sync::Mutex<()>,
     /// Counts the searches of the Search screen: a new one ends the one before.
     pub(crate) searches: tokio::sync::watch::Sender<u64>,
+    /// What the sources answered to the latest searches.
+    pub(crate) recent: crate::search::Recent,
     /// Album fetches running at once, across every album.
     pub(crate) edition_slots: tokio::sync::Semaphore,
     /// "album edition: open" lines logged, one per open.
@@ -53,6 +55,7 @@ impl CatalogService {
             sources,
             ingest_lock: tokio::sync::Mutex::new(()),
             searches: tokio::sync::watch::Sender::new(0),
+            recent: Default::default(),
             edition_slots: tokio::sync::Semaphore::new(crate::remote::MAX_ALBUM_FETCHES),
             open_lines: std::sync::atomic::AtomicUsize::new(0),
             state: Mutex::new(State::default()),

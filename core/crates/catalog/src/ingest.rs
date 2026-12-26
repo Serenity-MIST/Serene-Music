@@ -78,22 +78,19 @@ impl CatalogService {
         if provider_ref.trim().is_empty() {
             return Ok(());
         }
-        if only_if_absent
-            && self
-                .library
-                .provider_data(entity_type, plugin_id, provider_ref)
-                .await?
-                .is_some()
+        let item = serde_json::to_value(item)?;
+        // The same song comes back in every search: only news is written.
+        if let Some((had, _)) = self
+            .library
+            .provider_data(entity_type, plugin_id, provider_ref)
+            .await?
         {
-            return Ok(());
+            if only_if_absent || had == item {
+                return Ok(());
+            }
         }
         self.library
-            .put_provider_data(
-                entity_type,
-                plugin_id,
-                provider_ref,
-                &serde_json::to_value(item)?,
-            )
+            .put_provider_data(entity_type, plugin_id, provider_ref, &item)
             .await
     }
 

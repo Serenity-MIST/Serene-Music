@@ -459,3 +459,32 @@ async fn an_artist_page_does_not_wait_long_for_a_photo() {
     assert_eq!(page.artist.name, "Nobody Known");
     assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
 }
+
+/// Back from an album page, or the same words typed again: the answers are
+/// still here, so nobody is asked and nothing waits.
+#[tokio::test]
+async fn the_same_search_again_is_there_at_once() {
+    let (c, _b) = slow_catalog(&[(data::PLUGIN_DEEZER, 700)]);
+    let search = || {
+        c.search_progressive_late(
+            "Neon Tides",
+            &[SearchKind::Track],
+            20,
+            Duration::from_secs(4),
+            None,
+        )
+    };
+    let t = Instant::now();
+    let (first, _) = search().await.unwrap();
+    assert!(t.elapsed() >= Duration::from_millis(700));
+    let t = Instant::now();
+    let (again, _) = search().await.unwrap();
+    assert!(
+        t.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(!first.tracks.is_empty());
+    let ids = |r: &SearchResults| r.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&first), ids(&again));
+}

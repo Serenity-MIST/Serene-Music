@@ -123,6 +123,9 @@ async fn search_uses_the_budgeted_engine_and_the_stream_ends_on_the_same_result(
     *core.search_engine.write() = Some(engine.clone());
     let plain = search::search("Neon".into(), vec![], 10).await.unwrap();
     assert!(plain.tracks.iter().any(|t| t.title == "Neon Tides"));
+    // An engine that has not answered this search yet: the first one still
+    // knows the answers and gives them in one update.
+    let engine = serene_catalog::CatalogService::new(s.library.clone(), s.sources.clone());
     let mut updates: Vec<serene_catalog::SearchProgress> = Vec::new();
     let mut emit = |p: serene_catalog::SearchProgress| {
         updates.push(p);
