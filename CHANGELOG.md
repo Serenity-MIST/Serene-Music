@@ -4,6 +4,29 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.2-beta.2] (26 Dec 2026)
+
+The second test version of 1.1.2. Search, artist pages and Ask AI no longer hang behind each other, and the log says much more about sound.
+
+### Added
+- **Remove from this playlist** when you hold a song in a playlist, with an Undo that puts it back in its place.
+- **The log shows** every change of Serene's volume, which copy of a song plays, where the sound goes, how loud the song itself is, and why a cover didn't load.
+
+### Changed
+- **Search:** a new search ends the old one, and the same search again within 10 minutes is there at once.
+- **Artist pages** no longer wait long for a photo or similar artists.
+- **Saving what a search finds** is much quicker in a big library.
+- **Ask AI** takes the first source that has the right song, and moves to your next free key as soon as one is overloaded.
+- **Songs no longer show a download icon** in lists, playlists and albums.
+- **Smart downloads off** only stops songs being kept. The coming songs still load ahead.
+- **Fewer sync rounds** while nothing changes.
+
+### Fixed
+- **Ask AI with a mood** suggests songs that fit it, not the ones you already play all the time.
+- **A song whose link breaks** is tried again sooner, and a new version is saved while the old one still plays.
+- **Notifications** lower the music only when the setting says so.
+- **Missing covers:** the song's own cover is looked up first, and gets more time.
+
 ## [1.1.2-beta.1] (25 Dec 2026)
 
 A test version with more than 240 fixes. Playing, downloads, import, sync and the car are all steadier.
