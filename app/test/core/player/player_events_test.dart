@@ -200,12 +200,23 @@ void main() {
       final slow = Completer<String>();
       player.relay = (s) => s.trackId == 'c' ? slow.future : Future.value(s.url);
       send(_update(PlaybackUpdateKind.nowPlaying, 'c'));
-      send(_update(PlaybackUpdateKind.nowPlaying, 'd'));
+      // Both arrive before the player gets to either.
+      core.events.add(_update(PlaybackUpdateKind.nowPlaying, 'd'));
       send(_update(PlaybackUpdateKind.nowPlaying, 'e'));
       slow.complete('https://a.example/c');
       fa.flushMicrotasks();
       expect(mpv.opened, ['https://a.example/a', 'https://a.example/e']);
       expect(player.snapshot.track?.id, 'e');
+    });
+  });
+
+  test('a tapped song does not wait for the address of the one before it', () {
+    playing((fa, mpv, player, send) {
+      player.relay = (s) => s.trackId == 'c' ? Completer<String>().future : Future.value(s.url);
+      send(_update(PlaybackUpdateKind.nowPlaying, 'c'));
+      send(_update(PlaybackUpdateKind.nowPlaying, 'd'));
+      expect(mpv.opened, ['https://a.example/a', 'https://a.example/d']);
+      expect(player.snapshot.track?.id, 'd');
     });
   });
 
