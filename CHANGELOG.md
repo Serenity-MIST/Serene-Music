@@ -4,6 +4,14 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+### Changed
+- **Search shows results much sooner:** the best matches of every source come first, and the rest is saved behind them.
+- **Saving what a search finds** takes about half the time, and much less when it was found before.
+- **A source that says it is asked too often** (mostly MusicBrainz) is left alone for 3 minutes, so searches and album pages don't wait for it.
+- **Album pages** ask Deezer, iTunes and MusicBrainz at the same time, and stop waiting once two agree.
+- **Ask AI** keeps iTunes for songs the other sources don't have, so the next search doesn't wait for it.
+- **No download icons** in Home, Search and Library. A playlist or album still says it on its own page.
+
 ## [1.1.2-beta.2] (26 Dec 2026)
 
 The second test version of 1.1.2. Search, artist pages and Ask AI no longer hang behind each other, and the log says much more about sound.
