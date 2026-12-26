@@ -535,6 +535,7 @@ impl PluginRuntime for QuickJsRuntime {
             in_the_way: tokio::sync::watch::Sender::new(false),
             stats: crate::shared::CallStats::default(),
             host_failures: Mutex::new(Default::default()),
+            cache_writes: Mutex::new(Default::default()),
             host_timeouts: Mutex::new(Default::default()),
         });
         let sources = Sources::new(manifest.entry_file(), bundle.code, &bundle.modules);
