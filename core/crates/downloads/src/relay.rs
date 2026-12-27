@@ -620,7 +620,7 @@ enum RangeReq {
 
 /// `bytes=a-`, `bytes=a-b`, `bytes=-n`. Anything else is ignored (whole file).
 fn parse_range(header: Option<&str>, total: u64) -> RangeReq {
-    let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else {
+    let Some(spec) = header.and_then(|h| crate::util::after_prefix(h.trim(), "bytes=")) else {
         return RangeReq::Whole;
     };
     let spec = spec.split(',').next().unwrap_or("").trim();
@@ -878,12 +878,8 @@ async fn request(
 
 /// The start of "bytes a-b/total".
 fn content_range_start(resp: &reqwest::Response) -> Option<u64> {
-    resp.headers()
-        .get("content-range")?
-        .to_str()
-        .ok()?
-        .trim()
-        .strip_prefix("bytes ")?
+    let range = resp.headers().get("content-range")?.to_str().ok()?.trim();
+    crate::util::after_prefix(range, "bytes ")?
         .split('-')
         .next()?
         .trim()
@@ -1720,6 +1716,7 @@ impl DownloadManager {
             }
         }
         let final_path = self.download_dir.join(format!("{id}.{ext}"));
+        crate::util::settle_on_disk(&part).await;
         let _ = tokio::fs::remove_file(&final_path).await;
         let mut moved = Err(std::io::Error::from(std::io::ErrorKind::Other));
         for _ in 0..10 {

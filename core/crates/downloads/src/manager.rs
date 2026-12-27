@@ -1437,7 +1437,7 @@ impl DownloadManager {
                 .headers()
                 .get("content-range")
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.trim().strip_prefix("bytes "))
+                .and_then(|v| crate::util::after_prefix(v.trim(), "bytes "))
                 .and_then(|v| v.split('-').next())
                 .and_then(|v| v.trim().parse::<u64>().ok());
             if start.is_some_and(|s| s != existing) {
@@ -1635,6 +1635,7 @@ impl DownloadManager {
                 Err(e) => tracing::warn!("tag task failed for {id}: {e}"),
             }
         }
+        crate::util::settle_on_disk(&final_path).await;
         self.note_loudness(&id, &final_path).await;
         let size = tokio::fs::metadata(&final_path)
             .await
