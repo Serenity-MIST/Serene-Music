@@ -46,6 +46,7 @@ class PcItems {
     onPlay: () => _play(ContextType.album, a.id, a.title),
     onMenu: (at) => showPcMenu(context, at, [
       PcMenuItem(SereneIcons.playOutline, 'Play', () => _play(ContextType.album, a.id, a.title)),
+      if (!ref.read(isOfflineProvider)) PcMenuItem(SereneIcons.radioWaves, 'Start radio', () => playRadio(context, ref, RadioSeedKind.album, a.id)),
       PcMenuItem(SereneIcons.download, 'Download', () => runDownload(context, ref, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m))),
       if (a.artists.isNotEmpty) PcMenuItem(SereneIcons.profile, 'Go to artist', () => openArtist(context, a.artists.first.artistId, name: a.artists.first.name)),
       null,
@@ -64,6 +65,7 @@ class PcItems {
         ? null
         : (at) => showPcMenu(context, at, [
             PcMenuItem(SereneIcons.playOutline, 'Play', () => _play(ContextType.artist, a.id, a.name)),
+            if (!ref.read(isOfflineProvider)) PcMenuItem(SereneIcons.radioWaves, 'Start radio', () => playRadio(context, ref, RadioSeedKind.artist, a.id)),
             null,
             ...pinItems(context, ref, PinKind.artist, a.id, a.name),
           ]),
@@ -107,6 +109,8 @@ class PcItems {
       ContextType.album => 'Album',
       ContextType.artist => 'Artist',
       ContextType.mix => 'Mix',
+      ContextType.radio => 'Radio',
+      ContextType.search || ContextType.local || ContextType.other => 'Song',
       _ => 'Playlist',
     },
     cover: r.contextType == ContextType.liked
@@ -115,8 +119,11 @@ class PcItems {
         ? (s) => PlaylistCover(id: r.contextId, coverUrl: r.artworkUrl, size: s)
         : _cover(r.artworkUrl, r.contextType == ContextType.artist ? coverForNamed(r.artworkUrl, r.title, r.contextId) : coverFor(r.artworkUrl, r.contextId)),
     playing: _on(r.contextType, r.contextId),
-    onOpen: () => openContext(context, r.contextType, r.contextId),
-    onPlay: () => _play(r.contextType, r.contextId, r.title),
+    // Songs and radios have no page: they play.
+    onOpen: () => openRecent(context, ref, r),
+    onPlay: () => ref.read(browseDataProvider).playRecent(r).catchError((Object _) {
+      if (context.mounted) showSereneMessage(context, "Couldn't play ${r.title}.");
+    }),
   );
 
   PcTileData remote(RemotePlaylist p) => PcTileData(

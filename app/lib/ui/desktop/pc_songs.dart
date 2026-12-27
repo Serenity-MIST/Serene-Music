@@ -340,6 +340,8 @@ class _PcSongsState extends ConsumerState<PcSongs> {
           itemExtent: PcSize.row,
           delegate: SliverChildBuilderDelegate(childCount: widget.tracks.length, (context, i) {
             final t = widget.tracks[i];
+            // Hidden by itself, or by an artist who is blocked.
+            final gone = hidden.contains(t.id) || t.artists.any((a) => hidden.contains(a.artistId));
             return _Row(
               key: ValueKey('song-$i-${t.id}'),
               track: t,
@@ -350,8 +352,8 @@ class _PcSongsState extends ConsumerState<PcSongs> {
               playing: playing,
               liked: liked.contains(t.id),
               saved: t.isLocal || saved.contains(t.id),
-              note: hidden.contains(t.id) ? 'Hidden' : widget.notes[t.id],
-              dim: hidden.contains(t.id) || skipped.contains(t.id) || !trackPlayable(t, saved, offline),
+              note: gone ? 'Hidden' : widget.notes[t.id],
+              dim: gone || skipped.contains(t.id) || !trackPlayable(t, saved, offline),
               shape: shape,
               added: widget.added?[t.id],
               dragging: () => _chosen.contains(i) ? _picked : [t],
@@ -541,7 +543,7 @@ class _Columns extends ConsumerWidget {
   );
 }
 
-/// Whether a song is downloaded, or how far it is.
+/// How far a song's download is. Nothing once it is here, as on the phone.
 class _SavedMark extends ConsumerWidget {
   const _SavedMark(this.id, this.saved);
   final String id;
@@ -549,10 +551,8 @@ class _SavedMark extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final m = downloadMarkFor(ref, id, saved);
-    final smart = saved && ref.watch(smartDownloadedIdsProvider.select((v) => v.value?.contains(id) ?? false));
     Widget icon(SereneIconData i, String say) => Padding(padding: EdgeInsets.only(left: px(8)), child: Tooltip(message: say, child: SereneIcon(i, size: px(12), color: PcColors.quiet)));
     return switch (m.status) {
-      SereneDownloadStatus.done => icon(SereneIcons.downloadedArrow, smart ? 'Kept by smart downloads' : 'Downloaded'),
       SereneDownloadStatus.queued => icon(SereneIcons.clock, 'Waiting to download'),
       SereneDownloadStatus.downloading => Padding(
         padding: EdgeInsets.only(left: px(8)),

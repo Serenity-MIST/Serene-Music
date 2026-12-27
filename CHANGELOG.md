@@ -17,6 +17,7 @@ All notable changes to Serene Music. Newest first.
 - **A picture that fails is tried again** after 2, 10 and 40 seconds, on Windows and Android, instead of staying empty until you leave the page.
 - **The log names missing pictures:** the page, where the picture comes from and why it failed, and which songs, albums and artists have no picture at all.
 - **Your name in a Windows folder path** is taken out of the log.
+- **Fixes the phone had and Windows did not:** radio for albums and artists, songs by blocked artists greyed out, a recent song or radio on Home plays when you open it, and no downloaded arrow on songs.
 - **Windows logs were missing the core:** searching, sources, streaming, downloads and sync wrote nothing there. Now they do, as on Android.
 
 ## [1.1.2] (27 Dec 2026)
