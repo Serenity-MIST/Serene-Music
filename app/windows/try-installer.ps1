@@ -48,6 +48,39 @@ Start-Process $exe 'serene://test' -Wait
 $n = @(Get-Process SereneMusic).Count
 if ($n -ne 1) { throw "$n Serenes are running" }
 
+# "Restart to update": the setup waits for Serene to close, shows nothing and opens it again.
+$up = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1' -PassThru
+Start-Sleep 2
+if ($app.HasExited) { throw 'The update closed Serene instead of waiting for it' }
+$app.CloseMainWindow() | Out-Null
+if (-not $app.WaitForExit(10000)) { throw 'Serene did not close for the update' }
+if (-not $up.WaitForExit(90000)) { throw 'The update did not finish' }
+$again = $null
+foreach ($i in 1..30) { Start-Sleep 1; $again = Get-Process SereneMusic -ErrorAction SilentlyContinue | Select-Object -First 1; if ($again) { break } }
+if (-not $again) { throw 'Serene did not open again after the update' }
+Start-Sleep 15
+Save-Picture 'updated'
+$app = $again
+
+# Updated on closing: Serene stays closed.
+$up = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=2' -PassThru
+$app.CloseMainWindow() | Out-Null
+if (-not $app.WaitForExit(10000)) { throw 'Serene did not close the second time' }
+if (-not $up.WaitForExit(90000)) { throw 'The second update did not finish' }
+Start-Sleep 5
+if (Get-Process SereneMusic -ErrorAction SilentlyContinue) { throw 'Serene opened by itself after an update on closing' }
+
+# The Start menu's "Send Serene log" opens its own window, beside a running Serene.
+$app = Start-Process $exe -PassThru
+Start-Sleep 15
+$lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Send Serene log.lnk"
+if (-not (Test-Path $lnk)) { throw 'The Start menu has no "Send Serene log"' }
+$sender = Start-Process $exe '--send-log' -PassThru
+Start-Sleep 8
+Save-Picture 'send-log'
+if ($sender.HasExited -or $app.HasExited) { throw 'Send Serene log did not stay open beside Serene' }
+Stop-Process -Id $sender.Id
+
 # Closing the window quits.
 $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(10000)) { throw 'Closing the window did not quit Serene' }
@@ -57,4 +90,4 @@ $un = Get-ChildItem "$env:LOCALAPPDATA\Programs\Serene Music\unins*.exe" | Selec
 Start-Process $un.FullName '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
 Start-Sleep 3
 if (Test-Path $exe) { throw 'Uninstalling left Serene behind' }
-Write-Host 'Installed, opened, handed over a link, quit and uninstalled.'
+Write-Host 'Installed, opened, handed over a link, updated, quit and uninstalled.'
