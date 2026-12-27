@@ -139,6 +139,12 @@ Future<void> logSettings() async {
       'quality: Wi-Fi ${a.wifiQuality.name}, mobile data ${a.mobileQuality.name}, downloads ${a.downloadQuality.name}; '
           'data saver ${a.dataSaver}, same loudness ${a.normalisation}, mono ${a.mono}, balance ${a.balance}',
     );
+    final d = await api.downloadRules();
+    AppLog.line(
+      'settings',
+      'downloads: smart ${d.enabled}, liked songs ${d.includeLiked}, daily mixes ${d.includeDailyMixes}, '
+          'at most ${d.storageLimitMb} MB, over ${d.network.name}, only while charging ${d.onlyWhileCharging}',
+    );
     final all = await api.allSettings();
     AppLog.line('settings', [for (final s in all) settingText(s.key, s.valueJson)].join('; '));
   } catch (e) {
