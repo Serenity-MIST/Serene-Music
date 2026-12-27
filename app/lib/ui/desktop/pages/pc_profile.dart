@@ -20,7 +20,7 @@ import '../../mobile/you/recap_page.dart';
 import '../../mobile/you/stats_page.dart';
 import '../../mobile/you/sync_capsule.dart' show syncCapsuleWords;
 import '../../mobile/you/update_card.dart';
-import '../../mobile/you/update_providers.dart' show updateOfferProvider;
+import '../../mobile/you/update_install.dart' show updateCardProvider;
 import '../../mobile/you/you_backend.dart' show youBackendProvider;
 import '../../mobile/you/you_common.dart';
 import '../../mobile/you/you_providers.dart';
@@ -94,7 +94,7 @@ class PcProfile extends ConsumerWidget {
                     PcButton('Edit profile', icon: SereneIcons.edit, quiet: session == null, onTap: () => showEditProfile(context)),
                   ],
                 ),
-                if (ref.watch(updateOfferProvider) != null) Padding(padding: EdgeInsets.only(top: px(20)), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: px(520)), child: const UpdateCard())),
+                if (ref.watch(updateCardProvider) != null) Padding(padding: EdgeInsets.only(top: px(20)), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: px(520)), child: const UpdateCard())),
               ],
             ),
           ),

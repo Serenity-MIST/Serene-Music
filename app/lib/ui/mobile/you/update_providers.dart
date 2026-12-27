@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/device/quiet_installer.dart';
 import '../../../core/device/update_download.dart';
 import '../../../core/player/player_prefs.dart' show parseBoolSetting;
 import '../../../diagnostics/apk_download.dart';
@@ -29,6 +30,12 @@ final releaseFetcherProvider = Provider<ReleaseFetcher>((ref) => httpFetch);
 
 /// Saves the update file. Swapped for a fake in tests.
 final apkDownloaderProvider = Provider<ApkDownloader>((ref) => UpdateDownloader().download);
+
+/// For an update nobody asked for: no notification, and it waits while Serene is hidden.
+final quietDownloaderProvider = Provider<ApkDownloader>((ref) => UpdateDownloader(calls: null).download);
+
+/// Installs an update without a screen of its own, or null where that can't be done.
+final quietInstallerProvider = Provider<QuietInstaller?>((ref) => quietInstallerHere());
 
 /// The folder the update file goes in (the app cache, so Android may clear it).
 final updateDirProvider = Provider<Future<Directory> Function()>(

@@ -77,7 +77,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
     ref.listen<InstallState>(updateInstallProvider, (prev, next) {
       if (next is InstallNeedsPermission && prev is! InstallNeedsPermission) _askPermission();
     });
-    final offer = ref.watch(updateOfferProvider);
+    final offer = ref.watch(updateCardProvider);
     final st = ref.watch(updateInstallProvider);
     final n = ref.read(updateInstallProvider.notifier);
 
@@ -128,6 +128,20 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
         ),
         Align(alignment: Alignment.centerLeft, child: SereneTextButton('Cancel', onPressed: n.cancel)),
       ]),
+      InstallReady() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          isDesktop ? 'It is ready. It installs when you close Serene, or now with a restart.' : 'It is ready. It installs by itself while you are not using Serene, or now. Serene closes for a moment: open it again from the notification.',
+          key: const Key('updateStatus'),
+          style: SereneType.meta,
+        ),
+        gap,
+        Row(children: [
+          if (isDesktop) PcButton('Restart to update', key: const Key('updateRestart'), strong: true, onTap: n.start) else Expanded(child: PrimaryButton(key: const Key('updateRestart'), label: 'Update now', expand: true, onPressed: n.start)),
+          SizedBox(width: SereneFit.realDp(context, SereneSizes.gapGroup)),
+          SereneTextButton('Not now', onPressed: () => ref.read(updateDismissedProvider.notifier).dismiss(u.version)),
+        ]),
+      ]),
+      InstallRestarting() => Text('Updating...', key: const Key('updateStatus'), style: SereneType.meta),
       InstallPreparing() => Text('Getting ready...', key: const Key('updateStatus'), style: SereneType.meta),
       InstallVerifying() => Text('Checking the file...', key: const Key('updateStatus'), style: SereneType.meta),
       InstallWaitingForSwitch() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

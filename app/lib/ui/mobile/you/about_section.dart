@@ -68,6 +68,8 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
         InstallVerifying() => 'Checking the file...',
         InstallNeedsPermission() => '$tapWordFirst to allow installs, then come back here',
         InstallWaitingForSwitch() => 'Turn the switch on, then come back here',
+        InstallReady() => isPc ? 'Version ${r.version} is ready · Click to restart and update' : 'Version ${r.version} is ready · Tap to update now',
+        InstallRestarting() => 'Updating...',
         InstallHandedOff() => 'The installer is open. Confirm there to finish',
         InstallFailed() => '${st.message}. $tapWordFirst to retry',
         InstallIdle() => '${r.beta ? 'Beta' : 'Version'} ${r.version} is available · $tapWord to install',
@@ -83,7 +85,7 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
     if (r is! UpdateAvailable) return ref.read(updateProvider.notifier).check;
     final n = ref.read(updateInstallProvider.notifier);
     return switch (st) {
-      InstallPreparing() || InstallDownloading() || InstallVerifying() || InstallWaitingForSwitch() => null,
+      InstallPreparing() || InstallDownloading() || InstallVerifying() || InstallWaitingForSwitch() || InstallRestarting() => null,
       InstallNeedsPermission() => n.openSettings,
       _ => n.start,
     };
@@ -112,7 +114,7 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
           title: 'Beta updates',
           subtitle: 'Get new versions early. They can have more bugs.',
           value: ref.watch(updateBetaProvider).value ?? false,
-          onChanged: inst is InstallIdle || inst is InstallFailed ? (on) => guarded(context, () => ref.read(updateBetaProvider.notifier).set(on)) : null,
+          onChanged: inst is InstallIdle || inst is InstallFailed || inst is InstallReady ? (on) => guarded(context, () => ref.read(updateBetaProvider.notifier).set(on)) : null,
         ),
         info('App version', ref.watch(appVersionProvider)),
         info('Core version', core.value ?? (core.hasError ? 'unknown' : '...')),

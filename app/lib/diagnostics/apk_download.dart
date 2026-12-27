@@ -36,11 +36,15 @@ class DownloadCancel {
   }
 
   bool _done = false;
+  bool _keep = false;
   void Function()? _onCancel;
   bool get isCancelled => _done;
-  void cancel() {
+
+  /// Stops it. With [keepPart] the next try carries on from here.
+  void cancel({bool keepPart = false}) {
     if (_done) return;
     _done = true;
+    _keep = keepPart;
     _onCancel?.call();
   }
 }
@@ -189,7 +193,7 @@ Future<void> httpDownload(
       }
     }
   } on DownloadCancelled {
-    await part.delete();
+    if (!cancel._keep) await part.delete();
     rethrow;
   } on FileSystemException catch (e) {
     if (e.osError?.errorCode == 28) throw const DownloadFailure('There is not enough space for the update');

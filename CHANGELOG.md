@@ -4,6 +4,11 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+### Added
+- **Send log.** About Serene can put the log online and give you a short code to pass on. The log is locked with that code and deleted after 3 days. On Windows, "Send Serene log" in the Start menu does the same when Serene does not open.
+- **Updates download by themselves** on Wi-Fi, on Windows and Android. Then one button restarts Serene into the new version, with no install window. Android needs version 12 or newer for this; older phones keep the install screen.
+- **An update you leave alone installs when Serene is not in use:** on Windows when you close it, on Android once it is hidden and nothing plays. "Not now" stops that.
+
 ## [1.1.2] (27 Dec 2026)
 
 Everything from the three test versions below, and a little more.
