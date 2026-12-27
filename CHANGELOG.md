@@ -4,13 +4,20 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3-beta.3] (27 Dec 2026)
+
+The third test version of 1.1.3. A new look for the PC app that you can make your own, and popular songs first.
+
 ### Added
-- **Pick a colour for the PC app** in Settings, Look and feel: purple, blue, teal, green, amber, red, pink or grey. The whole app takes it, and it no longer changes with the song
+- **Make the PC app your own** in Settings, Look and feel. A colour for the whole app and one for the buttons and what is playing, each from eight or mixed by you, how much colour there is, and how round it is. The colour no longer changes with the song
+- **Choose how big things are on a PC:** everything together, and the covers and big names by themselves
+- **Eight pictures for the top of Home on a PC**, your own picture, or none
+- **Popular songs first.** An artist's songs are in the order the world plays them, and in search a popular song gets a small push up. The numbers come from Deezer and need no key
 - **The playing song beside the page on a PC**, with its lyrics, what is next and the artist. A button in the player bar shows or hides it
 - **Moods to play from the PC's Search page**, with your recent searches and the artists you play. The best match shows large above the results
 
 ### Changed
-- **A new look for the PC app.** Rounded panels, big covers and names, a picture on Home, shelves you can page through, and new made-up covers for mixes
+- **A new look for the PC app.** Rounded panels, clear covers and names, a picture on Home, shelves you can page through, and new made-up covers for mixes
 - **Play stays at the top on a PC** while you scroll through a playlist, an album or an artist
 - **The Library on a PC opens as covers.** The button at its top right brings the list back
 - The Library, and the playlists beside it on a PC, go by what you played last. What you start moves to the top at once
