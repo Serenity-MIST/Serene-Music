@@ -427,7 +427,7 @@ impl SqliteStore {
     }
 
     pub(super) fn first_play_at_sync(&self) -> Result<Option<UnixMs>> {
-        self.read_only(|c| {
+        self.read(|c| {
             let gone = deleted_play_ids(c)?;
             let mut stmt = c
                 .prepare_cached(
@@ -451,7 +451,7 @@ impl SqliteStore {
         range: TimeRange,
         include_private: bool,
     ) -> Result<Vec<PlayEvent>> {
-        self.read_only(|c| {
+        self.read_long(|c| {
             // Plain bounds and a fixed `private = 0`: only then is the index used.
             let shared = if include_private { "" } else { "AND private = 0" };
             let mut stmt = c
@@ -478,7 +478,7 @@ impl SqliteStore {
     }
 
     pub(super) fn recently_played_sync(&self, limit: u32) -> Result<Vec<RecentItem>> {
-        self.read_only(|c| {
+        self.read(|c| {
             let mut stmt = c
                 .prepare_cached(
                     "SELECT track_id, started_at, context_type, context_id, id FROM play_events \
@@ -878,7 +878,7 @@ impl SqliteStore {
     }
 
     pub(super) fn mixes_sync(&self) -> Result<Vec<Mix>> {
-        self.read_only(|c| {
+        self.read(|c| {
             let mut stmt = c
                 .prepare_cached(
                     "SELECT id, kind, title, subtitle, items_json, generated_at FROM mixes ORDER BY id",

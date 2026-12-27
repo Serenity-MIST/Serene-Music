@@ -13,6 +13,7 @@ use serde_json::Value;
 use serene_types::{DeviceId, OutboxOp, Result, SereneError, UnixMs, now_ms};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Numbered migrations, applied in order. `PRAGMA user_version` holds the
 /// number of the last one applied. Never edit a shipped file; add a new one.
@@ -47,6 +48,9 @@ pub(crate) const DEVICE_ID_KEY: &str = "device_id";
 /// index and the songs it points at, so a search does not read them again.
 const CACHE_KIB: i32 = -8192;
 
+/// Read-only connections. Each keeps at most 2 MB of pages.
+const READERS: usize = 3;
+
 /// The real store: all four store traits on one SQLite file. Cheap to clone
 /// (an `Arc` inside); the Join chat wraps one instance in four `Arc<dyn ...>`.
 #[derive(Clone)]
@@ -56,10 +60,12 @@ pub struct SqliteStore {
 
 struct Inner {
     conn: Mutex<Connection>,
-    /// Second, read-only connection (file databases only) for pure reads, so
-    /// they don't wait behind a write or a long scan on `conn`. WAL lets it
-    /// read while `conn` writes. None for in-memory databases.
-    ro: Option<Mutex<Connection>>,
+    /// Read-only connections (file databases only), so reads don't wait behind
+    /// a write or behind each other. WAL lets them read while `conn` writes,
+    /// and see everything it committed. Empty for in-memory databases.
+    ro: Vec<Mutex<Connection>>,
+    /// Which reader the next long read waits for when they are all busy.
+    turn: AtomicUsize,
     device_id: DeviceId,
 }
 
@@ -188,17 +194,21 @@ impl SqliteStore {
         keep_changes_newest(&conn, &device_id)?;
         // Opened after the migrations and WAL are in place. If it can't be
         // opened, reads simply use the main connection.
-        let ro = file.and_then(|p| {
+        let reader = |p: &Path| {
             let c =
                 Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
             c.busy_timeout(std::time::Duration::from_secs(5)).ok()?;
             c.set_prepared_statement_cache_capacity(64);
             Some(Mutex::new(c))
+        };
+        let ro = file.map_or_else(Vec::new, |p| {
+            (0..READERS).filter_map(|_| reader(p)).collect()
         });
         let store = SqliteStore {
             inner: Arc::new(Inner {
                 conn: Mutex::new(conn),
                 ro,
+                turn: AtomicUsize::new(0),
                 device_id,
             }),
         };
@@ -216,39 +226,63 @@ impl SqliteStore {
         self.read(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)).db())
     }
 
-    /// Run read-only work on the connection.
+    /// Run read-only work on the first free connection. `f` must only read: it
+    /// does not see a write that is still under way, and can't make one.
     pub(crate) fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let conn = self.inner.conn.lock();
-        f(&conn)
+        off_worker(|| {
+            let ro = &self.inner.ro;
+            let free = ro.iter().find_map(|c| c.try_lock());
+            // The first one is kept free of long reads, so that wait is short.
+            let conn = free
+                .or_else(|| self.inner.conn.try_lock())
+                .unwrap_or_else(|| ro.first().unwrap_or(&self.inner.conn).lock());
+            f(&conn)
+        })
     }
 
-    /// Like [`Self::read`], on the read-only connection when there is one.
-    /// Only for closures that just read: they then never wait behind writes
-    /// or long scans on the main connection.
-    pub(crate) fn read_only<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        match &self.inner.ro {
-            Some(ro) => {
-                let conn = ro.lock();
-                f(&conn)
-            }
-            None => self.read(f),
-        }
+    /// Like [`Self::read`], for reads that go through a lot (the play history,
+    /// thousands of songs): these never take the last connection, so a quick
+    /// question is not held up by them.
+    pub(crate) fn read_long<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        off_worker(|| {
+            let Some((_, ro)) = self.inner.ro.split_first().filter(|(_, r)| !r.is_empty()) else {
+                return f(&self.inner.conn.lock());
+            };
+            let conn = ro.iter().find_map(|c| c.try_lock()).unwrap_or_else(|| {
+                let turn = self.inner.turn.fetch_add(1, Ordering::Relaxed);
+                ro[turn % ro.len()].lock()
+            });
+            f(&conn)
+        })
     }
 
     /// Run work in one transaction; commits if `f` returns `Ok`, rolls back otherwise.
     pub(crate) fn write<T>(&self, f: impl FnOnce(&Ctx) -> Result<T>) -> Result<T> {
-        let mut conn = self.inner.conn.lock();
-        let tx = conn.transaction().db()?;
-        let out = {
-            let ctx = Ctx {
-                tx: &tx,
-                device: self.inner.device_id.as_str(),
-                now: now_ms(),
+        off_worker(|| {
+            let mut conn = self.inner.conn.lock();
+            let tx = conn.transaction().db()?;
+            let out = {
+                let ctx = Ctx {
+                    tx: &tx,
+                    device: self.inner.device_id.as_str(),
+                    now: now_ms(),
+                };
+                f(&ctx)?
             };
-            f(&ctx)?
-        };
-        tx.commit().db()?;
-        Ok(out)
+            tx.commit().db()?;
+            Ok(out)
+        })
+    }
+}
+
+/// The database blocks its thread. With a few slow reads at once (a start on an
+/// old PC) that was every thread the async work has, and then nothing at all
+/// answered. This tells tokio to carry on with the rest on another thread.
+fn off_worker<T>(f: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
+        _ => f(),
     }
 }
 
@@ -362,7 +396,7 @@ mod tests {
         let s = SqliteStore::open(dir.path().join("serene.db"))
             .await
             .unwrap();
-        assert!(s.inner.ro.is_some());
+        assert_eq!(s.inner.ro.len(), READERS);
         let a = artist("a1", "A");
         s.upsert_artist(&a).await.unwrap();
         s.upsert_track(&track("t1", "One", &a)).await.unwrap();
@@ -391,7 +425,49 @@ mod tests {
         assert!(s.mixes().await.unwrap().is_empty());
         assert!(s.playlists().await.unwrap().is_empty());
         assert_eq!(s.recently_played(10).await.unwrap().len(), 1);
+        // Two long reads at once: a quick one still has a connection.
+        let _long: Vec<_> = s.inner.ro[1..].iter().map(|c| c.lock()).collect();
+        assert_eq!(s.liked_count().await.unwrap(), 0);
         drop(busy);
+    }
+
+    /// Reads that wait for the database leave the async threads free: here there
+    /// is only one, every connection is busy, and other work still answers.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_busy_database_does_not_stop_everything_else() {
+        use serene_types::traits::LibraryStore;
+        let dir = tempfile::tempdir().unwrap();
+        let s = SqliteStore::open(dir.path().join("serene.db"))
+            .await
+            .unwrap();
+        let (held, is_held) = std::sync::mpsc::channel();
+        let (done, is_done) = std::sync::mpsc::channel::<()>();
+        let inner = s.inner.clone();
+        let holder = std::thread::spawn(move || {
+            let _all: Vec<_> = inner.ro.iter().map(|c| c.lock()).collect();
+            let _main = inner.conn.lock();
+            held.send(()).unwrap();
+            let _ = is_done.recv_timeout(std::time::Duration::from_secs(20));
+        });
+        is_held.recv().unwrap();
+        let reads: Vec<_> = (0..4)
+            .map(|_| {
+                let s = s.clone();
+                tokio::spawn(async move { s.liked_count().await })
+            })
+            .collect();
+        let other = tokio::spawn(async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            7
+        });
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), other).await;
+        assert_eq!(got.expect("the rest stood still").unwrap(), 7);
+        assert!(reads.iter().all(|r| !r.is_finished()));
+        done.send(()).unwrap();
+        for r in reads {
+            assert_eq!(r.await.unwrap().unwrap(), 0);
+        }
+        holder.join().unwrap();
     }
 
     #[test]

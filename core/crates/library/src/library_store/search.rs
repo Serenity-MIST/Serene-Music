@@ -70,7 +70,7 @@ impl SqliteStore {
         };
         let limit = i64::from(limit);
         // Not behind the writes: a search runs while others are being saved.
-        self.read_only(|c| {
+        self.read(|c| {
             // The best ones are picked first: only their details are read.
             Ok(LibrarySearchResults {
                 tracks: tracks_matching(c, &q, limit)?,

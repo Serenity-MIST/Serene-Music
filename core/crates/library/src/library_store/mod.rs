@@ -418,7 +418,7 @@ impl LibraryStore for SqliteStore {
         self.read(|c| load_track(c, id.as_str()))
     }
     async fn tracks(&self, ids: &[SereneId]) -> Result<Vec<Track>> {
-        self.read(|c| {
+        self.read_long(|c| {
             let mut out = Vec::with_capacity(ids.len());
             for id in ids {
                 if let Some(t) = load_track(c, id.as_str())? {
