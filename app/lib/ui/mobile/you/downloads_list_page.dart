@@ -10,6 +10,7 @@ import 'playback_page.dart' show MkCollapse, MkPage;
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
+import 'downloading_now.dart' show downloadFailure;
 import 'song_cover.dart';
 
 enum _Sort { recent, largest, oldest }
@@ -302,7 +303,7 @@ class _Row extends ConsumerWidget {
     if (group == DownloadGroup.failed) {
       // No red: failed uses the muted state colour, the same as waiting and paused.
       sub = Text.rich(
-        TextSpan(children: [TextSpan(text: 'Failed', style: TextStyle(color: SereneColors.ink2)), if (artist.isNotEmpty) TextSpan(text: ' · $artist')]),
+        TextSpan(children: [TextSpan(text: downloadFailure(item.lastError), style: TextStyle(color: SereneColors.ink2)), if (artist.isNotEmpty) TextSpan(text: ' · $artist')]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: SereneType.meta,

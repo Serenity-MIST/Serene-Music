@@ -131,6 +131,40 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a song that fails stays, says why, and can be tried again', (t) async {
+    final b = _backend(2);
+    await t.pumpWidget(_plain(b));
+    await _settle(t);
+    b.events.add(const api.DownloadEvent(kind: api.DownloadEventKind.failed, trackId: 'id-secret-0', error: "couldn't download (the source refused)"));
+    await _settle(t);
+    expect(find.text('Downloading now · 1'), findsOneWidget);
+    expect(find.text("Couldn't download · 1"), findsOneWidget);
+    expect(find.text('Morning Tide'), findsOneWidget);
+    expect(find.text('The source refused it'), findsOneWidget);
+    await t.tap(find.byKey(const Key('retryNow:id-secret-0')));
+    b.events.add(_ev(api.DownloadEventKind.queued, 'id-secret-0'));
+    await _settle(t);
+    expect(b.calls, contains('retryDownload:id-secret-0'));
+    expect(find.textContaining("Couldn't download"), findsNothing);
+    expect(find.text('Downloading now · 2'), findsOneWidget);
+    b.events.add(const api.DownloadEvent(kind: api.DownloadEventKind.failed, trackId: 'id-secret-0', error: 'storage error: not enough free space'));
+    await _settle(t);
+    expect(find.text('No space left on this phone'), findsOneWidget);
+    await t.tap(find.byKey(const Key('dismissFailed:id-secret-0')));
+    await _settle(t);
+    expect(find.textContaining("Couldn't download"), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('a failure is said in plain words, never the raw error', () {
+    expect(downloadFailure(null), "It didn't download");
+    expect(downloadFailure('no source could play this song: x'), 'No source has this song');
+    expect(downloadFailure('network error: server answered 503 Service Unavailable'), "The source isn't working right now");
+    expect(downloadFailure('network error: download ended early (5 of 9 bytes)'), 'The download was cut off');
+    expect(downloadFailure('network error: error sending request'), 'The connection dropped');
+    expect(downloadFailure('plugin x failed (Internal): TypeError'), "It didn't download");
+  });
+
   testWidgets('events that arrive before the list is read still count', (t) async {
     final b = _backend(1);
     await t.pumpWidget(_plain(b));
