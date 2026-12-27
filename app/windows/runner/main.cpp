@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "flutter_window.h"
+#include "pc_log.h"
 #include "serene_native.h"
 #include "utils.h"
 
@@ -64,6 +66,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  // Everything is saved by now (desktop_window.dart, _quit). What is left is
+  // the player and the drawing engine ending, which can wait on each other for
+  // ever: Serene would stay in the background and hold up its own update.
+  std::thread([] {
+    ::Sleep(3000);
+    PcLogLine("closing took too long, ended by force");
+    ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
+  }).detach();
+  window.Destroy();
   ::CoUninitialize();
+  // A normal return would wait for every library's own goodbye, with nothing
+  // left to stop it: the thread above is gone by then.
+  ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
   return EXIT_SUCCESS;
 }

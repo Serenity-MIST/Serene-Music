@@ -12,6 +12,20 @@ function Save-Picture($name) {
   $bmp.Save("$PWD\pictures\$name.png")
 }
 
+# Closes Serene; when it stays open, says where it got to.
+function Close-Serene($process, $what) {
+  $asked = $process.CloseMainWindow()
+  if ($process.WaitForExit(10000)) { return }
+  $process.Refresh()
+  Write-Host "Asked to close: $asked. Answers: $($process.Responding). Threads: $($process.Threads.Count)."
+  Save-Picture 'did-not-close'
+  foreach ($f in 'app-log.txt', 'phone-log.txt', 'core-log.txt') {
+    $path = Join-Path $log.DirectoryName $f
+    if (Test-Path $path) { Write-Host "--- $f"; Get-Content $path -Tail 25 | ForEach-Object { Write-Host $_ } }
+  }
+  throw $what
+}
+
 $setup = "dist\SereneMusic-$Version-windows-setup.exe"
 $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
@@ -61,8 +75,7 @@ if ($n -ne 1) { throw "$n Serenes are running" }
 $up = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1' -PassThru
 Start-Sleep 2
 if ($app.HasExited) { throw 'The update closed Serene instead of waiting for it' }
-$app.CloseMainWindow() | Out-Null
-if (-not $app.WaitForExit(10000)) { throw 'Serene did not close for the update' }
+Close-Serene $app 'Serene did not close for the update'
 if (-not $up.WaitForExit(90000)) { throw 'The update did not finish' }
 $again = $null
 foreach ($i in 1..30) { Start-Sleep 1; $again = Get-Process SereneMusic -ErrorAction SilentlyContinue | Select-Object -First 1; if ($again) { break } }
@@ -73,8 +86,7 @@ $app = $again
 
 # Updated on closing: Serene stays closed.
 $up = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=2' -PassThru
-$app.CloseMainWindow() | Out-Null
-if (-not $app.WaitForExit(10000)) { throw 'Serene did not close the second time' }
+Close-Serene $app 'Serene did not close the second time'
 if (-not $up.WaitForExit(90000)) { throw 'The second update did not finish' }
 Start-Sleep 5
 if (Get-Process SereneMusic -ErrorAction SilentlyContinue) { throw 'Serene opened by itself after an update on closing' }
@@ -91,8 +103,7 @@ if ($sender.HasExited -or $app.HasExited) { throw 'Send Serene log did not stay 
 Stop-Process -Id $sender.Id
 
 # Closing the window quits.
-$app.CloseMainWindow() | Out-Null
-if (-not $app.WaitForExit(10000)) { throw 'Closing the window did not quit Serene' }
+Close-Serene $app 'Closing the window did not quit Serene'
 if (-not (Select-String -Path $log.FullName -Pattern 'closed by you' -Quiet)) { throw 'The log does not say Serene was closed' }
 
 # Opened with the PC: no window until Serene is opened from the Start menu. With no
@@ -104,8 +115,7 @@ Start-Sleep 20
 if ($app.HasExited) { throw 'Serene closed when opened with the PC' }
 Save-Picture 'opened-with-pc'
 if (-not (Test-Shown)) { throw 'Serene stayed out of sight with no tray to find it in' }
-$app.CloseMainWindow() | Out-Null
-if (-not $app.WaitForExit(10000)) { throw 'Serene opened with the PC did not close' }
+Close-Serene $app 'Serene opened with the PC did not close'
 
 $un = Get-ChildItem "$env:LOCALAPPDATA\Programs\Serene Music\unins*.exe" | Select-Object -First 1
 Start-Process $un.FullName '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
