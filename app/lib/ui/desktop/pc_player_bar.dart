@@ -283,7 +283,11 @@ class _Volume extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Opacity(opacity: v == 0 ? 0.5 : 1, child: PcIcon(SereneIcons.volume, name: v == 0 ? 'Turn the sound on' : 'Mute', keys: 'Ctrl+M', color: SereneColors.ink80, onTap: n.mute)),
-        SizedBox(width: width, child: PcSlider(name: 'Volume', value: v, wheel: true, say: (x) => '${(x * 100).round()}%', onChanged: n.set)),
+        SizedBox(width: width, child: PcSlider(name: 'Volume', value: v, wheel: true, say: (x) => '${(x * 100).round()}%', onChanged: (x) => n.slide(
+          x,
+          playing: ref.read(playerSnapshotProvider).value?.playing ?? false,
+          ask: (yes) => showSereneMessage(context, 'That is much louder than now.', action: 'Turn it up', onAction: yes),
+        ))),
       ],
     );
   }

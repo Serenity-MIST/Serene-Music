@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart' hide RepeatMode;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart' show RepeatMode;
 import 'package:serene_music/core/desktop/desktop.dart';
 import 'package:serene_music/core/desktop/desktop_updates.dart';
 import 'package:serene_music/core/desktop/desktop_window.dart';
-import 'package:serene_music/core/player/player_providers.dart' show visibleChanges;
+import 'package:serene_music/core/player/player_providers.dart' show serenePlayerProvider, visibleChanges;
 import 'package:serene_music/core/player/player_types.dart' show PlayerSnapshot;
+import 'package:serene_music/core/player/serene_player.dart';
 import 'package:serene_music/diagnostics/update_check.dart';
 import 'package:serene_music/ui/desktop/pages/pc_settings.dart';
 import 'package:serene_music/ui/desktop/pc_data.dart';
@@ -14,6 +16,8 @@ import 'package:serene_music/ui/desktop/pc_now_playing.dart';
 import 'package:serene_music/ui/desktop/pc_player_bar.dart';
 import 'package:serene_music/ui/desktop/pc_sleep.dart';
 import 'package:serene_music/ui/desktop/pc_songs.dart';
+import 'package:serene_music/ui/desktop/pc_volume.dart';
+import 'package:serene_music/ui/mobile/playing/playing_backend.dart';
 import 'package:serene_music/ui/mobile/you/about_section.dart' show AboutPage;
 import 'package:serene_music/ui/mobile/you/downloads_page.dart';
 import 'package:serene_music/ui/mobile/you/setting_anchor.dart';
@@ -21,6 +25,7 @@ import 'package:serene_music/ui/mobile/you/settings_page.dart';
 import 'package:serene_music/ui/mobile/you/settings_registry_page.dart';
 
 import '../browse/fakes.dart';
+import '../playing/fixtures.dart' show FakeBackend;
 
 void main() {
   desktopOverride = true;
@@ -156,4 +161,41 @@ void main() {
       expect(pickApkAsset([exe], 'arm64-v8a'), isNull);
     });
   });
+
+  test('a click far up the volume line is a jump, small steps are not', () {
+    expect(isLoudJump(0.2, 0.9), isTrue);
+    expect(isLoudJump(0, 0.8), isTrue);
+    expect(isLoudJump(0.6, 0.95), isFalse);
+    expect(isLoudJump(0.1, 0.6), isFalse);
+    expect(isLoudJump(0.9, 0.2), isFalse);
+  });
+
+  test('a loud jump waits for a yes, and only while something plays', () {
+    final c = ProviderContainer(overrides: [playingBackendProvider.overrideWithValue(FakeBackend()), serenePlayerProvider.overrideWithValue(_Quiet())]);
+    addTearDown(c.dispose);
+    final v = c.read(pcVolumeProvider.notifier)..set(0.2);
+    var asked = 0;
+    void Function()? yes;
+    void ask(void Function() y) {
+      asked++;
+      yes = y;
+    }
+
+    expect(v.slide(0.9, playing: true, ask: ask), isFalse);
+    expect(v.slide(0.95, playing: true, ask: ask), isFalse);
+    expect(asked, 1, reason: 'a drag asks once');
+    expect(c.read(pcVolumeProvider), 0.2);
+    yes!();
+    expect(c.read(pcVolumeProvider), 0.95);
+    v.set(0.2);
+    expect(v.slide(1, playing: false, ask: ask), isTrue);
+    expect(c.read(pcVolumeProvider), 1);
+  });
+}
+
+class _Quiet implements SerenePlayer {
+  @override
+  Future<void> setUserVolume(double v) async {}
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }

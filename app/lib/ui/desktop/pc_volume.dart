@@ -11,6 +11,9 @@ import '../mobile/playing/playing_backend.dart';
 
 const pcVolumeKey = 'pc_volume';
 
+/// One click that takes the sound from quiet to very loud: asked about first.
+bool isLoudJump(double from, double to) => to >= 0.75 && to - from >= 0.4;
+
 class PcVolume extends Notifier<double> {
   double _before = 1;
   Timer? _save;
@@ -42,6 +45,29 @@ class PcVolume extends Notifier<double> {
     _save = Timer(const Duration(milliseconds: 500), () {
       unawaited(ref.read(playingBackendProvider).setDeviceSetting(pcVolumeKey, jsonEncode(state)).catchError((Object _) {}));
     });
+  }
+
+  /// The loud volume a click asked for, kept until the person says yes.
+  double _wanted = 0;
+  DateTime? _askedAt;
+
+  /// A click or drag on the volume line. False: [ask] was called and nothing changed yet.
+  bool slide(double v, {required bool playing, required void Function(void Function() yes) ask}) {
+    if (!playing || !isLoudJump(state, v)) {
+      set(v);
+      return true;
+    }
+    _wanted = v;
+    final now = DateTime.now(), last = _askedAt;
+    // A drag asks many times a second; one question is enough.
+    if (last == null || now.difference(last) > const Duration(seconds: 2)) {
+      _askedAt = now;
+      ask(() {
+        _askedAt = null;
+        set(_wanted);
+      });
+    }
+    return false;
   }
 
   void nudge(double by) => set((state + by).clamp(0.0, 1.0));
