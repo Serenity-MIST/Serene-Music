@@ -43,6 +43,14 @@ if ($log) {
   if (-not ($lines | Where-Object { $_.Line -like '*held by Serene*' })) { throw 'The log has no Windows memory figures' }
 }
 
+# The core and Windows' own side each write a log too, beside the app's.
+foreach ($part in @(@('core-log.txt', ' INFO serene_'), @('phone-log.txt', '\[windows\] process'))) {
+  $f = Join-Path $log.DirectoryName $part[0]
+  if (-not (Test-Path $f) -or -not (Select-String -Path $f -Pattern $part[1] -Quiet)) { throw "$($part[0]) is missing or says nothing" }
+  Copy-Item $f pictures
+}
+Select-String -Path $log.FullName -Pattern '\[app\] PC|\[sound\]|\[settings\]|\[core-call\]' | ForEach-Object { Write-Host $_.Line }
+
 # A second start must hand over to the first one, not open another window.
 Start-Process $exe 'serene://test' -Wait
 $n = @(Get-Process SereneMusic).Count
