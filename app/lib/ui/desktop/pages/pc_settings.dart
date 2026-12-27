@@ -1,6 +1,8 @@
 /// Settings: every section in a list at the left, the one that is open beside it.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -259,14 +261,53 @@ class PcSettingsPage extends StatefulWidget {
 
 class _PcSettingsPageState extends State<PcSettingsPage> {
   bool _tray = DesktopWindow.keepsInTray;
+  bool _withPc = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_readWithPc());
+  }
+
+  Future<void> _readWithPc() async {
+    try {
+      final on = await DesktopWindow.opensWithPc();
+      if (mounted) setState(() => _withPc = on);
+    } catch (_) {/* not on Windows: stays off */}
+  }
+
+  Future<void> _setWithPc(bool on) async {
+    final (withPc, tray) = (_withPc, _tray);
+    setState(() {
+      _withPc = on;
+      if (on) _tray = true;
+    });
+    try {
+      await DesktopWindow.setOpensWithPc(on);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _withPc = withPc;
+        _tray = tray;
+      });
+      showSereneMessage(context, "Couldn't change that setting.");
+    }
+  }
 
   Future<void> _set(bool on) async {
-    setState(() => _tray = on);
+    final was = _withPc;
+    setState(() {
+      _tray = on;
+      if (!on) _withPc = false;
+    });
     try {
       await DesktopWindow.keepInTray(on);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _tray = !on);
+      setState(() {
+        _tray = !on;
+        _withPc = was;
+      });
       showSereneMessage(context, "Couldn't change that setting.");
     }
   }
@@ -277,7 +318,9 @@ class _PcSettingsPageState extends State<PcSettingsPage> {
     children: [
       const PcGroupName('Window'),
       PcGroup(
-        children: [ToggleRow(title: 'Keep playing when the window is closed', subtitle: 'Serene stays beside the clock. When this is off, closing the window quits.', value: _tray, onChanged: _set)],
+        children: [ToggleRow(title: 'Keep playing when the window is closed', subtitle: 'Serene stays beside the clock. When this is off, closing the window quits.', value: _tray, onChanged: _set),
+          ToggleRow(title: 'Open when the PC starts', subtitle: 'Serene waits beside the clock and no window opens.', value: _withPc, onChanged: _setWithPc),
+        ],
       ),
       const PcGroupName('Keyboard shortcuts'),
       PcGroup(

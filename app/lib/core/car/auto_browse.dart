@@ -10,6 +10,7 @@ import 'package:audio_service/audio_service.dart';
 import '../bridge/bridge.dart' as api;
 import '../bridge/bridge.dart' show ContextType, Mix, PlayContext, RecentItem, Track;
 
+/// How many rows one screen in the car holds. Longer lists end in "Show more".
 const autoListLimit = 100;
 
 /// Matches a name whatever its capitals and signs.
@@ -101,15 +102,28 @@ class AutoBrowser {
     _folder(recent, 'Recent'),
   ];
 
+  /// "more|99|liked": the liked songs from the 100th row on.
+  static ({int from, String id}) _page(String id) {
+    final m = RegExp(r'^more\|(\d+)\|(.+)$', dotAll: true).firstMatch(id);
+    return m == null ? (from: 0, id: id) : (from: int.tryParse(m[1]!) ?? 0, id: m[2]!);
+  }
+
   Future<List<MediaItem>> children(String id) async {
+    final page = _page(id);
     try {
-      return (await _children(id).timeout(const Duration(seconds: 6))).take(autoListLimit).toList();
+      // One row further than this screen, to know if there is more.
+      final all = await _children(page.id, page.from + autoListLimit + 1).timeout(const Duration(seconds: 6));
+      final rows = all.skip(page.from).toList();
+      if (rows.length <= autoListLimit) return rows;
+      const shown = autoListLimit - 1;
+      return [...rows.take(shown), _folder('more|${page.from + shown}|${page.id}', 'Show more')];
     } catch (_) {
       return const []; // an empty list, never an error on the car's screen
     }
   }
 
-  Future<List<MediaItem>> _children(String id) async {
+  /// The first [upTo] rows of a list, or all it has.
+  Future<List<MediaItem>> _children(String id, int upTo) async {
     switch (id) {
       case AudioService.browsableRootId:
         return roots;
@@ -129,14 +143,14 @@ class AutoBrowser {
         return [for (final m in await source.mixes()) _folder('mix:${m.id}', m.title, m.subtitle)];
       case recent:
         return [
-          for (final r in await source.recent(autoListLimit))
+          for (final r in await source.recent(upTo))
             MediaItem(id: _playsAsList(r.contextType) ? 'context|${r.contextType.name}|${r.contextId}' : 'song|$recent|${r.contextId}', title: r.title, displaySubtitle: r.subtitle),
         ];
     }
-    final songs = await _songs(id);
+    final songs = await _songs(id, upTo);
     return [
       if (songs.isNotEmpty) MediaItem(id: 'all|$id', title: 'Play all'),
-      for (final t in songs.take(autoListLimit - 1)) _song(t, id),
+      for (final t in songs.take(upTo)) _song(t, id),
     ];
   }
 
@@ -151,9 +165,9 @@ class AutoBrowser {
   Future<List<String>> _ids(String list) async => list == downloads ? source.downloadIds() : [for (final t in await _songs(list)) t.id];
 
   /// The songs behind a list id.
-  Future<List<Track>> _songs(String list) async {
+  Future<List<Track>> _songs(String list, [int upTo = autoListLimit]) async {
     if (list == liked) return source.liked(10000);
-    if (list == downloads) return source.downloads(autoListLimit);
+    if (list == downloads) return source.downloads(upTo);
     if (list.startsWith('playlist:')) return source.playlist(list.substring(9));
     if (list.startsWith('mix:')) return (await source.mix(list.substring(4)))?.tracks ?? const [];
     return const [];

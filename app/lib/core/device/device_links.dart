@@ -34,6 +34,16 @@ Future<AudioPermission> requestAudioPermission() async {
   }
 }
 
+/// May Serene read the music on this device? Only looks, never asks.
+Future<bool> hasAudioPermission() async {
+  if (isDesktop) return true;
+  try {
+    return await SereneDevice.channel.invokeMethod<bool>('hasAudioPermission') ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Opens this app's page in Android settings (to turn a permission back on).
 Future<void> openAppSettings() async {
   try {

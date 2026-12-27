@@ -42,6 +42,33 @@ bool IsMetered() {
          0;
 }
 
+// Windows opens what is listed here when the person signs in. The uninstaller
+// takes the entry away (installer.iss).
+constexpr wchar_t kRunKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunName[] = L"SereneMusic";
+
+bool OpensWithPc() {
+  return ::RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunName, RRF_RT_REG_SZ,
+                        nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+bool SetOpensWithPc(bool on) {
+  if (!on) {
+    const LSTATUS gone =
+        ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunName);
+    return gone == ERROR_SUCCESS || gone == ERROR_FILE_NOT_FOUND;
+  }
+  wchar_t exe[2048];
+  const DWORD length = ::GetModuleFileNameW(nullptr, exe, 2048);
+  if (length == 0 || length >= 2048) return false;
+  const std::wstring line = L"\"" + std::wstring(exe) + L"\" --hidden";
+  return ::RegSetKeyValueW(
+             HKEY_CURRENT_USER, kRunKey, kRunName, REG_SZ, line.c_str(),
+             static_cast<DWORD>((line.size() + 1) * sizeof(wchar_t))) ==
+         ERROR_SUCCESS;
+}
+
 int64_t FreeBytes() {
   PWSTR path = nullptr;
   ULARGE_INTEGER free = {};
@@ -91,6 +118,15 @@ SereneNative::SereneNative(flutter::BinaryMessenger* messenger, HWND window,
           const auto* folder = std::get_if<std::string>(call.arguments());
           if (folder != nullptr) StartPcLog(Wide(*folder), window);
           result->Success();
+        } else if (method == "opensWithPc") {
+          result->Success(flutter::EncodableValue(OpensWithPc()));
+        } else if (method == "setOpensWithPc") {
+          const auto* on = std::get_if<bool>(call.arguments());
+          if (on != nullptr && SetOpensWithPc(*on)) {
+            result->Success();
+          } else {
+            result->Error("not_saved");
+          }
         } else if (method == "releaseMemory") {
           ReleaseFreedMemory();
           result->Success();
@@ -112,10 +148,12 @@ std::string FindSereneLink(const std::vector<std::string>& arguments) {
   return std::string();
 }
 
-bool HandOverToRunningSerene(const std::string& link) {
+bool HandOverToRunningSerene(const std::string& link, bool hidden) {
   // Kept until this process ends, so a later copy finds it.
   ::CreateMutexW(nullptr, FALSE, kMutexName);
   if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
+  // Opened with the PC while it already runs: nobody asked for the window.
+  if (hidden) return true;
 
   // The first copy may still be opening its window.
   HWND window = nullptr;

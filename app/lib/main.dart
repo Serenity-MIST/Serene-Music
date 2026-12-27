@@ -14,6 +14,7 @@ import 'core/boot/deferred.dart';
 import 'core/bridge/bridge.dart';
 import 'core/desktop/desktop.dart';
 import 'core/desktop/desktop_window.dart';
+import 'core/desktop/pc_certificates.dart';
 import 'core/device/device_links.dart';
 import 'core/device/screen_up.dart';
 import 'core/device/sign_in_link_messenger.dart';
@@ -21,6 +22,7 @@ import 'core/player/bootstrap.dart';
 import 'core/player/player_providers.dart';
 import 'core/start_core.dart';
 import 'core/state/bundled_plugins.dart';
+import 'core/state/folder_check.dart';
 import 'core/state/startup.dart';
 import 'design/design.dart';
 import 'diagnostics/app_log.dart';
@@ -61,10 +63,12 @@ Future<void> main(List<String> args) async {
   // The Start menu's "Send Serene log": nothing that could be broken is started.
   if (args.contains(sendLogArgument)) {
     WidgetsFlutterBinding.ensureInitialized();
+    await trustWebCertificates();
     return runApp(const PcSendLogApp());
   }
   // First thing: starts the boot stopwatch.
   bootTiming.mark(BootStep.main);
+  DesktopWindow.hidden = args.contains(hiddenArgument);
   await runZonedGuarded(_main, reportCrash, zoneSpecification: appLogZoneSpec);
 }
 
@@ -72,6 +76,7 @@ Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (isDesktop) await DesktopWindow.prepare();
   await AppLog.start();
+  if (isDesktop) await trustWebCertificates();
   unawaited(loadAppVersion().then((v) => AppLog.line('app', 'version $v')));
   unawaited(logPhoneAndExitReasons());
   watchNetwork();
@@ -103,6 +108,7 @@ Future<Widget> _boot() async {
     greeting = coreGreeting();
   } catch (e, s) {
     reportCrash(e, s);
+    if (isDesktop) DesktopWindow.showNow();
     return SereneApp(greeting: 'Rust core failed to load: $e');
   }
 
@@ -125,6 +131,7 @@ Future<Widget> _boot() async {
     );
   } catch (e, s) {
     reportCrash(e, s);
+    if (isDesktop) DesktopWindow.showNow();
     return SereneApp(greeting: '$greeting\nPlayer failed to start: $e');
   }
 }
@@ -175,6 +182,7 @@ Future<void> _afterBoot(ProviderContainer container) async {
           () => _watchAlarm(container),
           () => watchSourceUpdates(container),
           () => _watchUpdates(container),
+          checkMusicFolders,
         ],
       ),
     ]);

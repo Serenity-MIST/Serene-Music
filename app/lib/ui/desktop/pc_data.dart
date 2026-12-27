@@ -53,14 +53,20 @@ final pcUnfinishedProvider = FutureProvider<List<PcUnfinished>>((ref) async {
   final plays = [for (final p in await ref.watch(pcPlaysProvider.future)) (p.title, p.subtitle ?? '')];
   final albums = await ref.watch(playedAlbumsProvider.future);
   final data = ref.watch(browseDataProvider);
-  final pages = await Future.wait([
-    for (final a in albums.take(10))
-      if (a.contextType == ContextType.album) data.albumPage(a.contextId).then<AlbumPage?>((p) => p, onError: (Object _) => null),
-  ]);
-  return [
-    for (final p in pages.nonNulls)
-      if (nextInAlbum(p.tracks, plays) case final n?) PcUnfinished(p, n),
-  ].take(3).toList();
+  final found = <PcUnfinished>[];
+  // One at a time, and no more than Home shows: opening an album checks it with
+  // the music services, and ten at once held up everything else at the start.
+  for (final a in albums.take(10)) {
+    if (a.contextType != ContextType.album) continue;
+    AlbumPage? p;
+    try {
+      p = await data.albumPage(a.contextId);
+    } catch (_) {}
+    if (p == null) continue;
+    if (nextInAlbum(p.tracks, plays) case final n?) found.add(PcUnfinished(p, n));
+    if (found.length == 3) break;
+  }
+  return found;
 });
 
 /// Albums saved to the library in the last seven days, newest first.

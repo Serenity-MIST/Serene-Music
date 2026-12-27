@@ -9,7 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
+import 'downloads_list_page.dart';
 import 'playback_page.dart' show MkGroup, MkLabel, MkNav, MkPage;
 import 'song_cover.dart';
 import 'you_backend.dart';
@@ -28,8 +30,29 @@ class NowDownload {
   NowDownload withPaused(bool p) => NowDownload(trackId, downloading: downloading, progress: progress, paused: p);
 }
 
+/// A song that could not be downloaded, and why (the core's own words).
+typedef FailedDownload = ({String trackId, String? error});
+
+/// Why a download failed, in a few plain words.
+String downloadFailure(String? error) {
+  final e = (error ?? '').toLowerCase();
+  if (e.isEmpty) return "It didn't download";
+  if (e.contains('source refused')) return 'The source refused it';
+  if (e.contains('free space') || e.contains('no space') || e.contains('disk is full') || e.contains('not enough space')) return 'No space left on this $deviceWord';
+  if (e.contains('no source')) return 'No source has this song';
+  if (e.contains('instead of a song')) return "The source didn't send a song";
+  if (e.contains('ended early')) return 'The download was cut off';
+  if (e.contains('server answered')) return "The source isn't working right now";
+  if (e.contains('storage error')) return "Couldn't save it on this $deviceWord";
+  if (e.contains('network') || e.contains('timed out') || e.contains('timeout') || e.contains('connect')) return 'The connection dropped';
+  return "It didn't download";
+}
+
 class NowState {
-  const NowState(this.items, {this.paused = false});
+  const NowState(this.items, {this.paused = false, this.failed = const []});
+
+  /// Songs that could not be downloaded, the newest first.
+  final List<FailedDownload> failed;
 
   /// Downloading songs first, then the waiting ones, each in the order they arrived.
   final List<NowDownload> items;
@@ -40,9 +63,10 @@ class NowState {
 
 /// Seeds from the core's list (so songs queued before the app opened show) and then follows
 /// the live events: queued or waiting means waiting, progress sets the bytes,
-/// done, failed and removed make the song leave.
+/// done and removed make the song leave, failed moves it to the failed ones.
 class DownloadingNowNotifier extends Notifier<NowState> {
   final _items = <String, NowDownload>{};
+  final _failed = <String, String?>{};
   StreamSubscription<api.DownloadEvent>? _sub;
   bool _alive = true;
   bool _seeded = false;
@@ -80,6 +104,11 @@ class DownloadingNowNotifier extends Notifier<NowState> {
   Future<void> _seed() async {
     try {
       final all = await _b.listDownloads();
+      int when(api.DownloadItem d) => (d.completedAt ?? d.requestedAt).toInt();
+      final failed = [for (final d in all) if (d.status == api.DownloadStatus.failed) d]..sort((a, b) => when(a).compareTo(when(b)));
+      for (final d in failed) {
+        _failed[d.trackId] = d.lastError;
+      }
       for (final d in all) {
         final live = switch (d.status) {
           api.DownloadStatus.queued || api.DownloadStatus.waitingWifi || api.DownloadStatus.downloading || api.DownloadStatus.paused => true,
@@ -114,6 +143,7 @@ class DownloadingNowNotifier extends Notifier<NowState> {
   void _apply(api.DownloadEvent e) {
     final id = e.trackId;
     if (id == null) return;
+    if (e.kind != api.DownloadEventKind.storage) _failed.remove(id);
     switch (e.kind) {
       case api.DownloadEventKind.queued || api.DownloadEventKind.waiting:
         _items[id] = NowDownload(id, paused: _items[id]?.paused ?? false);
@@ -121,7 +151,10 @@ class DownloadingNowNotifier extends Notifier<NowState> {
         final total = e.bytesTotal?.toInt() ?? 0;
         final done = e.bytesDone?.toInt() ?? 0;
         _items[id] = NowDownload(id, downloading: true, progress: total > 0 ? (done / total).clamp(0.0, 1.0) : null);
-      case api.DownloadEventKind.done || api.DownloadEventKind.failed || api.DownloadEventKind.removed:
+      case api.DownloadEventKind.failed:
+        _items.remove(id);
+        _failed[id] = e.error;
+      case api.DownloadEventKind.done || api.DownloadEventKind.removed:
         _items.remove(id);
       case api.DownloadEventKind.storage:
         break;
@@ -131,7 +164,25 @@ class DownloadingNowNotifier extends Notifier<NowState> {
   void _emit() {
     if (!_alive) return;
     final all = _items.values.toList();
-    state = NowState([...all.where((d) => d.downloading), ...all.where((d) => !d.downloading)], paused: _paused && all.isNotEmpty);
+    state = NowState([...all.where((d) => d.downloading), ...all.where((d) => !d.downloading)], paused: _paused && all.isNotEmpty, failed: [
+      for (final f in _failed.entries.toList().reversed) (trackId: f.key, error: f.value),
+    ]);
+  }
+
+  /// Tries a failed song again. True when it now waits for Wi-Fi.
+  Future<bool> retry(String trackId) async => (await _b.retryDownload(trackId)).needsMobileConfirmation;
+
+  /// Forgets a failed song.
+  Future<void> dismiss(String trackId) async {
+    final was = _failed.containsKey(trackId), error = _failed.remove(trackId);
+    _emit();
+    try {
+      await _b.removeDownload(trackId);
+    } catch (_) {
+      if (was) _failed[trackId] = error;
+      _emit();
+      rethrow;
+    }
   }
 
   /// Stops one song. It leaves the list straight away.
@@ -170,6 +221,9 @@ final downloadingNowProvider = NotifierProvider.autoDispose<DownloadingNowNotifi
 /// Rows shown in the section before "Show all".
 const nowPreviewRows = 5;
 
+/// Failed songs shown before "Show all".
+const failedPreviewRows = 3;
+
 /// The group at the top of the Downloads page. It takes no space when nothing is waiting or downloading.
 class DownloadingNowSection extends ConsumerWidget {
   const DownloadingNowSection({super.key});
@@ -183,9 +237,10 @@ class DownloadingNowSection extends ConsumerWidget {
       duration: SereneMotion.medium,
       curve: SereneMotion.enter,
       alignment: Alignment.topCenter,
-      child: items.isEmpty
+      child: items.isEmpty && s.failed.isEmpty
           ? const SizedBox(width: double.infinity)
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (items.isNotEmpty) ...[
               _Header(count: items.length, paused: s.paused, onToggle: () => ref.read(downloadingNowProvider.notifier).togglePause()),
               MkGroup(children: [
                 for (final d in shown) _NowRow(key: ValueKey(d.trackId), item: d),
@@ -196,6 +251,15 @@ class DownloadingNowSection extends ConsumerWidget {
                     onTap: () => pushYou(context, const DownloadingNowPage()),
                   ),
               ]),
+              ],
+              if (s.failed.isNotEmpty) ...[
+                MkLabel("Couldn't download · ${s.failed.length}", top: 14, bottom: 10, bold: true),
+                MkGroup(children: [
+                  for (final f in s.failed.take(failedPreviewRows)) _FailedRow(key: ValueKey('failed:${f.trackId}'), item: f),
+                  if (s.failed.length > failedPreviewRows)
+                    MkNav(key: const Key('showAllFailed'), title: 'Show all ${s.failed.length}', onTap: () => pushYou(context, const DownloadsListPage())),
+                ]),
+              ],
               SizedBox(height: dp(8)),
             ]),
     );
@@ -290,6 +354,51 @@ class _NowRow extends ConsumerWidget {
           ),
         ]),
       ),
+    );
+  }
+}
+
+class _FailedRow extends ConsumerWidget {
+  const _FailedRow({super.key, required this.item});
+  final FailedDownload item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final track = ref.watch(songCoverProvider(item.trackId)).value;
+    final n = ref.read(downloadingNowProvider.notifier);
+    double r(double v) => SereneFit.realDp(context, v);
+    return Container(
+      constraints: BoxConstraints(minHeight: r(SereneSizes.rowH)),
+      padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.gutter), vertical: r(SereneSizes.gapInside)),
+      child: Row(children: [
+        SongCoverArt(track: track, size: r(SereneSizes.rowCover)),
+        SizedBox(width: r(SereneSizes.rowGap)),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(track?.title ?? 'Getting the song name', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row),
+            Padding(padding: EdgeInsets.only(top: r(2)), child: Text(downloadFailure(item.error), maxLines: 2, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
+          ]),
+        ),
+        SizedBox(width: r(SereneSizes.gapInside)),
+        IconCircleButton(
+          key: Key('retryNow:${item.trackId}'),
+          icon: SereneIcons.refresh,
+          surface: true,
+          tooltip: 'Retry',
+          onPressed: () => guarded(context, () async {
+            final waits = await n.retry(item.trackId);
+            if (waits && context.mounted) showSereneMessage(context, 'Connect to Wi-Fi to retry this song');
+          }),
+        ),
+        SizedBox(width: r(SereneSizes.gapInside)),
+        IconCircleButton(
+          key: Key('dismissFailed:${item.trackId}'),
+          icon: SereneIcons.close,
+          surface: true,
+          tooltip: 'Take off this list',
+          onPressed: () => guarded(context, () => n.dismiss(item.trackId)),
+        ),
+      ]),
     );
   }
 }

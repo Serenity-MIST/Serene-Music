@@ -56,6 +56,9 @@ Root: HKCU; Subkey: "Software\Classes\serene"; ValueType: string; ValueName: "UR
 Root: HKCU; Subkey: "Software\Classes\serene\DefaultIcon"; ValueType: string; ValueData: "{app}\SereneMusic.exe,0"
 Root: HKCU; Subkey: "Software\Classes\serene\shell\open\command"; ValueType: string; ValueData: """{app}\SereneMusic.exe"" ""%1"""
 
+; "Open when the PC starts" (written by Serene itself) goes when Serene goes.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "SereneMusic"; Flags: uninsdeletevalue
+
 [Run]
 Filename: "{app}\SereneMusic.exe"; Description: "Open Serene Music"; Flags: nowait postinstall skipifsilent
 ; An update from inside the app: /UPDATE=1 (Restart to update) opens Serene again,

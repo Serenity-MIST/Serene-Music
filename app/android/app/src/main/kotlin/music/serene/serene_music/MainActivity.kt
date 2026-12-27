@@ -347,6 +347,8 @@ class MainActivity : AudioServiceActivity() {
                 result.success(null)
             }
             "requestAudioPermission" -> requestAudioPermission(result)
+            // Only looks; never asks the person.
+            "hasAudioPermission" -> result.success(checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED)
             "canInstallPackages" -> result.success(
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
             )
@@ -440,12 +442,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun requestAudioPermission(result: MethodChannel.Result) {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private fun audioPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
+
+    private fun requestAudioPermission(result: MethodChannel.Result) {
+        val permission = audioPermission()
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             result.success("granted")
             return

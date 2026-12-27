@@ -6,8 +6,10 @@
 #include "pc_log.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
-                             std::string initial_link)
-    : project_(project), initial_link_(std::move(initial_link)) {}
+                             std::string initial_link, bool hidden)
+    : project_(project),
+      initial_link_(std::move(initial_link)),
+      hidden_(hidden) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -33,9 +35,11 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
+  if (!hidden_) {
+    flutter_controller_->engine()->SetNextFrameCallback([&]() {
+      this->Show();
+    });
+  }
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the

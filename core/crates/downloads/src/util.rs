@@ -17,6 +17,28 @@ pub(crate) fn file_url(path: &Path) -> String {
     }
 }
 
+/// Makes sure a finished file is really on the disk before the library calls it
+/// saved: if the power goes, the song is whole or fetched again, never an empty
+/// file marked as done. Some disks can't do this; the song is kept all the same.
+pub(crate) async fn settle_on_disk(path: &Path) {
+    // Windows only does this for a file that may be written to.
+    let done = async {
+        let file = tokio::fs::OpenOptions::new().write(true).open(path).await?;
+        file.sync_all().await
+    };
+    if let Err(e) = done.await {
+        tracing::warn!("could not make sure a song is on the disk: {e}");
+    }
+}
+
+/// The rest of `text` after `prefix`, whatever its capitals: servers and players
+/// write "bytes" as they like.
+pub(crate) fn after_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
+}
+
 /// "YYYY-MM" of now, UTC.
 pub(crate) fn current_month() -> String {
     chrono::Utc::now().format("%Y-%m").to_string()
@@ -254,5 +276,24 @@ mod tests {
         assert!(same_container("ogg", "opus"));
         assert!(same_container("M4A", "mp4"));
         assert!(!same_container("m4a", "webm"));
+    }
+
+    #[test]
+    fn a_unit_is_known_whatever_its_capitals() {
+        assert_eq!(after_prefix("bytes 5-9/10", "bytes "), Some("5-9/10"));
+        assert_eq!(after_prefix("Bytes=5-", "bytes="), Some("5-"));
+        assert_eq!(after_prefix("byt", "bytes="), None);
+        assert_eq!(after_prefix("ééé", "bytes"), None);
+        assert_eq!(after_prefix("items=5-", "bytes="), None);
+    }
+
+    #[tokio::test]
+    async fn settling_keeps_the_song_and_a_missing_one_is_no_trouble() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.part");
+        std::fs::write(&path, b"music").unwrap();
+        settle_on_disk(&path).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"music");
+        settle_on_disk(&dir.path().join("none")).await;
     }
 }

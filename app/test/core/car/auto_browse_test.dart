@@ -90,6 +90,35 @@ void main() {
     expect(s.did, ['tracks [1, 2, 3] 0 playlist']);
   });
 
+  test('a long list goes on under Show more, and nothing is left out', () async {
+    s.songs = [for (var i = 1; i <= 250; i++) t('$i', 'Song $i')];
+    final seen = <String>[];
+    var page = AutoBrowser.liked;
+    var screens = 0;
+    while (true) {
+      final rows = await b.children(page);
+      expect(rows.length, lessThanOrEqualTo(autoListLimit));
+      screens++;
+      final more = rows.last.title == 'Show more';
+      seen.addAll(rows.where((i) => i.title.startsWith('Song')).map((i) => i.title));
+      if (!more) break;
+      expect(rows.last.playable, isFalse);
+      page = rows.last.id;
+    }
+    expect(screens, 3);
+    expect(seen, [for (var i = 1; i <= 250; i++) 'Song $i']);
+    // A song from a later screen still plays the whole list from there.
+    await b.play((await b.children('more|99|liked')).first.id);
+    expect(s.did.single, endsWith('] 98 liked'));
+  });
+
+  test('a list that just fits has no Show more', () async {
+    s.songs = [for (var i = 1; i <= 99; i++) t('$i', 'Song $i')];
+    final rows = await b.children(AutoBrowser.liked);
+    expect(rows, hasLength(100));
+    expect(rows.last.title, 'Song 99');
+  });
+
   test('a song that left the list plays alone; an unknown id does nothing', () async {
     await b.play('song|liked|9');
     expect(s.did, ['tracks [9] 0 null']);

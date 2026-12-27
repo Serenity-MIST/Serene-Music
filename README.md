@@ -117,10 +117,10 @@ A real Windows app with its own layout: a mini player, a tray icon, media keys a
 <!-- code count: scripts/count-code.mjs -->
 <div align="center">
 
-### 218,654 lines of code in 965 files
+### 219,547 lines of code in 971 files
 
-<sub>Rust 103,811 · Dart 102,727 · JavaScript 7,381 · Kotlin 2,221 · C++ 1,337 · SQL 1,177</sub><br>
-<sub>54,131 of those lines are tests. Empty lines and generated files are not counted.</sub>
+<sub>Rust 104,081 · Dart 103,273 · JavaScript 7,381 · Kotlin 2,225 · C++ 1,410 · SQL 1,177</sub><br>
+<sub>54,314 of those lines are tests. Empty lines and generated files are not counted.</sub>
 
 </div>
 <!-- end of code count -->

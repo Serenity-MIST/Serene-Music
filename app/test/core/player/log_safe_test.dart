@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/player/log_safe.dart';
 
@@ -6,6 +8,11 @@ void main() {
     final e = Exception('no answer from https://abc.example.com/rest?key=SECRET\nstack');
     expect(logReason(e), 'Exception: no answer from https://abc.example.com/…');
     expect(logReason(Exception('x' * 500)).length, 201);
+  });
+
+  test('a failed handshake keeps its reason, which is on the second line', () {
+    const e = HandshakeException('Handshake error in client', OSError('\n\tCERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate(handshake.cc:393)', 0));
+    expect(logReason(e), contains('CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate'));
   });
 
   test('strips the path and the query, keeps the host', () {

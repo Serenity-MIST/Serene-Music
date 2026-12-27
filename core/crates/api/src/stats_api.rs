@@ -1,12 +1,14 @@
 //! Listening stats. Used by the Stats screen and the yearly recap.
 //! Private-session listens are never counted.
 
+use crate::changes_api::{LibraryChange, LibraryChangeKind};
 use crate::models::{
     DurationText, Heatmap, ListeningTotals, StatsPeriod, StatsSummary, Streaks, TopAlbum,
     TopArtist, TopGenre, TopTrack, YearRecap,
 };
 use crate::{convert, state};
 use serene_types as st;
+use std::collections::{HashMap, HashSet};
 
 fn to_period(p: StatsPeriod) -> anyhow::Result<st::StatsPeriod> {
     p.try_into()
@@ -58,34 +60,107 @@ pub struct PlayCount {
     pub plays: u32,
 }
 
+/// Every song's and artist's all-time plays, counted in one go and kept until
+/// the history or the library changes: an artist page asks for both, and each
+/// used to go through the whole history again.
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) struct CountedPlays {
+    songs: HashMap<String, u32>,
+    artists: HashMap<String, u32>,
+    /// What changed since the count.
+    changes: tokio::sync::broadcast::Receiver<LibraryChange>,
+    at: std::time::Instant,
+}
+
+/// Joining two songs into one is not always told, so a count is not kept longer.
+const COUNT_KEPT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+impl CountedPlays {
+    fn still_right(&mut self) -> bool {
+        use tokio::sync::broadcast::error::TryRecvError;
+        loop {
+            match self.changes.try_recv() {
+                Ok(c) => match c.kind {
+                    LibraryChangeKind::Plays
+                    | LibraryChangeKind::Library
+                    | LibraryChangeKind::Synced => return false,
+                    LibraryChangeKind::Mixes
+                    | LibraryChangeKind::Profile
+                    | LibraryChangeKind::Likes => {}
+                },
+                Err(TryRecvError::Empty) => return self.at.elapsed() < COUNT_KEPT,
+                Err(_) => return false,
+            }
+        }
+    }
+
+    async fn count(core: &state::Core) -> anyhow::Result<Self> {
+        // First, so a play saved while counting is not missed.
+        let changes = core.changes.subscribe();
+        let s = &core.services;
+        let all = s
+            .stats
+            .top_tracks(st::StatsPeriod::AllTime, u32::MAX)
+            .await?;
+        let mut kept: HashMap<st::SereneId, Option<String>> = HashMap::new();
+        let mut songs = HashMap::with_capacity(all.len());
+        let mut artists: HashMap<String, u32> = HashMap::new();
+        for t in all {
+            // Two credits that merged into one artist count once.
+            let mut credited = HashSet::new();
+            for c in t.item.artists.iter().filter(|c| !c.featured) {
+                if !kept.contains_key(&c.artist_id) {
+                    let a = s.library.artist(&c.artist_id).await?;
+                    kept.insert(c.artist_id.clone(), a.map(|a| a.id.0));
+                }
+                credited.extend(kept[&c.artist_id].clone());
+            }
+            for id in credited {
+                *artists.entry(id).or_default() += t.plays;
+            }
+            songs.insert(t.item.id.0, t.plays);
+        }
+        Ok(CountedPlays {
+            songs,
+            artists,
+            changes,
+            at: std::time::Instant::now(),
+        })
+    }
+}
+
+/// `read` on the count of now.
+async fn counted<T>(read: impl FnOnce(&CountedPlays) -> T) -> anyhow::Result<T> {
+    let core = state::core()?;
+    // Held while counting: the second to ask waits for the same count.
+    let mut kept = core.counted_plays.lock().await;
+    if !kept.as_mut().is_some_and(CountedPlays::still_right) {
+        *kept = None;
+    }
+    if kept.is_none() {
+        *kept = Some(CountedPlays::count(&core).await?);
+    }
+    Ok(read(kept.as_ref().expect("just counted")))
+}
+
 /// All-time plays of each of these songs; one never played is left out.
 /// Used by: Artist screen "Popular".
 pub async fn play_counts(track_ids: Vec<String>) -> anyhow::Result<Vec<PlayCount>> {
-    let want: std::collections::HashSet<String> = track_ids.into_iter().collect();
-    let all = state::services()?
-        .stats
-        .top_tracks(st::StatsPeriod::AllTime, u32::MAX)
-        .await?;
-    Ok(all
-        .into_iter()
-        .filter(|t| want.contains(t.item.id.as_str()))
-        .map(|t| PlayCount {
-            id: t.item.id.0,
-            plays: t.plays,
-        })
-        .collect())
+    let want: HashSet<String> = track_ids.into_iter().collect();
+    counted(|c| {
+        let mut out: Vec<PlayCount> = want
+            .into_iter()
+            .filter_map(|id| c.songs.get(&id).map(|&plays| PlayCount { id, plays }))
+            .collect();
+        out.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.id.cmp(&b.id)));
+        out
+    })
+    .await
 }
 
 /// All-time plays of songs by this artist. Used by: Artist screen.
 pub async fn artist_play_count(artist_id: String) -> anyhow::Result<u32> {
-    let all = state::services()?
-        .stats
-        .top_artists(st::StatsPeriod::AllTime, u32::MAX)
-        .await?;
-    Ok(all
-        .into_iter()
-        .find(|a| a.item.id.as_str() == artist_id)
-        .map_or(0, |a| a.plays))
+    counted(|c| c.artists.get(&artist_id).copied().unwrap_or(0)).await
 }
 
 /// Most played artists (`limit` 0 = 10). Used by: Stats "Top artists" (see all).

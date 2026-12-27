@@ -33,6 +33,7 @@ if ($log) { Copy-Item $log.FullName pictures\app-log.txt }
 if (-not $log -or -not (Select-String -Path $log.FullName -Pattern 'step=player_ready' -Quiet)) { throw 'The core or the player did not start' }
 
 # How fast it draws here, with no graphics card.
+if (Select-String -Path $log.FullName -Pattern 'web certificates could not be added' -Quiet) { throw 'The web certificates did not load' }
 if ($log) { Select-String -Path $log.FullName -Pattern '\[slow\]|\[app\] screen' | ForEach-Object { Write-Host $_.Line } }
 
 # What the log says about memory, while Serene stays open a little longer.
@@ -93,6 +94,18 @@ Stop-Process -Id $sender.Id
 $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(10000)) { throw 'Closing the window did not quit Serene' }
 if (-not (Select-String -Path $log.FullName -Pattern 'closed by you' -Quiet)) { throw 'The log does not say Serene was closed' }
+
+# Opened with the PC: no window until Serene is opened from the Start menu. With no
+# tray chosen it must show itself, never run where nobody can find it.
+Add-Type -Namespace Win -Name Look -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'
+function Test-Shown { $h = [Win.Look]::FindWindowW('FLUTTER_RUNNER_WIN32_WINDOW', 'Serene Music'); ($h -ne [IntPtr]::Zero) -and [Win.Look]::IsWindowVisible($h) }
+$app = Start-Process $exe '--hidden' -PassThru
+Start-Sleep 20
+if ($app.HasExited) { throw 'Serene closed when opened with the PC' }
+Save-Picture 'opened-with-pc'
+if (-not (Test-Shown)) { throw 'Serene stayed out of sight with no tray to find it in' }
+$app.CloseMainWindow() | Out-Null
+if (-not $app.WaitForExit(10000)) { throw 'Serene opened with the PC did not close' }
 
 $un = Get-ChildItem "$env:LOCALAPPDATA\Programs\Serene Music\unins*.exe" | Select-Object -First 1
 Start-Process $un.FullName '/VERYSILENT /SUPPRESSMSGBOXES' -Wait

@@ -1,5 +1,5 @@
 // Opens a log sent with "Send log" in Serene (app/lib/diagnostics/log_sender.dart).
-//   SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/read-log.mjs K7QM-4XPA-9TRD > log.md
+//   SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/read-log.mjs K7QM-4XPA > log.md
 import { createDecipheriv, hkdfSync } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';

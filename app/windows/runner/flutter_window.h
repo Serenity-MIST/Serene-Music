@@ -17,7 +17,9 @@ class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
   // |initial_link| is the serene:// link it was opened with, or empty.
-  FlutterWindow(const flutter::DartProject& project, std::string initial_link);
+  // With |hidden| the window stays away until the app shows it.
+  FlutterWindow(const flutter::DartProject& project, std::string initial_link,
+                bool hidden);
   virtual ~FlutterWindow();
 
  protected:
@@ -35,6 +37,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
   std::string initial_link_;
+  bool hidden_;
   std::unique_ptr<SereneNative> serene_native_;
   std::unique_ptr<TaskbarButtons> taskbar_buttons_;
 };

@@ -111,6 +111,12 @@ TaskbarButtons::TaskbarButtons(flutter::BinaryMessenger* messenger, HWND window)
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "progress") {
+          const auto* progress = std::get_if<double>(call.arguments());
+          if (progress != nullptr) ShowProgress(*progress);
+          result->Success();
+          return;
+        }
         const auto* map = std::get_if<flutter::EncodableMap>(call.arguments());
         if (call.method_name() != "set" || map == nullptr) {
           result->NotImplemented();
@@ -129,19 +135,36 @@ TaskbarButtons::~TaskbarButtons() {
   }
 }
 
+bool TaskbarButtons::HaveTaskbar() {
+  if (taskbar_) return true;
+  if (FAILED(::CoCreateInstance(CLSID_TaskbarList, nullptr,
+                                CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&taskbar_))) ||
+      FAILED(taskbar_->HrInit())) {
+    taskbar_.Reset();
+    return false;
+  }
+  return true;
+}
+
+void TaskbarButtons::ShowProgress(double progress) {
+  progress_ = progress;
+  // The button on the taskbar has to be there first.
+  if (!ready_ || !HaveTaskbar()) return;
+  if (progress < 0) {
+    taskbar_->SetProgressState(window_, TBPF_NOPROGRESS);
+    return;
+  }
+  taskbar_->SetProgressState(window_, TBPF_NORMAL);
+  taskbar_->SetProgressValue(window_, static_cast<ULONGLONG>(progress * 100),
+                             100);
+}
+
 void TaskbarButtons::Show(bool update) {
   // The button on the taskbar has to be there first, and the buttons can be
   // added to it only once.
   if (!ready_ || (!update && !has_song_)) return;
-  if (!taskbar_) {
-    if (FAILED(::CoCreateInstance(CLSID_TaskbarList, nullptr,
-                                  CLSCTX_INPROC_SERVER,
-                                  IID_PPV_ARGS(&taskbar_))) ||
-        FAILED(taskbar_->HrInit())) {
-      taskbar_.Reset();
-      return;
-    }
-  }
+  if (!HaveTaskbar()) return;
 
   THUMBBUTTON buttons[3] = {};
   const HICON icons[3] = {previous_, playing_ ? pause_ : play_, next_};
@@ -168,6 +191,7 @@ bool TaskbarButtons::HandleMessage(UINT message, WPARAM wparam) {
     ready_ = true;
     added_ = false;
     Show(false);
+    if (progress_ >= 0) ShowProgress(progress_);
     return false;
   }
   if (message == WM_COMMAND && HIWORD(wparam) == THBN_CLICKED) {
