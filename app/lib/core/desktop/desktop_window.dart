@@ -20,6 +20,8 @@ import '../player/serene_player.dart';
 import 'taskbar_progress.dart';
 
 const trayKey = 'pc_keep_in_tray';
+/// How Windows opens Serene when the PC starts.
+const hiddenArgument = '--hidden';
 const _boundsKey = 'pc_window';
 
 /// The saved window, or null when nothing usable is saved.
@@ -42,6 +44,28 @@ class DesktopWindow with WindowListener, TrayListener {
   DesktopWindow._(this._player);
   final SerenePlayer _player;
   static DesktopWindow? _it;
+
+  /// Opened with the PC: the window stays away until it is asked for.
+  static bool hidden = false;
+  bool _maximiseLater = false;
+
+  static const _device = MethodChannel('music.serene/device');
+
+  /// Does Windows open Serene when the PC starts?
+  static Future<bool> opensWithPc() async => await _device.invokeMethod<bool>('opensWithPc') ?? false;
+
+  /// Needs the tray: a hidden Serene without it could not be found again.
+  static Future<void> setOpensWithPc(bool on) async {
+    if (on) await keepInTray(true);
+    await _device.invokeMethod<void>('setOpensWithPc', on);
+  }
+
+  /// Something is wrong or there is no tray: never stay out of sight.
+  static void showNow() {
+    if (!hidden) return;
+    hidden = false;
+    unawaited(_try(windowManager.show));
+  }
 
   bool _tray = false;
   Rect? _normal;
@@ -163,7 +187,11 @@ class DesktopWindow with WindowListener, TrayListener {
         // A screen that is no longer there would leave the window out of sight:
         // only the size is taken when its place can't be checked.
         await windowManager.setSize(saved.bounds.size);
-        if (saved.maximised) await windowManager.maximize();
+        if (saved.maximised && hidden) {
+          w._maximiseLater = true; // filling the screen would show it
+        } else if (saved.maximised) {
+          await windowManager.maximize();
+        }
       }
       maximised.value = await windowManager.isMaximized();
       windowManager.addListener(w);
@@ -173,11 +201,14 @@ class DesktopWindow with WindowListener, TrayListener {
     } catch (e) {
       appLog('[window] not started: ${e.runtimeType}');
     }
+    if (hidden) w._tray ? appLog('[window] opened with the PC, out of sight') : showNow();
   }
 
   static bool get keepsInTray => _it?._tray ?? false;
 
   static Future<void> keepInTray(bool on) async {
+    // Without the tray Serene can't start out of sight either.
+    if (!on && Platform.isWindows) await _device.invokeMethod<void>('setOpensWithPc', false);
     await api.setDeviceSetting(key: trayKey, valueJson: jsonEncode(on));
     await _it?._setTray(on);
   }
@@ -247,7 +278,7 @@ class DesktopWindow with WindowListener, TrayListener {
   Future<void> _keep() async {
     // The small player's size is not the window's.
     if (mini.value) return;
-    final max = await windowManager.isMaximized();
+    final max = _maximiseLater || await windowManager.isMaximized();
     if (!max) _normal = await windowManager.getBounds();
     final r = _normal;
     if (r != null) await api.setDeviceSetting(key: _boundsKey, valueJson: writeWindow(r, maximised: max));
@@ -256,6 +287,15 @@ class DesktopWindow with WindowListener, TrayListener {
   void _soon() {
     _save?.cancel();
     _save = Timer(const Duration(seconds: 1), () => unawaited(_keep().catchError((Object _) {})));
+  }
+
+  /// The window is on the screen, whoever asked for it.
+  @override
+  void onWindowFocus() {
+    hidden = false;
+    if (!_maximiseLater) return;
+    _maximiseLater = false;
+    unawaited(_try(windowManager.maximize));
   }
 
   @override

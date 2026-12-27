@@ -33,7 +33,7 @@ constexpr ULONG_PTR kSereneLinkMessage = 0x53455245;
 std::string FindSereneLink(const std::vector<std::string>& arguments);
 
 // When Serene is already open: shows its window, gives it |link| and returns
-// true, so this second copy can close.
-bool HandOverToRunningSerene(const std::string& link);
+// true, so this second copy can close. |hidden|: it leaves the window alone.
+bool HandOverToRunningSerene(const std::string& link, bool hidden);
 
 #endif  // RUNNER_SERENE_NATIVE_H_

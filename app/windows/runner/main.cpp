@@ -34,7 +34,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       std::find(command_line_arguments.begin(), command_line_arguments.end(),
                 "--send-log") != command_line_arguments.end();
   // One Serene at a time: two would fight over the library and the sound.
-  if (!send_log && HandOverToRunningSerene(link)) {
+  // Opened by Windows when the PC starts: beside the clock, with no window.
+  const bool hidden =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--hidden") != command_line_arguments.end();
+  if (!send_log && HandOverToRunningSerene(link, hidden)) {
     ::CoUninitialize();
     return EXIT_SUCCESS;
   }
@@ -45,7 +49,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project, link);
+  FlutterWindow window(project, link, hidden);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(send_log ? 520 : 1280, send_log ? 380 : 800);
   if (!window.Create(send_log ? L"Send Serene log" : L"Serene Music", origin,

@@ -68,6 +68,7 @@ Future<void> main(List<String> args) async {
   }
   // First thing: starts the boot stopwatch.
   bootTiming.mark(BootStep.main);
+  DesktopWindow.hidden = args.contains(hiddenArgument);
   await runZonedGuarded(_main, reportCrash, zoneSpecification: appLogZoneSpec);
 }
 
@@ -107,6 +108,7 @@ Future<Widget> _boot() async {
     greeting = coreGreeting();
   } catch (e, s) {
     reportCrash(e, s);
+    if (isDesktop) DesktopWindow.showNow();
     return SereneApp(greeting: 'Rust core failed to load: $e');
   }
 
@@ -129,6 +131,7 @@ Future<Widget> _boot() async {
     );
   } catch (e, s) {
     reportCrash(e, s);
+    if (isDesktop) DesktopWindow.showNow();
     return SereneApp(greeting: '$greeting\nPlayer failed to start: $e');
   }
 }
