@@ -90,8 +90,14 @@ class MainActivity : AudioServiceActivity() {
         if (hasFocus) hadFocus = true
     }
 
+    override fun onStart() {
+        super.onStart()
+        UpdateInstaller.visible = true
+    }
+
     override fun onStop() {
         super.onStop()
+        UpdateInstaller.visible = false
         // Only the alarm may show Serene over the lock screen. A stop before it was ever seen
         // belongs to the screen waking up.
         if (overLockScreen && hadFocus) {
