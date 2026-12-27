@@ -8,6 +8,9 @@ All notable changes to Serene Music. Newest first.
 - **Pictures on a Windows PC** no longer fail because Windows does not know the picture servers' certificates yet: Serene brings the web's list along, as its core already did.
 - **The code for a sent log** is 8 letters, not 12.
 - **The log says why** a secure connection failed.
+- **Slow after opening**, most of all on older PCs: a few long look-ups in the listening history at once kept everything else waiting. Short questions now have a way of their own, and waiting for the database no longer holds up the rest.
+- **Home on Windows** checks albums you stopped partway one at a time, not ten at once.
+- **Artist pages** count how often you played an artist and their songs once, not again for each visit.
 
 ## [1.1.3-beta.1] (27 Dec 2026)
 
