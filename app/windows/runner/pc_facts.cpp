@@ -2,7 +2,11 @@
 
 #include <windows.h>
 
+#include <audioclient.h>
 #include <dxgi1_4.h>
+#include <endpointvolume.h>
+#include <mmdeviceapi.h>
+#include <propsys.h>
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <wrl/client.h>
@@ -30,6 +34,17 @@ std::string Utf8(const wchar_t* text) {
                         nullptr);
   out.resize(size - 1);
   return out;
+}
+
+// A text Windows keeps about the PC itself.
+std::string HardwareText(const wchar_t* key, const wchar_t* name) {
+  wchar_t text[256] = {};
+  DWORD size = sizeof(text);
+  if (::RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, nullptr,
+                     text, &size) != ERROR_SUCCESS) {
+    return std::string();
+  }
+  return Utf8(text);
 }
 
 const std::vector<ComPtr<IDXGIAdapter1>>& Adapters() {
@@ -89,6 +104,14 @@ EncodableMap PcFacts() {
     Put(map, "ram", status.ullTotalPhys);
     Put(map, "ramFree", status.ullAvailPhys);
   }
+  constexpr wchar_t kBios[] = L"HARDWARE\\DESCRIPTION\\System\\BIOS";
+  map[EncodableValue("maker")] =
+      EncodableValue(HardwareText(kBios, L"SystemManufacturer"));
+  map[EncodableValue("model")] =
+      EncodableValue(HardwareText(kBios, L"SystemProductName"));
+  map[EncodableValue("processor")] = EncodableValue(HardwareText(
+      L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+      L"ProcessorNameString"));
   EncodableList cards;
   for (const auto& adapter : Adapters()) {
     DXGI_ADAPTER_DESC1 desc = {};
@@ -101,6 +124,55 @@ EncodableMap PcFacts() {
     cards.push_back(EncodableValue(card));
   }
   map[EncodableValue("graphics")] = EncodableValue(cards);
+  return map;
+}
+
+EncodableMap PcSound() {
+  EncodableMap map;
+  ComPtr<IMMDeviceEnumerator> devices;
+  ComPtr<IMMDevice> device;
+  if (FAILED(::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                                CLSCTX_ALL, IID_PPV_ARGS(&devices))) ||
+      FAILED(devices->GetDefaultAudioEndpoint(eRender, eMultimedia,
+                                              &device))) {
+    return map;
+  }
+  // PKEY_Device_FriendlyName, which needs an extra library by its own name.
+  constexpr PROPERTYKEY kName = {
+      {0xa45c254e, 0xdf1c, 0x4efd,
+       {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
+      14};
+  ComPtr<IPropertyStore> store;
+  if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store))) {
+    PROPVARIANT name = {};
+    if (SUCCEEDED(store->GetValue(kName, &name))) {
+      if (name.vt == VT_LPWSTR && name.pwszVal != nullptr) {
+        map[EncodableValue("name")] = EncodableValue(Utf8(name.pwszVal));
+      }
+      ::PropVariantClear(&name);
+    }
+  }
+  ComPtr<IAudioEndpointVolume> volume;
+  if (SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL,
+                                 nullptr, &volume))) {
+    float level = 0;
+    BOOL muted = FALSE;
+    if (SUCCEEDED(volume->GetMasterVolumeLevelScalar(&level))) {
+      Put(map, "volume", static_cast<uint64_t>(level * 100 + 0.5f));
+    }
+    if (SUCCEEDED(volume->GetMute(&muted))) {
+      map[EncodableValue("muted")] = EncodableValue(muted != FALSE);
+    }
+  }
+  ComPtr<IAudioClient> client;
+  WAVEFORMATEX* format = nullptr;
+  if (SUCCEEDED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                 &client)) &&
+      SUCCEEDED(client->GetMixFormat(&format)) && format != nullptr) {
+    Put(map, "hz", format->nSamplesPerSec);
+    Put(map, "channels", format->nChannels);
+    ::CoTaskMemFree(format);
+  }
   return map;
 }
 

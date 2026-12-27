@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "pc_log.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              std::string initial_link)
@@ -27,7 +28,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   serene_native_ = std::make_unique<SereneNative>(
-      flutter_controller_->engine()->messenger(), initial_link_);
+      flutter_controller_->engine()->messenger(), GetHandle(), initial_link_);
   taskbar_buttons_ = std::make_unique<TaskbarButtons>(
       flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -45,6 +46,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  StopPcLog();
   taskbar_buttons_ = nullptr;
   serene_native_ = nullptr;
   if (flutter_controller_) {
@@ -68,6 +70,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       return TRUE;
     }
   }
+
+  PcLogMessage(message, wparam, lparam);
 
   if (taskbar_buttons_ && taskbar_buttons_->HandleMessage(message, wparam)) {
     return 0;

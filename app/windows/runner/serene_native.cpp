@@ -6,11 +6,22 @@
 #include <wrl/client.h>
 
 #include "pc_facts.h"
+#include "pc_log.h"
 
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr wchar_t kMutexName[] = L"Local\\SereneMusicSingleInstance";
+
+std::wstring Wide(const std::string& text) {
+  const int size =
+      ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  if (size <= 1) return std::wstring();
+  std::wstring out(size, L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), size);
+  out.resize(size - 1);
+  return out;
+}
 
 bool IsCharging() {
   SYSTEM_POWER_STATUS status;
@@ -44,7 +55,7 @@ int64_t FreeBytes() {
 
 }  // namespace
 
-SereneNative::SereneNative(flutter::BinaryMessenger* messenger,
+SereneNative::SereneNative(flutter::BinaryMessenger* messenger, HWND window,
                            std::string initial_link)
     : channel_(std::make_unique<
                flutter::MethodChannel<flutter::EncodableValue>>(
@@ -52,7 +63,7 @@ SereneNative::SereneNative(flutter::BinaryMessenger* messenger,
           &flutter::StandardMethodCodec::GetInstance())),
       initial_link_(std::move(initial_link)) {
   channel_->SetMethodCallHandler(
-      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+      [this, window](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
         const std::string& method = call.method_name();
@@ -74,6 +85,12 @@ SereneNative::SereneNative(flutter::BinaryMessenger* messenger,
           result->Success(flutter::EncodableValue(PcFacts()));
         } else if (method == "pcMemory") {
           result->Success(flutter::EncodableValue(PcMemory()));
+        } else if (method == "pcSound") {
+          result->Success(flutter::EncodableValue(PcSound()));
+        } else if (method == "logFolder") {
+          const auto* folder = std::get_if<std::string>(call.arguments());
+          if (folder != nullptr) StartPcLog(Wide(*folder), window);
+          result->Success();
         } else if (method == "releaseMemory") {
           ReleaseFreedMemory();
           result->Success();
