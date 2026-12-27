@@ -45,6 +45,8 @@ Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignore
 
 [Icons]
 Name: "{userprograms}\Serene Music"; Filename: "{app}\SereneMusic.exe"
+; For when Serene itself won't open.
+Name: "{userprograms}\Send Serene log"; Filename: "{app}\SereneMusic.exe"; Parameters: "--send-log"
 Name: "{userdesktop}\Serene Music"; Filename: "{app}\SereneMusic.exe"; Tasks: desktopicon
 
 [Registry]
@@ -56,11 +58,46 @@ Root: HKCU; Subkey: "Software\Classes\serene\shell\open\command"; ValueType: str
 
 [Run]
 Filename: "{app}\SereneMusic.exe"; Description: "Open Serene Music"; Flags: nowait postinstall skipifsilent
-; An update from inside the app (/UPDATE=1) opens it again by itself.
+; An update from inside the app: /UPDATE=1 (Restart to update) opens Serene again,
+; /UPDATE=2 (Serene was closed) doesn't.
 Filename: "{app}\SereneMusic.exe"; Flags: nowait; Check: IsUpdate
 
 [Code]
+var
+  Installed: Boolean;
+
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+{ Serene starts the update and then closes: wait for that (15 seconds at most),
+  so none of its files are in use. The name is in runner/serene_native.cpp. }
+function InitializeSetup: Boolean;
+var
+  I: Integer;
+begin
+  if ExpandConstant('{param:UPDATE|0}') <> '0' then
+    for I := 1 to 150 do
+    begin
+      if not CheckForMutexes('SereneMusicSingleInstance') then Break;
+      Sleep(100);
+    end;
+  Result := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then Installed := True;
+end;
+
+{ An update that failed must not leave the person without their music. }
+procedure DeinitializeSetup;
+var
+  Exe: String;
+  Code: Integer;
+begin
+  Exe := ExpandConstant('{localappdata}\Programs\Serene Music\SereneMusic.exe');
+  if IsUpdate and not Installed and FileExists(Exe) then
+    Exec(Exe, '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;

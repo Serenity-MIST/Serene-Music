@@ -2,6 +2,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "flutter_window.h"
 #include "serene_native.h"
 #include "utils.h"
@@ -24,8 +28,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       GetCommandLineArguments();
 
   const std::string link = FindSereneLink(command_line_arguments);
+  // "Send Serene log" in the Start menu: a small window of its own, which must
+  // also open while Serene hangs (lib/ui/desktop/pc_send_log.dart).
+  const bool send_log =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--send-log") != command_line_arguments.end();
   // One Serene at a time: two would fight over the library and the sound.
-  if (HandOverToRunningSerene(link)) {
+  if (!send_log && HandOverToRunningSerene(link)) {
     ::CoUninitialize();
     return EXIT_SUCCESS;
   }
@@ -38,8 +47,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project, link);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 800);
-  if (!window.Create(L"Serene Music", origin, size)) {
+  Win32Window::Size size(send_log ? 520 : 1280, send_log ? 380 : 800);
+  if (!window.Create(send_log ? L"Send Serene log" : L"Serene Music", origin,
+                     size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

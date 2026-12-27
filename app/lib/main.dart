@@ -27,6 +27,7 @@ import 'diagnostics/app_log.dart';
 import 'diagnostics/app_version.dart';
 import 'diagnostics/crash_log.dart';
 import 'diagnostics/slow_watch.dart';
+import 'ui/desktop/pc_send_log.dart';
 import 'ui/desktop/pc_shell.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
 import 'ui/mobile/shell/shell.dart';
@@ -55,7 +56,12 @@ Future<void> _installCrashHandlers() async {
   };
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  // The Start menu's "Send Serene log": nothing that could be broken is started.
+  if (args.contains(sendLogArgument)) {
+    WidgetsFlutterBinding.ensureInitialized();
+    return runApp(const PcSendLogApp());
+  }
   // First thing: starts the boot stopwatch.
   bootTiming.mark(BootStep.main);
   await runZonedGuarded(_main, reportCrash, zoneSpecification: appLogZoneSpec);

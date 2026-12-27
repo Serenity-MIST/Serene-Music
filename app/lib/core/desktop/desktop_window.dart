@@ -81,6 +81,12 @@ class DesktopWindow with WindowListener, TrayListener {
   /// The tray's Sleep timer: minutes, 0 for the end of the song, null for off.
   static void Function(int? minutes)? onSleep;
 
+  /// The last thing before Serene ends: an update that is ready is installed here.
+  static Future<void> Function()? onQuit;
+
+  /// Closes Serene, also when it would stay in the tray.
+  static Future<void> quit() async => _it?._quit();
+
   static Future<void> _try(Future<void> Function() f) async {
     try {
       await f();
@@ -226,6 +232,11 @@ class DesktopWindow with WindowListener, TrayListener {
       if (_player.snapshot.playing) await _player.pause().timeout(const Duration(seconds: 1));
       if (_tray) await trayManager.destroy().timeout(const Duration(seconds: 1));
     } catch (_) {}
+    try {
+      await onQuit?.call().timeout(const Duration(seconds: 3));
+    } catch (e) {
+      appLog('[window] before the end: ${e.runtimeType}');
+    }
     await PcWatch.closed().timeout(const Duration(seconds: 1), onTimeout: () {});
     await windowManager.destroy();
   }

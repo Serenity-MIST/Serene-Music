@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/desktop/device_word.dart';
 import '../../../design/design.dart';
 import '../../../diagnostics/app_version.dart';
 import '../../../diagnostics/log_bundle.dart';
+import '../../../diagnostics/log_sender.dart';
 import '../../../diagnostics/update_check.dart';
 import 'data_parts.dart';
 import 'update_card.dart' show megabytesLine;
@@ -124,8 +126,8 @@ class _AboutSectionState extends ConsumerState<AboutSection> with WidgetsBinding
 /// The settings-search id of the Share logs row (the registry entry's id).
 const shareLogsEntryId = 'about:Share logs';
 
-/// "Share logs": builds one text file of the app's logs and opens the share sheet.
-/// Nothing is sent unless the person picks where to send it.
+/// The logs, as one file: sent online for a code, shared, or saved.
+/// Nothing leaves the device unless the person asks for it here.
 class ShareLogsRow extends ConsumerStatefulWidget {
   const ShareLogsRow({super.key, this.highlight = false});
   final bool highlight;
@@ -135,6 +137,7 @@ class ShareLogsRow extends ConsumerStatefulWidget {
 
 class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
   bool _busy = false;
+  bool _sending = false;
   bool _lit = false;
   Timer? _timer;
 
@@ -157,8 +160,9 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
 
   /// Not every phone has an app to share a file to (an emulator only offered
   /// Quick Share), so the same file can also be saved to a folder.
-  Future<void> _make({required bool save}) async {
+  Future<void> _make({bool save = false, bool send = false}) async {
     if (_busy) return;
+    _sending = send;
     setState(() => _busy = true);
     try {
       await guarded(context, () async {
@@ -186,6 +190,11 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
           flush: ref.read(logFlushProvider),
           outDir: await ref.read(logBundleDirProvider)(),
         );
+        if (send) {
+          final code = await ref.read(logSenderProvider)(file);
+          if (mounted) await showLogCode(context, code);
+          return;
+        }
         if (!save) return shareFile(file);
         final saved = await saveFile(file);
         if (saved && mounted) showSereneMessage(context, 'Logs saved');
@@ -202,13 +211,22 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
         decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           NavRow(
+            key: const Key('sendLogRow'),
+            grouped: true,
+            icon: SereneIcons.upload,
+            title: 'Send log',
+            subtitle: _busy && _sending ? 'Sending the log…' : 'Puts it online for $logKeptDays days and gives you a code to pass on',
+            chevron: false,
+            onTap: _busy ? null : () => _make(send: true),
+          ),
+          NavRow(
             key: const Key('shareLogsRow'),
             grouped: true,
             icon: SereneIcons.share,
             title: 'Share logs',
-            subtitle: _busy ? 'Getting logs ready…' : "Send the app's logs to report a problem",
+            subtitle: _busy && !_sending ? 'Getting logs ready…' : "Send the app's logs to report a problem",
             chevron: false,
-            onTap: _busy ? null : () => _make(save: false),
+            onTap: _busy ? null : () => _make(),
           ),
           NavRow(
             key: const Key('saveLogsRow'),
@@ -222,3 +240,22 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
         ]),
       );
 }
+
+/// The code of a sent log, big enough to type over from another screen.
+Future<void> showLogCode(BuildContext context, String code) => showSereneDialog<void>(
+      context,
+      semanticLabel: 'Log sent',
+      builder: (c) => SereneDialogScaffold(
+        title: 'Log sent',
+        subtitle: 'Pass on this code. Only someone with the code can read the log, and it is deleted after $logKeptDays days.',
+        actions: [
+          SereneDialogAction('Copy code', () {
+            Clipboard.setData(ClipboardData(text: code));
+            Navigator.pop(c);
+            showSereneMessage(context, 'Code copied');
+          }),
+          SereneDialogAction('Done', () => Navigator.pop(c), kind: SereneDialogActionKind.secondary),
+        ],
+        child: SelectableText(code, key: const Key('logCode'), textAlign: isPc ? TextAlign.left : TextAlign.center, style: SereneType.section),
+      ),
+    );

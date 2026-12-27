@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/desktop/device_word.dart';
 import '../../../core/bridge/bridge.dart' show friendlyError;
 import '../../../design/design.dart';
+import '../../../diagnostics/log_sender.dart' show LogSendFailure;
 import '../browse/nav.dart' show pushOnDesktop;
 
 /// A page with the Serene frame, a back-button header and a scrolling list.
@@ -276,6 +277,7 @@ String Function(String raw) friendlyErrorHook = (raw) => friendlyError(raw: raw)
 /// (bugs) and a failing `friendlyError` fall back to [fallbackPlainError].
 String plainError(Object e) {
   if (e is Error) return fallbackPlainError(e);
+  if (e is LogSendFailure) return e.message;
   try {
     final m = friendlyErrorHook(e.toString()).trim();
     if (m.isNotEmpty) return m;
