@@ -14,9 +14,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' hide RepeatMode;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/design/design.dart';
+import 'package:serene_music/core/desktop/desktop.dart';
+import 'package:serene_music/ui/desktop/pages/pc_collection.dart';
+import 'package:serene_music/ui/desktop/pc_nav.dart';
+import 'package:serene_music/ui/desktop/pc_shell.dart';
 import 'package:serene_music/ui/mobile/browse/browse.dart';
 import 'package:serene_music/ui/mobile/browse/features/home_extras.dart' show homePinsProvider, onThisDayProvider;
 import 'package:serene_music/ui/mobile/browse/pages/home/home_shelves.dart';
@@ -48,11 +53,11 @@ const _corner = 48.0;
 
 /// Draws [src] (1080 x 1920) at 540 x 960 inside a rounded phone frame: transparent
 /// outside the corners, with a thin light border that shows on dark and light pages.
-Future<ui.Image> _frame(ui.Image src) async {
+Future<ui.Image> _frame(ui.Image src, {double corner = _corner, int width = _outWidth, int height = _outHeight}) async {
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec);
-  const size = Size(_outWidth * 1.0, _outHeight * 1.0);
-  final shape = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(_corner));
+  final size = Size(width * 1.0, height * 1.0);
+  final shape = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(corner));
   canvas.save();
   canvas.clipRRect(shape, doAntiAlias: true);
   canvas.drawImageRect(
@@ -70,11 +75,11 @@ Future<ui.Image> _frame(ui.Image src) async {
       ..isAntiAlias = true
       ..color = const Color(0x40FFFFFF),
   );
-  return rec.endRecording().toImage(_outWidth, _outHeight);
+  return rec.endRecording().toImage(width, height);
 }
 
-Future<void> _save(WidgetTester t, String name, ui.Image img) async {
-  final framed = await t.runAsync(() => _frame(img));
+Future<void> _save(WidgetTester t, String name, ui.Image img, {bool pc = false}) async {
+  final framed = await t.runAsync(() => pc ? _frame(img, corner: 10, width: img.width, height: img.height) : _frame(img));
   final bytes = await t.runAsync(() => framed!.toByteData(format: ui.ImageByteFormat.png));
   final f = File('$_out/$name.png');
   f.parent.createSync(recursive: true);
@@ -182,4 +187,56 @@ void main() {
       skip: skip != null);
 
   testWidgets('recap', (t) => shot(t, 'recap', ProviderScope(overrides: a.mockupOverrides(), child: const RecapPage(year: 2026))), skip: skip != null);
+
+  // The Windows app, in a 1280 x 800 window.
+  Future<void> pcShot(WidgetTester t, String name, void Function(PcNav nav) open) async {
+    desktopOverride = true;
+    addTearDown(() => desktopOverride = null);
+    await loadSereneFonts();
+    const size = Size(1280, 800);
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = SereneFit.desktopScale;
+    addTearDown(t.view.reset);
+    final edge = GlobalKey();
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: edge,
+        child: ProviderScope(
+          overrides: [
+            ...mockOverrides(),
+            homePinsProvider.overrideWith((ref) async => const []),
+            onThisDayProvider.overrideWith((ref) async => const []),
+            homeShelfStoreProvider.overrideWithValue(_HideShelves()),
+            playingBackendProvider.overrideWithValue(_backend()),
+            playerSnapshotProvider.overrideWith((ref) => Stream.value(nowPlayingSnap())),
+            playerTicksProvider.overrideWithValue(const Stream.empty()),
+          ],
+          child: MaterialApp(debugShowCheckedModeBanner: false, theme: sereneTheme(), home: const PcShell()),
+        ),
+      ),
+    );
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await wait();
+    open(ProviderScope.containerOf(t.element(find.byType(PcShell))).read(pcNavProvider));
+    await wait();
+    debugDisableShadows = false;
+    try {
+      final b = edge.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      b.markNeedsPaint();
+      await t.pump();
+      await _save(t, name, (await t.runAsync(() => b.toImage(pixelRatio: SereneFit.desktopScale)))!, pc: true);
+    } finally {
+      debugDisableShadows = true;
+    }
+  }
+
+  testWidgets('pc-home', (t) => pcShot(t, 'pc-home', (n) => n.togglePanel(PcPanel.queue)), skip: skip != null);
+  testWidgets('pc-now-playing', (t) => pcShot(t, 'pc-now-playing', (n) => n.showNowPlaying(true)), skip: skip != null);
+  testWidgets('pc-list', (t) => pcShot(t, 'pc-list', (n) => n.open(const PcLiked())), skip: skip != null);
 }
