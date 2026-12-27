@@ -67,6 +67,21 @@ pub fn play_counts(listened_ms: u64, duration_ms: Option<u64>) -> bool {
     listened_ms >= LISTEN_MS
         || duration_ms.is_some_and(|d| d > 0 && listened_ms.saturating_mul(2) >= d)
 }
+/// How far back "which device plays this song" looks.
+const ELSEWHERE_DAYS: i64 = 90;
+
+/// The songs played more often on other devices than on this one.
+fn mostly_elsewhere(plays: &[PlayEvent], here: &DeviceId) -> HashSet<SereneId> {
+    let mut lead: HashMap<&SereneId, i64> = HashMap::new();
+    for p in plays {
+        *lead.entry(&p.track_id).or_default() += if p.device_id == *here { -1 } else { 1 };
+    }
+    lead.into_iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// Smart-download size recommendation bounds, in decimal MB.
 const RECOMMENDED_MIN_MB: u64 = 2000;
 const RECOMMENDED_MAX_MB: u64 = 32000;
@@ -1758,6 +1773,21 @@ impl DownloadManager {
     /// Songs the smart pass wants: those played often enough to stay
     /// ("played" rows), then liked songs and daily mixes when switched on.
     /// Hidden songs and songs already on the device as local files are left out.
+    /// The mixes are made from what is played on every device. A phone has less
+    /// room than a PC, so it leaves out the songs that are mostly played on
+    /// another device; a PC saves them all.
+    async fn usually_played_elsewhere(&self) -> Result<HashSet<SereneId>> {
+        if !cfg!(target_os = "android") {
+            return Ok(HashSet::new());
+        }
+        let range = TimeRange {
+            from: Some(now_ms() - ELSEWHERE_DAYS * DAY_MS),
+            to: None,
+        };
+        let plays = self.library.play_events(range, true).await?;
+        Ok(mostly_elsewhere(&plays, &self.library.device_id()))
+    }
+
     async fn wanted_set(
         &self,
         rules: &DownloadRules,
@@ -1782,6 +1812,7 @@ impl DownloadManager {
             }
         }
         if rules.include_daily_mixes {
+            let elsewhere = self.usually_played_elsewhere().await?;
             for m in self
                 .library
                 .mixes()
@@ -1792,6 +1823,7 @@ impl DownloadManager {
                 wanted.extend(
                     m.tracks
                         .into_iter()
+                        .filter(|t| !elsewhere.contains(&t.id))
                         .map(|t| (t.id, format!("mix:{}", m.id))),
                 );
             }
@@ -2314,5 +2346,38 @@ impl Downloads for DownloadManager {
             }
         })
         .boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn play(id: &str, song: &str, device: &str) -> PlayEvent {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "track_id": song, "device_id": device, "started_at": 1,
+            "seconds_played": 100, "completed": true, "skipped": false, "private": false,
+            "tz_offset_min": 0,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_song_mostly_played_on_the_pc_is_left_out_on_the_phone() {
+        let plays = [
+            play("1", "pc-song", "pc"),
+            play("2", "pc-song", "pc"),
+            play("3", "pc-song", "phone"),
+            play("4", "phone-song", "phone"),
+            play("5", "phone-song", "phone"),
+            play("6", "phone-song", "pc"),
+            play("7", "both", "phone"),
+            play("8", "both", "pc"),
+        ];
+        let phone = mostly_elsewhere(&plays, &DeviceId("phone".into()));
+        assert_eq!(phone, HashSet::from([SereneId::from("pc-song")]));
+        let pc = mostly_elsewhere(&plays, &DeviceId("pc".into()));
+        assert_eq!(pc, HashSet::from([SereneId::from("phone-song")]));
+        assert!(mostly_elsewhere(&[], &DeviceId("phone".into())).is_empty());
     }
 }
