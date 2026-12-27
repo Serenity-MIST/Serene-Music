@@ -66,7 +66,8 @@ void main() {
     // To the page's own edge, not half-way.
     // The card round the bars.
     final card = t.getRect(find.ancestor(of: find.byKey(const Key('weekdayBars')), matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).borderRadius == PcRadius.panel)).first);
-    expect(card.right, moreOrLessEquals(px(1366) - PcSize.gutter, epsilon: 1));
+    // The page is a panel with a gap between it and the window's edge.
+    expect(card.right, moreOrLessEquals(px(1366) - PcSize.gap - PcSize.gutter, epsilon: 1));
   });
 
   testWidgets('This month opens the stats of this month', (t) async {
