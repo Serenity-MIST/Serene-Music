@@ -15,6 +15,7 @@ import 'about_section.dart' show AboutPage, shareLogsEntryId;
 import '../moments/score_page.dart' show ScorePage;
 import '../moments/sound_pages.dart' show CarDevicesPage, EqualiserPage;
 import 'music_folders.dart' show MusicFoldersPage;
+import 'themes_page.dart';
 
 enum SettingKind { switchRow, choice, segmented, action, link, note }
 
@@ -290,9 +291,9 @@ final allSettingEntries = <SettingEntry>[
     page: 'lyrics', section: 'On the Now Playing screen', key: 'lyrics_high_contrast', title: 'High contrast lyrics',
     subtitle: 'Plain, bright lyrics instead of the calm colours.', def: false, enc: SettingEnc.json, coreReads: true,
   ),
-  SettingEntry(
+  const SettingEntry(
     page: 'lyrics', section: 'Timing', key: 'lyrics_offsets', kind: SettingKind.action, title: 'Lyrics timing',
-    subtitle: 'Songs where you moved the lyrics earlier or later.', def: const <String, dynamic>{}, enc: SettingEnc.json, coreReads: true,
+    subtitle: 'Songs where you moved the lyrics earlier or later.', def: <String, dynamic>{}, enc: SettingEnc.json, coreReads: true,
     actionId: 'reset_offsets', actionLabel: 'Reset', status: _songsAdjusted,
   ),
   // Library and files
@@ -347,9 +348,14 @@ final allSettingEntries = <SettingEntry>[
     def: false, enc: SettingEnc.json, coreReads: true,
   ),
   // Look and feel (Design sends the keys later)
+  SettingEntry(
+    page: 'look', section: 'Themes', kind: SettingKind.link, title: 'Imported themes', subtitle: 'A whole new look from GitHub: colours, pictures, letters and animations. It covers the choices below while it is on.', coreReads: true,
+    link: () => const ThemesPage(),
+    keywords: 'theme skin import github light dark effects animation hu tao furina',
+  ),
   ...pcLookEntries,
   const SettingEntry(page: 'look', section: 'Shape', kind: SettingKind.action, title: 'Reset the look', subtitle: 'Colours, corners and the picture go back to how they came.', actionId: 'reset_look', actionLabel: 'Reset', coreReads: true),
-  SettingEntry(
+  const SettingEntry(
     page: 'look', section: 'Home', key: 'home.shelves', store: SettingStore.account, kind: SettingKind.action, title: 'Reset Home layout',
     subtitle: isPc ? 'Right-click a name on Home to move or hide that part.' : 'Long-press a Home section title to move or hide it.', actionId: 'reset_home', actionLabel: 'Reset', coreReads: true,
   ),
