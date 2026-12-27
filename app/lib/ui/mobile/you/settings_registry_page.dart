@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/pages/pc_look_settings.dart' show PcLookChoice, resetPcLook;
 import '../../../core/player/player_providers.dart';
 import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
@@ -140,7 +141,7 @@ class _Section extends StatelessWidget {
         PcGroup(children: [
           for (final e in entries)
             if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented)
-              e.key == PcTheme.settingKey ? _PcThemes(entry: e) : _PcChoice(entry: e)
+              PcLook.keys.contains(e.key) ? PcLookChoice(entry: e) : _PcChoice(entry: e)
             else if (e.kind == SettingKind.note)
               Padding(padding: EdgeInsets.symmetric(horizontal: px(16), vertical: px(12)), child: Text(e.title, style: PcType.meta))
             else
@@ -287,62 +288,6 @@ class EntryRow extends ConsumerWidget {
   }
 }
 
-/// The PC app's colours, each shown as itself. The app changes as you pick.
-class _PcThemes extends ConsumerWidget {
-  const _PcThemes({required this.entry});
-  final SettingEntry entry;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => SettingAnchor(
-    id: entry.id,
-    child: Padding(
-      padding: EdgeInsets.all(px(16)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(entry.title, style: PcType.row),
-          Text(entry.subtitle ?? '', style: PcType.meta),
-          SizedBox(height: px(14)),
-          Wrap(
-            spacing: px(10),
-            runSpacing: px(10),
-            children: [
-              for (final t in PcTheme.values)
-                PcTap(
-                  label: t == PcTheme.now.value ? '${t.label}, chosen' : t.label,
-                  selected: t == PcTheme.now.value,
-                  radius: PcRadius.panel,
-                  onTap: () {
-                    PcTheme.now.value = t;
-                    guarded(context, () => writeSetting(ref, entry, t.name));
-                  },
-                  child: Container(
-                    width: px(112),
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: t.tone(0.08, 0.4),
-                      borderRadius: PcRadius.panel,
-                      border: Border.all(color: t == PcTheme.now.value ? t.accent : PcColors.line, width: px(2)),
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          height: px(56),
-                          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [t.tone(0.3, 0.7), t.tone(0.08, 0.4)])),
-                          child: Center(child: SizedBox.square(dimension: px(28), child: DecoratedBox(decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle)))),
-                        ),
-                        Padding(padding: EdgeInsets.only(bottom: px(10)), child: Text(t.label, style: PcType.cell)),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 /// A choice on a PC: its name, with a list to pick from at the right.
 class _PcChoice extends ConsumerWidget {
   const _PcChoice({required this.entry});
@@ -430,6 +375,8 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
         done = true;
       });
       return done ? 'Lyrics timing reset.' : null;
+    case 'reset_look':
+      await resetPcLook(ref);
     case 'reset_home':
       if (!await confirmSheet(context, 'Reset Home layout?', 'Home goes back to its default order, with every section showing.', 'Reset')) return null;
       if (!context.mounted) return null;

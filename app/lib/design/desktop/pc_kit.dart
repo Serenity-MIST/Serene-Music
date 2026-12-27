@@ -23,6 +23,9 @@ export 'pc_theme.dart';
 
 double px(num v) => v / SereneFit.desktopScale;
 
+/// The same for big covers and names, which have a size setting of their own.
+double pxBig(num v) => px(v * PcLook.big.value.by);
+
 /// A gap between the parts of a page the phone has too: the phone's own there, about
 /// twice as wide here.
 double pageGap(double phone) => isDesktop ? px(phone * 0.8) : dp(phone);
@@ -60,46 +63,49 @@ class PcSize {
 /// Everything is rounded, as on the phone: buttons are pills, boxes have soft corners.
 class PcRadius {
   PcRadius._();
-  static final control = BorderRadius.circular(px(20));
-  static final group = BorderRadius.circular(px(18));
-  static final flyout = BorderRadius.circular(px(18));
+  static BorderRadius _of(double r) => BorderRadius.circular(px(r * PcLook.corners.value.by));
+
+  /// Buttons and boxes: a pill, unless the corners are only slightly round.
+  static BorderRadius get control => _of(20);
+  static BorderRadius get group => _of(18);
+  static BorderRadius get flyout => _of(18);
 
   /// The panels the window is made of, and the cards on a page.
-  static final panel = BorderRadius.circular(px(20));
+  static BorderRadius get panel => _of(20);
 }
 
 class PcColors {
   PcColors._();
 
   /// The page.
-  static Color get content => PcTheme.now.value.tone(0.047, 0.34);
+  static Color get content => PcTones.surface(0.047, 0.34);
 
   /// A group of settings.
-  static Color get panel => PcTheme.now.value.tone(0.115, 0.3);
+  static Color get panel => PcTones.surface(0.115, 0.3);
 
   /// A card on a page, one step up from it.
-  static Color get card => PcTheme.now.value.tone(0.083, 0.32);
+  static Color get card => PcTones.surface(0.083, 0.32);
 
   /// Menus, flyouts and dialogs.
-  static Color get flyout => PcTheme.now.value.tone(0.135, 0.28);
+  static Color get flyout => PcTones.surface(0.135, 0.28);
   static const edge = Color(0x24F4F1EA);
   static const line = Color(0x17F4F1EA);
   static const hover = SereneColors.ink7;
-  static Color get selected => PcTheme.now.value.accent.withValues(alpha: 0.2);
+  static Color get selected => PcLook.on.withValues(alpha: 0.2);
 
   /// Second lines. Solid, so it reads the same on every surface.
   static const quiet = Color(0xFFADB0B0);
 
   /// The title bar, the sidebar and the player.
-  static Color get frame => PcTheme.now.value.tone(0.036, 0.34);
+  static Color get frame => PcTones.surface(0.036, 0.34);
 
   /// Now Playing and the small player, a little lighter than [frame].
-  static Color get stage => PcTheme.now.value.tone(0.075, 0.45);
+  static Color get stage => PcTones.surface(0.075, 0.45);
 }
 
 class PcType {
   PcType._();
-  static final page = SereneType.hero.copyWith(fontSize: px(32), height: 1.15, fontWeight: FontWeight.w800, letterSpacing: px(-0.8));
+  static final page = SereneType.hero.copyWith(fontSize: px(28), height: 1.15, fontWeight: FontWeight.w800, letterSpacing: px(-0.8));
   static final hero = SereneType.hero.copyWith(fontSize: px(40), height: 1.12, fontWeight: FontWeight.w900, letterSpacing: px(-1.2));
   static final section = SereneType.section.copyWith(fontSize: px(22), height: 1.2, fontWeight: FontWeight.w800, letterSpacing: px(-0.4));
 
@@ -447,7 +453,10 @@ class PcSection extends StatelessWidget {
 
 /// A thin line you can drag, click, scroll over or move with the arrow keys.
 class PcSlider extends StatefulWidget {
-  const PcSlider({super.key, required this.value, required this.onChanged, this.onChangeEnd, required this.name, required this.say, this.step = 0.05, this.hint, this.wheel = false, this.amber = false});
+  const PcSlider({super.key, required this.value, required this.onChanged, this.onChangeEnd, required this.name, required this.say, this.step = 0.05, this.hint, this.wheel = false, this.amber = false, this.colors});
+
+  /// The colours it moves through, drawn as its line.
+  final List<Color>? colors;
 
   /// Amber even when the mouse is elsewhere (the song's own line).
   final bool amber;
@@ -540,7 +549,7 @@ class _PcSliderState extends State<PcSlider> {
                   : null,
               child: CustomPaint(
                 size: Size(double.infinity, px(24)),
-                painter: _SliderPainter(widget.value.clamp(0.0, 1.0), active, _focus, on, _at == null || widget.hint == null ? null : widget.hint!(_at!), _at ?? 0, widget.amber),
+                painter: _SliderPainter(widget.value.clamp(0.0, 1.0), active, _focus, on, _at == null || widget.hint == null ? null : widget.hint!(_at!), _at ?? 0, widget.amber, widget.colors),
               ),
             ),
           ),
@@ -556,7 +565,8 @@ class _NudgeIntent extends Intent {
 }
 
 class _SliderPainter extends CustomPainter {
-  _SliderPainter(this.v, this.active, this.focus, this.on, this.hint, this.at, this.amber);
+  _SliderPainter(this.v, this.active, this.focus, this.on, this.hint, this.at, this.amber, this.colors);
+  final List<Color>? colors;
   final double v, at;
   final bool active, focus, on, amber;
   final String? hint;
@@ -567,10 +577,18 @@ class _SliderPainter extends CustomPainter {
     final line = Paint()
       ..strokeCap = StrokeCap.round
       ..strokeWidth = px(4);
-    c.drawLine(Offset(0, y), Offset(s.width, y), line..color = SereneColors.track);
     final x = s.width * v;
-    if (on && v > 0) c.drawLine(Offset(0, y), Offset(x, y), line..color = active || amber ? SereneColors.on : SereneColors.ink);
-    if (active) c.drawCircle(Offset(x, y), px(6), Paint()..color = SereneColors.ink);
+    if (colors != null) {
+      final r = Rect.fromLTWH(0, y - px(6), s.width, px(12));
+      c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(px(6))), Paint()..shader = LinearGradient(colors: colors!).createShader(r));
+      final knob = Offset(x.clamp(px(8), s.width - px(8)), y);
+      c.drawCircle(knob, px(9), Paint()..color = SereneColors.ground);
+      c.drawCircle(knob, px(7), Paint()..color = SereneColors.ink);
+    } else {
+      c.drawLine(Offset(0, y), Offset(s.width, y), line..color = SereneColors.track);
+    }
+    if (on && v > 0 && colors == null) c.drawLine(Offset(0, y), Offset(x, y), line..color = active || amber ? SereneColors.on : SereneColors.ink);
+    if (active && colors == null) c.drawCircle(Offset(x, y), px(6), Paint()..color = SereneColors.ink);
     if (focus) {
       c.drawCircle(
         Offset(x, y),
@@ -591,7 +609,7 @@ class _SliderPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SliderPainter o) => o.v != v || o.active != active || o.focus != focus || o.on != on || o.hint != hint || o.at != at;
+  bool shouldRepaint(_SliderPainter o) => o.v != v || o.active != active || o.focus != focus || o.on != on || o.hint != hint || o.at != at || o.colors != colors;
 }
 
 /// A quiet line for an empty list, with one way forward.

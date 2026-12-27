@@ -7,17 +7,6 @@ import 'package:flutter/material.dart';
 import '../design.dart';
 import 'pc_kit.dart';
 
-/// The app's chosen colour, for the big coloured parts of a page.
-class PcTones {
-  PcTones._();
-
-  /// The top of a page.
-  static Color get wash => PcTheme.now.value.tone(0.235, 0.62);
-
-  /// The deep end of a coloured card, and a page's head once it is stuck to the top.
-  static Color get stuck => PcTheme.now.value.tone(0.115, 0.55);
-}
-
 /// The app's colour from the top of the space, gone by [height].
 class PcWash extends StatelessWidget {
   const PcWash({super.key, this.height = 520});
@@ -57,7 +46,7 @@ class PcToneBox extends StatelessWidget {
 
 /// The name of a page, as big as fits its line; two lines when even a small one does not.
 class PcBigName extends StatelessWidget {
-  const PcBigName(this.text, {super.key, this.most = 88});
+  const PcBigName(this.text, {super.key, this.most = 60});
   final String text;
 
   /// The biggest it gets, in real pixels.
@@ -68,7 +57,7 @@ class PcBigName extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final sizes = [for (final s in const [88.0, 72.0, 60.0, 48.0, 40.0, 32.0]) if (s <= most) s];
+      final sizes = [for (final s in const [84.0, 72.0, 60.0, 52.0, 44.0, 38.0, 32.0, 26.0]) if (s <= most * PcLook.big.value.by) s];
       final scale = MediaQuery.textScalerOf(context);
       for (final s in sizes) {
         final p = TextPainter(text: TextSpan(text: text, style: style(s)), textDirection: Directionality.of(context), textScaler: scale, maxLines: 1)..layout();
@@ -91,7 +80,7 @@ class PcHead extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final wide = box.maxWidth >= px(900), mid = box.maxWidth >= px(620);
-      final size = px(wide ? 232 : mid ? 176 : 128);
+      final size = pxBig(wide ? 176 : mid ? 144 : 112);
       return Padding(
         padding: EdgeInsets.fromLTRB(PcSize.gutter, px(wide ? 32 : 12), PcSize.gutter, px(24)),
         child: Row(
@@ -107,7 +96,7 @@ class PcHead extends StatelessWidget {
                 children: [
                   Text(kind, style: PcType.cell.copyWith(fontWeight: FontWeight.w600)),
                   SizedBox(height: px(6)),
-                  Semantics(header: true, child: PcBigName(title, most: wide ? 88 : mid ? 60 : 40)),
+                  Semantics(header: true, child: PcBigName(title, most: wide ? 60 : mid ? 46 : 36)),
                   if (under.isNotEmpty) SizedBox(height: px(14)),
                   ...under,
                 ],

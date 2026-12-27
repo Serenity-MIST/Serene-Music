@@ -480,13 +480,13 @@ class _Big extends StatelessWidget {
           children: [
             const Positioned.fill(child: PcScene()),
             Container(
-              constraints: BoxConstraints(minHeight: px(wide ? 300 : 220)),
+              constraints: BoxConstraints(minHeight: pxBig(wide ? 240 : 184)),
               padding: EdgeInsets.all(px(wide ? 36 : 20)),
               child: Row(
                 children: [
                   DecoratedBox(
                     decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.shadow45, offset: Offset(0, px(8)), blurRadius: px(28))]),
-                    child: cover(px(wide ? 148 : 96)),
+                    child: cover(pxBig(wide ? 120 : 88)),
                   ),
                   SizedBox(width: px(wide ? 32 : 20)),
                   Expanded(
@@ -496,7 +496,7 @@ class _Big extends StatelessWidget {
                       children: [
                         Text('Where you left off', style: PcType.rowStrong.copyWith(color: SereneColors.on)),
                         SizedBox(height: px(4)),
-                        PcBigName(title, most: wide ? 60 : 32),
+                        PcBigName(title, most: wide ? 46 : 36),
                         SizedBox(height: px(8)),
                         Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row),
                         if (where.isNotEmpty) ...[SizedBox(height: px(3)), Text(where, style: PcType.meta.copyWith(color: SereneColors.ink80))],

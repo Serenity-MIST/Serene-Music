@@ -324,15 +324,17 @@ class PcPlayingPanel extends ConsumerWidget {
                     ],
                   ),
                   SizedBox(height: px(14)),
-                  PcTap(
+                  Center(
+                    child: PcTap(
                     onTap: () => nav.showNowPlaying(true),
                     label: 'Open Now Playing',
                     radius: BorderRadius.circular(px(300)),
                     hover: SereneColors.transparent,
                     child: DecoratedBox(
                       decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.shadow45, offset: Offset(0, px(10)), blurRadius: px(32))]),
-                      child: CoverArt(image: imageForSize(context, t.artworkUrl, px(288) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(288)),
+                      child: CoverArt(image: imageForSize(context, t.artworkUrl, pxBig(216) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: pxBig(216).clamp(0, px(288)).toDouble()),
                     ),
+                  ),
                   ),
                   SizedBox(height: px(20)),
                   Row(
@@ -341,7 +343,7 @@ class PcPlayingPanel extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.section.copyWith(fontSize: px(24))),
+                            Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.section.copyWith(fontSize: px(20))),
                             SizedBox(height: px(2)),
                             PcTap(
                               onTap: t.artists.isEmpty ? null : () => openTrackArtist(context, t),

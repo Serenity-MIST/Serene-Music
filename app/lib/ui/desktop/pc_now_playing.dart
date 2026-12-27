@@ -144,7 +144,7 @@ class _Colours extends ConsumerWidget {
   final Track t;
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
-      SereneAmbience(colors: SereneCoverColors(tint: PcTones.wash, accent: PcTheme.now.value.accent, accent2: PcTheme.now.value.near(24, 0.55)), playing: ref.watch(isPlayingProvider), moving: !MediaQuery.disableAnimationsOf(context), bpm: t.bpm);
+      SereneAmbience(colors: SereneCoverColors(tint: PcTones.wash, accent: PcLook.on, accent2: PcTheme.now.value.near(24, 0.55)), playing: ref.watch(isPlayingProvider), moving: !MediaQuery.disableAnimationsOf(context), bpm: t.bpm);
 }
 
 /// Turns the cover like a record while music plays (off unless you ask for it).

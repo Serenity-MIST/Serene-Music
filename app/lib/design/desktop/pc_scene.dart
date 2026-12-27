@@ -2,6 +2,8 @@
 /// app's colour here. Made with scripts/scenes.
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../covers.dart' show SereneCover;
@@ -21,7 +23,8 @@ ColorFilter _coloured(PcTheme theme, double by) {
   return ColorFilter.matrix([...row(dark.r, mid.r, light.r), ...row(dark.g, mid.g, light.g), ...row(dark.b, mid.b, light.b), 0, 0, 0, 1, 0]);
 }
 
-/// The wide picture at the top of Home: a gate in the sea under the moon.
+/// The wide picture at the top of Home. One of ours is painted in the app's colour; the
+/// user's own is shown as it is.
 class PcScene extends StatelessWidget {
   const PcScene({super.key});
   @override
@@ -32,10 +35,7 @@ class PcScene extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ColorFiltered(
-              colorFilter: _coloured(PcTheme.now.value, 0),
-              child: Image.asset('assets/scenes/hero.webp', fit: BoxFit.cover, alignment: Alignment.centerRight, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox.expand()),
-            ),
+            const PcPictureArt(),
             // Quiet and dark at the left, where the words are.
             DecoratedBox(
               decoration: BoxDecoration(
@@ -45,6 +45,30 @@ class PcScene extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A Home picture by itself: the chosen one, or [picture] to pick from.
+class PcPictureArt extends StatelessWidget {
+  const PcPictureArt({super.key, this.picture});
+  final PcPicture? picture;
+  @override
+  Widget build(BuildContext context) {
+    final p = picture ?? PcLook.picture.value;
+    final own = PcLook.ownPicture.value;
+    final plain = DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [PcTones.wash, PcTones.stuck])));
+    if (p == PcPicture.none || p == PcPicture.own && own == null) return plain;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.hasBoundedWidth ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 2560) : null;
+        // The picture may have been a file that is gone, or not a picture at all.
+        if (p == PcPicture.own) return Image.file(File(own!), fit: BoxFit.cover, cacheWidth: wide, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => plain);
+        return ColorFiltered(
+          colorFilter: _coloured(PcTheme.now.value, 0),
+          child: Image.asset(p.asset, fit: BoxFit.cover, alignment: Alignment.centerRight, cacheWidth: picture == null ? null : wide, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox.expand()),
+        );
+      },
     );
   }
 }

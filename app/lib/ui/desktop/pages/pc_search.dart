@@ -325,10 +325,10 @@ class _Moods extends StatelessWidget {
                   child: ClipRRect(
                     borderRadius: PcRadius.panel,
                     child: SizedBox(
-                      height: px(124),
+                      height: px(100),
                       child: Stack(
                         children: [
-                          Positioned(right: -px(24), bottom: -px(30), child: CoverArt(gradient: _art[mood] ?? SereneCovers.lowTide, size: px(112))),
+                          Positioned(right: -px(24), bottom: -px(30), child: CoverArt(gradient: _art[mood] ?? SereneCovers.lowTide, size: px(96))),
                           Positioned(left: px(16), top: px(14), child: Text(name, style: PcType.section)),
                         ],
                       ),
@@ -360,7 +360,7 @@ class _Best extends StatelessWidget {
         child: PcToneBox(
           child: Row(
             children: [
-              d.cover(px(132)),
+              d.cover(pxBig(108)),
               SizedBox(width: px(28)),
               Expanded(
                 child: Column(
@@ -368,7 +368,7 @@ class _Best extends StatelessWidget {
                   children: [
                     Text('Top result', style: PcType.cell.copyWith(fontWeight: FontWeight.w600)),
                     SizedBox(height: px(4)),
-                    PcBigName(d.title, most: 48),
+                    PcBigName(d.title, most: 40),
                     SizedBox(height: px(8)),
                     Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: SereneColors.ink80)),
                   ],

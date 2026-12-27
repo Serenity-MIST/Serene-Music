@@ -21,9 +21,9 @@ class SereneColors {
   static const amber = Color(0xFFF2A541);
 
   /// Playing, chosen or switched on: amber on a phone, the chosen colour on a PC.
-  static Color get on => isDesktop ? PcTheme.now.value.accent : amber;
-  static Color get onSoft => isDesktop ? PcTheme.now.value.accent.withValues(alpha: 0.18) : amberSoft;
-  static Color get onPressed => isDesktop ? PcTheme.now.value.tone(0.6) : amberPressed;
+  static Color get on => isDesktop ? PcLook.on : amber;
+  static Color get onSoft => isDesktop ? PcLook.on.withValues(alpha: 0.18) : amberSoft;
+  static Color get onPressed => isDesktop ? Color.lerp(PcLook.on, ground, 0.14)! : amberPressed;
   static const bloom = Color(0xFFD71A20); // brand moments only
   static const ok = Color(0xFF6FCF8E);
   static const warn = Color(0xFFF2C14E);

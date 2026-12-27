@@ -68,7 +68,7 @@ class PcTile extends StatelessWidget {
 
 /// How many tiles fit, and how tall one is, in [width].
 ({int across, double height}) _fit(BuildContext context, double width) {
-  final across = (width / px(192)).floor().clamp(2, 12);
+  final across = (width / pxBig(172)).floor().clamp(2, 12);
   final text = MediaQuery.textScalerOf(context).scale(px(14) * 1.3 + px(12) * 1.35);
   return (across: across, height: width / across + text + px(16));
 }

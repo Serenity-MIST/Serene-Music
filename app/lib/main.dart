@@ -140,12 +140,15 @@ Future<Widget> _boot() async {
 }
 
 /// The colour chosen in Settings, before the first page shows.
-Future<void> _loadPcTheme() async {
-  try {
-    final raw = await getDeviceSetting(key: PcTheme.settingKey);
-    if (raw != null) PcTheme.now.value = PcTheme.named(jsonDecode(raw));
-  } catch (_) {/* the first colour is fine */}
-}
+Future<void> _loadPcTheme() => Future.wait([
+  for (final key in PcLook.keys)
+    () async {
+      try {
+        final raw = await getDeviceSetting(key: key);
+        if (raw != null) PcLook.take(key, jsonDecode(raw));
+      } catch (_) {/* the first choice is fine */}
+    }(),
+]);
 
 Future<void> _afterBoot(ProviderContainer container) async {
   try {

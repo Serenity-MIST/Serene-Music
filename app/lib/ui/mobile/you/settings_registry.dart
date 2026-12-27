@@ -169,7 +169,48 @@ bool isPhoneOnly(SettingEntry e) =>
     }.contains(e.key);
 
 /// The entries this device shows.
-final settingEntries = [for (final e in allSettingEntries) if (isDesktop ? !isPhoneOnly(e) : e.key != PcTheme.settingKey) e];
+/// How the PC app looks.
+final pcLookEntries = [
+  SettingEntry(
+    page: 'look', section: 'Colour', key: PcTheme.settingKey, kind: SettingKind.choice, title: 'Theme',
+    subtitle: 'The whole app is in this colour. It stays the same whatever plays.', keywords: 'color purple blue teal green amber red pink grey custom',
+    choices: [for (final t in PcTheme.values) SettingChoice(t.label, t.name)], def: PcTheme.purple.name, enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
+    page: 'look', section: 'Colour', key: PcLook.accentKey, kind: SettingKind.choice, title: 'Accent colour',
+    subtitle: 'The play button, what is playing and what is switched on.', keywords: 'color highlight button custom',
+    choices: [const SettingChoice('Same as the app', ''), for (final t in PcTheme.values) SettingChoice(t.label, t.name)], def: '', enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
+    page: 'look', section: 'Colour', key: PcLook.glowKey, kind: SettingKind.choice, title: 'How much colour',
+    subtitle: 'Dark keeps the pages close to black.', keywords: 'color glow black amoled',
+    choices: [for (final g in PcGlow.values) SettingChoice(g.label, g.name)], def: PcGlow.strong.name, enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
+    page: 'look', section: 'Size', key: PcLook.sizeKey, kind: SettingKind.choice, title: 'Size of everything', subtitle: 'Words, buttons and covers together.', keywords: 'zoom scale text bigger smaller',
+    choices: [for (final z in PcZoom.values) SettingChoice(z.label, z.name)], def: PcZoom.normal.name, enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
+    page: 'look', section: 'Size', key: PcLook.bigKey, kind: SettingKind.choice, title: 'Covers and big names', subtitle: 'The covers in a grid, and the cover and name at the top of a page.', keywords: 'zoom artwork title bigger smaller',
+    choices: [for (final z in PcBig.values) SettingChoice(z.label, z.name)], def: PcBig.normal.name, enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
+    page: 'look', section: 'Shape', key: PcLook.cornersKey, kind: SettingKind.choice, title: 'Corners', subtitle: 'Panels, cards and buttons.', keywords: 'rounded square',
+    choices: [for (final c in PcCorners.values) SettingChoice(c.label, c.name)], def: PcCorners.round.name, enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
+    page: 'look', section: 'Shape', key: PcLook.pictureKey, kind: SettingKind.choice, title: 'Picture on Home',
+    subtitle: 'Painted in your colour. Your own picture keeps its colours.', keywords: 'banner wallpaper background photo',
+    choices: [for (final p in PcPicture.values) SettingChoice(p.label, p.name)], def: PcPicture.gate.name, enc: SettingEnc.json, coreReads: true,
+  ),
+];
+
+/// Where the user's own Home picture is kept. Set by choosing one, so it has no row.
+const ownPictureEntry = SettingEntry(page: 'look', section: 'Shape', key: PcLook.ownPictureKey, title: 'Your own picture', def: '', enc: SettingEnc.json, coreReads: true);
+
+bool _pcOnly(SettingEntry e) => PcLook.keys.contains(e.key) || e.actionId == 'reset_look';
+
+final settingEntries = [for (final e in allSettingEntries) if (isDesktop ? !isPhoneOnly(e) : !_pcOnly(e)) e];
 
 final allSettingEntries = <SettingEntry>[
   // Playback
@@ -302,11 +343,8 @@ final allSettingEntries = <SettingEntry>[
     def: false, enc: SettingEnc.json, coreReads: true,
   ),
   // Look and feel (Design sends the keys later)
-  SettingEntry(
-    page: 'look', section: 'Colour', key: PcTheme.settingKey, kind: SettingKind.choice, title: 'Theme',
-    subtitle: 'The whole app is in this colour. It stays the same whatever plays.',
-    choices: [for (final t in PcTheme.values) SettingChoice(t.label, t.name)], def: PcTheme.purple.name, enc: SettingEnc.json, coreReads: true,
-  ),
+  ...pcLookEntries,
+  const SettingEntry(page: 'look', section: 'Shape', kind: SettingKind.action, title: 'Reset the look', subtitle: 'Colours, corners and the picture go back to how they came.', actionId: 'reset_look', actionLabel: 'Reset', coreReads: true),
   SettingEntry(
     page: 'look', section: 'Home', key: 'home.shelves', store: SettingStore.account, kind: SettingKind.action, title: 'Reset Home layout',
     subtitle: isPc ? 'Right-click a name on Home to move or hide that part.' : 'Long-press a Home section title to move or hide it.', actionId: 'reset_home', actionLabel: 'Reset', coreReads: true,

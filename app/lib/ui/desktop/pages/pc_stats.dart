@@ -78,7 +78,7 @@ class PcStatsBody extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('You listened for', style: PcType.row.copyWith(color: SereneColors.ink80)),
-                        Text(s.totals.total.text, key: const Key('statsTotal'), style: PcBigName.style(wide ? 72 : 48).tabular),
+                        Text(s.totals.total.text, key: const Key('statsTotal'), style: PcBigName.style((wide ? 52 : 40) * PcLook.big.value.by).tabular),
                         if (split.isNotEmpty) Text([for (final d in split) '${d.label} ${d.text}'].join(' · '), style: PcType.row.copyWith(color: SereneColors.ink80)),
                       ],
                     ),
@@ -132,7 +132,7 @@ class _First extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, box) => Row(
             children: [
-              statCover(art, id: id, size: px(box.maxWidth < px(260) ? 72 : 112)),
+              statCover(art, id: id, size: px(box.maxWidth < px(260) ? 64 : 84)),
               SizedBox(width: px(20)),
               Expanded(
                 child: Column(

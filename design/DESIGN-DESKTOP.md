@@ -7,7 +7,7 @@
 - The window draws its own title bar (48): name, Back and Forward, search in the middle, Profile, then Windows' own three buttons.
 - The window is made of rounded panels with 8 between them: the app's places, the playlists, the page, and the panel at the right. Sidebar 240, or 296 in a window of 1240 and wider. Player bar 80.
 - Side panel (320): the playing song (cover, lyrics, what is next, the artist), the queue or the lyrics. From 1440 wide the playing song is there until you close it.
-- A page about one thing opens with its cover (232), its kind and its name as big as fits (88 down to 32). The row with Play stays at the top while the songs scroll.
+- A page about one thing opens with its cover (176), its kind and its name as big as fits (60 down to 26). The row with Play stays at the top while the songs scroll.
 - Home opens with a wide picture and what you left off. Shelves go on to the right.
 - Under 960 wide the sidebar becomes a strip of icons. Under 1160 the panel lies over the page. The smallest window is 800 x 560.
 - Sizes in the code are real pixels, `px(…)`. Shared widgets are drawn at 0.8 (`SereneFit.desktopScale`).
@@ -37,9 +37,11 @@ They live in `app/lib/design/desktop` (`pc_kit.dart`, `pc_menu.dart`). The share
 
 ## Colour
 
-- The app has one colour, chosen in Settings > Look and feel (`pc_theme.dart`): purple, blue, teal, green, amber, red, pink or grey. It never follows the music.
+- The app has one colour, chosen in Settings > Look and feel (`pc_theme.dart`): one of eight, or mixed. It never follows the music.
+- An accent of its own can be picked for what is on and playing (`PcLook.on`); a dark one is made light enough to read. "How much colour" goes from strong to nearly black.
 - Every surface is a shade of it (`PcColors`, `PcTones`). `SereneColors.on` is that colour on a PC and amber on a phone: playing, chosen, switched on, and the main button.
-- Album art keeps its own colours. The made-up covers and the picture on Home are grey pictures (`app/assets/scenes`, made by `scripts/scenes`) that `pc_scene.dart` gives the app's colour.
+- Album art keeps its own colours. The made-up covers and the picture on Home are grey pictures (`app/assets/scenes`, made by `scripts/scenes`) that `pc_scene.dart` gives the app's colour. The user's own Home picture is shown as it is.
+- Corners, the size of everything (`SereneFit.zoomIn`) and the size of covers and big names (`pxBig`) are choices too. A small window is never drawn bigger than it has room for.
 - The colour is strongest at the top of a page and fades into the dark. No blur behind dialogs.
 
 ## Words
