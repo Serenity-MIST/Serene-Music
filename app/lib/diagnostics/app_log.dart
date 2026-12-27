@@ -284,6 +284,10 @@ class AppLog {
     }
   }
 
+  /// Lines not written yet; all of them while no file is open (for tests).
+  @visibleForTesting
+  static List<String> get waiting => List.of(_buf);
+
   /// How many batches could not be written (for tests).
   @visibleForTesting
   static int get writeFailures => _writeFailures;

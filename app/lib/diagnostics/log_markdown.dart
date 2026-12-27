@@ -31,6 +31,7 @@ class LogEntry {
 const logCategories = <String>[
   'Crashes and app closes',
   'Memory on this PC',
+  'Taps and messages',
   'Playback',
   'Bluetooth and car',
   'Network',
@@ -40,6 +41,8 @@ const logCategories = <String>[
   'Import',
   'App screens',
   'Slow moments',
+  'Calls to the core',
+  'Settings',
   'Other',
 ];
 
@@ -51,8 +54,13 @@ final _innerTags = RegExp(r'^(?:\[([^\]]+)\] ?)+');
 String categoryOf(String source, String text) {
   final s = '$source $text'.toLowerCase();
   if (s.contains('[pc-memory]') || s.contains('[pc]') || s.contains('[window]') || const ['pc-memory', 'pc', 'window'].contains(source)) return 'Memory on this PC';
+  // By their own tag, whatever words are on the button.
+  if (s.startsWith('[tap]') || s.startsWith('[message]')) return 'Taps and messages';
+  if (s.startsWith('[core-call]')) return 'Calls to the core';
+  if (s.startsWith('[settings]')) return 'Settings';
+  if (s.startsWith('[page-error]')) return 'App screens';
   bool has(List<String> words) => words.any(s.contains);
-  if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked', 'in the same process', '[phone', 'mpv_guard'])) {
+  if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked', 'in the same process', '[phone', '[windows]', 'mpv_guard'])) {
     return 'Crashes and app closes';
   }
   if (source.contains('slow')) return 'Slow moments';
@@ -74,6 +82,7 @@ String categoryOf(String source, String text) {
 }
 
 String _levelOf(String tagChain, String text) {
+  if (tagChain == 'tap' || tagChain == 'settings') return 'INFO';
   final t = '$tagChain $text'.toLowerCase();
   if (tagChain.contains('error') || tagChain == 'app-exit' || t.contains('exception') || t.contains('panicked')) return 'ERROR';
   if (t.contains('failed') || t.contains('error') || t.contains("couldn't") || t.contains('could not') || t.contains('timed out')) return 'WARN';
@@ -227,6 +236,19 @@ String formatLogMarkdown({
   }
   if (!any) b.writeln('No closes or crashes in these logs.');
 
+  // The end of the story in one piece: the sections below take it apart.
+  final last = mergeByTime(app, core.where((e) => e.day.isNotEmpty).toList());
+  if (last.isNotEmpty) {
+    final some = last.skip(last.length > _lastLines ? last.length - _lastLines : 0);
+    b
+      ..writeln()
+      ..writeln('## What happened last, in order')
+      ..writeln()
+      ..writeln('The newest ${some.length} lines of the app, the core and the device together.')
+      ..writeln()
+      ..write(_fence(some.map((e) => '${e.stamp} ${e.file} ${e.level == 'INFO' ? '' : '${e.level} '}${_clip(e.text.split('\n').first, 300)}')));
+  }
+
   // Problems, grouped with counts.
   final problems = <String, (int, LogEntry)>{};
   for (final e in all.where((e) => e.level != 'INFO')) {
@@ -273,6 +295,8 @@ String formatLogMarkdown({
   }
   return b.toString();
 }
+
+const _lastLines = 400;
 
 final _pcMemory = RegExp(r'\[pc-memory\] (.*?): (\d+) MB(?: \(([+-]\d+)\))?; on ([^;]+)');
 

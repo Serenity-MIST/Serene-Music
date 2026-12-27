@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop.dart';
+import '../../diagnostics/use_log.dart';
 import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../tokens.dart';
@@ -24,6 +25,7 @@ import '../tokens.dart';
 /// showSereneMessage(context, 'Added to Evening Calm', action: 'View', onAction: openPlaylist);
 /// ```
 void showSereneMessage(BuildContext context, Object message, {String? action, VoidCallback? onAction, Duration? duration}) {
+  logMessageShown(sereneMessageText(message));
   final m = ScaffoldMessenger.maybeOf(context);
   if (m == null) return;
   m.hideCurrentSnackBar();

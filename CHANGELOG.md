@@ -8,6 +8,12 @@ All notable changes to Serene Music. Newest first.
 - **Send log.** About Serene can put the log online and give you a short code to pass on. The log is locked with that code and deleted after 3 days. On Windows, "Send Serene log" in the Start menu does the same when Serene does not open.
 - **Updates download by themselves** on Wi-Fi, on Windows and Android. Then one button restarts Serene into the new version, with no install window. Android needs version 12 or newer for this; older phones keep the install screen.
 - **An update you leave alone installs when Serene is not in use:** on Windows when you close it, on Android once it is hidden and nothing plays. "Not now" stops that.
+- **Much fuller logs, on Windows and Android:** what you pressed, the messages you saw, pages that did not load, each request that failed or was slow, how the music comes in minute by minute, what the sound engine complains about, and how Serene is set. What you type is never written down.
+- **Windows tells its side too:** the PC and its processor, which speakers play and how loud, sleep and wake, a window that stops answering, and crashes outside Serene's own code. Android adds battery saver, heat, free memory and data saver.
+- **"What happened last, in order"** at the top of the log file: the newest lines of everything together.
+
+### Fixed
+- **Windows logs were missing the core:** searching, sources, streaming, downloads and sync wrote nothing there. Now they do, as on Android.
 
 ## [1.1.2] (27 Dec 2026)
 

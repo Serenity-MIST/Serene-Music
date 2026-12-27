@@ -57,6 +57,8 @@ class _Streams implements mk.PlayerStream {
   @override
   Stream<mk.Playlist> get playlist => const Stream.empty();
   @override
+  Stream<mk.PlayerLog> get log => const Stream.empty();
+  @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 

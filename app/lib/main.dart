@@ -27,6 +27,7 @@ import 'diagnostics/app_log.dart';
 import 'diagnostics/app_version.dart';
 import 'diagnostics/crash_log.dart';
 import 'diagnostics/slow_watch.dart';
+import 'diagnostics/use_log.dart';
 import 'ui/desktop/pc_send_log.dart';
 import 'ui/desktop/pc_shell.dart';
 import 'ui/mobile/browse/providers.dart' show homeMixesProvider, recentProvider;
@@ -75,6 +76,7 @@ Future<void> _main() async {
   unawaited(logPhoneAndExitReasons());
   watchNetwork();
   watchMemory();
+  StandstillWatch().start();
   attachBootFileLog();
   onScreenUp(() => bootTiming.mark(BootStep.onScreen));
   unawaited(logScreenAndProcessor());
@@ -111,6 +113,7 @@ Future<Widget> _boot() async {
     final player = await startPlayerCore(coreReady: core);
     bootTiming.mark(BootStep.playerReady);
     final container = ProviderContainer(
+      observers: [FailedPages()],
       overrides: [serenePlayerProvider.overrideWithValue(player), ...coreHookOverrides(player)],
     );
     if (isDesktop) await DesktopWindow.start(player);
@@ -167,6 +170,7 @@ Future<void> _afterBoot(ProviderContainer container) async {
               'notification permission',
               container.read(sereneAlarmProvider).requestNotificationPermission,
             ),
+          logSettings,
           () => startConditions(container),
           () => _watchAlarm(container),
           () => watchSourceUpdates(container),

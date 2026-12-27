@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../core/desktop/desktop.dart';
+import '../../diagnostics/use_log.dart';
 import '../desktop/pc_kit.dart';
 import '../tokens.dart';
 
@@ -176,8 +177,15 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
   }
 
   void _tap() {
+    // On a PC the PcTap underneath says it.
+    if (!isDesktop) logPress(context, label: widget.semanticLabel);
     widget.haptic?.call();
     widget.onTap?.call();
+  }
+
+  void _hold() {
+    logPress(context, label: widget.semanticLabel, how: 'held');
+    widget.onLongPress?.call();
   }
 
   /// A PC has square corners, a mouse and a keyboard; nothing sinks under a finger.
@@ -254,7 +262,7 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
         // one node (a second node from the detector would split them apart).
         excludeFromSemantics: true,
         onTap: widget.onTap == null ? null : _tap,
-        onLongPress: widget.onLongPress,
+        onLongPress: widget.onLongPress == null ? null : _hold,
         child: body,
       ),
     );

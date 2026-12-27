@@ -64,7 +64,8 @@ class SerenePlayer implements EqOutput, MixHost {
   /// Creates the player and subscribes to the core's playback events.
   /// `MediaKit.ensureInitialized()` must already have been called (bootstrap).
   static Future<SerenePlayer> create({mk.Player? player}) async {
-    final own = player ?? mk.Player();
+    // Warnings too: a stream that drops or a file that is damaged shows there first.
+    final own = player ?? mk.Player(configuration: const mk.PlayerConfiguration(logLevel: mk.MPVLogLevel.warn));
     await MpvGuard.watch(own);
     final p = SerenePlayer._(own);
     await p._init();
@@ -404,6 +405,7 @@ class SerenePlayer implements EqOutput, MixHost {
       }),
     );
     _subs.add(s.error.listen(_onPlayerError));
+    _subs.add(s.log.listen(_engineSaid));
     // The connection coming back means: retry at once, don't wait out the delay.
     try {
       _subs.add(
@@ -464,7 +466,10 @@ class SerenePlayer implements EqOutput, MixHost {
       _wantPlay = true;
       _reportTimer = Timer.periodic(
         const Duration(seconds: 5),
-        (_) => _report(PlayerStatus.playing),
+        (t) {
+          _report(PlayerStatus.playing);
+          if (t.tick % 12 == 0) unawaited(_logPlaying());
+        },
       );
     }
     // While waiting for the connection the stopped player is not the person's
@@ -607,10 +612,57 @@ class SerenePlayer implements EqOutput, MixHost {
     }
   }
 
+  String? _engineLast;
+  var _engineTimes = 0;
+
+  /// What the sound engine itself complains about; the same line over and over is counted.
+  void _engineSaid(mk.PlayerLog l) {
+    final line = '${l.prefix}: ${logSafe(l.text)}';
+    if (line == _engineLast) {
+      _engineTimes++;
+      if (_engineTimes % 50 != 0) return;
+      appLog('[player] engine says, now $_engineTimes times: $line');
+      return;
+    }
+    _engineLast = line;
+    _engineTimes = 1;
+    appLog('[player] engine says (${l.level}) $line');
+  }
+
+  Stopwatch? _waiting;
+
+  /// A song that has to wait for more of itself, and for how long.
+  void _noteWait(bool buffering) {
+    if (buffering) {
+      if (_wantPlay && _openedAt == null) _waiting ??= Stopwatch()..start();
+      return;
+    }
+    final ms = _waiting?.elapsedMilliseconds;
+    _waiting = null;
+    if (ms != null && ms >= 200) appLog('[player] the sound waited $ms ms for more of the song at ${_lastPosition.inSeconds} s');
+  }
+
+  /// Each minute of music: where it is, how much is ready ahead and how fast it comes in.
+  Future<void> _logPlaying() async {
+    final platform = _player.platform;
+    if (platform is! mk.NativePlayer) return;
+    const ask = {'demuxer-cache-duration': 's ready ahead', 'cache-speed': 'bytes/s coming in', 'audio-bitrate': 'bits/s', 'volume': 'engine volume'};
+    final said = ['at ${_lastPosition.inSeconds} of ${_lastDuration?.inSeconds ?? '?'} s'];
+    for (final e in ask.entries) {
+      try {
+        final v = await platform.getProperty(e.key);
+        final n = double.tryParse(v);
+        if (n != null) said.add('${n.round()} ${e.value}');
+      } catch (_) {}
+    }
+    appLog('[player] playing: ${said.join(', ')}');
+  }
+
   /// Buffering started or ended: if it lasts [_stallAfter] with the position
   /// stuck, treat it like a dropped connection.
   void _watchStall(bool buffering) {
     _stallTimer?.cancel();
+    _noteWait(buffering);
     if (!buffering || _disposed || _recovery.isWaiting || !_wantPlay) return;
     // Opening a song is watched by [_watchForStuck] (20 s), not here.
     if (_openedAt != null || _awaitingFirstSound || _book.currentId == null) return;
