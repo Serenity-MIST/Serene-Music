@@ -17,6 +17,7 @@ import '../../diagnostics/pc_watch.dart';
 import '../device/device_links.dart' show appLog;
 import '../player/player_types.dart' show PlayerSnapshot;
 import '../player/serene_player.dart';
+import 'taskbar_progress.dart';
 
 const trayKey = 'pc_keep_in_tray';
 const _boundsKey = 'pc_window';
@@ -67,6 +68,8 @@ class DesktopWindow with WindowListener, TrayListener {
       unawaited(_try(() => _taskbar.invokeMethod<void>('set', {'song': now.$1, 'playing': now.$2})));
     }
 
+    // Serene runs until it closes, so nothing stops listening.
+    watchTaskbarProgress(api.downloadEvents(), (v) => unawaited(_try(() => _taskbar.invokeMethod<void>('progress', v))));
     tell(_player.snapshot);
     _player.snapshots.listen(tell);
   }
