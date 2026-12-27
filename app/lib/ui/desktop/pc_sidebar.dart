@@ -9,6 +9,8 @@ import '../../design/design.dart';
 import '../mobile/browse/actions.dart';
 import '../mobile/browse/helpers.dart' show songsLabel;
 import '../mobile/browse/nav.dart';
+import '../mobile/browse/data.dart' show LibraryQuery;
+import '../mobile/browse/played_order.dart';
 import '../mobile/browse/playlist_cover.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/shell/device_strip.dart';
@@ -68,16 +70,25 @@ class PcSidebar extends ConsumerWidget {
     );
 
     final all = lists.value ?? const <Playlist>[];
+    final order = ref.watch(playedOrderProvider);
     final known = {for (final f in folders) f.id};
-    final rows = <Widget>[
-      for (final f in folders)
-        _FolderRow(key: ValueKey('side-f-${f.id}'), folder: f, compact: compact, selected: place == PcPlace.library && nav.here?.id == f.id, children: [
-          for (final p in all)
-            if (p.folderId == f.id) playlist(p, indent: compact ? 0 : px(16)),
-        ]),
+    Widget folderRow(Folder f) => _FolderRow(key: ValueKey('side-f-${f.id}'), folder: f, compact: compact, selected: place == PcPlace.library && nav.here?.id == f.id, children: [
+      for (final p in order.playlists([for (final p in all) if (p.folderId == f.id) p])) playlist(p, indent: compact ? 0 : px(16)),
+    ]);
+    // The library's own order, last played first. Until it is read, and for what it
+    // leaves out, the order they are kept in.
+    final recent = ref.watch(libraryProvider(const LibraryQuery(LibrarySort.recent, LibraryFilter.playlists))).value;
+    final view = recent == null ? null : order.view(recent);
+    final rank = {for (final (i, e) in [...?view?.pinned, ...?view?.items].indexed) entryKey(e): i};
+    final entries = <(String, Widget)>[
+      for (final f in folders) (f.id, folderRow(f)),
       for (final p in all)
-        if (p.folderId == null || !known.contains(p.folderId)) playlist(p),
-    ];
+        if (p.folderId == null || !known.contains(p.folderId)) (p.id, playlist(p)),
+    ].indexed.toList()..sort((a, b) {
+      final c = (rank[a.$2.$1] ?? rank.length).compareTo(rank[b.$2.$1] ?? rank.length);
+      return c != 0 ? c : a.$1.compareTo(b.$1);
+    });
+    final rows = [for (final (_, (_, row)) in entries) row];
 
     final songs = watched.fold<int>(0, (n, f) => n + f.fileCount);
     return SizedBox(

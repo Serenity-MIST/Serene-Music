@@ -19,6 +19,7 @@ import '../features/pins.dart';
 import '../features/smart_playlist_page.dart' show openNewSmartPlaylist;
 import '../features/snooze.dart' show openSnoozedSongs;
 import '../list_tools.dart';
+import '../played_order.dart';
 import '../providers.dart';
 import '../rise_once.dart';
 import '../shelf.dart';
@@ -304,6 +305,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   Widget build(BuildContext context) {
     final query = LibraryQuery(_sortKey.core ?? LibrarySort.recent, _filter);
     final view = ref.watch(libraryProvider(query));
+    final order = _sortKey == LibrarySortKey.recent ? ref.watch(playedOrderProvider) : null;
     final offline = ref.watch(isOfflineProvider);
     final ready =
         ref.watch(offlineReadyPlaylistsProvider).value ?? const <String>{};
@@ -416,7 +418,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               value: view,
               failedLabel: 'Couldn’t load your library · Try again',
               onRetry: () => ref.invalidate(libraryProvider(query)),
-              builder: (v) {
+              builder: (found) {
+                final v = order?.view(found) ?? found;
                 var n = 0; // the row number, for the stagger
                 bool quick(LibraryItem i) => passesQuickFilter(
                   i,

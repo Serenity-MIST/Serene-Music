@@ -107,7 +107,8 @@ final recentSearchesProvider = FutureProvider<List<String>>(
 
 // Library
 final libraryProvider = FutureProvider.family<LibraryView, LibraryQuery>(
-  (ref, q) => _data(ref).libraryView(q.sort, q.filter),
+  // Recent order changes with what is played.
+  (ref, q) => (q.sort == LibrarySort.recent ? _plays(ref) : _data(ref)).libraryView(q.sort, q.filter),
 );
 final likedCountProvider = FutureProvider<int>(
   (ref) => _likes(ref).likedCount(),

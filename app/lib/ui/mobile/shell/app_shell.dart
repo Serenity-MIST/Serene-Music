@@ -12,6 +12,7 @@ import '../../../core/player/player_providers.dart';
 import '../../../core/player/serene_player.dart' show openSongChoices;
 import '../../../design/design.dart';
 import '../browse/browse.dart';
+import '../browse/played_order.dart';
 import '../browse/widgets.dart' show PageFrame;
 import '../playing/playing.dart';
 import '../browse/motion/fade_through.dart';
@@ -67,6 +68,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         applyYouPrefs(ProviderScope.containerOf(context, listen: false)).catchError((Object _) {});
       } catch (_) {/* keep the defaults */}
     });
+    // From the start: a list started on Home is at the top when the Library opens.
+    ref.listenManual(startedHereProvider, (_, _) {});
     installQuickShortcuts(_onShortcut);
     openSongChoices = _chooseUpload;
   }

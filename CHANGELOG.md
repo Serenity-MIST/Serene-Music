@@ -4,6 +4,11 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+### Changed
+- The Library, and the playlists beside it on a PC, go by what you played last. What you start moves to the top at once
+
+## [Unreleased]
+
 ## [1.1.3-beta.2] (27 Dec 2026)
 
 The second test version of 1.1.3. Pictures on every Windows PC, a quicker start, and seven new things.

@@ -30,7 +30,7 @@ import '../playing/fixtures.dart' show FakeBackend;
 
 late FakeBackend backend;
 
-Future<void> pumpShell(WidgetTester t, {Size size = const Size(1280, 800), FakeData? data, Track? song, List<Override> more = const []}) async {
+Future<void> pumpShell(WidgetTester t, {Size size = const Size(1280, 800), FakeData? data, Track? song, Stream<PlayerSnapshot>? snapshots, List<Override> more = const []}) async {
   backend = FakeBackend();
   t.view.physicalSize = size;
   t.view.devicePixelRatio = SereneFit.desktopScale;
@@ -41,7 +41,7 @@ Future<void> pumpShell(WidgetTester t, {Size size = const Size(1280, 800), FakeD
         browseDataProvider.overrideWithValue(data ?? FakeData(lists: [fakePlaylist('p1', 'Early train')], liked: {'t1'}, tracks: [track('t1', 'First Light'), track('t2', 'Slate')])),
         ...pumpBrowseOverrides(),
         playingBackendProvider.overrideWithValue(backend),
-        playerSnapshotProvider.overrideWith((ref) => Stream.value(PlayerSnapshot(track: song))),
+        playerSnapshotProvider.overrideWith((ref) => snapshots ?? Stream.value(PlayerSnapshot(track: song))),
         playerTicksProvider.overrideWithValue(const Stream.empty()),
         ...more,
       ],

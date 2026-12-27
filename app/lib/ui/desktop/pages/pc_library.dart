@@ -23,6 +23,7 @@ import '../../mobile/browse/pages/library/library_derived.dart';
 import '../../mobile/browse/pages/library/library_item.dart';
 import '../../mobile/browse/pages/library/library_parts.dart' show FolderCover;
 import '../../mobile/browse/pages/local_folders/local_folders_data.dart' show childFolders, localFoldersTreeProvider, localTracksProvider, trailTo;
+import '../../mobile/browse/played_order.dart';
 import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/import/import_files.dart';
 import '../../mobile/extras/import/import_page.dart';
@@ -225,7 +226,7 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
         what: 'this folder',
         onRetry: () => ref.invalidate(playlistsProvider),
         builder: (all) {
-          final inside = [for (final p in all) if (p.folderId == folder.id) p];
+          final inside = ref.watch(playedOrderProvider).playlists([for (final p in all) if (p.folderId == folder.id) p]);
           return PcPage(slivers: [
             SliverToBoxAdapter(child: PcTitle(folder.name, trailing: [
               add,
@@ -345,7 +346,8 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
   }
 
   Widget _entries(PcItems items, bool covers) {
-    final played = ref.watch(pcLastPlayedProvider).value ?? const <String, int>{};
+    final played = ref.watch(lastPlayedProvider).value ?? const <String, int>{};
+    final order = ref.watch(playedOrderProvider);
     final filter = switch (_tab) {
       _Tab.playlists => LibraryFilter.playlists,
       _Tab.albums => LibraryFilter.albums,
@@ -357,7 +359,8 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
       skipLoadingOnRefresh: true,
       loading: () => Padding(padding: EdgeInsets.all(PcSize.gutter), child: const LoadingSkeleton(caption: 'Loading your library', rows: 5)),
       error: (_, _) => PcEmpty('Couldn’t load your library', 'Your music is safe. This is only the list.', action: 'Try again', onAction: () => ref.invalidate(libraryProvider)),
-      data: (v) {
+      data: (found) {
+        final v = order.view(found);
         final words = foldText(_find.text).split(' ').where((w) => w.isNotEmpty).toList();
         _shown = _arranged([
           for (final (e, note) in _wanted(v))
