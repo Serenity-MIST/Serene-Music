@@ -49,12 +49,12 @@ class MkGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => isDesktop ? PcGroup(children: children) : Container(
     padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(children: [
       for (var i = 0; i < children.length; i++)
         DecoratedBox(
           position: DecorationPosition.foreground,
-          decoration: i == 0 ? const BoxDecoration() : const BoxDecoration(border: Border(top: BorderSide(color: SereneColors.line, width: 1))),
+          decoration: i == 0 ? const BoxDecoration() : BoxDecoration(border: Border(top: BorderSide(color: SereneColors.line, width: 1))),
           child: children[i],
         ),
     ]),

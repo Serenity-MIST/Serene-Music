@@ -33,7 +33,7 @@ List<JumpBackInItem> _items(int n, {void Function(int)? onTap, int playing = -1}
 void main() {
   testWidgets('HomeBackdrop takes a Color or SereneCoverColors', (t) async {
     await _phone(t, const HomeBackdrop(tint: Color(0xFF45182A), height: 100));
-    await _phone(t, const HomeBackdrop(colors: SereneCoverColors.fallback, height: 100));
+    await _phone(t, HomeBackdrop(colors: SereneCoverColors.fallback, height: 100));
     await t.pump(SereneMotion.colour);
     expect(t.takeException(), isNull);
   });
@@ -151,9 +151,9 @@ void main() {
 
   testWidgets('JumpBackInItem art replaces the cover at the same size, with the playing ring', (t) async {
     const key = Key('mosaic');
-    await _phone(t, JumpBackInGrid(items: [
+    await _phone(t, const JumpBackInGrid(items: [
       JumpBackInItem(title: 'Plain', cover: SereneCover.lowTide),
-      const JumpBackInItem(title: 'Mosaic', playing: true, image: NetworkImage('http://invalid.test/x.png'), art: ColoredBox(key: key, color: Color(0xFF123456))),
+      JumpBackInItem(title: 'Mosaic', playing: true, image: NetworkImage('http://invalid.test/x.png'), art: ColoredBox(key: key, color: Color(0xFF123456))),
     ], animateIndicator: false));
     expect(t.takeException(), isNull);
     // Only the plain tile builds a CoverArt; the art tile builds none and no Image.
@@ -169,7 +169,7 @@ void main() {
 
   testWidgets('MadeForYouHero and carousel item show art at the cover size, no CoverArt built', (t) async {
     const key = Key('hero-art');
-    await _phone(t, const MadeForYouHero(title: 'Mix', colors: SereneCoverColors.fallback, image: NetworkImage('http://invalid.test/x.png'), art: SizedBox(key: key), breathe: false));
+    await _phone(t, MadeForYouHero(title: 'Mix', colors: SereneCoverColors.fallback, image: const NetworkImage('http://invalid.test/x.png'), art: const SizedBox(key: key), breathe: false));
     expect(find.byType(CoverArt), findsNothing);
     expect(find.byType(Image), findsNothing);
     expect(t.getSize(find.byKey(key)), Size(dp(336), dp(336)));

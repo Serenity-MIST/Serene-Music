@@ -130,7 +130,7 @@ class _RepoUrlPillState extends ConsumerState<RepoUrlPill> {
   ]) : Container(
     constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.searchField)),
     padding: EdgeInsets.only(left: SereneFit.realDp(context, 16), right: SereneFit.realDp(context, 4)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
     child: Row(children: [
       SereneIcon(SereneIcons.link, size: dp(44), color: SereneColors.ink2),
       SizedBox(width: dp(22)),
@@ -260,7 +260,7 @@ class _PendingRow extends StatelessWidget {
         SizedBox(
           width: r(22),
           height: r(22),
-          child: const CircularProgressIndicator(strokeWidth: 2.5, color: SereneColors.ink2),
+          child: CircularProgressIndicator(strokeWidth: 2.5, color: SereneColors.ink2),
         ),
       ]),
     );

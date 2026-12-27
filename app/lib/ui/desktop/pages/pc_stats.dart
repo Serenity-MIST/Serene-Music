@@ -30,7 +30,7 @@ class PcStatsBody extends ConsumerWidget {
     final split = typeBreakdown(s.totals.perDevice, devices) ?? const <TypeTotal>[];
     final songs = [for (final t in s.topTracks) t.track];
     int most(Iterable<int> plays) => plays.fold(1, (a, b) => a > b ? a : b);
-    void playTop(api.TopTrack t) => playCollection(context, ref, tracks: songs, ctx: api.PlayContext(contextType: api.ContextType.other, title: 'Top songs'), start: t.track);
+    void playTop(api.TopTrack t) => playCollection(context, ref, tracks: songs, ctx: const api.PlayContext(contextType: api.ContextType.other, title: 'Top songs'), start: t.track);
     final tops = [
       _Top('Songs', [
         for (final t in s.topTracks)
@@ -238,7 +238,7 @@ class _TopRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(px(2)),
                   child: ColoredBox(
                     color: PcColors.line,
-                    child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: (plays / most).clamp(0.0, 1.0), child: SizedBox(height: px(3), child: const ColoredBox(color: SereneColors.ink70))),
+                    child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: (plays / most).clamp(0.0, 1.0), child: SizedBox(height: px(3), child: ColoredBox(color: SereneColors.ink70))),
                   ),
                 ),
               ],

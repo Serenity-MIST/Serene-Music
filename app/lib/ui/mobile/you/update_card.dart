@@ -100,7 +100,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
       child: SizedBox(
         height: SereneFit.realDp(context, SereneSizes.gapInside),
         child: Stack(children: [
-          const Positioned.fill(child: ColoredBox(color: SereneColors.tagFill)),
+          Positioned.fill(child: ColoredBox(color: SereneColors.tagFill)),
           Positioned.fill(
             child: TweenAnimationBuilder<double>(
               tween: Tween(end: f ?? 0),
@@ -108,7 +108,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
               curve: SereneMotion.move,
               builder: (_, v, _) => Align(
                 alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(widthFactor: v, child: ColoredBox(color: SereneColors.on, child: SizedBox.expand())),
+                child: FractionallySizedBox(widthFactor: v, child: ColoredBox(color: SereneColors.on, child: const SizedBox.expand())),
               ),
             ),
           ),
@@ -179,7 +179,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
       key: const Key('updateCard'),
       width: double.infinity,
       padding: EdgeInsets.all(isDesktop ? px(16) : SereneFit.realDp(context, SereneSizes.gutter)),
-      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SereneFitLabel('${u.beta ? 'Beta' : 'Update'} available · v${u.version}', key: const Key('updateTitle'), style: SereneType.rowStrong, textAlign: TextAlign.left),
         if (notes.isNotEmpty) ...[

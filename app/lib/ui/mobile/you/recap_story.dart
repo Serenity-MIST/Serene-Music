@@ -125,7 +125,7 @@ class TopArtistCard extends StatelessWidget {
       width: dp(580),
       height: dp(580),
       padding: EdgeInsets.all(dp(12)),
-      decoration: const BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.amber, SereneColors.bloom])),
+      decoration: BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.amber, SereneColors.bloom])),
       child: DecoratedBox(
         decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.recapPlum, spreadRadius: dp(10))]),
         child: CoverArt(image: imageFor(artist.artist.artworkUrl), cover: SereneCover.artist, size: dp(550)),
@@ -221,14 +221,14 @@ class SummaryCard extends StatelessWidget {
     Widget lead(SereneIconData icon) => Container(
       width: cover,
       height: cover,
-      decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amberSoft),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.amberSoft),
       child: SereneIcon(icon, size: cover * 0.46, color: SereneColors.amber),
     );
     Widget row({required Widget lead, required String label, required String value, String? trailing, bool amber = false}) => Padding(
       padding: EdgeInsets.only(bottom: dp(24)),
       child: Container(
         padding: EdgeInsets.fromLTRB(dp(16), dp(16), dp(40), dp(16)),
-        decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
+        decoration: BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
         child: Row(children: [
           lead,
           SizedBox(width: dp(28)),

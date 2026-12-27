@@ -26,7 +26,7 @@ class _DesignGalleryState extends State<DesignGallery> {
   final days = [true, true, true, true, true, false, false];
 
   Widget _h(String t) => Padding(padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(60), SereneSpace.gutter, dp(24)), child: Text(t, style: SereneType.section));
-  Widget _p(Widget w) => Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: w);
+  Widget _p(Widget w) => Padding(padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: w);
 
   @override
   Widget build(BuildContext context) {
@@ -59,8 +59,8 @@ class _DesignGalleryState extends State<DesignGallery> {
             _p(Wrap(spacing: dp(30), runSpacing: dp(20), crossAxisAlignment: WrapCrossAlignment.center, children: [
               Text('gutter ${SereneSpace.gutter.toStringAsFixed(1)}dp  pill ${SereneSpace.pillH.toStringAsFixed(1)}dp  chip ${SereneSpace.chipH.toStringAsFixed(1)}dp', style: SereneType.meta),
               CoverArt(size: dp(200), shadow: true),
-              Container(width: dp(200), height: dp(100), decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill), alignment: Alignment.center, child: const Text('pill')),
-              Container(width: dp(200), height: dp(100), decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group), alignment: Alignment.center, child: const Text('group')),
+              Container(width: dp(200), height: dp(100), decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill), alignment: Alignment.center, child: const Text('pill')),
+              Container(width: dp(200), height: dp(100), decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group), alignment: Alignment.center, child: const Text('group')),
             ])),
             _h('Motion'),
             _p(Text('arrive 600ms expo.out  colour 900ms power2.inOut  exit 350ms power3.in  stagger 60ms', style: SereneType.meta)),
@@ -96,7 +96,7 @@ class _DesignGalleryState extends State<DesignGallery> {
             SizedBox(height: dp(30)),
             _p(const SearchField(hint: 'Search settings')),
             _h('Track rows'),
-            _p(Column(children: const [
+            _p(const Column(children: [
               TrackRow(title: 'First Light', artist: 'Mara Ellis', duration: '3:48', downloaded: true),
               TrackRow(title: 'Drift Line', artist: 'Mara Ellis', duration: '4:12', downloaded: true, nowPlaying: true, liked: true),
               TrackRow(title: 'Green Hour', artist: 'Juno Vale', duration: '4:20', unavailableOffline: true, coverGradient: SereneCovers.bloom),
@@ -106,25 +106,25 @@ class _DesignGalleryState extends State<DesignGallery> {
             _h('Cards'),
             SizedBox(
               height: SereneSpace.capsuleH,
-              child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), children: [
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter), children: [
                 const CapsuleCard(title: 'Daily Mix 1', subtitle: 'Mara Ellis +4', downloaded: true),
                 SizedBox(width: dp(30)),
-                const CapsuleCard(title: 'Daily Mix 2', subtitle: 'Ossie Reed +5', tint: SereneColors.surface2, cover: SereneCover.lantern),
+                CapsuleCard(title: 'Daily Mix 2', subtitle: 'Ossie Reed +5', tint: SereneColors.surface2, cover: SereneCover.lantern),
               ]),
             ),
             SizedBox(height: dp(40)),
-            _p(Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: const [
-              AlbumCard(title: 'Low Tide', downloaded: true),
+            _p(Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              const AlbumCard(title: 'Low Tide', downloaded: true),
               AlbumCard(title: 'Liked Songs', cover: SereneCover.liked, icon: SereneIcons.heartCover, iconColor: SereneColors.ink),
-              ArtistCircle(name: 'Mara Ellis'),
-              AlbumCard(title: 'Offline', unavailable: true, gradient: SereneCovers.mist),
+              const ArtistCircle(name: 'Mara Ellis'),
+              const AlbumCard(title: 'Offline', unavailable: true, gradient: SereneCovers.mist),
             ])),
             SizedBox(height: dp(30)),
             _p(Row(children: [const Expanded(child: MediaTile(title: 'Low tide mornings', subtitle: '21 of 38', downloaded: true)), SizedBox(width: dp(30)), const Expanded(child: MediaTile(title: 'Low Tide', subtitle: 'Album \u00b7 12', downloaded: true))])),
             SizedBox(height: dp(30)),
             _p(const TopResultCard(title: 'Drift Line', subtitle: 'Song \u00b7 Mara Ellis', playing: true, downloaded: true)),
             SizedBox(height: dp(30)),
-            _p(const MediaRow(title: 'Downloaded songs', subtitle: '14 songs saved on their own', pilled: true, cover: CoverArt(color: SereneColors.amberFaint, icon: SereneIcons.download, iconColor: SereneColors.amber))),
+            _p(MediaRow(title: 'Downloaded songs', subtitle: '14 songs saved on their own', pilled: true, cover: CoverArt(color: SereneColors.amberFaint, icon: SereneIcons.download, iconColor: SereneColors.amber))),
             _h('Section headers'),
             SectionHeader(title: 'Made for you', onSeeAll: () {}),
             SizedBox(height: dp(20)),
@@ -160,18 +160,18 @@ class _DesignGalleryState extends State<DesignGallery> {
             _h('Settings'),
             _p(NavRow(icon: SereneIcons.playOutline, title: 'Playback', subtitle: 'Wi-Fi Very high \u00b7 Mobile High', onTap: () {})),
             SizedBox(height: dp(20)),
-            _p(NavRow(icon: SereneIcons.sync, title: 'Music sources', subtitleWidget: const HealthLine(parts: [(SourceHealth.ok, '3 working'), (SourceHealth.slow, '1 slow'), (SourceHealth.down, '1 down')]))),
+            _p(const NavRow(icon: SereneIcons.sync, title: 'Music sources', subtitleWidget: HealthLine(parts: [(SourceHealth.ok, '3 working'), (SourceHealth.slow, '1 slow'), (SourceHealth.down, '1 down')]))),
             const GroupLabel('Volume'),
             _p(SettingsGroup(children: [
               ToggleRow(title: 'Normalise volume', subtitle: 'Even out loud and quiet songs', value: toggle, onChanged: (v) => setState(() => toggle = v)),
               ToggleRow(title: 'Mono', value: !toggle, onChanged: (v) => setState(() => toggle = !v)),
-              NavRow(grouped: true, icon: SereneIcons.moon, title: 'Sleep timer', subtitle: 'Off'),
+              const NavRow(grouped: true, icon: SereneIcons.moon, title: 'Sleep timer', subtitle: 'Off'),
             ])),
             SizedBox(height: dp(30)),
             _p(SliderRow(title: 'Volume', valueLabel: '${(slider * 100).round()}%', value: slider, onChanged: (v) => setState(() => slider = v), startLabel: '0', endLabel: '100')),
             _p(ChoiceRow(title: 'Download over', options: const ['Wi-Fi', 'Wi-Fi and mobile'], selected: choice, onChanged: (i) => setState(() => choice = i))),
             _h('Bottom sheet (static)'),
-            SheetScaffold(title: 'Sleep timer', trailing: SereneTag('Turn off', tone: TagTone.outline), child: Text('Sheet body', style: TextStyle(color: SereneColors.ink2))),
+            SheetScaffold(title: 'Sleep timer', trailing: const SereneTag('Turn off', tone: TagTone.outline), child: Text('Sheet body', style: TextStyle(color: SereneColors.ink2))),
             _h('States'),
             _p(const OfflinePill()),
             SizedBox(height: dp(30)),
@@ -181,7 +181,7 @@ class _DesignGalleryState extends State<DesignGallery> {
             _h('Page chrome'),
             _p(const PageHeader(title: 'Settings', onBack: _noop, padding: EdgeInsets.zero)),
             SizedBox(height: dp(30)),
-            _p(MiniPlayer(title: 'Drift Line', artist: 'Mara Ellis', progress: 0.4)),
+            _p(const MiniPlayer(title: 'Drift Line', artist: 'Mara Ellis', progress: 0.4)),
             SizedBox(height: dp(30)),
             _p(SereneNavBar(index: nav, onChanged: (i) => setState(() => nav = i))),
           ]),

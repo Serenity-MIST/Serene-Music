@@ -25,7 +25,7 @@ class PcTitleBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nav = ref.watch(pcNavProvider);
-    final drag = const Positioned.fill(child: DragToMoveArea(child: SizedBox.expand()));
+    const drag = Positioned.fill(child: DragToMoveArea(child: SizedBox.expand()));
     if (nav.nowPlaying) return _Playing(nav: nav, drag: drag);
     final side = (compact ? PcSize.rail : wide ? PcSize.sidebarWide : PcSize.sidebar) + PcSize.gap * 2;
     return SizedBox(
@@ -120,9 +120,9 @@ class PcWindowButtons extends StatelessWidget {
     builder: (context, big, _) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _WindowButton(_Do.minimise, 'Minimise', DesktopWindow.minimise),
+        const _WindowButton(_Do.minimise, 'Minimise', DesktopWindow.minimise),
         _WindowButton(_Do.maximise, big ? 'Restore' : 'Maximise', DesktopWindow.toggleMaximised, big: big),
-        _WindowButton(_Do.close, 'Close', DesktopWindow.close),
+        const _WindowButton(_Do.close, 'Close', DesktopWindow.close),
       ],
     ),
   );

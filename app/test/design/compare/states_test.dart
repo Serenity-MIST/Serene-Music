@@ -53,7 +53,7 @@ class ErrorMock extends StatelessWidget {
         body: Padding(
           padding: EdgeInsets.only(top: dp(30)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(padding: EdgeInsets.only(left: SereneSpace.gutter), child: Align(alignment: Alignment.centerLeft, child: IconCircleButton(icon: SereneIcons.back, onPressed: () {}))),
+            Padding(padding: const EdgeInsets.only(left: SereneSpace.gutter), child: Align(alignment: Alignment.centerLeft, child: IconCircleButton(icon: SereneIcons.back, onPressed: () {}))),
             Expanded(
               child: SingleChildScrollView(
                 physics: const NeverScrollableScrollPhysics(),
@@ -73,12 +73,12 @@ class ErrorMock extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: dp(100 - 60)),
-                  Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: const GroupLabel('When only one source is down', top: 0, bottom: 16 / 2.7)),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter), child: GroupLabel('When only one source is down', top: 0, bottom: 16 / 2.7)),
                   Container(
-                    margin: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+                    margin: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
                     height: dp(120),
                     padding: EdgeInsets.symmetric(horizontal: dp(44)),
-                    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+                    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
                     child: Row(children: [
                       const HealthDot(SourceHealth.down),
                       SizedBox(width: dp(22)),

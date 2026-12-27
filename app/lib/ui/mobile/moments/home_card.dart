@@ -38,7 +38,7 @@ class HomeMoments extends ConsumerWidget {
               width: dp(170),
               height: dp(170),
               alignment: Alignment.center,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
               child: SereneIcon(SereneIcons.play, size: dp(72), color: SereneColors.ground),
             ),
             SizedBox(width: dp(36)),

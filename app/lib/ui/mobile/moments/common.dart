@@ -44,7 +44,7 @@ class MomentPage extends StatelessWidget {
               children: [
                 Expanded(flex: 9, child: list(children, EdgeInsets.fromLTRB(PcSize.gutter, px(12), px(28), 0))),
                 if (result!.isNotEmpty) ...[
-                  SizedBox(width: px(1), child: const ColoredBox(color: PcColors.line)),
+                  SizedBox(width: px(1), child: ColoredBox(color: PcColors.line)),
                   Expanded(flex: 11, child: list(result!, EdgeInsets.fromLTRB(px(28), px(12), PcSize.gutter, 0))),
                 ],
               ],

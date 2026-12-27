@@ -55,8 +55,8 @@ class HomeCapsule extends StatelessWidget {
   final VoidCallback? onTap;
   final bool hero;
 
-  static final _name = SereneType.rowStrong.copyWith(fontSize: dp(32), height: 1.2);
-  static final _sub = SereneType.caption.copyWith(color: SereneColors.ink70);
+  static TextStyle get _name => SereneType.rowStrong.copyWith(fontSize: dp(32), height: 1.2);
+  static TextStyle get _sub => SereneType.caption.copyWith(color: SereneColors.ink70);
 
   @override
   Widget build(BuildContext context) {
@@ -152,7 +152,7 @@ class HomeTile extends StatelessWidget {
   final VoidCallback? onTap;
   final bool hero;
 
-  static final _title = SereneType.rowStrong.copyWith(fontSize: dp(30), height: 1.2);
+  static TextStyle get _title => SereneType.rowStrong.copyWith(fontSize: dp(30), height: 1.2);
 
   @override
   Widget build(BuildContext context) {
@@ -286,7 +286,7 @@ class _JumpRow extends StatelessWidget {
   final JumpBackInItem item;
   final bool animate;
 
-  static final _title = SereneType.rowStrong.px(42).copyWith(height: 1.2);
+  static TextStyle get _title => SereneType.rowStrong.px(42).copyWith(height: 1.2);
 
   @override
   Widget build(BuildContext context) {

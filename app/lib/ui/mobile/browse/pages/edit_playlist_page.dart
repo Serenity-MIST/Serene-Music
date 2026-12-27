@@ -517,7 +517,7 @@ class _Field extends StatelessWidget {
       child: Container(
         height: fitText(context, dp(110)),
         padding: EdgeInsets.symmetric(horizontal: dp(44)),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: SereneColors.surface,
           borderRadius: SereneRadii.pill,
         ),

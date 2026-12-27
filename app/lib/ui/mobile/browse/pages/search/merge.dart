@@ -30,7 +30,7 @@ String searchNorm(String s) {
 /// and the like stay, they are other songs.
 String songTitleKey(String title) {
   var s = title;
-  final noise = r'(?:original mix|original version|radio edit|album version|single version|remaster(?:ed)?(?: \d{4})?|official audio|official video|official music video|lyric video|lyrics|audio|explicit)';
+  const noise = r'(?:original mix|original version|radio edit|album version|single version|remaster(?:ed)?(?: \d{4})?|official audio|official video|official music video|lyric video|lyrics|audio|explicit)';
   s = s.replaceAll(RegExp(r'[(\[]\s*(?:feat\.?|ft\.?|featuring|with|prod\.?|prod by)\b[^)\]]*[)\]]', caseSensitive: false), ' ');
   s = s.replaceAll(RegExp(r'[(\[]\s*' + noise + r'\s*[)\]]', caseSensitive: false), ' ');
   s = s.replaceAll(RegExp(r'\s[-–—]\s*(?:feat\.?|ft\.?|featuring)\b.*$', caseSensitive: false), ' ');

@@ -28,6 +28,9 @@ import 'pc_folders.dart';
 import 'pc_nav.dart';
 import 'pc_song_extras.dart';
 import 'pc_songs.dart';
+import 'package:serene_music/core/themes/theme_package.dart';
+import 'package:serene_music/design/theme/effects.dart';
+import 'package:serene_music/design/theme/theme_art.dart';
 
 class PcSidebar extends ConsumerWidget {
   const PcSidebar({super.key, required this.compact, this.wide = false});
@@ -222,7 +225,10 @@ class PcSideItem extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(left: indent, bottom: px(2)),
     child: PcTap(
-      onTap: onTap,
+      onTap: () {
+        ThemeEffects.instance.came(ThemeCue.tab);
+        onTap();
+      },
       onMenu: onMenu,
       selected: selected,
       label: playing ? '$name, playing' : name,
@@ -252,7 +258,7 @@ class PcSideItem extends StatelessWidget {
                           ],
                         ),
                       ),
-                      ?trailing,
+                      if (selected && themeArt(ThemeArt.selected) != null) ThemeOr(ThemeArt.selected, size: px(20), own: const SizedBox.shrink()) else ?trailing,
                     ],
                   ),
                 ),

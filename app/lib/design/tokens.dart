@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/desktop/desktop.dart';
 import 'desktop/pc_theme.dart';
+import 'theme/skin.dart';
 
 /// Converts a mockup pixel value (1080 px wide board) to logical pixels.
 double dp(num px) => px / 2.7;
@@ -11,88 +12,100 @@ double dp(num px) => px / 2.7;
 /// Colours. `--ink2` etc. are baked as alpha colours.
 class SereneColors {
   SereneColors._();
-  static const ground = Color(0xFF0B0D10);
-  static const surface = Color(0xFF15181D);
-  static const surface2 = Color(0xFF1D2128);
-  static const ink = Color(0xFFF4F1EA);
-  static const ink2 = Color(0x9EF4F1EA); // 62%
-  static const ink3 = Color(0x61F4F1EA); // 38%
-  static const line = Color(0x1AF4F1EA); // 10%
-  static const amber = Color(0xFFF2A541);
+  static Color get ground => Skin.or(const Color(0xFF0B0D10), (s) => s.bg);
+  static Color get surface => Skin.or(const Color(0xFF15181D), (s) => s.card);
+  static Color get surface2 => Skin.or(const Color(0xFF1D2128), (s) => s.card2);
+  static Color get ink => Skin.inkAs(const Color(0xFFF4F1EA));
+  static Color get ink2 => Skin.or(const Color(0x9EF4F1EA), (s) => s.ink2); // 62%
+  static Color get ink3 => Skin.or(const Color(0x61F4F1EA), (s) => s.ink3); // 38%
+  static Color get line => Skin.or(const Color(0x1AF4F1EA), (s) => s.line); // 10%
+  static Color get amber => Skin.or(const Color(0xFFF2A541), (s) => s.on);
 
   /// Playing, chosen or switched on: amber on a phone, the chosen colour on a PC.
-  static Color get on => isDesktop ? PcLook.on : amber;
-  static Color get onSoft => isDesktop ? PcLook.on.withValues(alpha: 0.18) : amberSoft;
-  static Color get onPressed => isDesktop ? Color.lerp(PcLook.on, ground, 0.14)! : amberPressed;
+  static Color get on => isDesktop && Skin.now == null ? PcLook.on : amber;
+  static Color get onSoft => on.withValues(alpha: 0.18);
+  static Color get onPressed => isDesktop && Skin.now == null ? Color.lerp(PcLook.on, ground, 0.14)! : amberPressed;
+
+  /// Written on [on].
+  /// The strongest button and the chip that is on: ink on the app's own look, the
+  /// theme's colour on a theme.
+  static Color get strong => Skin.or(ink, (s) => s.on);
+  static Color get onStrong => Skin.or(ground, (s) => s.onInk);
+
+  /// A chip that is off. It may lie on a picture, so on a theme it is not see-through.
+  static Color get chip => Skin.or(fill, (s) => s.card.withValues(alpha: 0.9));
+  static Color get onInk => Skin.or(ground, (s) => s.onInk);
   static const bloom = Color(0xFFD71A20); // brand moments only
-  static const ok = Color(0xFF6FCF8E);
-  static const warn = Color(0xFFF2C14E);
-  static const bad = Color(0xFFEF5B5B);
+  static Color get ok => Skin.or(const Color(0xFF6FCF8E), (s) => s.light ? const Color(0xFF1E7A41) : const Color(0xFF6FCF8E));
+  static Color get warn => Skin.or(const Color(0xFFF2C14E), (s) => s.light ? const Color(0xFF8A5A00) : const Color(0xFFF2C14E));
+  static Color get bad => Skin.or(const Color(0xFFEF5B5B), (s) => s.light ? const Color(0xFFB3261E) : const Color(0xFFEF5B5B));
 
   /// Default cover tint (Low Tide). Real tint comes from the playing cover.
   static const tint = Color(0xFF0F4A55);
 
   // Values used inside the mockups beyond tokens.css.
-  static const sheet = Color(0xFF14171C);
-  static const field = Color(0xFF1A1E24);
-  static const menuPill = Color(0xFF232830);
-  static const lifted = Color(0xFF272C35);
-  static const miniPlayerDefault = Color(0xFF123A42);
+  static Color get sheet => Skin.or(const Color(0xFF14171C), (s) => s.panel);
+  static Color get field => Skin.or(const Color(0xFF1A1E24), (s) => s.card);
+  static Color get menuPill => Skin.or(const Color(0xFF232830), (s) => s.card2);
+  static Color get lifted => Skin.or(const Color(0xFF272C35), (s) => s.card2);
+  static Color get miniPlayerDefault => Skin.or(const Color(0xFF123A42), (s) => s.bar);
 
   /// ink at 8%: round buttons, chips, skeleton fill.
-  static const fill = Color(0x14F4F1EA);
+  static Color get fill => Skin.inkAs(const Color(0x14F4F1EA));
   /// ink at 12%: active nav pill.
-  static const fillStrong = Color(0x1FF4F1EA);
+  static Color get fillStrong => Skin.inkAs(const Color(0x1FF4F1EA));
   /// ink at 16-18%: switch off track, slider track.
-  static const track = Color(0x2AF4F1EA);
+  static Color get track => Skin.inkAs(const Color(0x2AF4F1EA));
   /// ink at 80%: chip text.
-  static const chipText = Color(0xCCF4F1EA);
+  static Color get chipText => Skin.inkAs(const Color(0xCCF4F1EA));
   /// amber at 18%: downloaded mark fill.
-  static const amberSoft = Color(0x2EF2A541);
+  static Color get amberSoft => Skin.or(const Color(0x2EF2A541), (s) => s.on.withValues(alpha: 0.18));
   /// Modal scrim rgba(5,6,7,.6).
   static const scrim = Color(0x99050607);
-  static const grabHandle = Color(0x40F4F1EA);
-  static const outline = Color(0x4DF4F1EA); // 30%
+  static Color get grabHandle => Skin.inkAs(const Color(0x40F4F1EA));
+  static Color get outline => Skin.inkAs(const Color(0x4DF4F1EA)); // 30%
 
   /// ink at 10%: neutral tag fill.
-  static const tagFill = Color(0x1AF4F1EA);
+  static Color get tagFill => Skin.inkAs(const Color(0x1AF4F1EA));
   /// ink at 25% / 40%: ghost and outline tag borders.
-  static const ghostLine = Color(0x40F4F1EA);
-  static const outlineStrong = Color(0x66F4F1EA);
+  static Color get ghostLine => Skin.inkAs(const Color(0x40F4F1EA));
+  static Color get outlineStrong => Skin.inkAs(const Color(0x66F4F1EA));
   /// ink at 70%: capsule second line.
-  static const ink70 = Color(0xB3F4F1EA);
+  static Color get ink70 => Skin.inkAs(const Color(0xB3F4F1EA));
   /// ink at 18%: mini player ring track.
-  static const ringTrack = Color(0x2EF4F1EA);
+  static Color get ringTrack => Skin.inkAs(const Color(0x2EF4F1EA));
   /// amber at 14%: the Downloaded songs disc.
-  static const amberFaint = Color(0x24F2A541);
+  static Color get amberFaint => Skin.or(const Color(0x24F2A541), (s) => s.on.withValues(alpha: 0.14));
   /// Pressed fills for the ink and amber pills.
-  static const inkPressed = Color(0xFFDAD6CE);
-  static const amberPressed = Color(0xFFD98F32);
+  static Color get inkPressed => Skin.or(const Color(0xFFDAD6CE), (s) => Color.lerp(s.ink, s.bg, 0.12)!);
+  static Color get amberPressed => Skin.or(const Color(0xFFD98F32), (s) => Color.lerp(s.on, s.bg, 0.14)!);
   /// Black, for cover shadows only.
   static const shadow = Color(0xFF000000);
   static const transparent = Color(0x00000000);
   /// Low Tide capsule / listening capsule fill (board 05 `.cap`, board 01 Profile).
-  static const tintCapsule = Color(0xFF123F48);
+  static Color get tintCapsule => Skin.or(const Color(0xFF123F48), (s) => s.card2);
   /// Limit-slider cap past the used part (board 02, rgba(244,241,234,.34)).
-  static const sliderCap = Color(0x57F4F1EA);
+  static Color get sliderCap => Skin.inkAs(const Color(0x57F4F1EA));
 
   // ---- Added 7 Dec (fix round 1): colours the screens had typed in. ----
   /// Ink at other strengths (Now Playing chips and controls, rings, bars).
-  static const ink7 = Color(0x12F4F1EA);
-  static const ink14 = Color(0x24F4F1EA);
-  static const ink16 = Color(0x29F4F1EA);
-  static const ink20 = Color(0x33F4F1EA);
-  static const ink52 = Color(0x85F4F1EA);
-  static const ink80 = Color(0xCCF4F1EA); // same as chipText
+  static Color get ink7 => Skin.inkAs(const Color(0x12F4F1EA));
+  static Color get ink14 => Skin.inkAs(const Color(0x24F4F1EA));
+  static Color get ink16 => Skin.inkAs(const Color(0x29F4F1EA));
+  static Color get ink20 => Skin.inkAs(const Color(0x33F4F1EA));
+  static Color get ink52 => Skin.inkAs(const Color(0x85F4F1EA));
+  static Color get ink80 => Skin.inkAs(const Color(0xCCF4F1EA)); // same as chipText
   static const white = Color(0xFFFFFFFF);
   /// Slightly raised ground (sync page backdrop disc).
-  static const groundRaised = Color(0xFF101318);
+  static Color get groundRaised => Skin.or(const Color(0xFF101318), (s) => s.panel);
   /// Shadow strengths used by the mockups: cover lift 40%, artist header 45%,
   /// big artist cover 50%, dragged row 55%; Calm lyric text glow.
-  static const shadow40 = Color(0x66000000);
-  static const shadow45 = Color(0x73000000);
-  static const shadow50 = Color(0x80000000);
-  static const shadow55 = Color(0x8C000000);
+  /// Softer on a light theme, and in its own colour.
+  static Color _shadow(Color own) => Skin.or(own, (s) => s.light ? s.ink.withValues(alpha: own.a * 0.42) : own);
+  static Color get shadow40 => _shadow(const Color(0x66000000));
+  static Color get shadow45 => _shadow(const Color(0x73000000));
+  static Color get shadow50 => _shadow(const Color(0x80000000));
+  static Color get shadow55 => _shadow(const Color(0x8C000000));
   static const calmTextShadow = Color(0x59041E24);
   /// Capsule fills per cover (board 05 `.cap`): Low Tide is [tintCapsule].
   static const capsuleLantern = Color(0xFF45182A);
@@ -100,23 +113,25 @@ class SereneColors {
   static const capsuleBloom = Color(0xFF18361F);
   static const capsuleEmber = Color(0xFF4A2A1C);
   /// Artist page tint (board 03 Artist).
-  static const artistTint = Color(0xFF1F7A88);
+  static Color get artistTint => Skin.or(const Color(0xFF1F7A88), (s) => s.wash);
   /// Now Playing / Calm, Low Tide look: background stops and the calm blobs.
-  static const npTop = Color(0xFF145561);
-  static const npMid = Color(0xFF0D3139);
-  static const calmBase = Color(0xFF0A3540);
-  static const calmBlob1 = Color(0xFF1A8A96);
-  static const calmBlob2 = Color(0xFF0E6B78);
-  static const calmBlob3 = Color(0xFF08323B);
-  static const amberLight = Color(0xFFF6C27A);
+  static Color get npTop => Skin.or(const Color(0xFF145561), (s) => s.wash);
+  static Color get npMid => Skin.or(const Color(0xFF0D3139), (s) => s.panel);
+  static Color get calmBase => Skin.or(const Color(0xFF0A3540), (s) => s.bg);
+  static Color get calmBlob1 => Skin.or(const Color(0xFF1A8A96), (s) => s.on);
+  static Color get calmBlob2 => Skin.or(const Color(0xFF0E6B78), (s) => s.wash);
+  static Color get calmBlob3 => Skin.or(const Color(0xFF08323B), (s) => s.panel);
+  static Color get amberLight => Skin.or(const Color(0xFFF6C27A), (s) => s.hot);
   /// Recap 2026 wine fade (board 03 Recap) and the green sync glow (board 01 Sync).
   static const recapWine = Color(0xFF5B1220);
   static const recapPlum = Color(0xFF2A0A12);
-  static const syncGlow = Color(0xFF123524);
+  static Color get syncGlow => Skin.or(const Color(0xFF123524), (s) => s.wash);
 
   /// `--tint-bg`: full-screen tint fade (Calm mode / Now Playing). For the Low Tide
   /// tint it is exactly the mockup's #145561 -> #0d3139 (42%) -> ground (78%).
   static LinearGradient tintBg(Color tint) {
+    final skin = Skin.now;
+    if (skin != null) return LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [skin.wash, Color.lerp(skin.wash, skin.bg, 0.6)!, skin.bg], stops: const [0.0, 0.42, 0.78]);
     final top = tint == SereneColors.tint ? const Color(0xFF145561) : _scale(tint, 1.15);
     final mid = tint == SereneColors.tint ? const Color(0xFF0D3139) : Color.lerp(tint, ground, 0.41)!;
     return LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, mid, ground], stops: const [0.0, 0.42, 0.78]);
@@ -130,10 +145,10 @@ class SereneColors {
   }
 
   /// Top colour of [tintTop].
-  static Color tintTopColor(Color tint) => tint == SereneColors.tint ? const Color(0xFF0F3A43) : Color.lerp(tint, ground, 0.26)!;
+  static Color tintTopColor(Color tint) => Skin.now != null ? Skin.now!.wash : tint == SereneColors.tint ? const Color(0xFF0F3A43) : Color.lerp(tint, ground, 0.26)!;
 
   /// Mini player fill for a cover tint (Low Tide: the mockup's #123a42).
-  static Color miniTint(Color tint) => tint == SereneColors.tint ? miniPlayerDefault : Color.lerp(tint, ground, 0.27)!;
+  static Color miniTint(Color tint) => Skin.now != null ? Skin.now!.bar : tint == SereneColors.tint ? miniPlayerDefault : Color.lerp(tint, ground, 0.27)!;
 
   static Color _scale(Color c, double k) =>
       Color.from(alpha: 1, red: (c.r * k).clamp(0.0, 1.0), green: (c.g * k).clamp(0.0, 1.0), blue: (c.b * k).clamp(0.0, 1.0));
@@ -173,23 +188,23 @@ class SereneType {
         color: c,
       );
 
-  static final hero = _s(96, FontWeight.w900, 1.02, -0.03, SereneColors.ink);
-  static final title = _s(64, FontWeight.w700, 1.1, -0.02, SereneColors.ink);
-  static final section = _s(50, FontWeight.w700, 1.2, -0.01, SereneColors.ink);
-  static final row = _s(48, FontWeight.w400, 1.25, 0, SereneColors.ink);
-  static final rowStrong = _s(48, FontWeight.w700, 1.25, 0, SereneColors.ink);
-  static final meta = _s(40, FontWeight.w400, 1.3, 0, SereneColors.ink2);
-  static final lyrics = _s(68, FontWeight.w700, 1.2, 0, SereneColors.ink);
-  static final wordmark = _s(150, FontWeight.w900, 1.0, -0.04, SereneColors.ink);
-  static final chip = _s(43, FontWeight.w400, null, 0, SereneColors.chipText);
-  static final chipOn = _s(43, FontWeight.w700, null, 0, SereneColors.ground);
-  static final navLabel = _s(36, FontWeight.w400, null, 0, SereneColors.ink3);
-  static final tag = _s(36, FontWeight.w700, null, 0, SereneColors.ink);
-  static final button = _s(48, FontWeight.w700, null, 0, SereneColors.ink);
-  static final buttonSmall = _s(43, FontWeight.w700, null, 0, SereneColors.ink);
-  static final field = _s(46, FontWeight.w400, 1.2, 0, SereneColors.ink);
-  static final value = _s(46, FontWeight.w700, 1.2, 0, SereneColors.ink);
-  static final caption = _s(37, FontWeight.w400, 1.25, 0, SereneColors.ink2);
+  static TextStyle get hero => Skin.heading(_s(96, FontWeight.w900, 1.02, -0.03, SereneColors.ink));
+  static TextStyle get title => Skin.heading(_s(64, FontWeight.w700, 1.1, -0.02, SereneColors.ink));
+  static TextStyle get section => Skin.heading(_s(50, FontWeight.w700, 1.2, -0.01, SereneColors.ink));
+  static TextStyle get row => _s(48, FontWeight.w400, 1.25, 0, SereneColors.ink);
+  static TextStyle get rowStrong => _s(48, FontWeight.w700, 1.25, 0, SereneColors.ink);
+  static TextStyle get meta => _s(40, FontWeight.w400, 1.3, 0, SereneColors.ink2);
+  static TextStyle get lyrics => _s(68, FontWeight.w700, 1.2, 0, SereneColors.ink);
+  static TextStyle get wordmark => Skin.heading(_s(150, FontWeight.w900, 1.0, -0.04, SereneColors.ink));
+  static TextStyle get chip => _s(43, FontWeight.w400, null, 0, SereneColors.chipText);
+  static TextStyle get chipOn => _s(43, FontWeight.w700, null, 0, SereneColors.onStrong);
+  static TextStyle get navLabel => _s(36, FontWeight.w400, null, 0, SereneColors.ink3);
+  static TextStyle get tag => _s(36, FontWeight.w700, null, 0, SereneColors.ink);
+  static TextStyle get button => _s(48, FontWeight.w700, null, 0, SereneColors.ink);
+  static TextStyle get buttonSmall => _s(43, FontWeight.w700, null, 0, SereneColors.ink);
+  static TextStyle get field => _s(46, FontWeight.w400, 1.2, 0, SereneColors.ink);
+  static TextStyle get value => _s(46, FontWeight.w700, 1.2, 0, SereneColors.ink);
+  static TextStyle get caption => _s(37, FontWeight.w400, 1.25, 0, SereneColors.ink2);
 }
 
 /// Spacing and sizes (from tokens.css and DESIGN.md "Shapes and sizes").
@@ -324,10 +339,10 @@ class SereneRadii {
 /// pop-up menu and under a song row while it is dragged; nothing else has a shadow.
 class SereneShadows {
   SereneShadows._();
-  static final cover = [BoxShadow(color: const Color(0x73000000), offset: Offset(0, 40 / 2.7), blurRadius: 80 / 2.7)];
-  static final coverSmall = [BoxShadow(color: const Color(0x73000000), offset: Offset(0, 30 / 2.7), blurRadius: 60 / 2.7)];
-  static final menu = [BoxShadow(color: const Color(0x80000000), offset: Offset(0, 20 / 2.7), blurRadius: 50 / 2.7)];
-  static final lifted = [BoxShadow(color: const Color(0x8C000000), offset: Offset(0, 24 / 2.7), blurRadius: 50 / 2.7)];
+  static final cover = [const BoxShadow(color: Color(0x73000000), offset: Offset(0, 40 / 2.7), blurRadius: 80 / 2.7)];
+  static final coverSmall = [const BoxShadow(color: Color(0x73000000), offset: Offset(0, 30 / 2.7), blurRadius: 60 / 2.7)];
+  static final menu = [const BoxShadow(color: Color(0x80000000), offset: Offset(0, 20 / 2.7), blurRadius: 50 / 2.7)];
+  static final lifted = [const BoxShadow(color: Color(0x8C000000), offset: Offset(0, 24 / 2.7), blurRadius: 50 / 2.7)];
 }
 
 /// Motion. Arrivals expo.out 0.5-0.7 s; colour/camera power2.inOut 0.8-1.0 s;

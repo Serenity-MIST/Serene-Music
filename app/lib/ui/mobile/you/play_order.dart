@@ -116,7 +116,7 @@ class _OrderRow extends StatelessWidget {
     return Container(
       constraints: BoxConstraints(minHeight: r(SereneSizes.rowH)),
       padding: EdgeInsets.symmetric(horizontal: r(SereneSizes.gapInside), vertical: r(SereneSizes.gapInside)),
-      decoration: const ShapeDecoration(color: SereneColors.surface2, shape: StadiumBorder()),
+      decoration: ShapeDecoration(color: SereneColors.surface2, shape: const StadiumBorder()),
       child: Row(children: [
         Container(
           width: r(SereneSizes.iconButtonSmall),

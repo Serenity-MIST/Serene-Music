@@ -144,7 +144,7 @@ void main() {
       for (final w in <Widget>[
         CoverArt(image: _NeverImage(), size: 60),
         const CoverArt(cover: SereneCover.north, size: 60),
-        const CoverArt(color: SereneColors.surface2, size: 60),
+        CoverArt(color: SereneColors.surface2, size: 60),
         const CoverArt(icon: SereneIcons.plus, size: 60),
         const CoverArt(title: 'Echo', size: 60),
       ]) {
@@ -214,7 +214,7 @@ void main() {
     testWidgets('a given cover, colour, gradient, icon or image beats the title', (t) async {
       await t.pumpWidget(_wrap(const CoverArt(title: 'Echo', cover: SereneCover.bloom, size: 100)));
       expect(find.text('E'), findsNothing);
-      await t.pumpWidget(_wrap(const CoverArt(title: 'Echo', color: SereneColors.surface2, size: 100)));
+      await t.pumpWidget(_wrap(CoverArt(title: 'Echo', color: SereneColors.surface2, size: 100)));
       expect(find.text('E'), findsNothing);
       await t.pumpWidget(_wrap(const CoverArt(title: 'Echo', gradient: SereneCovers.north, size: 100)));
       expect(find.text('E'), findsNothing);

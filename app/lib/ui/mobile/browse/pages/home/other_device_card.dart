@@ -113,7 +113,7 @@ class _OtherDeviceCardState extends State<OtherDeviceCard> {
             ),
           ]),
           Row(children: [
-            const SereneIcon(SereneIcons.volume, color: SereneColors.ink2),
+            SereneIcon(SereneIcons.volume, color: SereneColors.ink2),
             SizedBox(width: dp(24)),
             Expanded(child: SereneSlider(
             value: _held ?? s.volume.clamp(0.0, 1.0),

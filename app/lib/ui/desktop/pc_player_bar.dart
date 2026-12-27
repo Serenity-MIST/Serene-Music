@@ -23,6 +23,8 @@ import 'pc_sleep.dart';
 import 'pc_song_extras.dart';
 import 'pc_songs.dart';
 import 'pc_volume.dart';
+import 'package:serene_music/core/themes/theme_now.dart';
+import 'package:serene_music/design/theme/theme_art.dart';
 
 /// Next in the order Off, All, One.
 RepeatMode nextRepeat(RepeatMode m) => switch (m) {
@@ -52,7 +54,9 @@ class PcPlayerBar extends ConsumerWidget {
         final side = small ? px(236) : px(330);
         return SizedBox(
           height: PcSize.playerBar,
-          child: Row(
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(left: 0, right: 0, bottom: PcSize.playerBar, child: ThemeBarEdge(height: px(ThemeNow.instance.side?.edge ?? 12))),
+            Row(
             children: [
               SizedBox(width: px(12)),
               // Now Playing shows the song already.
@@ -89,6 +93,7 @@ class PcPlayerBar extends ConsumerWidget {
               SizedBox(width: px(16)),
             ],
           ),
+          ]),
         );
       },
     );

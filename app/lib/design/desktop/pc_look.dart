@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import '../design.dart';
 import 'pc_kit.dart';
+import 'package:serene_music/core/themes/theme_package.dart';
+import 'package:serene_music/design/theme/theme_art.dart';
 
 /// The app's colour from the top of the space, gone by [height].
 class PcWash extends StatelessWidget {
@@ -25,6 +27,10 @@ class PcWash extends StatelessWidget {
           stops: const [0, 0.42, 0.74, 1],
         ),
       ),
+      child: switch (themeArt(ThemeArt.panel)) {
+        final f? => Align(alignment: Alignment.topRight, child: ThemePicture(f, height: px(260), align: Alignment.topRight)),
+        _ => null,
+      },
     ),
   );
 }

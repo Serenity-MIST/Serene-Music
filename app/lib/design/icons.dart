@@ -2,6 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:lucide_icons_flutter/lucide_icons_600.dart';
+import 'package:serene_music/core/themes/theme_package.dart';
+import 'package:serene_music/design/theme/skin.dart';
+import 'package:serene_music/design/theme/theme_art.dart';
+import 'package:serene_music/design/tokens.dart';
 
 /// Names one Serene icon. Most are drawn from the Lucide icon font ([lucide]);
 /// the few without a good Lucide match (filled shapes, the Serene marks) stay
@@ -476,7 +480,9 @@ class SereneIcon extends StatelessWidget {
         DefaultTextStyle.of(context).style.color ??
         const Color(0xFF000000);
     final lucide = bold ? (icon.lucideBold ?? icon.lucide) : icon.lucide;
-    final Widget picture = lucide != null
+    final Widget picture = identical(icon, SereneIcons.heartFilled) && Skin.now != null && c == SereneColors.on && themeArt(ThemeArt.heartOn) != null
+        ? ThemeOr(ThemeArt.heartOn, size: s, own: const SizedBox.shrink())
+        : lucide != null
         ? Icon(lucide, size: s, color: c)
         : SvgPicture.asset(
             icon.asset,

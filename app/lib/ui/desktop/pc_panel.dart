@@ -20,6 +20,7 @@ import 'pc_lyrics.dart';
 import 'pc_nav.dart';
 import 'pc_song_extras.dart';
 import 'pc_songs.dart';
+import 'package:serene_music/design/theme/theme_art.dart';
 
 class PcSidePanel extends ConsumerWidget {
   const PcSidePanel(this.what, {super.key});
@@ -311,7 +312,7 @@ class PcPlayingPanel extends ConsumerWidget {
         color: PcColors.content,
         child: Stack(
           children: [
-            Positioned(top: 0, left: 0, right: 0, child: PcWash(height: 420)),
+            const Positioned(top: 0, left: 0, right: 0, child: PcWash(height: 420)),
             PcScroll(
               builder: (context, scroll) => ListView(
                 controller: scroll,
@@ -332,7 +333,10 @@ class PcPlayingPanel extends ConsumerWidget {
                     hover: SereneColors.transparent,
                     child: DecoratedBox(
                       decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.shadow45, offset: Offset(0, px(10)), blurRadius: px(32))]),
-                      child: CoverArt(image: imageForSize(context, t.artworkUrl, pxBig(216) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: pxBig(216).clamp(0, px(288)).toDouble()),
+                      child: SizedBox.square(
+                        dimension: pxBig(216).clamp(0, px(288)).toDouble(),
+                        child: ThemeCoverRing(playing: ref.watch(playerSnapshotProvider.select((s) => s.value?.playing ?? false)), child: CoverArt(image: imageForSize(context, t.artworkUrl, pxBig(216) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: pxBig(216).clamp(0, px(288)).toDouble())),
+                      ),
                     ),
                   ),
                   ),

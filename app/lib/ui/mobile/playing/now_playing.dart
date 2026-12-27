@@ -34,6 +34,7 @@ import 'covers.dart' show coverColorsFor, coverLookReadyProvider;
 import 'playing_backend.dart';
 import 'queue_sheet.dart';
 import 'sleep_sheet.dart' show SleepSheet, sleepControlProvider, sleepCountdownProvider;
+import 'package:serene_music/design/theme/theme_art.dart';
 
 // ---------------------------------------------------------------- routes
 
@@ -134,11 +135,11 @@ double _iv(double t, double a, double b, [Curve? c]) {
 }
 
 
-TextStyle _inter(double px, {FontWeight w = FontWeight.w400, Color color = SereneColors.ink, double ls = 0, double? height}) => TextStyle(
+TextStyle _inter(double px, {FontWeight w = FontWeight.w400, Color? color, double ls = 0, double? height}) => TextStyle(
       fontFamily: SereneType.row.fontFamily,
       fontSize: dp(px),
       fontWeight: w,
-      color: color,
+      color: color ?? SereneColors.ink,
       letterSpacing: dp(px * ls),
       height: height,
     );
@@ -619,7 +620,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                       imageFilter: ui.ImageFilter.blur(sigmaX: dp(36), sigmaY: dp(36), tileMode: TileMode.clamp),
                       child: Image(image: ResizeImage(blurCover, width: 48), fit: BoxFit.cover, filterQuality: FilterQuality.low),
                     ),
-                    const ColoredBox(color: SereneColors.shadow45),
+                    ColoredBox(color: SereneColors.shadow45),
                   ]),
                 ),
               ),
@@ -694,7 +695,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           child: RepaintBoundary(
             child: AnimatedBuilder(
               animation: _shift,
-              builder: (context, _) => _movingCover(coverRect.width, t, playing, reduced),
+              builder: (context, _) => ThemeCoverRing(out: 0.122, playing: playing && coverView > 0.95, child: _movingCover(coverRect.width, t, playing, reduced)),
             ),
           ),
         ),
@@ -752,7 +753,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                   curve: SereneMotion.enter,
                   builder: (context, k, child) => Opacity(opacity: k, child: child),
                   child: DecoratedBox(
-                    decoration: const ShapeDecoration(color: SereneColors.shadow45, shape: StadiumBorder()),
+                    decoration: ShapeDecoration(color: SereneColors.shadow45, shape: StadiumBorder()),
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: dp(40), vertical: dp(16)),
                       child: Text(
@@ -979,7 +980,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
     // difference on each side, so the drawn chip stays where it was.
     final touchH = SereneFit.realDp(context, SereneSizes.chipTouch);
     final grow = (touchH - chipH) / 2;
-    Widget chip(int i, double left, double width, Widget child, {required String label, VoidCallback? onTap, VoidCallback? onLongPress, Color bg = SereneColors.fill, GlobalKey? key, bool own = false, Widget Function(Widget)? around}) {
+    Widget chip(int i, double left, double width, Widget child, {required String label, VoidCallback? onTap, VoidCallback? onLongPress, Color? bg, GlobalKey? key, bool own = false, Widget Function(Widget)? around}) {
       final k = _iv(a, 0.55 + i * 0.05, 0.9 + i * 0.05, SereneMotion.expoOut);
       return Positioned(
         left: f.x(left),
@@ -996,14 +997,14 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
                     child: SizedBox(
                       height: touchH,
                       child: Center(
-                        child: SizedBox(height: chipH, child: DecoratedBox(decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()), child: Center(child: child))),
+                        child: SizedBox(height: chipH, child: DecoratedBox(decoration: ShapeDecoration(color: bg ?? SereneColors.fill, shape: const StadiumBorder()), child: Center(child: child))),
                       ),
                     ),
                   )
                 : SerenePressable(
                     key: key,
                     semanticLabel: label,
-                    color: bg,
+                    color: bg ?? SereneColors.fill,
                     pressedColor: SereneColors.ink20,
                     onTap: onTap,
                     onLongPress: onLongPress,
@@ -1452,8 +1453,8 @@ class _ProgressBarState extends ConsumerState<_ProgressBar> {
             height: dp(40),
             width: w,
             child: Stack(children: [
-              Positioned(left: 0, right: 0, top: 0, height: dp(12), child: const DecoratedBox(decoration: ShapeDecoration(color: SereneColors.ink16, shape: StadiumBorder()))),
-              Positioned(left: 0, width: w * p, top: 0, height: dp(12), child: DecoratedBox(decoration: ShapeDecoration(color: SereneColors.on, shape: StadiumBorder()))),
+              Positioned(left: 0, right: 0, top: 0, height: dp(12), child: DecoratedBox(decoration: ShapeDecoration(color: SereneColors.ink16, shape: const StadiumBorder()))),
+              Positioned(left: 0, width: w * p, top: 0, height: dp(12), child: DecoratedBox(decoration: ShapeDecoration(color: SereneColors.on, shape: const StadiumBorder()))),
             ]),
           ),
         ),

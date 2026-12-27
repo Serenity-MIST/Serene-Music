@@ -125,7 +125,7 @@ class _Sample extends ConsumerWidget {
       child: Container(
         constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
         padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 8), SereneFit.realDp(context, 8), SereneFit.realDp(context, 20), SereneFit.realDp(context, 8)),
-        decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+        decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
         child: Row(children: [
           cover,
           SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),

@@ -170,7 +170,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(height: SereneSpace.screenTop),
+          const SizedBox(height: SereneSpace.screenTop),
           PageHeader(title: 'Search', onBack: Navigator.canPop(context) ? () => Navigator.maybePop(context) : null),
           SizedBox(height: dp(24)),
           Padding(
@@ -278,7 +278,7 @@ class _Recents extends ConsumerWidget {
               builder: (context, fold) => MediaRow(
                 title: s,
                 compact: true,
-                cover: const CoverArt(
+                cover: CoverArt(
                   icon: SereneIcons.clock,
                   color: SereneColors.surface2,
                 ),

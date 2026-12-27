@@ -71,7 +71,7 @@ Widget _opt2(_State s) {
             width: d,
             height: d,
             margin: EdgeInsets.symmetric(horizontal: dp(4)),
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
           ),
       ]),
     ),

@@ -99,13 +99,14 @@ class SereneTag extends StatelessWidget {
 /// badge. Settings > Music sources, provider priority. 84 px, or 104 px with a 40 px
 /// letter in the installed-sources block ([fontSize]).
 class PluginBadge extends StatelessWidget {
-  const PluginBadge({super.key, required this.letter, this.health, this.size = 56 / SereneSizes.testScale, this.ringColor = SereneColors.surface, this.fontSize});
+  const PluginBadge({super.key, required this.letter, this.health, this.size = 56 / SereneSizes.testScale, this._ringColor, this.fontSize});
   final String letter;
   final SourceHealth? health;
   final double size;
 
   /// Colour of the gap ring round the dot; match the background it sits on.
-  final Color ringColor;
+  final Color? _ringColor;
+  Color get ringColor => _ringColor ?? SereneColors.surface;
 
   /// Letter size in dp; defaults to 36/84 of [size].
   final double? fontSize;
@@ -115,7 +116,7 @@ class PluginBadge extends StatelessWidget {
         height: size,
         child: Stack(clipBehavior: Clip.none, children: [
           Container(
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
             alignment: Alignment.center,
             child: Text(letter, style: TextStyle(fontFamily: SereneType.family, fontWeight: FontWeight.w700, fontSize: fontSize ?? size * 36 / 84, color: SereneColors.ink)),
           ),
@@ -147,11 +148,11 @@ class AvatarRing extends StatelessWidget {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           // CSS conic-gradient(#d71a20, #f2a541, #d71a20) starts at the top.
-          gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.on, SereneColors.bloom], transform: GradientRotation(-math.pi / 2)),
+          gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.on, SereneColors.bloom], transform: const GradientRotation(-math.pi / 2)),
         ),
         child: Container(
           alignment: Alignment.center,
-          decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
           child: Text(initial, style: TextStyle(fontFamily: SereneType.family, fontWeight: FontWeight.w900, fontSize: size * 0.4, color: SereneColors.ink)),
         ),
       );

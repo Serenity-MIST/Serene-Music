@@ -115,7 +115,7 @@ class DataGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => isDesktop ? PcGroup(children: children) : Container(
     padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, padding)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(children: [for (var i = 0; i < children.length; i++) DataDivided(first: i == 0, child: children[i])]),
   );
 }
@@ -130,7 +130,7 @@ class DataDivided extends StatelessWidget {
       ? child
       : Stack(children: [
           child,
-          Positioned(left: 0, right: 0, top: 0, height: dp(2), child: const IgnorePointer(child: ColoredBox(color: SereneColors.line))),
+          Positioned(left: 0, right: 0, top: 0, height: dp(2), child: IgnorePointer(child: ColoredBox(color: SereneColors.line))),
         ]);
 }
 
@@ -184,10 +184,11 @@ class DataChevron extends StatelessWidget {
 
 /// Ink icon at the start of a row. [size] is real dp (null = the settings row icon, 26).
 class DataIcon extends StatelessWidget {
-  const DataIcon(this.icon, {super.key, this.size, this.color = SereneColors.ink});
+  const DataIcon(this.icon, {super.key, this.size, this._color});
   final SereneIconData icon;
   final double? size;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? SereneColors.ink;
   @override
   Widget build(BuildContext context) => SereneIcon(icon, size: isDesktop && size == null ? px(18) : SereneFit.realDp(context, size ?? SereneSizes.rowIcon), color: color);
 }
@@ -293,12 +294,13 @@ class DataPillButton extends StatelessWidget {
 /// Letter in a circle with an optional health dot on its edge (`.pi`). [size] and [fontSize]
 /// are real dp (default 56, a row cover). [ringColor] is the colour of the surface the badge sits on.
 class SourceBadge extends StatelessWidget {
-  const SourceBadge({super.key, required this.letter, this.health, this.size = SereneSizes.rowCover, this.fontSize, this.ringColor = SereneColors.surface});
+  const SourceBadge({super.key, required this.letter, this.health, this.size = SereneSizes.rowCover, this.fontSize, this._ringColor});
   final String letter;
   final SourceHealth? health;
   final double size;
   final double? fontSize;
-  final Color ringColor;
+  final Color? _ringColor;
+  Color get ringColor => _ringColor ?? SereneColors.surface;
   @override
   Widget build(BuildContext context) {
     final box = isDesktop ? px(size == SereneSizes.rowCover ? 32 : size) : SereneFit.realDp(context, size);
@@ -310,7 +312,7 @@ class SourceBadge extends StatelessWidget {
         Container(
           width: box,
           height: box,
-          decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
           alignment: Alignment.center,
           child: Text(letter, style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: isDesktop ? box * 0.43 : SereneFit.realDp(context, fontSize ?? size * 0.43), height: 1.0, color: SereneColors.ink)),
         ),

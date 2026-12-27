@@ -252,7 +252,7 @@ class _MenuState extends State<_Menu> {
             children: [
               for (final (i, m) in items.indexed)
                 if (m == null)
-                  Padding(padding: EdgeInsets.symmetric(vertical: px(4)), child: SizedBox(height: px(1), child: const ColoredBox(color: PcColors.line)))
+                  Padding(padding: EdgeInsets.symmetric(vertical: px(4)), child: SizedBox(height: px(1), child: ColoredBox(color: PcColors.line)))
                 else
                   _Line(key: keys?[i], item: m, on: on(i), onEnter: () => enter(i), onTap: () => m.sub != null ? _openSub(i) : _pick(m)),
             ],

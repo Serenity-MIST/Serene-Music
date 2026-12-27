@@ -319,7 +319,7 @@ class _Moods extends StatelessWidget {
                 child: PcTap(
                   onTap: () => onPlay(mood),
                   label: 'Play a $name mix',
-                  color: PcTheme.now.value.near(i * 16 - 32, 0.32, 0.72),
+                  color: PcTheme.worn.near(i * 16 - 32, 0.32, 0.72),
                   hover: const Color(0x1FFFFFFF),
                   radius: PcRadius.panel,
                   child: ClipRRect(

@@ -198,7 +198,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
 
     return Container(
       padding: EdgeInsets.symmetric(vertical: SereneFit.realDp(context, 6)),
-      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: ReorderableListView(
         key: const Key('sourceOrderList'),
         shrinkWrap: true,

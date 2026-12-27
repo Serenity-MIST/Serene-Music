@@ -16,6 +16,8 @@ import 'core/bridge/bridge.dart';
 import 'core/desktop/desktop.dart';
 import 'core/desktop/desktop_window.dart';
 import 'core/desktop/pc_certificates.dart';
+import 'core/themes/theme_now.dart';
+import 'design/theme/effects.dart';
 import 'core/device/device_links.dart';
 import 'core/device/screen_up.dart';
 import 'core/device/sign_in_link_messenger.dart';
@@ -88,14 +90,15 @@ Future<void> _main() async {
   onScreenUp(() => bootTiming.mark(BootStep.onScreen));
   unawaited(logScreenAndProcessor());
   await _installCrashHandlers();
+  await ThemeNow.instance.begin();
   // The launch bloom shows at once; the core starts underneath it.
-  runApp(SereneBoot(
+  runApp(EffectStage(child: SereneBoot(
     boot: _boot,
     errorBuilder: (e, s) {
       reportCrash(e, s);
       return SereneApp(greeting: 'Serene failed to start: $e');
     },
-  ));
+  )));
 }
 
 /// Completes after the first frame that has the real app on screen.
@@ -295,7 +298,7 @@ class SereneMusicApp extends StatelessWidget {
     return _app();
   }
 
-  Widget _app() => isDesktop ? PcRepaint(builder: (_) => _material()) : _material();
+  Widget _app() => PcRepaint(builder: (_) => _material());
 
   Widget _material() => MaterialApp(
     navigatorObservers: [AppLogRouteObserver(), ScreenWatch()],

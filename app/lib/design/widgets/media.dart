@@ -328,7 +328,7 @@ class AlbumCard extends StatelessWidget {
   /// Hero tag for the cover, so it can fly into its page.
   final Object? heroTag;
 
-  static final _name = SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink, fontSize: 40 / 2.7);
+  static TextStyle get _name => SereneType.caption.copyWith(height: 1.3, color: SereneColors.ink, fontSize: 40 / 2.7);
 
   @override
   Widget build(BuildContext context) {
@@ -403,8 +403,8 @@ class CapsuleCard extends StatelessWidget {
   final bool downloaded;
   final VoidCallback? onTap;
 
-  static final _name = SereneType.rowStrong.px(42).copyWith(height: 1.2);
-  static final _sub = SereneType.caption.copyWith(color: SereneColors.ink70);
+  static TextStyle get _name => SereneType.rowStrong.px(42).copyWith(height: 1.2);
+  static TextStyle get _sub => SereneType.caption.copyWith(color: SereneColors.ink70);
 
   @override
   Widget build(BuildContext context) => SerenePressable(
@@ -448,7 +448,7 @@ class MediaTile extends StatelessWidget {
   /// Hero tag for the cover.
   final Object? heroTag;
 
-  static final _title = SereneType.rowStrong.px(44).copyWith(height: 1.2);
+  static TextStyle get _title => SereneType.rowStrong.px(44).copyWith(height: 1.2);
 
   @override
   Widget build(BuildContext context) => PressableSurface(
@@ -492,7 +492,7 @@ class TopResultCard extends StatelessWidget {
   /// Hero tag for the cover.
   final Object? heroTag;
 
-  static final _title = SereneType.title.px(56).copyWith(height: 1.15, letterSpacing: dp(56) * -0.01);
+  static TextStyle get _title => SereneType.title.px(56).copyWith(height: 1.15, letterSpacing: dp(56) * -0.01);
 
   @override
   Widget build(BuildContext context) => PressableSurface(
@@ -543,8 +543,8 @@ class PlayDisc extends StatelessWidget {
             width: size,
             height: size,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
-            child: SereneIcon(playing ? SereneIcons.pause : SereneIcons.play, size: size * 0.46, color: SereneColors.ground),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.strong),
+            child: SereneIcon(playing ? SereneIcons.pause : SereneIcons.play, size: size * 0.46, color: SereneColors.onStrong),
           ),
         );
   }
@@ -603,8 +603,8 @@ class StatPill extends StatelessWidget {
   final Widget? trailing;
   final Color? tint;
 
-  static final _value = SereneType.hero.px(72).copyWith(height: 1.1).tabular;
-  static final _caption = SereneType.meta.copyWith(fontSize: dp(28)).tabular;
+  static TextStyle get _value => SereneType.hero.px(72).copyWith(height: 1.1).tabular;
+  static TextStyle get _caption => SereneType.meta.copyWith(fontSize: dp(28)).tabular;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -654,12 +654,13 @@ class ListeningBars extends StatelessWidget {
 /// gradient from the cover tint to surface (70%), padding 46 80; label meta, the hero
 /// figure 6 px below, caption meta 10 px below; a 160 px [StreakDisc] at right 70, top 70.
 class ListeningCapsule extends StatelessWidget {
-  const ListeningCapsule({super.key, required this.label, required this.value, this.caption, this.streakDays, this.tint = SereneColors.tintCapsule});
+  const ListeningCapsule({super.key, required this.label, required this.value, this.caption, this.streakDays, this._tint});
   final String label;
   final String value;
   final String? caption;
   final int? streakDays;
-  final Color tint;
+  final Color? _tint;
+  Color get tint => _tint ?? SereneColors.tintCapsule;
   @override
   Widget build(BuildContext context) => Container(
         constraints: BoxConstraints(minHeight: dp(300)),
@@ -667,8 +668,8 @@ class ListeningCapsule extends StatelessWidget {
           borderRadius: SereneRadii.capsule,
           gradient: LinearGradient(
             // CSS 120deg on a 960 x 300 box: the gradient line runs corner to corner.
-            begin: Alignment(-_cos120, -_sin120),
-            end: Alignment(_cos120, _sin120),
+            begin: const Alignment(-_cos120, -_sin120),
+            end: const Alignment(_cos120, _sin120),
             colors: [tint, SereneColors.surface],
             stops: const [0, 0.7],
           ),

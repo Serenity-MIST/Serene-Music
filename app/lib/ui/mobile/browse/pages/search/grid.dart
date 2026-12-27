@@ -43,7 +43,7 @@ List<Widget> searchGridRows(List<SearchGridItem> items) => evenGridRows([for (fi
 List<Widget> evenGridRows(List<Widget> cells, {String keyPrefix = 'search-grid-row'}) => [
       for (var i = 0; i < cells.length; i += 2)
         Padding(
-          padding: EdgeInsets.fromLTRB(searchGridSide, 0, searchGridSide, searchGridGap),
+          padding: const EdgeInsets.fromLTRB(searchGridSide, 0, searchGridSide, searchGridGap),
           child: Row(
             key: ValueKey('$keyPrefix-${i ~/ 2}'),
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -130,7 +130,7 @@ class _SquareArt extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(size * 0.08),
         child: Stack(fit: StackFit.expand, children: [
-          const ColoredBox(color: SereneColors.surface2),
+          ColoredBox(color: SereneColors.surface2),
           if (img == null)
             fallback
           else
@@ -140,7 +140,7 @@ class _SquareArt extends StatelessWidget {
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => fallback,
             ),
-          const DecoratedBox(
+          DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
           ),

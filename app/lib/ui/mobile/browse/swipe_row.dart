@@ -94,7 +94,7 @@ class _SwipeSongRowState extends ConsumerState<SwipeSongRow> {
         child: Stack(
           children: [
             if (picked)
-              const Positioned.fill(
+              Positioned.fill(
                 child: ColoredBox(color: SereneColors.amberFaint),
               ),
             Padding(
@@ -184,7 +184,7 @@ class _SwipeBackground extends StatelessWidget {
     final color = amber ? SereneColors.on : SereneColors.ink;
     return Container(
       color: amber ? SereneColors.amberFaint : SereneColors.fill,
-      padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       alignment: left ? Alignment.centerLeft : Alignment.centerRight,
       child: ValueListenableBuilder<double>(
         valueListenable: progress,

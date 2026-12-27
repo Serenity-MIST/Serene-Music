@@ -23,7 +23,7 @@ class SereneCoverColors {
   final Color accent2;
 
   /// The mockup's Low Tide look, for when there is no cover or it can't be read.
-  static const fallback = SereneCoverColors(tint: SereneColors.tint, accent: SereneColors.amber, accent2: SereneColors.amberLight);
+  static SereneCoverColors get fallback => SereneCoverColors(tint: SereneColors.tint, accent: SereneColors.amber, accent2: SereneColors.amberLight);
 
   @override
   bool operator ==(Object other) => other is SereneCoverColors && other.tint == tint && other.accent == accent && other.accent2 == accent2;
@@ -160,7 +160,7 @@ SereneCoverColors sereneCoverColorsFromRgba(List<int> rgba) {
   // Mostly grey artwork (black and white photos, grey covers): a cool slate tint.
   if (colourful < 0.04 * total) {
     final l = grey == 0 ? 0.5 : greyL / grey;
-    final slate = HSLColor.fromAHSL(1, 210, 0.18, 0.2).toColor();
+    final slate = const HSLColor.fromAHSL(1, 210, 0.18, 0.2).toColor();
     final ink = HSLColor.fromAHSL(1, 40, 0.15, (0.55 + l * 0.3).clamp(0.55, 0.85)).toColor();
     return SereneCoverColors(tint: slate, accent: ink, accent2: SereneColors.amberLight);
   }

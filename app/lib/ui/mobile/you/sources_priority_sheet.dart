@@ -63,7 +63,7 @@ class _ProviderPrioritySheetState extends ConsumerState<ProviderPrioritySheet> {
       transform: Matrix4.translationValues(0, lifted ? -r(3) : 0, 0),
       decoration: ShapeDecoration(
         color: lifted ? SereneColors.lifted : SereneColors.surface2,
-        shadows: lifted ? const [BoxShadow(color: SereneColors.shadow55, blurRadius: 50 / 2.7, offset: Offset(0, 24 / 2.7))] : null,
+        shadows: lifted ? [BoxShadow(color: SereneColors.shadow55, blurRadius: 50 / 2.7, offset: const Offset(0, 24 / 2.7))] : null,
         shape: StadiumBorder(side: lifted ? BorderSide(color: SereneColors.on, width: dp(3)) : BorderSide.none),
       ),
       child: Row(children: [

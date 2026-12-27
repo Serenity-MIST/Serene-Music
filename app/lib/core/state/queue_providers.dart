@@ -9,6 +9,8 @@ import '../bridge/bridge.dart' as api;
 import '../bridge/bridge.dart' show QueueState, PlayContext, RepeatMode;
 import '../player/player_providers.dart';
 import '../player/player_types.dart';
+import '../themes/theme_package.dart' show ThemeCue;
+import '../../design/theme/effects.dart';
 
 class QueueController {
   QueueController(this._ref);
@@ -20,12 +22,10 @@ class QueueController {
     int startIndex = 0,
     PlayContext? context,
     bool shuffle = false,
-  }) => api.playTracks(
-    trackIds: trackIds,
-    startIndex: startIndex,
-    context: context,
-    shuffle: shuffle,
-  );
+  }) {
+    ThemeEffects.instance.came(ThemeCue.song);
+    return api.playTracks(trackIds: trackIds, startIndex: startIndex, context: context, shuffle: shuffle);
+  }
 
   Future<QueueState> playNext(List<String> trackIds) =>
       api.playNext(trackIds: trackIds);

@@ -10,6 +10,9 @@ import '../covers.dart';
 import '../glyph.dart';
 import '../icons.dart';
 import '../tokens.dart';
+import 'package:serene_music/design/theme/skin.dart';
+import 'package:serene_music/core/themes/theme_package.dart' show ThemeArt;
+import 'package:serene_music/design/theme/theme_art.dart';
 
 /// The exact layered cover for one of the old [SereneCovers] gradients, or null.
 SereneCover? coverForGradient(Gradient g) {
@@ -122,7 +125,7 @@ class CoverArt extends StatelessWidget {
       }
       if (color != null) return (ColoredBox(color: color!), color);
       // The PC app has pictures of its own, in its own colour.
-      if (c != null && isDesktop) return (PcSceneCover(c), PcTheme.now.value.tone(0.2, 0.6));
+      if (c != null && isDesktop) return (PcSceneCover(c), PcTheme.worn.tone(0.2, 0.6));
       if (c != null && icon != null) {
         // An icon cover is a flat tint disc: the painted art (the north window, the
         // lantern glow) would sit behind the glyph and swallow it.
@@ -138,7 +141,7 @@ class CoverArt extends StatelessWidget {
       // Real song, no painted cover asked for: a calm flat disc in the cover's own
       // colour (or surface-2 until it is known), never a fake cover or a grey flash.
       final p = placeholderColor ?? cached?.tint;
-      fill = ColoredBox(color: p ?? (isDesktop ? PcTheme.now.value.tone(0.115, 0.3) : SereneColors.surface2));
+      fill = ColoredBox(color: p ?? (isDesktop ? Skin.or(PcTheme.worn.tone(0.115, 0.3), (s) => s.card2) : SereneColors.surface2));
       shadowTint = p;
     } else {
       final r = standIn(titleDisc);
@@ -177,7 +180,7 @@ class CoverArt extends StatelessWidget {
           if (size > 350)
             const CustomPaint(painter: _BigHairline())
           else
-            const DecoratedBox(
+            DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
             ),
@@ -386,7 +389,7 @@ class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProvid
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
+  Widget build(BuildContext context) => themeArt(ThemeArt.playing) != null ? ThemeOr(ThemeArt.playing, size: widget.size * 1.2, own: const SizedBox.shrink()) : SizedBox.square(
         dimension: widget.size,
         // Its own layer: the page round it is not painted again each frame.
         child: RepaintBoundary(

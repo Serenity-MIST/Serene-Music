@@ -169,7 +169,7 @@ class _PluginLogState extends State<_PluginLog> {
     return Container(
       key: const Key('pluginLog'),
       padding: EdgeInsets.fromLTRB(r(16), r(16), r(16), r(4)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(width: double.infinity, child: Text(summary, key: const Key('logSummary'), style: SereneType.meta.copyWith(color: SereneColors.ink))),
         PressDip(

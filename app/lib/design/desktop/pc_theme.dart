@@ -5,6 +5,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../theme/skin.dart';
+
 /// A colour the app is painted in: one of ours, or any the user mixes.
 @immutable
 class PcTheme {
@@ -36,6 +38,12 @@ class PcTheme {
   final double strength;
 
   static final now = ValueNotifier<PcTheme>(purple);
+
+  /// The colour the app is in: an imported theme's while one is on.
+  static PcTheme get worn => switch (Skin.now) {
+    final s? => PcTheme.mixed(s.on),
+    _ => now.value,
+  };
 
   /// The device setting it is kept in.
   static const settingKey = 'pc_theme';
@@ -167,10 +175,10 @@ class PcLook {
   static const keys = [PcTheme.settingKey, accentKey, glowKey, cornersKey, pictureKey, ownPictureKey, sizeKey, bigKey];
 
   /// Everything the look depends on.
-  static final all = Listenable.merge([PcTheme.now, accent, glow, corners, picture, ownPicture, size, big]);
+  static final all = Listenable.merge([Skin.current, PcTheme.now, accent, glow, corners, picture, ownPicture, size, big]);
 
   /// What is on, what is playing, the main button.
-  static Color get on => accent.value == null ? PcTheme.now.value.accent : readable(accent.value!);
+  static Color get on => Skin.now != null ? Skin.now!.on : accent.value == null ? PcTheme.now.value.accent : readable(accent.value!);
 
   /// Takes a saved value. One it does not know is the first choice.
   static void take(String key, Object? v) {
@@ -210,10 +218,10 @@ class PcTones {
   static Color surface(double light, double part) => PcTheme.now.value.tone(light, part * _glow.colour);
 
   /// The top of a page.
-  static Color get wash => surface(0.235 * _glow.light, 0.62);
+  static Color get wash => Skin.or(surface(0.235 * _glow.light, 0.62), (s) => s.wash);
 
   /// The deep end of a coloured card, and a page's head once it is stuck to the top.
-  static Color get stuck => surface(0.05 + 0.065 * _glow.light, 0.55);
+  static Color get stuck => Skin.or(surface(0.05 + 0.065 * _glow.light, 0.55), (s) => s.card);
 }
 
 /// Draws everything under it again when the look changes. Colours are read where they

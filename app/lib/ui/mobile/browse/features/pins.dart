@@ -193,7 +193,7 @@ class _PinTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
-  static final _title = SereneType.rowStrong.px(46).copyWith(height: 1.2);
+  static TextStyle get _title => SereneType.rowStrong.px(46).copyWith(height: 1.2);
 
   @override
   Widget build(BuildContext context) {

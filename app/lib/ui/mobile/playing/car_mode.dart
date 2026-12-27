@@ -11,8 +11,8 @@ import 'playing_backend.dart';
 
 /// Text style from a mockup size: [px] is the CSS font-size, [track] the
 /// letter-spacing in em.
-TextStyle pxText(double px, {FontWeight w = FontWeight.w400, double track = 0, double height = 1.25, Color color = SereneColors.ink}) =>
-    TextStyle(fontFamily: SereneType.family, fontSize: dp(px), fontWeight: w, height: height, letterSpacing: dp(px) * track, color: color);
+TextStyle pxText(double px, {FontWeight w = FontWeight.w400, double track = 0, double height = 1.25, Color? color}) =>
+    TextStyle(fontFamily: SereneType.family, fontSize: dp(px), fontWeight: w, height: height, letterSpacing: dp(px) * track, color: color ?? SereneColors.ink);
 
 /// A pill button with mockup numbers (`.pill-btn`): [height], [hPad] and
 /// [fontPx] in mockup px. [kind] picks the look.
@@ -174,10 +174,11 @@ class _CarButton extends StatelessWidget {
 }
 
 class _CarPill extends StatelessWidget {
-  const _CarPill({required this.label, required this.icon, required this.onTap, this.iconColor = SereneColors.ink});
+  const _CarPill({required this.label, required this.icon, required this.onTap, this._iconColor});
   final String label;
   final Object icon;
-  final Color iconColor;
+  final Color? _iconColor;
+  Color get iconColor => _iconColor ?? SereneColors.ink;
   final VoidCallback onTap;
 
   /// A pill (one regular pill high) in a third of the row: the icon sits above the label so the

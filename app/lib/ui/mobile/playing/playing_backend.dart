@@ -18,6 +18,8 @@ import 'package:serene_music/core/state/sleep_timer_provider.dart';
 import 'package:serene_music/core/images/cover_image.dart' show sereneCoverImage;
 import 'package:serene_music/design/design.dart';
 
+import '../../../core/themes/theme_package.dart' show ThemeCue;
+import '../../../design/theme/effects.dart';
 import '../browse/data.dart' show playRecentItem;
 import 'covers.dart';
 export 'covers.dart' show CoverLook, lookFor;
@@ -124,16 +126,28 @@ class CorePlayingBackend implements PlayingBackend {
   @override
   void prepareTrack(String trackId) => _ref.read(trackPreparerProvider).touch(trackId);
   @override
-  Future<void> playPause() => _ref.read(serenePlayerProvider).playPause();
+  Future<void> playPause() {
+    ThemeEffects.instance.came(_ref.read(playerSnapshotProvider).value?.playing ?? false ? ThemeCue.pause : ThemeCue.play);
+    return _ref.read(serenePlayerProvider).playPause();
+  }
   @override
-  Future<void> next() => _ref.read(serenePlayerProvider).next();
+  Future<void> next() {
+    ThemeEffects.instance.came(ThemeCue.next);
+    return _ref.read(serenePlayerProvider).next();
+  }
   @override
-  Future<void> previous() => _ref.read(serenePlayerProvider).previous();
+  Future<void> previous() {
+    ThemeEffects.instance.came(ThemeCue.prev);
+    return _ref.read(serenePlayerProvider).previous();
+  }
   @override
   Future<void> seek(Duration position) =>
       _ref.read(serenePlayerProvider).seek(position);
   @override
-  Future<QueueState> setShuffle(bool on) => _q.setShuffle(on);
+  Future<QueueState> setShuffle(bool on) {
+    ThemeEffects.instance.came(ThemeCue.shuffle);
+    return _q.setShuffle(on);
+  }
   @override
   Future<QueueState> setRepeat(RepeatMode mode) => _q.setRepeat(mode);
   @override

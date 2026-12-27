@@ -132,7 +132,7 @@ class _LyricsSharePageState extends ConsumerState<LyricsSharePage> {
                   child: InkResponse(
                     onTap: () => Navigator.of(context).maybePop(),
                     radius: 28,
-                    child: const SizedBox(width: 64, height: 64, child: Center(child: SereneIcon(SereneIcons.close, size: 26, color: SereneColors.ink))),
+                    child: SizedBox(width: 64, height: 64, child: Center(child: SereneIcon(SereneIcons.close, size: 26, color: SereneColors.ink))),
                   ),
                 ),
                 Expanded(child: Text('Share lyrics', style: SereneType.section)),
@@ -276,7 +276,7 @@ class _LyricCard extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     lines.join('\n'),
-                    style: SereneType.lyrics.copyWith(fontSize: size, height: 1.22, shadows: [Shadow(color: SereneColors.calmTextShadow, blurRadius: 12)]),
+                    style: SereneType.lyrics.copyWith(fontSize: size, height: 1.22, shadows: [const Shadow(color: SereneColors.calmTextShadow, blurRadius: 12)]),
                   ),
                 ),
               ),

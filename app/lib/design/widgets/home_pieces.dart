@@ -14,6 +14,8 @@ import 'basics.dart';
 import 'buttons.dart';
 import 'media.dart';
 import 'pressable.dart';
+import 'package:serene_music/core/themes/theme_now.dart';
+import 'package:serene_music/design/theme/theme_art.dart';
 
 Widget _heroTag(Object? tag, Widget child) => tag == null ? child : Hero(tag: tag, child: child);
 
@@ -40,7 +42,7 @@ class _ArtCover extends StatelessWidget {
         height: size,
         child: Stack(fit: StackFit.expand, children: [
           art,
-          const DecoratedBox(
+          DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
           ),
@@ -149,7 +151,7 @@ class HomeBackdrop extends StatelessWidget {
   final ImageProvider? image;
   final SereneCover? cover;
 
-  static final double _bleed = 100 / 2.7;
+  static const double _bleed = 100 / 2.7;
 
   /// How far down the fade reaches.
   final double height;
@@ -162,7 +164,8 @@ class HomeBackdrop extends StatelessWidget {
         image: image,
         cover: cover,
         builder: (context, colors) {
-          final fade = ExcludeSemantics(
+          final scene = ThemeNow.instance.scene;
+          final fade = scene != null ? ThemeTopScene(scene) : ExcludeSemantics(
             child: IgnorePointer(
             child: TweenAnimationBuilder<Color?>(
               tween: ColorTween(end: colors.tint),
@@ -279,9 +282,9 @@ class MadeForYouHero extends StatefulWidget {
   final Object? heroTag;
   final bool breathe;
 
-  static final _title = SereneType.title.px(52).copyWith(height: 1.15, letterSpacing: dp(52) * -0.01);
-  static final _label = SereneType.caption.copyWith(color: SereneColors.ink70);
-  static final _sub = SereneType.meta.copyWith(color: SereneColors.ink70);
+  static TextStyle get _title => SereneType.title.px(52).copyWith(height: 1.15, letterSpacing: dp(52) * -0.01);
+  static TextStyle get _label => SereneType.caption.copyWith(color: SereneColors.ink70);
+  static TextStyle get _sub => SereneType.meta.copyWith(color: SereneColors.ink70);
 
   @override
   State<MadeForYouHero> createState() => _MadeForYouHeroState();
@@ -623,7 +626,7 @@ class _JumpTile extends StatelessWidget {
   final JumpBackInItem item;
   final bool animate;
 
-  static final _title = SereneType.rowStrong.px(46).copyWith(height: 1.2);
+  static TextStyle get _title => SereneType.rowStrong.px(46).copyWith(height: 1.2);
 
   @override
   Widget build(BuildContext context) {

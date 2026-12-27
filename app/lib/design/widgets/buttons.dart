@@ -10,6 +10,7 @@ import 'dialog.dart' show SereneDialogScope;
 import 'fit_label.dart';
 export 'fit_label.dart';
 import 'pressable.dart';
+import 'package:serene_music/design/theme/skin.dart';
 
 /// Shared pressable surface: fills with [color], switches to [pressed] the moment a finger
 /// lands, fades back over 150 ms, sinks to 97% and acts on lift (built on [SerenePressable]).
@@ -21,7 +22,7 @@ class PressableSurface extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.color = SereneColors.transparent,
-    this.pressed = SereneColors.surface2,
+    this._pressed,
     this.circle = false,
     this.borderRadius = SereneRadii.pill,
     this.borderColor,
@@ -54,7 +55,8 @@ class PressableSurface extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Color color;
-  final Color pressed;
+  final Color? _pressed;
+  Color get pressed => _pressed ?? SereneColors.surface2;
   final bool circle;
   final BorderRadius borderRadius;
   final Color? borderColor;
@@ -151,7 +153,7 @@ class SerenePillButton extends StatelessWidget {
     }
     double r(double v) => SereneFit.realDp(context, v);
     final (bg, pressed, fg, border) = switch (kind) {
-      ButtonKind.primary => (SereneColors.ink, SereneColors.inkPressed, SereneColors.ground, null),
+      ButtonKind.primary => (SereneColors.strong, Skin.or(SereneColors.inkPressed, (s) => s.hot), SereneColors.onStrong, null),
       ButtonKind.secondary => (SereneColors.surface, SereneColors.surface2, SereneColors.ink, null),
       ButtonKind.outline => (SereneColors.transparent, SereneColors.fill, SereneColors.ink, SereneColors.outline),
       ButtonKind.amber => (SereneColors.on, SereneColors.onPressed, SereneColors.ground, null),
@@ -285,8 +287,8 @@ class IconCircleButton extends StatelessWidget {
     final box = size ?? SereneFit.realDp(context, SereneSizes.iconButtonVisible);
     final tap = SereneFit.minTapOf(context);
     final glyph = iconSize ?? (size == null ? SereneFit.realDp(context, SereneSizes.iconButtonGlyph) : size! * 0.5);
-    final bg = filled ? SereneColors.ink : amber ? SereneColors.on : surface ? SereneColors.surface : SereneColors.fill;
-    final fg = iconColor ?? ((filled || amber) ? SereneColors.ground : SereneColors.ink2);
+    final bg = filled ? SereneColors.strong : amber ? SereneColors.on : surface ? SereneColors.surface : SereneColors.fill;
+    final fg = iconColor ?? ((filled || amber) ? SereneColors.onStrong : SereneColors.ink2);
     return PressableSurface(
       onTap: onPressed,
       semanticLabel: semanticLabel ?? tooltip ?? sereneIconLabel(icon),
@@ -389,7 +391,7 @@ class SereneChip extends StatelessWidget {
       );
     }
     final on = selected;
-    final bg = on ? (amber ? SereneColors.on : SereneColors.ink) : SereneColors.fill;
+    final bg = on ? (amber ? SereneColors.on : SereneColors.strong) : SereneColors.chip;
     final style = on ? SereneType.chipOn : SereneType.chip;
     double r(double v) => SereneFit.realDp(context, v);
     // Shrinks to fit when the chip has a bounded width; in a scrolling row it keeps its natural width.

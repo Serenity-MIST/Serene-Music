@@ -102,7 +102,7 @@ class PcSleepFlyout extends ConsumerWidget {
             ),
           ],
         ),
-        if (on) Padding(padding: EdgeInsets.symmetric(vertical: px(9)), child: SizedBox(height: px(1), child: const ColoredBox(color: PcColors.line))),
+        if (on) Padding(padding: EdgeInsets.symmetric(vertical: px(9)), child: SizedBox(height: px(1), child: ColoredBox(color: PcColors.line))),
         if (st.active && !st.endOfTrack && songs == null) line(SereneIcons.plus, '5 more minutes', () => run(ctl.plusFive(left: left))),
         if (on) line(SereneIcons.close, 'Turn off timer', () => run(ctl.cancel())),
       ],
