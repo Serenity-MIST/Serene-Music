@@ -727,7 +727,7 @@ class _DownloadCapsule extends StatelessWidget {
             SereneIcon(
               SereneIcons.download,
               size: dp(44),
-              color: SereneColors.amber,
+              color: SereneColors.on,
             )
           else
             DownloadedMark(size: dp(56)),

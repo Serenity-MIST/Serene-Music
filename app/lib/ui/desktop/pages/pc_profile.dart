@@ -8,7 +8,6 @@ import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
-import '../../mobile/browse/helpers.dart' show coverForNamed, imageForSize;
 import '../../mobile/browse/nav.dart' show openArtist;
 import '../../mobile/you/account_sheet.dart' show showAccountSheet;
 import '../../mobile/you/activity_page.dart';
@@ -25,6 +24,7 @@ import '../../mobile/you/you_backend.dart' show youBackendProvider;
 import '../../mobile/you/you_common.dart';
 import '../../mobile/you/you_providers.dart';
 import '../pc_tiles.dart';
+import '../../mobile/browse/helpers.dart' show coverForNamed, imageForSize;
 import 'pc_page.dart';
 import 'pc_stats.dart' show PcAcross;
 
@@ -54,33 +54,27 @@ class PcProfile extends ConsumerWidget {
     void open(Widget page) => pushYou<void>(context, page);
 
     return PcPage(
+      wash: true,
       slivers: [
+        SliverToBoxAdapter(
+          child: PcHead(
+            cover: (s) => ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath, size: s),
+            kind: 'Profile',
+            title: profile?.displayName ?? 'Your profile',
+            under: [
+              Text(account, style: PcType.row.copyWith(color: SereneColors.ink80)),
+              if (session != null) const _SyncLine(),
+              if (since != null) Text('Listening since ${_months[since.month - 1]} ${since.year}', style: PcType.row.copyWith(color: SereneColors.ink80)),
+              if (ref.watch(privateSessionProvider).value ?? false) Text('Private session is on', style: PcType.row.copyWith(color: SereneColors.on)),
+            ],
+          ),
+        ),
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath, size: px(116)),
-                    SizedBox(width: px(24)),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Semantics(header: true, child: Text(profile?.displayName ?? 'Your profile', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.hero)),
-                          SizedBox(height: px(6)),
-                          Text(account, style: PcType.meta),
-                          if (session != null) const _SyncLine(),
-                          if (since != null) Text('Listening since ${_months[since.month - 1]} ${since.year}', style: PcType.meta),
-                          if (ref.watch(privateSessionProvider).value ?? false) Text('Private session is on', style: PcType.meta.copyWith(color: SereneColors.amber)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: px(20)),
                 Wrap(
                   spacing: px(8),
                   runSpacing: px(8),
@@ -140,7 +134,7 @@ class PcProfile extends ConsumerWidget {
           ),
         ],
       ],
-    );
+      );
   }
 }
 

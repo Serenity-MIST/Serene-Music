@@ -4,13 +4,19 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+### Added
+- **Pick a colour for the PC app** in Settings, Look and feel: purple, blue, teal, green, amber, red, pink or grey. The whole app takes it, and it no longer changes with the song
+- **The playing song beside the page on a PC**, with its lyrics, what is next and the artist. A button in the player bar shows or hides it
+- **Moods to play from the PC's Search page**, with your recent searches and the artists you play. The best match shows large above the results
+
 ### Changed
+- **A new look for the PC app.** Rounded panels, big covers and names, a picture on Home, shelves you can page through, and new made-up covers for mixes
+- **Play stays at the top on a PC** while you scroll through a playlist, an album or an artist
+- **The Library on a PC opens as covers.** The button at its top right brings the list back
 - The Library, and the playlists beside it on a PC, go by what you played last. What you start moves to the top at once
 - **Stats, Listening history, For you now, Ask Serene and Profile** fill the window on a PC. The hours and weekdays, and your top songs, artists, albums and genres, stand side by side
 - **"For you now" on a PC** starts with the mix for the time of day
 - Settings are wider on a big window
-
-## [Unreleased]
 
 ## [1.1.3-beta.2] (27 Dec 2026)
 

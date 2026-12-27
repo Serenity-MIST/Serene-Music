@@ -644,7 +644,7 @@ class SereneScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // On a PC the window draws the frame; this is only the page.
-    if (isDesktop) return Material(color: PcColors.content, child: body);
+    if (isDesktop) return Material(color: PcOnWash.ground(context), child: body);
     final mq = MediaQuery.of(context);
     final hasChrome = miniPlayer != null || nav != null;
     // On a phone with a gesture or button bar keep the nav clear of it.

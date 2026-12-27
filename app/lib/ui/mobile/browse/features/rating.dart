@@ -64,7 +64,7 @@ class _Stars extends StatelessWidget {
             child: SizedBox(
               width: box,
               height: box,
-              child: Center(child: SereneIcon(SereneIcons.star, size: box * 0.8, color: (current ?? 0) >= n ? SereneColors.amber : SereneColors.ink3)),
+              child: Center(child: SereneIcon(SereneIcons.star, size: box * 0.8, color: (current ?? 0) >= n ? SereneColors.on : SereneColors.ink3)),
             ),
           ),
         ),

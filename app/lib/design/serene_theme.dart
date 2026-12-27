@@ -40,7 +40,7 @@ ThemeData sereneTheme() {
     textTheme: text,
     splashFactory: NoSplash.splashFactory,
     highlightColor: SereneColors.transparent,
-    textSelectionTheme: const TextSelectionThemeData(cursorColor: SereneColors.amber, selectionColor: SereneColors.amberFaint, selectionHandleColor: SereneColors.amber),
+    textSelectionTheme: TextSelectionThemeData(cursorColor: SereneColors.on, selectionColor: SereneColors.amberFaint, selectionHandleColor: SereneColors.on),
     dividerColor: SereneColors.line,
     dividerTheme: const DividerThemeData(color: SereneColors.line, thickness: 0.75, space: 0.75),
     iconTheme: const IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
@@ -54,7 +54,7 @@ ThemeData sereneTheme() {
     ),
     sliderTheme: SliderThemeData(
       trackHeight: SereneSpace.sliderTrack,
-      activeTrackColor: SereneColors.amber,
+      activeTrackColor: SereneColors.on,
       inactiveTrackColor: SereneColors.track,
       thumbColor: SereneColors.ink,
       overlayColor: SereneColors.transparent,
@@ -62,10 +62,10 @@ ThemeData sereneTheme() {
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? SereneColors.ground : SereneColors.ink),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? SereneColors.amber : SereneColors.track),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? SereneColors.on : SereneColors.track),
       trackOutlineColor: const WidgetStatePropertyAll(SereneColors.transparent),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(color: SereneColors.amber),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: SereneColors.on),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: SereneColors.menuPill,
       elevation: 0,

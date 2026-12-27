@@ -200,7 +200,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
       if (empty.value ?? true) {
         // Fresh install: one calm card, three ways in.
         return RefreshIndicator(
-          color: SereneColors.amber,
+          color: SereneColors.on,
           backgroundColor: SereneColors.surface,
           onRefresh: () async => _refresh(ref),
           child: ListView(padding: EdgeInsets.only(bottom: dp(40)), children: [
@@ -391,7 +391,7 @@ class _OnlineHomeState extends ConsumerState<_OnlineHome> {
     }
 
     return RefreshIndicator(
-      color: SereneColors.amber,
+      color: SereneColors.on,
       backgroundColor: SereneColors.surface,
       onRefresh: () async => _refresh(ref),
       child: ListView(

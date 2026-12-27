@@ -127,7 +127,7 @@ class _AskPageState extends ConsumerState<AskPage> {
                 minLines: 1,
                 maxLines: 3,
                 style: SereneType.field,
-                cursorColor: SereneColors.amber,
+                cursorColor: SereneColors.on,
                 onSubmitted: _ask,
                 decoration: InputDecoration(
                   border: InputBorder.none,

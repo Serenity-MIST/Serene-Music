@@ -158,7 +158,7 @@ class _StorageSizeDialogState extends State<StorageSizeDialog> {
                 onChanged: _typed,
                 onSubmitted: (_) => _save(),
                 style: SereneType.field,
-                cursorColor: SereneColors.amber,
+                cursorColor: SereneColors.on,
                 decoration: InputDecoration(border: InputBorder.none, isCollapsed: true, hintText: 'Type a size', hintStyle: SereneType.field.copyWith(color: SereneColors.ink3)),
               ),
             ),

@@ -391,7 +391,7 @@ class FormField2 extends StatelessWidget {
       autocorrect: false,
       enableSuggestions: !obscure,
       style: SereneType.field,
-      cursorColor: SereneColors.amber,
+      cursorColor: SereneColors.on,
       decoration: InputDecoration(
         border: InputBorder.none,
         isCollapsed: true,

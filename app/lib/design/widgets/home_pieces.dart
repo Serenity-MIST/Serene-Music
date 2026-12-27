@@ -48,7 +48,7 @@ class _ArtCover extends StatelessWidget {
       ),
     );
     if (ring != null) {
-      w = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.amber, spreadRadius: ring!)]), child: w);
+      w = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.on, spreadRadius: ring!)]), child: w);
     }
     return SizedBox(width: size, height: size, child: w);
   }
@@ -631,7 +631,7 @@ class _JumpTile extends StatelessWidget {
     final h = r(56);
     final cover = r(44);
     final playing = item.playing;
-    final titleColor = playing ? SereneColors.amber : SereneColors.ink;
+    final titleColor = playing ? SereneColors.on : SereneColors.ink;
     return PressableSurface(
       onTap: item.onTap,
       button: true,

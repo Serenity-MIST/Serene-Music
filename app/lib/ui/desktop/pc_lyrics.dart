@@ -99,7 +99,10 @@ class _SyncedState extends ConsumerState<_Synced> {
     if (DateTime.now().difference(_hands) < const Duration(seconds: 4)) return;
     final c = _keys[i].currentContext;
     if (c == null) return;
-    Scrollable.ensureVisible(c, alignment: 0.35, duration: jump || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 450), curve: Curves.easeInOutCubic);
+    final line = c.findRenderObject();
+    if (line == null || !_scroll.hasClients) return;
+    // This list alone: what the lyrics lie in (the panel) stays where it is.
+    _scroll.position.ensureVisible(line, alignment: 0.35, duration: jump || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 450), curve: Curves.easeInOutCubic);
   }
 
   @override
@@ -134,7 +137,7 @@ class _SyncedState extends ConsumerState<_Synced> {
                   padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(widget.big ? 8 : 5)),
                   child: Text(
                     line.text.trim().isEmpty ? ' ' : line.text,
-                    style: style.copyWith(color: i == now ? SereneColors.amber : (now != null && i < now) ? (strong ? SereneColors.ink80 : SereneColors.ink52) : (strong ? SereneColors.ink : SereneColors.ink80)),
+                    style: style.copyWith(color: i == now ? SereneColors.on : (now != null && i < now) ? (strong ? SereneColors.ink80 : SereneColors.ink52) : (strong ? SereneColors.ink : SereneColors.ink80)),
                   ),
                 ),
               ),

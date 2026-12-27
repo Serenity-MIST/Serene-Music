@@ -491,7 +491,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 // Rows already taken by the local, snoozed and downloaded rows, for the stagger.
                 final firstRow = [showLocal, showSnoozed, showDl].where((v) => v).length;
                 final list = RefreshIndicator(
-                  color: SereneColors.amber,
+                  color: SereneColors.on,
                   backgroundColor: SereneColors.surface,
                   onRefresh: () async => refreshBrowse(ref),
                   child: RowListView(
@@ -513,7 +513,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                 child: MediaRow(
                                   title: e.title,
                                   titleColor: e.isPlayingFrom(playCtx)
-                                      ? SereneColors.amber
+                                      ? SereneColors.on
                                       : null,
                                   subtitle: e.subtitle,
                                   cover: _rowCover(e),
@@ -676,7 +676,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                 cover: CoverArt(
                                   color: SereneColors.amberFaint,
                                   icon: SereneIcons.download,
-                                  iconColor: SereneColors.amber,
+                                  iconColor: SereneColors.on,
                                 ),
                                 onTap: () => openDownloaded(context),
                               ),
@@ -775,7 +775,7 @@ class _DownloadedTile extends StatelessWidget {
             color: SereneColors.amberFaint,
             size: dp(170),
             icon: SereneIcons.download,
-            iconColor: SereneColors.amber,
+            iconColor: SereneColors.on,
             iconSize: dp(75),
           ),
           SizedBox(height: dp(12)),

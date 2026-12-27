@@ -104,7 +104,7 @@ class _SereneSwitchState extends State<SereneSwitch> with SingleTickerProviderSt
                   final stretched = knob * (1 + SereneSwitch.stretch * _bump(t));
                   final centre = pad + knob / 2 + t * (w - 2 * pad - knob);
                   return DecoratedBox(
-                    decoration: BoxDecoration(color: Color.lerp(SereneColors.ringTrack, SereneColors.amber, t.clamp(0.0, 1.0)), borderRadius: BorderRadius.circular(h / 2)),
+                    decoration: BoxDecoration(color: Color.lerp(SereneColors.ringTrack, SereneColors.on, t.clamp(0.0, 1.0)), borderRadius: BorderRadius.circular(h / 2)),
                     child: Stack(children: [
                       Positioned(
                         left: centre - stretched / 2,
@@ -448,9 +448,9 @@ class _SereneSliderState extends State<SereneSlider> with SingleTickerProviderSt
                   bar(w, SereneColors.track),
                   if (widget.used != null) ...[
                     bar(w * f, SereneColors.sliderCap),
-                    bar(w * widget.used!.clamp(0.0, 1.0), SereneColors.amber),
+                    bar(w * widget.used!.clamp(0.0, 1.0), SereneColors.on),
                   ] else if (!widget.centerMark)
-                    bar(w * f, SereneColors.amber),
+                    bar(w * f, SereneColors.on),
                   if (widget.centerMark)
                     Positioned(
                       left: w / 2 - r(1.5),

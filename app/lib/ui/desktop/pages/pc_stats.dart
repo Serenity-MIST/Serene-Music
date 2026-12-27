@@ -28,47 +28,129 @@ class PcStatsBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = stats;
     final split = typeBreakdown(s.totals.perDevice, devices) ?? const <TypeTotal>[];
-    final figures = [
-      _Figure(name: 'Listened', value: s.totals.total.text, under: [for (final d in split) '${d.label} ${d.text}'].join(', '), valueKey: const Key('statsTotal')),
-      _Figure(name: 'Songs played', value: '${s.totals.plays}'),
-      _Figure(name: 'Days in a row', value: '${s.streaks.currentDays}', under: s.streaks.longestDays > 0 ? 'Longest: ${s.streaks.longestDays}' : ''),
-    ];
     final songs = [for (final t in s.topTracks) t.track];
+    int most(Iterable<int> plays) => plays.fold(1, (a, b) => a > b ? a : b);
+    void playTop(api.TopTrack t) => playCollection(context, ref, tracks: songs, ctx: api.PlayContext(contextType: api.ContextType.other, title: 'Top songs'), start: t.track);
     final tops = [
       _Top('Songs', [
         for (final t in s.topTracks)
-          _TopRow(t.rank, t.track.title, t.track.artistDisplay, t.plays, statCover(t.track.artworkUrl, id: t.track.id, size: px(36)), () => playCollection(context, ref, tracks: songs, ctx: api.PlayContext(contextType: api.ContextType.other, title: 'Top songs'), start: t.track)),
+          _TopRow(t.rank, t.track.title, t.track.artistDisplay, t.plays, most(s.topTracks.map((x) => x.plays)), statCover(t.track.artworkUrl, id: t.track.id, size: px(44)), () => playTop(t)),
       ]),
       _Top('Artists', [
-        for (final t in s.topArtists) _TopRow(t.rank, t.artist.name, t.time.text, t.plays, statCover(t.artist.artworkUrl, id: t.artist.id, size: px(36)), () => openArtist(context, t.artist.id, name: t.artist.name)),
+        for (final t in s.topArtists) _TopRow(t.rank, t.artist.name, t.time.text, t.plays, most(s.topArtists.map((x) => x.plays)), statCover(t.artist.artworkUrl, id: t.artist.id, size: px(44)), () => openArtist(context, t.artist.id, name: t.artist.name)),
       ]),
       _Top('Albums', [
-        for (final t in s.topAlbums) _TopRow(t.rank, t.album.title, t.album.artistDisplay, t.plays, statCover(t.album.artworkUrl, id: t.album.id, size: px(36)), () => openAlbum(context, t.album.id)),
+        for (final t in s.topAlbums) _TopRow(t.rank, t.album.title, t.album.artistDisplay, t.plays, most(s.topAlbums.map((x) => x.plays)), statCover(t.album.artworkUrl, id: t.album.id, size: px(44)), () => openAlbum(context, t.album.id)),
       ]),
-      _Top('Genres', [for (final t in s.topGenres) _TopRow(t.rank, t.name, t.time.text, t.plays, null, null)]),
+      _Top('Genres', [for (final t in s.topGenres) _TopRow(t.rank, t.name, t.time.text, t.plays, most(s.topGenres.map((x) => x.plays)), null, null)]),
+    ];
+    final song = s.topTracks.firstOrNull, artist = s.topArtists.firstOrNull, album = s.topAlbums.firstOrNull;
+    final firsts = [
+      if (artist != null) _First('Top artist', artist.artist.name, sereneCount(artist.plays, 'play'), artist.artist.artworkUrl, artist.artist.id, () => openArtist(context, artist.artist.id, name: artist.artist.name)),
+      if (song != null) _First('Top song', song.track.title, '${song.track.artistDisplay} · ${sereneCount(song.plays, 'play')}', song.track.artworkUrl, song.track.id, () => playTop(song)),
+      if (album != null) _First('Top album', album.album.title, '${album.album.artistDisplay} · ${sereneCount(album.plays, 'play')}', album.album.artworkUrl, album.album.id, () => openAlbum(context, album.album.id)),
+    ];
+    final facts = [
+      ('${s.totals.plays}', s.totals.plays == 1 ? 'song played' : 'songs played'),
+      ('${s.streaks.currentDays}', s.streaks.currentDays == 1 ? 'day in a row' : 'days in a row'),
+      if (s.streaks.longestDays > 0) ('${s.streaks.longestDays}', 'your longest run'),
     ];
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
       child: LayoutBuilder(
         builder: (context, box) {
           final wide = box.maxWidth >= px(780);
-          final across = box.maxWidth >= px(1120) ? 4 : wide ? 2 : 1;
+          final across = box.maxWidth >= px(1180) ? 4 : wide ? 2 : 1;
           final heat = _Part('When you listen', LayoutBuilder(builder: (_, b) => HeatmapGrid(heatmap: s.heatmap, width: b.maxWidth.clamp(0.0, px(900)))));
-          final week = _Part('By weekday', WeekdayBars(minutes: weekdays, today: DateTime.now().weekday - 1, height: px(128)));
+          final week = _Part('By weekday', WeekdayBars(minutes: weekdays, today: DateTime.now().weekday - 1, height: px(140)));
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PcAcross(across: wide ? 3 : 1, gap: 16, children: figures),
+              // The number the page is about, with what it is made of beside it.
+              Padding(
+                padding: EdgeInsets.only(top: px(12), bottom: px(28)),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: px(56),
+                  runSpacing: px(16),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('You listened for', style: PcType.row.copyWith(color: SereneColors.ink80)),
+                        Text(s.totals.total.text, key: const Key('statsTotal'), style: PcBigName.style(wide ? 72 : 48).tabular),
+                        if (split.isNotEmpty) Text([for (final d in split) '${d.label} ${d.text}'].join(' · '), style: PcType.row.copyWith(color: SereneColors.ink80)),
+                      ],
+                    ),
+                    for (final (n, what) in facts)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [Text(n, style: PcType.hero.tabular), Text(what, style: PcType.row.copyWith(color: SereneColors.ink80))],
+                      ),
+                  ],
+                ),
+              ),
+              if (firsts.isNotEmpty) PcAcross(across: wide ? firsts.length : 1, gap: 16, children: firsts),
+              SizedBox(height: px(16)),
               if (wide)
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 11, child: heat), SizedBox(width: px(40)), Expanded(flex: 10, child: week)])
-              else ...[heat, week],
-              PcAcross(across: across, gap: 32, children: tops),
+                _Side(first: heat, second: week)
+              else ...[heat, SizedBox(height: px(16)), week],
+              SizedBox(height: px(16)),
+              PcAcross(across: across, gap: 16, children: tops),
             ],
           );
         },
       ),
     );
   }
+}
+
+/// Two parts side by side.
+class _Side extends StatelessWidget {
+  const _Side({required this.first, required this.second});
+  final Widget first, second;
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [Expanded(flex: 11, child: first), SizedBox(width: px(16)), Expanded(flex: 10, child: second)],
+  );
+}
+
+/// What you played most, on a card in its own colour.
+class _First extends StatelessWidget {
+  const _First(this.what, this.name, this.under, this.art, this.id, this.onTap);
+  final String what, name, under, id;
+  final String? art;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => PcTap(
+      onTap: onTap,
+      radius: PcRadius.panel,
+      label: '$what, $name, $under',
+      child: PcToneBox(
+        padding: EdgeInsets.all(px(20)),
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              statCover(art, id: id, size: px(box.maxWidth < px(260) ? 72 : 112)),
+              SizedBox(width: px(20)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(what, style: PcType.cell.copyWith(color: SereneColors.ink80)),
+                    SizedBox(height: px(4)),
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.section),
+                    SizedBox(height: px(4)),
+                    Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: SereneColors.ink80)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 }
 
 /// [children] in [across] columns, row by row.
@@ -105,26 +187,12 @@ class _Part extends StatelessWidget {
   final String name;
   final Widget child;
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [PcSection(name, inset: false), child]);
-}
-
-class _Figure extends StatelessWidget {
-  const _Figure({required this.name, required this.value, this.under = '', this.valueKey});
-  final String name, value, under;
-  final Key? valueKey;
-  @override
   Widget build(BuildContext context) => Container(
-    constraints: BoxConstraints(minHeight: px(104)),
-    padding: EdgeInsets.all(px(16)),
-    decoration: BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group),
+    decoration: BoxDecoration(color: PcColors.card, borderRadius: PcRadius.panel),
+    padding: EdgeInsets.fromLTRB(px(20), px(16), px(20), px(20)),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(name, style: PcType.meta),
-        SizedBox(height: px(4)),
-        Text(value, key: valueKey, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.hero.tabular),
-        if (under.isNotEmpty) Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
-      ],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [Semantics(header: true, child: Text(name, style: PcType.part.copyWith(fontSize: px(18)))), SizedBox(height: px(14)), child],
     ),
   );
 }
@@ -138,35 +206,48 @@ class _Top extends StatelessWidget {
 }
 
 class _TopRow extends StatelessWidget {
-  const _TopRow(this.rank, this.title, this.under, this.plays, this.cover, this.onTap);
-  final int rank, plays;
+  const _TopRow(this.rank, this.title, this.under, this.plays, this.most, this.cover, this.onTap);
+
+  /// [most]: the plays of the first in the list, for the length of the line.
+  final int rank, plays, most;
   final String title, under;
   final Widget? cover;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
-    final row = SizedBox(
-      height: px(52),
+    final row = Padding(
+      padding: EdgeInsets.symmetric(vertical: px(6)),
       child: Row(
         children: [
-          SizedBox(width: px(24), child: Text('$rank', style: PcType.meta.tabular)),
+          SizedBox(width: px(26), child: Text('$rank', style: PcType.rowStrong.tabular.copyWith(color: rank == 1 ? SereneColors.ink : PcColors.quiet))),
           if (cover != null) ...[cover!, SizedBox(width: px(12))],
           Expanded(
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row),
+                Row(
+                  children: [
+                    Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong)),
+                    SizedBox(width: px(8)),
+                    Text(sereneCount(plays, 'play'), style: PcType.meta.tabular),
+                  ],
+                ),
                 if (under.isNotEmpty) Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
+                SizedBox(height: px(5)),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(px(2)),
+                  child: ColoredBox(
+                    color: PcColors.line,
+                    child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: (plays / most).clamp(0.0, 1.0), child: SizedBox(height: px(3), child: const ColoredBox(color: SereneColors.ink70))),
+                  ),
+                ),
               ],
             ),
           ),
-          SizedBox(width: px(8)),
-          Text(sereneCount(plays, 'play'), style: PcType.meta.tabular),
         ],
       ),
     );
-    return onTap == null ? row : PcTap(onTap: onTap, label: title, child: row);
+    return onTap == null ? row : PcTap(onTap: onTap, label: '$title, ${sereneCount(plays, 'play')}', child: row);
   }
 }
 

@@ -18,8 +18,8 @@ import 'pc_nav.dart';
 import 'pc_search_box.dart';
 
 class PcTitleBar extends ConsumerWidget {
-  const PcTitleBar({super.key, required this.compact, required this.search});
-  final bool compact;
+  const PcTitleBar({super.key, required this.compact, required this.search, this.wide = false});
+  final bool compact, wide;
   final FocusNode search;
 
   @override
@@ -27,7 +27,7 @@ class PcTitleBar extends ConsumerWidget {
     final nav = ref.watch(pcNavProvider);
     final drag = const Positioned.fill(child: DragToMoveArea(child: SizedBox.expand()));
     if (nav.nowPlaying) return _Playing(nav: nav, drag: drag);
-    final side = compact ? PcSize.rail : PcSize.sidebar;
+    final side = (compact ? PcSize.rail : wide ? PcSize.sidebarWide : PcSize.sidebar) + PcSize.gap * 2;
     return SizedBox(
       height: PcSize.titleBar,
       child: Stack(

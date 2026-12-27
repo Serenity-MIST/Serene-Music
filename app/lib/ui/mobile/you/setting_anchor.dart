@@ -82,7 +82,7 @@ class _SettingAnchorState extends State<SettingAnchor> with SingleTickerProvider
       child: widget.child,
       builder: (context, child) => DecoratedBox(
         decoration: BoxDecoration(
-          color: SereneColors.amber.withValues(alpha: 0.2 * _glow.value),
+          color: SereneColors.on.withValues(alpha: 0.2 * _glow.value),
           borderRadius: isDesktop ? PcRadius.group : SereneRadii.group,
         ),
         child: child,

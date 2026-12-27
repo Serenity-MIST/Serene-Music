@@ -95,7 +95,7 @@ class SourceSheet extends ConsumerWidget {
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: dp(20)),
                         child: Row(children: [
-                          PIcon(PIcons.bookmark, size: dp(44), color: SereneColors.amber),
+                          PIcon(PIcons.bookmark, size: dp(44), color: SereneColors.on),
                           SizedBox(width: dp(20)),
                           Expanded(child: Text('Serene remembers your choice for this song, on every device.', style: SereneType.meta)),
                         ]),
@@ -157,7 +157,7 @@ class _CandidateRow extends StatelessWidget {
         child: PressableSurface(
           onTap: onTap,
           color: SereneColors.surface,
-          borderColor: c.playing ? SereneColors.amber : null,
+          borderColor: c.playing ? SereneColors.on : null,
           borderWidth: dp(3),
           padding: EdgeInsets.fromLTRB(dp(44), dp(12), dp(40), dp(12)),
           child: ConstrainedBox(
@@ -178,10 +178,10 @@ class _CandidateRow extends StatelessWidget {
                       padding: EdgeInsets.only(top: dp(2)),
                       // Its own line so it is never cut: "Playing now", then the choice and health notes.
                       child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: dp(16), runSpacing: dp(2), children: [
-                        if (c.playing) Text('Playing now', key: const ValueKey('source-playing'), style: SereneType.meta.copyWith(color: SereneColors.amber)),
+                        if (c.playing) Text('Playing now', key: const ValueKey('source-playing'), style: SereneType.meta.copyWith(color: SereneColors.on)),
                         if (c.picked)
                           Row(mainAxisSize: MainAxisSize.min, children: [
-                            PIcon(PIcons.bookmark, size: dp(28), color: SereneColors.amber),
+                            PIcon(PIcons.bookmark, size: dp(28), color: SereneColors.on),
                             SizedBox(width: dp(10)),
                             Text('Your choice', style: SereneType.meta),
                           ]),
@@ -201,7 +201,7 @@ class _CandidateRow extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: c.playing ? SereneColors.amber : null,
+                  color: c.playing ? SereneColors.on : null,
                   border: c.playing ? null : Border.all(color: SereneColors.outline, width: dp(4)),
                 ),
                 child: c.playing ? PIcon(PIcons.check, size: dp(36), color: SereneColors.ground) : null,

@@ -337,7 +337,7 @@ class _NowRow extends ConsumerWidget {
                 child: Row(children: [
                   Expanded(child: Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta)),
                   SizedBox(width: r(10)),
-                  SereneFitLabel(label, textAlign: TextAlign.end, style: SereneType.meta.copyWith(color: item.downloading && !item.paused ? SereneColors.amber : SereneColors.ink2)),
+                  SereneFitLabel(label, textAlign: TextAlign.end, style: SereneType.meta.copyWith(color: item.downloading && !item.paused ? SereneColors.on : SereneColors.ink2)),
                 ]),
               ),
               SizedBox(height: r(8)),
@@ -421,7 +421,7 @@ class _Bar extends StatelessWidget {
           duration: SereneMotion.fast,
           widthFactor: fraction.clamp(0.0, 1.0),
           heightFactor: 1,
-          child: const ColoredBox(color: SereneColors.amber),
+          child: ColoredBox(color: SereneColors.on),
         ),
       ),
     );

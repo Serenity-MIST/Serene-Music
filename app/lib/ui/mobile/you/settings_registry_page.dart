@@ -140,7 +140,7 @@ class _Section extends StatelessWidget {
         PcGroup(children: [
           for (final e in entries)
             if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented)
-              _PcChoice(entry: e)
+              e.key == PcTheme.settingKey ? _PcThemes(entry: e) : _PcChoice(entry: e)
             else if (e.kind == SettingKind.note)
               Padding(padding: EdgeInsets.symmetric(horizontal: px(16), vertical: px(12)), child: Text(e.title, style: PcType.meta))
             else
@@ -183,7 +183,7 @@ class _Soon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(top: SereneFit.realDp(context, 4)),
-    child: Text('Coming soon', key: const Key('comingSoon'), style: SereneType.meta.copyWith(color: SereneColors.amber, fontWeight: FontWeight.w700)),
+    child: Text('Coming soon', key: const Key('comingSoon'), style: SereneType.meta.copyWith(color: SereneColors.on, fontWeight: FontWeight.w700)),
   );
 }
 
@@ -287,6 +287,62 @@ class EntryRow extends ConsumerWidget {
   }
 }
 
+/// The PC app's colours, each shown as itself. The app changes as you pick.
+class _PcThemes extends ConsumerWidget {
+  const _PcThemes({required this.entry});
+  final SettingEntry entry;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SettingAnchor(
+    id: entry.id,
+    child: Padding(
+      padding: EdgeInsets.all(px(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(entry.title, style: PcType.row),
+          Text(entry.subtitle ?? '', style: PcType.meta),
+          SizedBox(height: px(14)),
+          Wrap(
+            spacing: px(10),
+            runSpacing: px(10),
+            children: [
+              for (final t in PcTheme.values)
+                PcTap(
+                  label: t == PcTheme.now.value ? '${t.label}, chosen' : t.label,
+                  selected: t == PcTheme.now.value,
+                  radius: PcRadius.panel,
+                  onTap: () {
+                    PcTheme.now.value = t;
+                    guarded(context, () => writeSetting(ref, entry, t.name));
+                  },
+                  child: Container(
+                    width: px(112),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: t.tone(0.08, 0.4),
+                      borderRadius: PcRadius.panel,
+                      border: Border.all(color: t == PcTheme.now.value ? t.accent : PcColors.line, width: px(2)),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          height: px(56),
+                          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [t.tone(0.3, 0.7), t.tone(0.08, 0.4)])),
+                          child: Center(child: SizedBox.square(dimension: px(28), child: DecoratedBox(decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle)))),
+                        ),
+                        Padding(padding: EdgeInsets.only(bottom: px(10)), child: Text(t.label, style: PcType.cell)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// A choice on a PC: its name, with a list to pick from at the right.
 class _PcChoice extends ConsumerWidget {
   const _PcChoice({required this.entry});
@@ -351,7 +407,7 @@ class ChoiceBlock extends ConsumerWidget {
               height: SereneFit.realDp(context, SereneSizes.iconButtonVisible - 8),
               child: value == c.value
                   ? DecoratedBox(
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.on),
                       child: Center(child: SereneIcon(SereneIcons.checkBold, size: SereneFit.realDp(context, SereneSizes.rowIcon - 4), color: SereneColors.ground)),
                     )
                   : DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: SereneColors.ink3, width: 2))),

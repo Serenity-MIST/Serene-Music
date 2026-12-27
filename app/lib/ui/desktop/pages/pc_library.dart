@@ -52,7 +52,7 @@ class PcLibrary extends ConsumerStatefulWidget {
 /// Covers in place of the list. Kept while Serene is open.
 class _Covers extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() => true;
   void set(bool v) => state = v;
 }
 
@@ -241,12 +241,11 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
       );
     }
 
-    return ColoredBox(
-      color: PcColors.content,
+    return PcTinted(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(height: px(22)),
+          SizedBox(height: px(24)),
           PcTitle('Library', bottom: 8, trailing: [
             add,
             PcButton('Add folder', icon: SereneIcons.folderPlus, quiet: true, onTap: () => pushBrowse<void>(context, const MusicFoldersPage())),
@@ -267,6 +266,7 @@ class _PcLibraryState extends ConsumerState<PcLibrary> {
             child: PcTabs<_Tab>(
               tabs: const [(_Tab.all, 'Everything'), (_Tab.playlists, 'Playlists'), (_Tab.albums, 'Albums'), (_Tab.artists, 'Artists'), (_Tab.files, 'Files on this PC')],
               selected: _tab,
+              line: false,
               onChanged: (t) => setState(() {
                 _tab = t;
                 _chosen = null;
@@ -532,7 +532,7 @@ class _LineState extends State<_Line> {
                   children: [
                     t.tile.cover(px(40)),
                     SizedBox(width: px(12)),
-                    Expanded(child: Text(t.tile.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: t.tile.playing ? SereneColors.amber : null))),
+                    Expanded(child: Text(t.tile.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: t.tile.playing ? SereneColors.on : null))),
                     SizedBox(width: px(12)),
                   ],
                 ),
@@ -575,13 +575,17 @@ class _Preview extends ConsumerWidget {
     void play({Track? start, bool shuffle = false}) => playCollection(context, ref, tracks: songs, ctx: ctx, start: start, shuffle: shuffle);
     final year = (e.album?.releaseDate?.length ?? 0) >= 4 ? e.album!.releaseDate!.substring(0, 4) : null;
     return Container(
-      width: px(336),
-      margin: EdgeInsets.only(top: px(12)),
-      decoration: BoxDecoration(border: Border(left: BorderSide(color: PcColors.line, width: px(1)))),
+      width: px(348),
+      margin: EdgeInsets.fromLTRB(0, px(12), PcSize.gutter - px(12), px(12)),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: PcRadius.panel,
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [PcTones.wash, PcTones.stuck, PcColors.panel], stops: const [0, 0.55, 1]),
+      ),
       child: PcScroll(builder: (context, scroll) => ListView(controller: scroll, 
-        padding: EdgeInsets.fromLTRB(px(20), px(12), px(20), px(24)),
+        padding: EdgeInsets.fromLTRB(px(20), px(28), px(20), px(24)),
         children: [
-          Center(child: tile.cover(px(196))),
+          Center(child: tile.cover(px(220))),
           SizedBox(height: px(18)),
           Text(tile.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.page.copyWith(fontSize: px(20))),
           SizedBox(height: px(3)),
@@ -621,7 +625,7 @@ class _Preview extends ConsumerWidget {
                   child: Row(
                     children: [
                       SizedBox(width: px(24), child: Text('${i + 1}', style: PcType.meta.tabular)),
-                      Expanded(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: t.id == now ? SereneColors.amber : null))),
+                      Expanded(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: t.id == now ? SereneColors.on : null))),
                       SizedBox(width: px(8)),
                       Text(formatDuration(t.durationMs), style: PcType.meta.tabular),
                     ],

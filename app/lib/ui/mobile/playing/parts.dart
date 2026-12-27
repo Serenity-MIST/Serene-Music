@@ -94,7 +94,7 @@ class RingPainter extends CustomPainter {
     canvas.drawCircle(c, radius, p);
     if (progress <= 0) return;
     p
-      ..color = SereneColors.amber.withValues(alpha: opacity)
+      ..color = SereneColors.on.withValues(alpha: opacity)
       ..strokeCap = StrokeCap.round;
     canvas.drawArc(Rect.fromCircle(center: c, radius: radius), -math.pi / 2, 2 * math.pi * progress.clamp(0.0, 1.0), false, p);
     if (knob > 0) {
@@ -754,7 +754,7 @@ class ModeToggle extends StatelessWidget {
       alignment: Alignment.center,
       child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
         TweenAnimationBuilder<Color?>(
-          tween: ColorTween(end: on ? SereneColors.amber : SereneColors.ink2),
+          tween: ColorTween(end: on ? SereneColors.on : SereneColors.ink2),
           duration: d,
           curve: SereneMotion.enter,
           builder: (_, c, _) => PIcon(icon, size: glyph, color: c ?? SereneColors.ink2),
@@ -766,7 +766,7 @@ class ModeToggle extends StatelessWidget {
               scale: on ? 1 : 0,
               duration: d,
               curve: SereneMotion.enter,
-              child: Container(key: const ValueKey('mode-dot'), width: dot, height: dot, decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber)),
+              child: Container(key: const ValueKey('mode-dot'), width: dot, height: dot, decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.on)),
             ),
           ),
         if (insideNumber && text != null)
@@ -780,7 +780,7 @@ class ModeToggle extends StatelessWidget {
               child: Text(
                 text,
                 key: const ValueKey('mode-inside'),
-                style: SereneType.caption.copyWith(color: SereneColors.amber, fontWeight: FontWeight.w700, fontSize: glyph * (text.length > 1 ? 0.24 : 0.3), height: 1).tabular,
+                style: SereneType.caption.copyWith(color: SereneColors.on, fontWeight: FontWeight.w700, fontSize: glyph * (text.length > 1 ? 0.24 : 0.3), height: 1).tabular,
               ),
             ),
         ),

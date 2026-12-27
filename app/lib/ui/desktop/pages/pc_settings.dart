@@ -212,8 +212,7 @@ class _Part extends StatelessWidget {
         height: px(under == null ? 36 : 48),
         child: Row(
           children: [
-            Container(width: px(3), height: px(16), decoration: BoxDecoration(color: on ? SereneColors.ink : null, borderRadius: BorderRadius.circular(px(2)))),
-            SizedBox(width: px(9)),
+            SizedBox(width: px(12)),
             SereneIcon(part.icon, size: px(16), color: SereneColors.ink),
             SizedBox(width: px(12)),
             Expanded(

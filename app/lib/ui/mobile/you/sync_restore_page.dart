@@ -135,7 +135,7 @@ class _Steps extends StatelessWidget {
           child: Stack(clipBehavior: Clip.none, children: [
             Positioned(left: -dp(10), top: -dp(10), child: Container(width: dp(116), height: dp(116), decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground))),
             Container(
-              decoration: BoxDecoration(shape: BoxShape.circle, color: done ? SereneColors.ink : now ? SereneColors.amber : SereneColors.surface2),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: done ? SereneColors.ink : now ? SereneColors.on : SereneColors.surface2),
               alignment: Alignment.center,
               child: done
                   ? SereneIcon(SereneIcons.check, size: dp(44), color: SereneColors.ground)
@@ -188,7 +188,7 @@ class _Viewfinder extends StatelessWidget {
             child: Container(
               width: dp(120),
               height: dp(120),
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.on),
               alignment: Alignment.center,
               child: SereneIcon(SereneIcons.check, size: dp(60), color: SereneColors.ground),
             ),
@@ -207,7 +207,7 @@ class _RingCodePainter extends CustomPainter {
     canvas.scale(size.width / 560);
     const c = Offset(280, 280);
     canvas.drawCircle(c, 280, Paint()..color = SereneColors.groundRaised);
-    canvas.drawCircle(c, 262, Paint()..style = PaintingStyle.stroke..strokeWidth = 10..color = signedIn ? SereneColors.amber : SereneColors.ringTrack);
+    canvas.drawCircle(c, 262, Paint()..style = PaintingStyle.stroke..strokeWidth = 10..color = signedIn ? SereneColors.on : SereneColors.ringTrack);
     void ring(double r, List<double> dash, double rotDeg, double opacity) {
       final p = Paint()
         ..style = PaintingStyle.stroke

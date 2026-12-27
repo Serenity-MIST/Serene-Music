@@ -142,7 +142,7 @@ class _RepoUrlPillState extends ConsumerState<RepoUrlPill> {
           enableSuggestions: false,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _add(),
-          cursorColor: SereneColors.amber,
+          cursorColor: SereneColors.on,
           style: SereneType.field.copyWith(fontSize: dp(34)),
           decoration: InputDecoration(
             border: InputBorder.none,

@@ -64,7 +64,9 @@ void main() {
     final heat = t.getRect(find.byType(HeatmapGrid)), bars = t.getRect(find.byKey(const Key('weekdayBars')));
     expect(bars.left, greaterThan(heat.right));
     // To the page's own edge, not half-way.
-    expect(bars.right, moreOrLessEquals(px(1366) - PcSize.gutter, epsilon: 1));
+    // The card round the bars.
+    final card = t.getRect(find.ancestor(of: find.byKey(const Key('weekdayBars')), matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).borderRadius == PcRadius.panel)).first);
+    expect(card.right, moreOrLessEquals(px(1366) - PcSize.gutter, epsilon: 1));
   });
 
   testWidgets('This month opens the stats of this month', (t) async {

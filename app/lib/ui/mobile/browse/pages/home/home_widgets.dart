@@ -308,7 +308,7 @@ class _JumpRow extends StatelessWidget {
         SizedBox(width: r(6)),
         Expanded(
           child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            WordSafeTitle(item.title, style: _title.copyWith(color: playing ? SereneColors.amber : SereneColors.ink)),
+            WordSafeTitle(item.title, style: _title.copyWith(color: playing ? SereneColors.on : SereneColors.ink)),
             if (item.subtitle != null) ...[
               SizedBox(height: dp(2)),
               SubtitleLine(item.subtitle!, style: SereneType.caption),

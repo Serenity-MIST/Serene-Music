@@ -91,6 +91,8 @@ flutter:
     # Free song-info plugins installed on first start (core/state/bundled_plugins.dart).
     # Copied from plugin-sdk/plugins by plugin-sdk/runner/sync-bundled.mjs.
     - assets/plugins/
+    # The PC app's pictures (scripts/scenes).
+    - assets/scenes/
     - assets/plugins/deezer/
     - assets/plugins/itunes/
     - assets/plugins/lrclib/

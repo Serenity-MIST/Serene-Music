@@ -24,6 +24,8 @@ import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/edit/edit_sheet.dart' show showEditAlbum;
 import '../../mobile/extras/share/share.dart';
 import '../../mobile/moments/common.dart' show saveAsPlaylist;
+import '../../mobile/playing/playing_backend.dart' show playingBackendProvider;
+import '../../mobile/browse/feature_providers.dart' show playlistCoverUrlsProvider;
 import '../pc_data.dart';
 import '../pc_dialogs.dart';
 import '../pc_icons.dart';
@@ -56,7 +58,13 @@ class PcCollection extends ConsumerStatefulWidget {
     this.added,
     this.empty,
     this.after = const [],
+    this.art,
+    this.paint,
   });
+
+  /// The picture the page takes its colour from, and the painted cover without one.
+  final String? art;
+  final Gradient? paint;
 
   /// "Album", "Playlist".
   final String kind;
@@ -136,68 +144,57 @@ class _PcCollectionState extends ConsumerState<PcCollection> {
     final shown = arrangeSongs(w.tracks, filter: _filter.text, sort: _sort, down: _down, added: w.added ?? const {});
     final length = w.tracks.fold<int>(0, (n, t) => n + (t.durationMs ?? 0));
     final has = w.tracks.isNotEmpty;
-    final facts = [?w.detail, songsLabel(w.tracks.length), if (length > 0) formatLength(length)].join(', ');
+    final facts = [?w.detail, songsLabel(w.tracks.length), if (length > 0) formatLength(length)].join(' · ');
 
+    final on = ref.watch(isPlayingProvider) && _from(ref.watch(playingContextProvider));
     return PcPage(
+      wash: true,
       slivers: [
         SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(20)),
-            child: Row(
-              children: [
-                w.cover(px(116)),
-                SizedBox(width: px(24)),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(w.kind, style: PcType.meta),
-                      SizedBox(height: px(3)),
-                      Semantics(header: true, child: Text(w.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: w.title.length > 30 ? PcType.page : PcType.hero)),
-                      if (w.description?.trim().isNotEmpty ?? false) ...[
-                        SizedBox(height: px(4)),
-                        Text(w.description!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: PcColors.quiet)),
-                      ],
-                      SizedBox(height: px(6)),
-                      if (w.by != null)
-                        PcTap(
-                          onTap: w.onBy,
-                          link: true,
-                          hover: SereneColors.transparent,
-                          builder: (context, active, _) => Text(w.by!, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(decoration: active && w.onBy != null ? TextDecoration.underline : null)),
-                          child: const SizedBox.shrink(),
-                        ),
-                      SizedBox(height: px(2)),
-                      _Facts(facts, [for (final t in w.tracks) t]),
-                    ],
-                  ),
-                ),
+          child: PcHead(
+            cover: w.cover,
+            kind: w.kind,
+            title: w.title,
+            under: [
+              if (w.description?.trim().isNotEmpty ?? false) ...[
+                Text(w.description!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: SereneColors.ink80)),
+                SizedBox(height: px(8)),
               ],
-            ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: px(6),
+                children: [
+                  if (w.by != null) ...[
+                    PcTap(
+                      onTap: w.onBy,
+                      link: true,
+                      hover: SereneColors.transparent,
+                      builder: (context, active, _) => Text(w.by!, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(decoration: active && w.onBy != null ? TextDecoration.underline : null)),
+                      child: const SizedBox.shrink(),
+                    ),
+                    ExcludeSemantics(child: Text('·', style: PcType.row.copyWith(color: SereneColors.ink80))),
+                  ],
+                  _Facts(facts, [for (final t in w.tracks) t]),
+                ],
+              ),
+            ],
           ),
         ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(12)),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: px(4),
-                    runSpacing: px(6),
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      PcButton('Play', icon: SereneIcons.play, strong: true, onTap: has ? () => _play(shown) : null),
-                      PcButton('Shuffle', icon: SereneIcons.shuffle, quiet: true, onTap: has ? () => _play(shown, shuffle: true) : null),
-                      ...w.actions,
-                      if (w.menu.isNotEmpty) Builder(builder: (context) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(context, w.menu))),
-                    ],
-                  ),
-                ),
-                if (_chosen > 1) Padding(padding: EdgeInsets.only(right: px(14)), child: Semantics(liveRegion: true, child: Text('$_chosen selected', style: PcType.meta))),
-                if (!w.album && w.tracks.length > 8) PcField(controller: _filter, focus: _filterFocus, hint: 'Filter', icon: PcIcons.filter, width: px(180), onChanged: (_) => setState(() {})),
-              ],
-            ),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: PcActions(
+            title: w.title,
+            // Playing from here: the button is that music's own Pause.
+            play: PcPlay(name: on ? 'Pause' : 'Play', playing: on, onTap: !has ? null : on ? () => ref.read(playingBackendProvider).playPause() : () => _play(shown)),
+            actions: [
+              PcIcon(SereneIcons.shuffle, name: 'Shuffle', size: 40, glyph: 22, color: SereneColors.ink80, onTap: has ? () => _play(shown, shuffle: true) : null),
+              ...w.actions,
+              if (w.menu.isNotEmpty) Builder(builder: (context) => PcIcon(SereneIcons.moreHorizontal, name: 'More', size: 40, glyph: 22, color: SereneColors.ink80, onTap: () => showPcMenuUnder(context, w.menu))),
+            ],
+            end: [
+              if (_chosen > 1) Padding(padding: EdgeInsets.only(right: px(14)), child: Semantics(liveRegion: true, child: Text('$_chosen selected', style: PcType.meta))),
+              if (!w.album && w.tracks.length > 8) PcField(controller: _filter, focus: _filterFocus, hint: 'Filter', icon: PcIcons.filter, width: px(180), onChanged: (_) => setState(() {})),
+            ],
           ),
         ),
         if (!has)
@@ -224,8 +221,10 @@ class _PcCollectionState extends ConsumerState<PcCollection> {
           ),
         ...w.after,
       ],
-    );
+      );
   }
+
+  bool _from(PlayContext? c) => c != null && c.contextType == widget.ctx.contextType && (c.contextId ?? '') == (widget.ctx.contextId ?? '') && c.title == widget.ctx.title;
 }
 
 /// "13 songs, 47 min. Downloaded to this PC."
@@ -247,7 +246,7 @@ class _Facts extends ConsumerWidget {
           : n > 0
           ? '$text. $n downloaded.'
           : text,
-      style: PcType.meta,
+      style: PcType.row.copyWith(color: SereneColors.ink80),
     );
   }
 }
@@ -325,9 +324,10 @@ class _PcAlbumState extends ConsumerState<PcAlbum> {
         tracks: p.tracks,
         album: true,
         ctx: PlayContext(contextType: ContextType.album, contextId: a.id, title: a.title),
+        art: a.artworkUrl,
         cover: (s) => CoverArt(image: imageForSize(context, a.artworkUrl, s * 2.7), gradient: coverFor(a.artworkUrl, a.id), size: s),
         actions: [
-          PcButton(saved ? 'In your library' : 'Save', icon: saved ? PcIcons.liked : SereneIcons.heart, quiet: true, onTap: () => _save(a, !saved)),
+          PcIcon(saved ? PcIcons.liked : SereneIcons.heart, name: saved ? 'In your library' : 'Save', size: 40, glyph: 22, on: saved, color: SereneColors.ink80, onTap: () => _save(a, !saved)),
           _Download(p.tracks, (m) => ref.read(browseDataProvider).downloadAlbum(a.id, m)),
         ],
         menu: [
@@ -411,6 +411,8 @@ class PcPlaylist extends ConsumerWidget {
           detail: origin == null ? null : 'From ${sourceName(origin.url, origin.pluginId)}, updated ${relativeTime(DateTime.now(), origin.lastUpdatedMs.toInt())}',
           tracks: tracks,
           ctx: PlayContext(contextType: ContextType.playlist, contextId: pl.id, title: pl.name),
+          art: (pl.coverUrl?.trim().isNotEmpty ?? false) ? pl.coverUrl!.trim() : ref.watch(playlistCoverUrlsProvider(pl.id)).value?.firstOrNull,
+          paint: namedCover(pl.coverUrl?.trim()) ?? gradientFor(pl.id),
           cover: (s) => PlaylistCover(id: pl.id, coverUrl: pl.coverUrl, size: s),
           onRemove: smart ? null : (songs) => _remove(context, ref, pl, songs),
           added: smart ? null : added,
@@ -484,6 +486,7 @@ class PcMix extends ConsumerWidget {
             description: m.subtitle,
             tracks: m.tracks,
             ctx: PlayContext(contextType: ContextType.mix, contextId: m.id, title: m.title),
+            art: m.artworkUrls.firstOrNull,
             cover: (s) => CoverArt(image: imageForSize(context, m.artworkUrls.firstOrNull, s * 2.7), gradient: coverFor(m.artworkUrls.firstOrNull, m.id), size: s),
             actions: [
               PcButton('Save as playlist', icon: SereneIcons.plus, quiet: true, onTap: m.tracks.isEmpty ? null : () => saveAsPlaylist(context, ref, m.tracks, m.title)),
@@ -538,6 +541,7 @@ class _PcRemoteState extends ConsumerState<PcRemote> {
       description: p.description,
       tracks: p.tracks,
       ctx: PlayContext(contextType: ContextType.search, title: p.title),
+      art: p.artworkUrl,
       cover: (s) => CoverArt(image: imageForSize(context, p.artworkUrl, s * 2.7), gradient: coverFor(p.artworkUrl, p.providerRef), size: s),
       actions: [
         PcButton(_saved ? 'In your library' : 'Save to library', icon: _saved ? SereneIcons.check : SereneIcons.plus, quiet: true, onTap: _saved ? null : _save),
@@ -549,6 +553,7 @@ class _PcRemoteState extends ConsumerState<PcRemote> {
 
 /// Saves a whole list on this PC, and says so once all of it is here.
 class _Download extends ConsumerWidget {
+  static void _none() {}
   const _Download(this.tracks, this.run);
   final List<Track> tracks;
   final Future<DownloadRequestOutcome> Function(bool allowMobile) run;
@@ -558,8 +563,8 @@ class _Download extends ConsumerWidget {
     final saved = ref.watch(downloadedIdsProvider).value ?? const <String>{};
     final all = tracks.isNotEmpty && tracks.every((t) => t.isLocal || saved.contains(t.id));
     return all
-        ? const PcButton('Downloaded', icon: SereneIcons.check, quiet: true, onTap: null)
-        : PcButton('Download', icon: SereneIcons.download, quiet: true, onTap: tracks.isEmpty ? null : () => runDownload(context, ref, run));
+        ? const PcIcon(SereneIcons.check, name: 'Downloaded', size: 40, glyph: 22, onTap: _none)
+        : PcIcon(SereneIcons.download, name: 'Download', size: 40, glyph: 22, color: SereneColors.ink80, onTap: tracks.isEmpty ? null : () => runDownload(context, ref, run));
   }
 }
 
@@ -576,6 +581,7 @@ class PcLiked extends ConsumerWidget {
       tracks: tracks,
       added: ref.watch(pcLikedAtProvider).value,
       ctx: const PlayContext(contextType: ContextType.liked, title: 'Liked Songs'),
+      paint: SereneCovers.liked,
       cover: (s) => CoverArt(gradient: SereneCovers.liked, icon: PcIcons.liked, iconSize: s * 0.32, size: s),
       removeText: 'Remove from Liked Songs',
       actions: [_Download(tracks, (m) => ref.read(browseDataProvider).downloadTracks([for (final t in tracks) t.id], m))],
@@ -596,7 +602,8 @@ class PcDownloads extends ConsumerWidget {
       title: 'Downloads',
       tracks: tracks,
       ctx: const PlayContext(contextType: ContextType.other, title: 'Downloads'),
-      cover: (s) => CoverArt(color: PcColors.panel, icon: SereneIcons.downloadedArrow, iconSize: s * 0.3, size: s),
+      paint: SereneCovers.artist,
+      cover: (s) => CoverArt(gradient: SereneCovers.artist, icon: SereneIcons.downloadedArrow, iconSize: s * 0.3, size: s),
       empty: PcEmpty('Nothing downloaded', 'Downloaded songs play without internet. Use the arrow on any album or playlist.', action: 'Open your library', onAction: () => ref.read(pcNavProvider).open(const PcLibrary())),
     ),
   );

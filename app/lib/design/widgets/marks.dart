@@ -59,13 +59,13 @@ class SereneTag extends StatelessWidget {
       return Container(
         padding: EdgeInsets.symmetric(horizontal: px(8), vertical: px(3)),
         decoration: BoxDecoration(color: on ? PcColors.selected : PcColors.hover, borderRadius: PcRadius.control),
-        child: Text(label, style: PcType.meta.copyWith(color: tone == TagTone.amber ? SereneColors.amber : null)),
+        child: Text(label, style: PcType.meta.copyWith(color: tone == TagTone.amber ? SereneColors.on : null)),
       );
     }
     final (bg, fg, border) = switch (tone) {
       TagTone.neutral => (SereneColors.tagFill, small ? SereneColors.ink2 : SereneColors.ink, null),
       TagTone.ink => (SereneColors.ink, SereneColors.ground, null),
-      TagTone.amber => (SereneColors.amber, SereneColors.ground, null),
+      TagTone.amber => (SereneColors.on, SereneColors.ground, null),
       TagTone.ghost => (SereneColors.transparent, SereneColors.ink2, SereneColors.ghostLine),
       TagTone.outline => (SereneColors.transparent, SereneColors.ink, SereneColors.outlineStrong),
     };
@@ -144,10 +144,10 @@ class AvatarRing extends StatelessWidget {
         width: size,
         height: size,
         padding: EdgeInsets.all(size * 0.04),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
           // CSS conic-gradient(#d71a20, #f2a541, #d71a20) starts at the top.
-          gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.amber, SereneColors.bloom], transform: GradientRotation(-math.pi / 2)),
+          gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.on, SereneColors.bloom], transform: GradientRotation(-math.pi / 2)),
         ),
         child: Container(
           alignment: Alignment.center,
@@ -175,7 +175,7 @@ class RadioMark extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: on ? SereneColors.amber : SereneColors.transparent,
+          color: on ? SereneColors.on : SereneColors.transparent,
           border: on ? null : Border.all(color: SereneColors.outline, width: dp(4)),
         ),
         child: on ? SereneIcon(SereneIcons.checkBold, size: size * 0.6, color: SereneColors.ground) : null,
@@ -207,7 +207,7 @@ class DayCircle extends StatelessWidget {
           width: size,
           height: size,
           alignment: Alignment.center,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: on ? SereneColors.amber : SereneColors.surface),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: on ? SereneColors.on : SereneColors.surface),
           child: Text(label, style: TextStyle(fontFamily: SereneType.family, fontWeight: FontWeight.w700, fontSize: size * 36 / 112, color: on ? SereneColors.ground : SereneColors.ink2)),
         ),
         ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_theme.dart';
 import 'you_backend.dart' show DayStat;
 
 /// A number that counts up from 0 the first time it is shown (and glides to a new value when it
@@ -116,7 +118,7 @@ class _WeekdayBarsState extends State<WeekdayBars> {
                         width: dp(40),
                         height: (_grown || reduced) && peak > 0 ? (box * widget.minutes[i] / peak).clamp(dp(8), box) : dp(8),
                         decoration: BoxDecoration(
-                          color: t == i ? SereneColors.amber : (widget.minutes[i] == peak && peak > 0 ? SereneColors.ink : SereneColors.ink20),
+                          color: t == i ? SereneColors.on : (widget.minutes[i] == peak && peak > 0 ? (isDesktop ? SereneColors.on : SereneColors.ink) : isDesktop ? PcTheme.now.value.tone(0.32, 0.6) : SereneColors.ink20),
                           borderRadius: SereneRadii.pill,
                         ),
                       ),
@@ -126,7 +128,7 @@ class _WeekdayBarsState extends State<WeekdayBars> {
                   Text(
                     widget.today == i ? 'Today' : WeekdayBars.days[i],
                     key: widget.today == i ? const Key('todayBarLabel') : null,
-                    style: widget.today == i ? SereneType.meta.copyWith(color: SereneColors.amber) : SereneType.meta,
+                    style: widget.today == i ? SereneType.meta.copyWith(color: SereneColors.on) : SereneType.meta,
                   ),
                 ]),
               ),

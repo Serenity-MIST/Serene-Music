@@ -16,6 +16,7 @@ import '../../mobile/browse/pages/search/no_source.dart';
 import '../../mobile/browse/pages/search/tap_plays.dart';
 import '../../mobile/browse/pages/search/versions.dart' show versionLabel;
 import '../../mobile/browse/providers.dart';
+import '../../mobile/browse/features/mood_mix.dart' show moodLabels, playMoodMix;
 import '../pc_items.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../pc_songs.dart';
@@ -130,7 +131,10 @@ class _PcSearchState extends ConsumerState<PcSearch> {
         ? 'No answer from ${failed.length < 3 ? failed.join(' and ') : '${failed.length} sources'}'
         : null;
 
+    final best = all ? _best(items, songs, q) : null;
     return PcPage(
+      wash: true,
+      washHeight: 260,
       slivers: [
         SliverToBoxAdapter(child: PcTitle('Results for “$q”')),
         SliverToBoxAdapter(
@@ -170,6 +174,7 @@ class _PcSearchState extends ConsumerState<PcSearch> {
                   : 'Check the spelling, or try fewer words.',
             ),
           ),
+        if (best != null) SliverToBoxAdapter(child: best),
         if ((on(_Show.songs) || _show == _Show.here) && songs.isNotEmpty) ...[
           head('Songs', _Show.songs, songs.length, 5),
           PcSongs(
@@ -204,6 +209,25 @@ class _PcSearchState extends ConsumerState<PcSearch> {
       ],
     );
   }
+
+  /// The artist or the album you most likely meant, large; the first song when neither
+  /// has the words you typed for its name.
+  Widget? _best(PcItems items, List<Track> songs, String q) {
+    final want = q.toLowerCase();
+    final artist = _artists.values.where((a) => a.name.toLowerCase() == want).firstOrNull ?? _artists.values.where((a) => a.name.toLowerCase().startsWith(want)).firstOrNull;
+    final album = _albums.values.where((a) => a.title.toLowerCase() == want).firstOrNull;
+    if (artist != null) return _Best(items.artist(artist), 'Artist', artist.artworkUrl, coverForNamed(artist.artworkUrl, artist.name, artist.id));
+    if (album != null) return _Best(items.album(album), 'Album · ${album.artistDisplay}', album.artworkUrl, coverFor(album.artworkUrl, album.id));
+    final t = songs.firstOrNull;
+    if (t == null) return null;
+    final paint = coverFor(t.artworkUrl, t.albumId ?? t.id);
+    return _Best(
+      PcTileData(title: t.title, subtitle: t.artistDisplay, cover: (s) => CoverArt(image: imageForSize(context, t.artworkUrl, s * 2.7), gradient: paint, size: s), onOpen: () => _play(t, q), onPlay: () => _play(t, q), onMenu: (at) => showSongMenu(context, ref, at, [t], onPlay: () => _play(t, q))),
+      'Song · ${t.artistDisplay}',
+      t.artworkUrl,
+      paint,
+    );
+  }
 }
 
 /// Before anything is typed: what you looked for last.
@@ -213,40 +237,147 @@ class _Before extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recent = ref.watch(recentSearchesProvider).value ?? const <String>[];
+    final artists = ref.watch(playedArtistsProvider).value ?? const <RecentItem>[];
+    final items = PcItems(context, ref);
     Future<void> save(List<String> next) async {
       await ref.read(browseDataProvider).saveRecentSearches(next);
       ref.invalidate(recentSearchesProvider);
     }
 
     return PcPage(
+      wash: true,
+      washHeight: 260,
       slivers: [
         const SliverToBoxAdapter(child: PcTitle('Search')),
         if (recent.isEmpty)
           const SliverToBoxAdapter(child: PcEmpty('Type to search', 'Find songs, albums, artists and playlists. Ctrl+F brings you to the search box from anywhere.'))
         else ...[
           SliverToBoxAdapter(child: PcSection('Recent searches', trailing: PcButton('Clear', quiet: true, onTap: () => save(const [])))),
-          SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(12)),
-            sliver: SliverList.builder(
-              itemCount: recent.length,
-              itemBuilder: (context, i) => PcTap(
-                onTap: () => pcSearchFill.value = recent[i],
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(px(12), px(4), px(4), px(4)),
-                  child: Row(
-                    children: [
-                      SereneIcon(SereneIcons.clock, size: px(15), color: SereneColors.ink2),
-                      SizedBox(width: px(14)),
-                      Expanded(child: Text(recent[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row)),
-                      PcIcon(SereneIcons.close, name: 'Forget “${recent[i]}”', size: 30, glyph: 13, onTap: () => save([for (final r in recent) if (r != recent[i]) r])),
-                    ],
-                  ),
-                ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
+              child: Wrap(
+                spacing: px(8),
+                runSpacing: px(8),
+                children: [
+                  for (final r in recent)
+                    PcTap(
+                      onTap: () => pcSearchFill.value = r,
+                      color: SereneColors.fill,
+                      child: SizedBox(
+                        height: px(40),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(width: px(14)),
+                            SereneIcon(SereneIcons.clock, size: px(15), color: PcColors.quiet),
+                            SizedBox(width: px(10)),
+                            ConstrainedBox(constraints: BoxConstraints(maxWidth: px(260)), child: Text(r, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row)),
+                            SizedBox(width: px(4)),
+                            PcIcon(SereneIcons.close, name: 'Forget “$r”', size: 30, glyph: 12, onTap: () => save([for (final o in recent) if (o != r) o])),
+                            SizedBox(width: px(4)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
         ],
+        const SliverToBoxAdapter(child: PcSection('Play a mood')),
+        SliverToBoxAdapter(child: _Moods(onPlay: (m) => playMoodMix(context, ref, m))),
+        if (artists.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: PcSection('Artists you play')),
+          SliverToBoxAdapter(child: PcShelf([for (final a in artists.take(20)) items.recent(a)])),
+        ],
       ],
     );
   }
+}
+
+/// One bright card for each mood: a click plays songs that fit it.
+class _Moods extends StatelessWidget {
+  const _Moods({required this.onPlay});
+  final ValueChanged<MoodKind> onPlay;
+  static const _art = {MoodKind.calm: SereneCovers.lowTide, MoodKind.focus: SereneCovers.north, MoodKind.energy: SereneCovers.ember, MoodKind.sad: SereneCovers.mist, MoodKind.party: SereneCovers.lantern};
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final gap = px(12);
+        final across = box.maxWidth >= px(860) ? 5 : 3;
+        final width = (box.maxWidth - gap * (across - 1)) / across;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final (i, MapEntry(key: mood, value: name)) in moodLabels.entries.indexed)
+              SizedBox(
+                width: width - 0.01,
+                child: PcTap(
+                  onTap: () => onPlay(mood),
+                  label: 'Play a $name mix',
+                  color: PcTheme.now.value.near(i * 16 - 32, 0.32, 0.72),
+                  hover: const Color(0x1FFFFFFF),
+                  radius: PcRadius.panel,
+                  child: ClipRRect(
+                    borderRadius: PcRadius.panel,
+                    child: SizedBox(
+                      height: px(124),
+                      child: Stack(
+                        children: [
+                          Positioned(right: -px(24), bottom: -px(30), child: CoverArt(gradient: _art[mood] ?? SereneCovers.lowTide, size: px(112))),
+                          Positioned(left: px(16), top: px(14), child: Text(name, style: PcType.section)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _Best extends StatelessWidget {
+  const _Best(this.d, this.kind, this.art, this.paint);
+  final PcTileData d;
+  final String kind;
+  final String? art;
+  final Gradient paint;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(PcSize.gutter, px(20), PcSize.gutter, 0),
+    child: PcTap(
+        onTap: d.onOpen,
+        onMenu: d.onMenu,
+        radius: PcRadius.panel,
+        label: 'Top result, ${d.title}, $kind',
+        child: PcToneBox(
+          child: Row(
+            children: [
+              d.cover(px(132)),
+              SizedBox(width: px(28)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Top result', style: PcType.cell.copyWith(fontWeight: FontWeight.w600)),
+                    SizedBox(height: px(4)),
+                    PcBigName(d.title, most: 48),
+                    SizedBox(height: px(8)),
+                    Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: SereneColors.ink80)),
+                  ],
+                ),
+              ),
+              if (d.onPlay != null) PcPlay(name: 'Play ${d.title}', onTap: d.onPlay),
+            ],
+          ),
+        ),
+      ),
+  );
 }

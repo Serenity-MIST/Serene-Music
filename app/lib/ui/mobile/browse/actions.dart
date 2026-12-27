@@ -224,7 +224,7 @@ class _NameSheetState extends State<_NameSheet> {
               controller: _c,
               autofocus: true,
               style: SereneType.field,
-              cursorColor: SereneColors.amber,
+              cursorColor: SereneColors.on,
               decoration: InputDecoration(
                 border: InputBorder.none,
                 hintText: widget.hint,
@@ -461,7 +461,7 @@ Future<void> showAddToPlaylist(
                   : songsLabel(p.trackCount),
               cover: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: SereneSpace.rowCover),
               trailing: holding.contains(p.id)
-                  ? const SereneIcon(SereneIcons.check, size: 24, color: SereneColors.amber)
+                  ? SereneIcon(SereneIcons.check, size: 24, color: SereneColors.on)
                   : null,
               onTap: () async {
                 Navigator.pop(c);

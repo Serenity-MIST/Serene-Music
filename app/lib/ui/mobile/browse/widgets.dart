@@ -49,7 +49,7 @@ class PageFrame extends ConsumerWidget {
         curve: SereneMotion.power2InOut,
         builder: (_, c, child) {
           // A PC page is flat: no tint behind part of the window.
-          if (isDesktop) return ColoredBox(color: PcColors.content, child: child);
+          if (isDesktop) return ColoredBox(color: PcOnWash.ground(context), child: child);
           final fade = full ? SereneColors.tintBg(c ?? t) : SereneColors.tintTop(c ?? t);
           return DecoratedBox(
             decoration: BoxDecoration(gradient: fade),

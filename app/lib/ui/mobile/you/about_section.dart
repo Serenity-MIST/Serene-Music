@@ -210,7 +210,7 @@ class _ShareLogsRowState extends ConsumerState<ShareLogsRow> {
   Widget build(BuildContext context) => AnimatedContainer(
         duration: SereneMotion.medium,
         curve: SereneMotion.enter,
-        decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
+        decoration: BoxDecoration(color: _lit ? SereneColors.on.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           NavRow(
             key: const Key('sendLogRow'),

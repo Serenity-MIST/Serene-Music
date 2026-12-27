@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/desktop/desktop.dart';
 import '../../../core/desktop/device_word.dart';
+import '../../../design/desktop/pc_theme.dart';
 import 'about_section.dart' show AboutPage, shareLogsEntryId;
 import '../moments/score_page.dart' show ScorePage;
 import '../moments/sound_pages.dart' show CarDevicesPage, EqualiserPage;
@@ -168,7 +169,7 @@ bool isPhoneOnly(SettingEntry e) =>
     }.contains(e.key);
 
 /// The entries this device shows.
-final settingEntries = [for (final e in allSettingEntries) if (!isDesktop || !isPhoneOnly(e)) e];
+final settingEntries = [for (final e in allSettingEntries) if (isDesktop ? !isPhoneOnly(e) : e.key != PcTheme.settingKey) e];
 
 final allSettingEntries = <SettingEntry>[
   // Playback
@@ -301,7 +302,12 @@ final allSettingEntries = <SettingEntry>[
     def: false, enc: SettingEnc.json, coreReads: true,
   ),
   // Look and feel (Design sends the keys later)
-  const SettingEntry(
+  SettingEntry(
+    page: 'look', section: 'Colour', key: PcTheme.settingKey, kind: SettingKind.choice, title: 'Theme',
+    subtitle: 'The whole app is in this colour. It stays the same whatever plays.',
+    choices: [for (final t in PcTheme.values) SettingChoice(t.label, t.name)], def: PcTheme.purple.name, enc: SettingEnc.json, coreReads: true,
+  ),
+  SettingEntry(
     page: 'look', section: 'Home', key: 'home.shelves', store: SettingStore.account, kind: SettingKind.action, title: 'Reset Home layout',
     subtitle: isPc ? 'Right-click a name on Home to move or hide that part.' : 'Long-press a Home section title to move or hide it.', actionId: 'reset_home', actionLabel: 'Reset', coreReads: true,
   ),

@@ -121,7 +121,7 @@ class _OrderRow extends StatelessWidget {
         Container(
           width: r(SereneSizes.iconButtonSmall),
           height: r(SereneSizes.iconButtonSmall),
-          decoration: BoxDecoration(shape: BoxShape.circle, color: number == 1 ? SereneColors.amber : SereneColors.fill),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: number == 1 ? SereneColors.on : SereneColors.fill),
           alignment: Alignment.center,
           child: Text('$number', style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: SereneType.row.fontSize, height: 1.2, color: number == 1 ? SereneColors.ground : SereneColors.ink)),
         ),
@@ -176,7 +176,7 @@ class _PlayOrderNavRowState extends ConsumerState<PlayOrderNavRow> {
       key: const Key('playOrderNavRow'),
       duration: SereneMotion.medium,
       curve: SereneMotion.enter,
-      decoration: BoxDecoration(color: _lit ? SereneColors.amber.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
+      decoration: BoxDecoration(color: _lit ? SereneColors.on.withValues(alpha: 0.2) : const Color(0x00000000), borderRadius: SereneRadii.group),
       child: MkNav(icon: SereneIcons.sort, title: 'Play order', subtitle: playOrderSummary(o), onTap: () => showPlayOrder(context)),
     );
   }

@@ -1,4 +1,4 @@
-/// The panel on the right: the queue, or the lyrics.
+/// The panel on the right: the playing song, the queue, or the lyrics.
 library;
 
 import 'dart:async';
@@ -11,7 +11,10 @@ import '../../core/player/player_providers.dart';
 import '../../design/design.dart';
 import '../mobile/browse/helpers.dart';
 import '../mobile/browse/providers.dart';
+import '../mobile/browse/actions.dart' show toggleLike;
+import '../mobile/browse/nav.dart';
 import '../mobile/playing/playing_backend.dart';
+import 'pc_icons.dart';
 import '../../design/desktop/pc_kit.dart';
 import 'pc_lyrics.dart';
 import 'pc_nav.dart';
@@ -19,14 +22,16 @@ import 'pc_song_extras.dart';
 import 'pc_songs.dart';
 
 class PcSidePanel extends ConsumerWidget {
-  const PcSidePanel({super.key});
+  const PcSidePanel(this.what, {super.key});
+  final PcPanel what;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nav = ref.watch(pcNavProvider);
-    final queue = nav.panel == PcPanel.queue;
+    if (what == PcPanel.playing) return const PcPlayingPanel();
+    final queue = what == PcPanel.queue;
     return Container(
       width: PcSize.panel,
-      decoration: BoxDecoration(color: PcColors.content, border: Border(left: BorderSide(color: PcColors.line, width: px(1)))),
+      color: PcColors.content,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -34,10 +39,10 @@ class PcSidePanel extends ConsumerWidget {
             padding: EdgeInsets.fromLTRB(px(16), px(14), px(8), px(6)),
             child: Row(
               children: [
-                Expanded(child: Semantics(header: true, child: Text(queue ? 'Queue' : 'Lyrics', style: PcType.rowStrong))),
+                Expanded(child: Semantics(header: true, child: Text(queue ? 'Queue' : 'Lyrics', style: PcType.part))),
                 if (queue && (ref.watch(queueViewProvider).value?.upcoming.isNotEmpty ?? false)) PcIcon(SereneIcons.plus, name: 'Save the queue in a playlist', glyph: 15, onTap: () => saveQueue(context, ref)),
                 if (queue) const _Clear(),
-                PcIcon(SereneIcons.close, name: 'Close', glyph: 15, onTap: () => nav.togglePanel(nav.panel)),
+                PcIcon(SereneIcons.close, name: 'Close', glyph: 15, onTap: () => nav.togglePanel(what)),
               ],
             ),
           ),
@@ -253,7 +258,7 @@ class _Item extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: now ? SereneColors.amber : null)),
+                  Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: now ? SereneColors.on : null)),
                   Text(t.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
                 ],
               ),
@@ -267,6 +272,164 @@ class _Item extends ConsumerWidget {
         ),
       ),
       child: const SizedBox.shrink(),
+    ),
+  );
+}
+
+/// The playing song beside the page: its cover, the words as they are sung, what comes
+/// next, and who it is by.
+class PcPlayingPanel extends ConsumerWidget {
+  const PcPlayingPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final nav = ref.watch(pcNavProvider);
+    final t = ref.watch(playerSnapshotProvider.select((s) => s.value?.track));
+    final close = PcIcon(SereneIcons.close, name: 'Close', glyph: 15, onTap: () => nav.togglePanel(PcPanel.playing));
+    if (t == null) {
+      return Container(
+        width: PcSize.panel,
+        color: PcColors.content,
+        child: Column(children: [Align(alignment: Alignment.centerRight, child: Padding(padding: EdgeInsets.all(px(8)), child: close)), const PcEmpty('Nothing playing', 'Double-click any song to start.')]),
+      );
+    }
+    final from = ref.watch(playingContextProvider)?.title;
+    final liked = ref.watch(likedIdsProvider).value?.contains(t.id) ?? false;
+    final words = ref.watch(lyricsProvider(t.id)).value;
+    final sung = words != null && words.synced.isNotEmpty;
+    final next = ref.watch(queueViewProvider).value;
+    final up = next?.upcoming.take(3).toList() ?? const <QueueEntry>[];
+    final by = t.artists.firstOrNull;
+    final played = by == null ? 0 : ref.watch(artistPlaysProvider(by.artistId)).value ?? 0;
+    final credits = <String, Set<String>>{};
+    for (final c in t.credits) {
+      credits.putIfAbsent(c.name, () => {}).add(c.role);
+    }
+
+    return Container(
+        width: PcSize.panel,
+        color: PcColors.content,
+        child: Stack(
+          children: [
+            Positioned(top: 0, left: 0, right: 0, child: PcWash(height: 420)),
+            PcScroll(
+              builder: (context, scroll) => ListView(
+                controller: scroll,
+                padding: EdgeInsets.fromLTRB(px(16), px(10), px(16), px(24)),
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text((from?.isNotEmpty ?? false) ? from! : 'Playing now', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.part)),
+                      close,
+                    ],
+                  ),
+                  SizedBox(height: px(14)),
+                  PcTap(
+                    onTap: () => nav.showNowPlaying(true),
+                    label: 'Open Now Playing',
+                    radius: BorderRadius.circular(px(300)),
+                    hover: SereneColors.transparent,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.shadow45, offset: Offset(0, px(10)), blurRadius: px(32))]),
+                      child: CoverArt(image: imageForSize(context, t.artworkUrl, px(288) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(288)),
+                    ),
+                  ),
+                  SizedBox(height: px(20)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.section.copyWith(fontSize: px(24))),
+                            SizedBox(height: px(2)),
+                            PcTap(
+                              onTap: t.artists.isEmpty ? null : () => openTrackArtist(context, t),
+                              link: true,
+                              hover: SereneColors.transparent,
+                              builder: (context, active, _) => Text(t.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: SereneColors.ink80, decoration: active && t.artists.isNotEmpty ? TextDecoration.underline : null)),
+                              child: const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PcIcon(liked ? PcIcons.liked : SereneIcons.heart, name: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', size: 40, glyph: 22, on: liked, color: SereneColors.ink80, onTap: () => toggleLike(ref, t, !liked)),
+                    ],
+                  ),
+                  SizedBox(height: px(20)),
+                  if (sung) ...[
+                    PcToneBox(
+                      padding: EdgeInsets.fromLTRB(px(8), px(10), px(8), 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              SizedBox(width: px(8)),
+                              Expanded(child: Text('Lyrics', style: PcType.part)),
+                              PcButton('Show all', quiet: true, onTap: () => nav.togglePanel(PcPanel.lyrics)),
+                            ],
+                          ),
+                          SizedBox(height: px(200), child: PcLyrics(track: t)),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: px(12)),
+                  ],
+                  if (up.isNotEmpty) ...[
+                    _Card(
+                      'Next',
+                      end: PcButton('Open queue', quiet: true, onTap: () => nav.togglePanel(PcPanel.queue)),
+                      child: Column(
+                        children: [for (final (i, e) in up.indexed) _Item(e.track, onPlay: () => ref.read(serenePlayerProvider).skipTo(next!.state.index + 1 + i))],
+                      ),
+                    ),
+                    SizedBox(height: px(12)),
+                  ],
+                  if (by != null)
+                    _Card(
+                      'Artist',
+                      end: PcButton('Open', quiet: true, onTap: () => openTrackArtist(context, t)),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(px(16), px(4), px(16), px(8)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(by.name, style: PcType.rowStrong),
+                            if (played > 0) Text('You’ve played ${played == 1 ? 'one song' : '$played songs'} by them', style: PcType.meta),
+                            for (final c in credits.entries.take(5)) ...[
+                              SizedBox(height: px(10)),
+                              Text(c.key, style: PcType.row),
+                              Text(c.value.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card(this.name, {required this.child, this.end});
+  final String name;
+  final Widget child;
+  final Widget? end;
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.panel),
+    padding: EdgeInsets.only(top: px(10), bottom: px(8)),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(padding: EdgeInsets.only(left: px(16), right: px(6), bottom: px(4)), child: Row(children: [Expanded(child: Text(name, style: PcType.part)), ?end])),
+        child,
+      ],
     ),
   );
 }

@@ -30,10 +30,13 @@ import 'pc_song_extras.dart';
 import 'pc_songs.dart';
 
 class PcSidebar extends ConsumerWidget {
-  const PcSidebar({super.key, required this.compact});
+  const PcSidebar({super.key, required this.compact, this.wide = false});
 
   /// Icons only.
   final bool compact;
+
+  /// Room for a wider one.
+  final bool wide;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -49,7 +52,8 @@ class PcSidebar extends ConsumerWidget {
       compact: compact,
       name: name,
       selected: place == p,
-      leading: SereneIcon(icon, size: px(16), color: SereneColors.ink),
+      leading: SereneIcon(icon, size: px(20), color: place == p ? SereneColors.on : PcColors.quiet),
+      strong: true,
       trailing: count == 0 ? null : Text('$count', style: PcType.meta.tabular),
       onTap: () => nav.open(page),
     );
@@ -63,7 +67,8 @@ class PcSidebar extends ConsumerWidget {
         name: p.name,
         selected: place == PcPlace.playlist && nav.here?.id == p.id,
         playing: from?.contextType == ContextType.playlist && from?.contextId == p.id,
-        leading: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: px(20)),
+        under: 'Playlist · ${songsLabel(p.trackCount)}',
+        leading: PlaylistCover(id: p.id, coverUrl: p.coverUrl, size: px(compact ? 40 : 44)),
         onTap: () => openPlaylist(context, p.id),
         onMenu: (at) => showPcMenu(context, at, playlistMenu(context, ref, p)),
       ),
@@ -73,7 +78,7 @@ class PcSidebar extends ConsumerWidget {
     final order = ref.watch(playedOrderProvider);
     final known = {for (final f in folders) f.id};
     Widget folderRow(Folder f) => _FolderRow(key: ValueKey('side-f-${f.id}'), folder: f, compact: compact, selected: place == PcPlace.library && nav.here?.id == f.id, children: [
-      for (final p in order.playlists([for (final p in all) if (p.folderId == f.id) p])) playlist(p, indent: compact ? 0 : px(16)),
+      for (final p in order.playlists([for (final p in all) if (p.folderId == f.id) p])) playlist(p, indent: compact ? 0 : px(12)),
     ]);
     // The library's own order, last played first. Until it is read, and for what it
     // leaves out, the order they are kept in.
@@ -92,13 +97,13 @@ class PcSidebar extends ConsumerWidget {
 
     final songs = watched.fold<int>(0, (n, f) => n + f.fileCount);
     return SizedBox(
-      width: compact ? PcSize.rail : PcSize.sidebar,
+      width: compact ? PcSize.rail : wide ? PcSize.sidebarWide : PcSize.sidebar,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(height: px(4)),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: px(8)),
+          Container(
+            decoration: BoxDecoration(color: PcColors.content, borderRadius: PcRadius.panel),
+            padding: EdgeInsets.fromLTRB(px(compact ? 4 : 8), px(8), px(compact ? 4 : 8), px(6)),
             child: Column(
               children: [
                 item(SereneIcons.home, 'Home', PcPlace.home, const PcHome()),
@@ -116,15 +121,18 @@ class PcSidebar extends ConsumerWidget {
               ],
             ),
           ),
-          Padding(padding: EdgeInsets.fromLTRB(px(12), px(6), px(12), px(8)), child: SizedBox(height: px(1), child: const ColoredBox(color: PcColors.line))),
+          SizedBox(height: PcSize.gap),
+          Expanded(child: DecoratedBox(
+            decoration: BoxDecoration(color: PcColors.content, borderRadius: PcRadius.panel),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: EdgeInsets.only(left: px(compact ? 0 : 20), right: px(compact ? 0 : 10), bottom: px(4)),
+            padding: EdgeInsets.only(left: px(compact ? 0 : 20), right: px(compact ? 0 : 12), top: px(10), bottom: px(compact ? 0 : 6)),
             child: compact
                 ? null
                 : Row(
                     children: [
-                      Expanded(child: Semantics(header: true, child: Text('Playlists', style: PcType.meta))),
-                      PcIcon(SereneIcons.plus, name: 'New playlist', keys: 'Ctrl+N', size: 28, glyph: 15, onTap: () => newPlaylist(context, ref)),
+                      Expanded(child: Semantics(header: true, child: Text('Playlists', style: PcType.part))),
+                      PcIcon(SereneIcons.plus, name: 'New playlist', keys: 'Ctrl+N', size: 32, glyph: 18, onTap: () => newPlaylist(context, ref)),
                     ],
                   ),
           ),
@@ -144,10 +152,10 @@ class PcSidebar extends ConsumerWidget {
                     padding: EdgeInsets.fromLTRB(px(20), px(4), px(20), 0),
                     child: Text('None yet. Press + to make one.', style: PcType.meta),
                   )
-                : PcScroll(builder: (context, scroll) => ListView.builder(controller: scroll, padding: EdgeInsets.symmetric(horizontal: px(8)), itemCount: rows.length, itemBuilder: (_, i) => rows[i])),
+                : PcScroll(builder: (context, scroll) => ListView.builder(controller: scroll, padding: EdgeInsets.symmetric(horizontal: px(compact ? 4 : 8)), itemCount: rows.length, itemBuilder: (_, i) => rows[i])),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(px(8), px(8), px(8), px(6)),
+            padding: EdgeInsets.fromLTRB(px(compact ? 4 : 8), px(8), px(compact ? 4 : 8), px(6)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -177,12 +185,15 @@ class PcSidebar extends ConsumerWidget {
                   compact: compact,
                   name: 'Settings',
                   selected: place == PcPlace.settings,
-                  leading: SereneIcon(SereneIcons.settings, size: px(16), color: SereneColors.ink),
+                  strong: true,
+                  leading: SereneIcon(SereneIcons.settings, size: px(20), color: place == PcPlace.settings ? SereneColors.on : PcColors.quiet),
                   onTap: () => pushBrowse<void>(context, const SettingsPage()),
                 ),
               ],
             ),
           ),
+            ]),
+          )),
         ],
       ),
     );
@@ -192,7 +203,13 @@ class PcSidebar extends ConsumerWidget {
 }
 
 class PcSideItem extends StatelessWidget {
-  const PcSideItem({super.key, required this.compact, required this.name, required this.selected, required this.leading, required this.onTap, this.onMenu, this.playing = false, this.indent = 0, this.trailing});
+  const PcSideItem({super.key, required this.compact, required this.name, required this.selected, required this.leading, required this.onTap, this.onMenu, this.playing = false, this.indent = 0, this.trailing, this.under, this.strong = false});
+
+  /// A second line. Rows that have one are tall, with a cover in front.
+  final String? under;
+
+  /// One of the app's own places.
+  final bool strong;
   final bool compact, selected, playing;
   final String name;
   final Widget leading;
@@ -212,28 +229,29 @@ class PcSideItem extends StatelessWidget {
       tooltip: compact ? name : null,
       color: selected ? PcColors.selected : SereneColors.transparent,
       child: SizedBox(
-        height: PcSize.row,
+        height: under == null ? PcSize.row : px(compact ? 48 : 58),
         child: Stack(
           children: [
-            if (selected)
-              Positioned(
-                left: 0,
-                top: px(10),
-                width: px(3),
-                height: px(16),
-                child: DecoratedBox(decoration: BoxDecoration(color: SereneColors.ink, borderRadius: BorderRadius.circular(px(2)))),
-              ),
             if (compact)
               Center(child: leading)
             else
               Positioned.fill(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: px(12)),
+                  padding: EdgeInsets.symmetric(horizontal: px(under == null ? 12 : 8)),
                   child: Row(
                     children: [
-                      SizedBox(width: px(20), child: Center(child: leading)),
-                      SizedBox(width: px(12)),
-                      Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: playing ? SereneColors.amber : SereneColors.ink))),
+                      SizedBox(width: px(under == null ? 20 : 44), child: Center(child: leading)),
+                      SizedBox(width: px(under == null ? 16 : 12)),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: (strong || under != null ? PcType.rowStrong : PcType.row).copyWith(color: playing ? SereneColors.on : strong && !selected ? SereneColors.ink80 : SereneColors.ink)),
+                            if (under != null) ...[SizedBox(height: px(1)), Text(under!, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta)],
+                          ],
+                        ),
+                      ),
                       ?trailing,
                     ],
                   ),
@@ -265,7 +283,13 @@ class _FolderRowState extends ConsumerState<_FolderRow> {
         compact: widget.compact,
         name: widget.folder.name,
         selected: widget.selected,
-        leading: SereneIcon(SereneIcons.folder, size: px(16), color: SereneColors.ink),
+        under: widget.children.length == 1 ? 'Folder · 1 playlist' : 'Folder · ${widget.children.length} playlists',
+        leading: Container(
+          width: px(widget.compact ? 40 : 44),
+          height: px(widget.compact ? 40 : 44),
+          decoration: BoxDecoration(color: PcColors.panel, shape: BoxShape.circle),
+          child: Center(child: SereneIcon(SereneIcons.folder, size: px(18), color: SereneColors.ink80)),
+        ),
         onTap: () => widget.compact ? openFolder(context, widget.folder) : setState(() => _open = !_open),
         onMenu: (at) => showPcMenu(context, at, folderMenu(context, ref, widget.folder)),
         trailing: RotatedBox(quarterTurns: _open ? 1 : 0, child: SereneIcon(SereneIcons.chevronRight, size: px(13), color: SereneColors.ink2)),

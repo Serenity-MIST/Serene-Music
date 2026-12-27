@@ -42,7 +42,7 @@ class _ImportedCardState extends ConsumerState<ImportedCard> {
       children: [
         Row(
           children: [
-            const SereneIcon(SereneIcons.check, size: 24, color: SereneColors.amber),
+            SereneIcon(SereneIcons.check, size: 24, color: SereneColors.on),
             SizedBox(width: dp(20)),
             Expanded(
               child: Text(

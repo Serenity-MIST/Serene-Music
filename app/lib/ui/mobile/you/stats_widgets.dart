@@ -120,7 +120,7 @@ class _HeatPainter extends CustomPainter {
         canvas.drawCircle(
           Offset(x0 + step * hr + step / 2, cy),
           r,
-          Paint()..color = v == 0 ? SereneColors.fill : SereneColors.amber.withValues(alpha: v),
+          Paint()..color = v == 0 ? SereneColors.fill : SereneColors.on.withValues(alpha: v),
         );
       }
     }
@@ -149,7 +149,7 @@ class DeviceSplit extends StatelessWidget {
     final sum = list.fold<int>(0, (a, d) => a + d.ms);
     // Mockup: 16 px strokes, caps included, 12 px between, 696 px in all, starting at x = 2.
     final avail = 696.0 - 16.0 * list.length - 12.0 * (list.length - 1);
-    Color color(int i) => i == 0 ? SereneColors.amber : SereneColors.ink3;
+    Color color(int i) => i == 0 ? SereneColors.on : SereneColors.ink3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

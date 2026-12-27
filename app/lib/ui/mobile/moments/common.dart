@@ -33,7 +33,7 @@ class MomentPage extends StatelessWidget {
       builder: (context, scroll) => ListView(controller: scroll, padding: pad.copyWith(bottom: px(40)), children: items),
     );
     return Material(
-      color: PcColors.content,
+      color: PcOnWash.ground(context),
       child: Column(
         children: [
           SizedBox(height: px(24)),
@@ -129,7 +129,7 @@ class ReasonRow extends StatelessWidget {
         SizedBox(width: dp(30)),
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(color: playing ? SereneColors.amber : null)),
+            Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(color: playing ? SereneColors.on : null)),
             Text(track.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta),
             if (reason != null && reason!.isNotEmpty) Text(reason!, style: SereneType.meta.copyWith(color: SereneColors.ink3)),
           ]),

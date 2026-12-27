@@ -266,7 +266,7 @@ class _ArcPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = stroke
-      ..color = SereneColors.amber.withValues(alpha: opacity);
+      ..color = SereneColors.on.withValues(alpha: opacity);
     canvas.drawArc(Rect.fromCircle(center: size.center(Offset.zero), radius: radius), -math.pi / 2 + turn * 2 * math.pi, 2 * math.pi * 0.28, false, paint);
   }
 

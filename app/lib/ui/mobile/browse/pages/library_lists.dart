@@ -208,7 +208,7 @@ class DownloadedSongsPage extends ConsumerWidget {
             color: SereneColors.amberFaint,
             size: dp(260),
             icon: SereneIcons.download,
-            iconColor: SereneColors.amber,
+            iconColor: SereneColors.on,
             iconSize: dp(114),
           ),
           tracks: tracks,

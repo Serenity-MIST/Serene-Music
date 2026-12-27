@@ -5,8 +5,10 @@
 ## Layout
 
 - The window draws its own title bar (48): name, Back and Forward, search in the middle, Profile, then Windows' own three buttons.
-- Title bar, sidebar (240) and player bar (76) are one flat frame in a dark shade of the cover that is playing. The page lies on it, darker, with an 8 px corner where it meets the frame.
-- Side panel (300, queue or lyrics) is docked beside the page.
+- The window is made of rounded panels with 8 between them: the app's places, the playlists, the page, and the panel at the right. Sidebar 240, or 296 in a window of 1240 and wider. Player bar 80.
+- Side panel (320): the playing song (cover, lyrics, what is next, the artist), the queue or the lyrics. From 1440 wide the playing song is there until you close it.
+- A page about one thing opens with its cover (232), its kind and its name as big as fits (88 down to 32). The row with Play stays at the top while the songs scroll.
+- Home opens with a wide picture and what you left off. Shelves go on to the right.
 - Under 960 wide the sidebar becomes a strip of icons. Under 1160 the panel lies over the page. The smallest window is 800 x 560.
 - Sizes in the code are real pixels, `px(…)`. Shared widgets are drawn at 0.8 (`SereneFit.desktopScale`).
 - Pages line up on the left, 28 from the edge. Settings: list of sections (220), then rows no wider than 1000.
@@ -16,10 +18,10 @@
 
 They live in `app/lib/design/desktop` (`pc_kit.dart`, `pc_menu.dart`). The shared design widgets (dialogs, switches, buttons, settings rows) switch to them by `isDesktop`, so a page used by both looks right on each.
 
-- Corners: controls 4, groups 6, menus and dialogs 8. Covers and the play button are round. The switch is the only pill.
-- Controls are 32 high. Menu rows 32, song rows 36, library rows 52, settings rows 56 or more.
+- Everything is rounded, as on the phone: buttons and chosen rows are pills, groups and menus 18, panels and cards 20. Covers are circles.
+- Controls are 32 high. Menu rows 32, song rows 52, library rows 52, settings rows 56 or more.
 - Songs are a table: columns can be sorted and resized, and the widths are kept.
-- A list with one thing chosen shows that thing beside it (Library).
+- The Library opens as covers. As a list, it shows the chosen thing beside it.
 - A choice is a drop-down at the right of its row, never a row of pills.
 - Quick things (sleep timer) open in a small panel by their button. Dialogs are for naming and confirming: 440 wide, buttons in a darker band, the main one first.
 - Now Playing: cover in its ring at the left; Lyrics, Up next and About this song at the right.
@@ -35,8 +37,10 @@ They live in `app/lib/design/desktop` (`pc_kit.dart`, `pc_menu.dart`). The share
 
 ## Colour
 
-- Covers and their tint are the only strong colour. Amber means "this is playing" or "this is on", never decoration.
-- Everything is flat: one step of grey between layers, no glow, no gradients, no blur behind dialogs.
+- The app has one colour, chosen in Settings > Look and feel (`pc_theme.dart`): purple, blue, teal, green, amber, red, pink or grey. It never follows the music.
+- Every surface is a shade of it (`PcColors`, `PcTones`). `SereneColors.on` is that colour on a PC and amber on a phone: playing, chosen, switched on, and the main button.
+- Album art keeps its own colours. The made-up covers and the picture on Home are grey pictures (`app/assets/scenes`, made by `scripts/scenes`) that `pc_scene.dart` gives the app's colour.
+- The colour is strongest at the top of a page and fades into the dark. No blur behind dialogs.
 
 ## Words
 

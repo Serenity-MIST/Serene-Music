@@ -106,7 +106,7 @@ class _FileRow extends StatelessWidget {
                       child: FractionallySizedBox(
                         widthFactor: share.clamp(0.0, 1.0),
                         heightFactor: 1,
-                        child: ColoredBox(color: done ? SereneColors.ok : SereneColors.amber),
+                        child: ColoredBox(color: done ? SereneColors.ok : SereneColors.on),
                       ),
                     ),
                   ),

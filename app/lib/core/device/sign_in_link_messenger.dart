@@ -264,7 +264,7 @@ class _MessengerState extends ConsumerState<SignInLinkMessenger> {
                                           padding: EdgeInsets.only(left: dp(40)),
                                           child: Center(
                                             widthFactor: 1,
-                                            child: Text(action.label, style: SereneType.row.copyWith(color: SereneColors.amber)),
+                                            child: Text(action.label, style: SereneType.row.copyWith(color: SereneColors.on)),
                                           ),
                                         ),
                                       ),

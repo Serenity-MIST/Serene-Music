@@ -70,7 +70,7 @@ class _PcMiniState extends ConsumerState<PcMini> {
     final play = PcIcon(playing ? SereneIcons.pause : SereneIcons.play, name: playing ? 'Pause' : 'Play', keys: 'Space', glyph: 20, color: SereneColors.ink, onTap: t == null ? null : b.playPause);
     final next = PcIcon(SereneIcons.skipNext, name: 'Next', color: SereneColors.ink, onTap: t == null ? null : b.next);
     return Material(
-      color: PcColors.stage(t == null ? null : lookFor(t).tint),
+      color: PcColors.stage,
       child: MouseRegion(
         onEnter: (_) => setState(() => _over = true),
         onExit: (_) => setState(() => _over = false),
@@ -191,7 +191,7 @@ class _Words extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [line(before, SereneColors.ink52), line(now, SereneColors.amber), line(after, SereneColors.ink)],
+      children: [line(before, SereneColors.ink52), line(now, SereneColors.on), line(after, SereneColors.ink)],
     );
   }
 }

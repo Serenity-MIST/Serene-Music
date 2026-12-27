@@ -84,7 +84,7 @@ PcRoute pcRouteFor(Widget page, [Widget? from]) => switch (page) {
   },
 };
 
-enum PcPanel { none, queue, lyrics }
+enum PcPanel { none, playing, queue, lyrics }
 
 class PcNav extends ChangeNotifier {
   PcNav() {
@@ -117,8 +117,21 @@ class PcNav extends ChangeNotifier {
   PcPanel panel = PcPanel.none;
   bool nowPlaying = false;
 
+  /// Closed by hand: it stays away until it is asked for again.
+  bool _closed = false;
+
+  /// What is beside the page. A window with room to spare shows the playing song.
+  PcPanel shown({required bool roomy}) => _shown = panel != PcPanel.none || _closed || !roomy ? panel : PcPanel.playing;
+  PcPanel _shown = PcPanel.none;
+
+  /// What is beside the page now.
+  PcPanel get showing => panel == PcPanel.none ? _shown : panel;
+
   void togglePanel(PcPanel p) {
-    panel = panel == p ? PcPanel.none : p;
+    final close = (panel == PcPanel.none ? _shown : panel) == p;
+    // Lyrics or the queue closed: back to the playing song, if that was there.
+    if (p == PcPanel.playing) _closed = close;
+    panel = close ? PcPanel.none : p;
     notifyListeners();
   }
 

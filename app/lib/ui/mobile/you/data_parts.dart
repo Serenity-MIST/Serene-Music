@@ -213,7 +213,7 @@ class DataTag extends StatelessWidget {
     final (bg, fg, border, weight, pressed) = switch (tone) {
       DataTagTone.neutral => (SereneColors.fill, SereneColors.ink, null, FontWeight.w700, SereneColors.fillStrong),
       DataTagTone.ink => (SereneColors.ink, SereneColors.ground, null, FontWeight.w700, SereneColors.inkPressed),
-      DataTagTone.amber => (SereneColors.amber, SereneColors.ground, null, FontWeight.w700, SereneColors.amberPressed),
+      DataTagTone.amber => (SereneColors.on, SereneColors.ground, null, FontWeight.w700, SereneColors.onPressed),
       DataTagTone.ghost => (SereneColors.transparent, SereneColors.ink, SereneColors.outlineStrong, FontWeight.w700, SereneColors.fill),
     };
     // Button labels keep their size, stay on one line and shrink to fit (down to 70 %), never "...".
