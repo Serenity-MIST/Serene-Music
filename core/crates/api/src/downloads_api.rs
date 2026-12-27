@@ -310,6 +310,9 @@ pub async fn local_folders() -> anyhow::Result<Vec<LocalFolder>> {
 pub async fn scan_local_folders(path: Option<String>) -> anyhow::Result<ScanReport> {
     let core = state::core()?;
     let report = core.services.local_files.scan(path.as_deref()).await?;
-    crate::changes_api::library_changed(&core);
+    // Serene looks at each start: a look that found nothing changes nothing.
+    if report.added + report.updated + report.removed > 0 {
+        crate::changes_api::library_changed(&core);
+    }
     Ok(report.into())
 }

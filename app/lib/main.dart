@@ -22,6 +22,7 @@ import 'core/player/bootstrap.dart';
 import 'core/player/player_providers.dart';
 import 'core/start_core.dart';
 import 'core/state/bundled_plugins.dart';
+import 'core/state/folder_check.dart';
 import 'core/state/startup.dart';
 import 'design/design.dart';
 import 'diagnostics/app_log.dart';
@@ -178,6 +179,7 @@ Future<void> _afterBoot(ProviderContainer container) async {
           () => _watchAlarm(container),
           () => watchSourceUpdates(container),
           () => _watchUpdates(container),
+          checkMusicFolders,
         ],
       ),
     ]);
