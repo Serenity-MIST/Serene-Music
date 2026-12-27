@@ -2,6 +2,13 @@
 
 All notable changes to Serene Music. Newest first.
 
+## [Unreleased]
+
+### Fixed
+- **Pictures on a Windows PC** no longer fail because Windows does not know the picture servers' certificates yet: Serene brings the web's list along, as its core already did.
+- **The code for a sent log** is 8 letters, not 12.
+- **The log says why** a secure connection failed.
+
 ## [1.1.3-beta.1] (27 Dec 2026)
 
 The first test version of 1.1.3. Send a log with a code, updates that install themselves, and the pictures that were missing on Windows.

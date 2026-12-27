@@ -98,6 +98,8 @@ flutter:
     - assets/plugins/spotify-import/
     - assets/plugins/youtube-import/
     # Serene design system: mockup icons and the logo.
+    # What a PC needs to trust the web's servers (core/desktop/pc_certificates.dart).
+    - assets/certs/cacert.pem
     - assets/icons/
     - assets/logo/
 

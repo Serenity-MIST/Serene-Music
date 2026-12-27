@@ -33,6 +33,7 @@ if ($log) { Copy-Item $log.FullName pictures\app-log.txt }
 if (-not $log -or -not (Select-String -Path $log.FullName -Pattern 'step=player_ready' -Quiet)) { throw 'The core or the player did not start' }
 
 # How fast it draws here, with no graphics card.
+if (Select-String -Path $log.FullName -Pattern 'web certificates could not be added' -Quiet) { throw 'The web certificates did not load' }
 if ($log) { Select-String -Path $log.FullName -Pattern '\[slow\]|\[app\] screen' | ForEach-Object { Write-Host $_.Line } }
 
 # What the log says about memory, while Serene stays open a little longer.

@@ -14,6 +14,7 @@ import 'core/boot/deferred.dart';
 import 'core/bridge/bridge.dart';
 import 'core/desktop/desktop.dart';
 import 'core/desktop/desktop_window.dart';
+import 'core/desktop/pc_certificates.dart';
 import 'core/device/device_links.dart';
 import 'core/device/screen_up.dart';
 import 'core/device/sign_in_link_messenger.dart';
@@ -61,6 +62,7 @@ Future<void> main(List<String> args) async {
   // The Start menu's "Send Serene log": nothing that could be broken is started.
   if (args.contains(sendLogArgument)) {
     WidgetsFlutterBinding.ensureInitialized();
+    await trustWebCertificates();
     return runApp(const PcSendLogApp());
   }
   // First thing: starts the boot stopwatch.
@@ -72,6 +74,7 @@ Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (isDesktop) await DesktopWindow.prepare();
   await AppLog.start();
+  if (isDesktop) await trustWebCertificates();
   unawaited(loadAppVersion().then((v) => AppLog.line('app', 'version $v')));
   unawaited(logPhoneAndExitReasons());
   watchNetwork();

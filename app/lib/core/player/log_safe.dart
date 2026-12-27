@@ -2,6 +2,8 @@
 /// signed link). These helpers cut a URL down to its host.
 library;
 
+import 'dart:io' show TlsException;
+
 final _url = RegExp(r'''(?:https?|rtmps?|rtsp|ftp)://[^\s'")\]>}]+''', caseSensitive: false);
 final _file = RegExp(r'''(?:file|content)://[^\s'")\]>}]*''', caseSensitive: false);
 
@@ -16,7 +18,9 @@ String urlHost(String url) {
 /// Why something failed, for the log: the error's first line, without its web
 /// addresses, and short.
 String logReason(Object e) {
-  final said = logSafe('$e'.split('\n').first.trim());
+  // A failed handshake says why only on its second line.
+  final lines = '$e'.trim().split('\n');
+  final said = logSafe(lines.take(e is TlsException ? 2 : 1).map((l) => l.trim()).join(' '));
   final text = said.isEmpty ? '${e.runtimeType}' : said;
   return text.length <= 200 ? text : '${text.substring(0, 200)}…';
 }
