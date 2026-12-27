@@ -334,6 +334,9 @@ class SerenePlayer implements EqOutput, MixHost {
       // (and the start of the next) for a fraction of the memory.
       await platform.setProperty('demuxer-max-bytes', '16MiB');
       await platform.setProperty('demuxer-max-back-bytes', '4MiB');
+      // On a PC mpv can't make the file it wants to wait in, and says so in the
+      // log for each song. The whole song fits in memory, so it isn't needed.
+      if (isDesktop) await platform.setProperty('cache-on-disk', 'no');
     }
     final s = _player.stream;
     _subs.add(
