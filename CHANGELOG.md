@@ -4,7 +4,26 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3-beta.2] (27 Dec 2026)
+
+The second test version of 1.1.3. Pictures on every Windows PC, a quicker start, and seven new things.
+
+### Added
+- **Failed downloads stay on the Downloads page** with the reason in plain words, a Retry button and one to take them off the list.
+- **Music folders are looked through when Serene opens**, so songs you added or removed show up by themselves.
+- **Long lists in the car** go on under "Show more" instead of stopping at 100.
+- **Windows asks first** when one click on the volume line would make the sound very loud while music plays.
+- **Windows shows downloads on the taskbar icon** as a bar that fills up.
+- **"Open when the PC starts"** in Settings, This PC. Serene then waits beside the clock and no window opens. Off unless you turn it on.
+- **The log says how downloads are set.**
+
+### Changed
+- **Smart downloads on a phone** leave out songs from your daily mixes that you mostly play on another device, such as a PC. Songs you like, songs you download yourself and what a PC saves stay as they were.
+
 ### Fixed
+- **A power cut while a song is being saved** can no longer leave an empty song that counts as downloaded.
+- **Downloads and streams** work with servers that write "Bytes" with a capital.
+- **The Windows log** no longer warns about a missing file cache for each song.
 - **Pictures on a Windows PC** no longer fail because Windows does not know the picture servers' certificates yet: Serene brings the web's list along, as its core already did.
 - **The code for a sent log** is 8 letters, not 12.
 - **The log says why** a secure connection failed.
