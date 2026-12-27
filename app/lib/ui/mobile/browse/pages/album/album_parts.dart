@@ -57,7 +57,7 @@ class AlbumTrackRow extends ConsumerWidget {
                       track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: SereneType.row.copyWith(height: 1.21, color: playing ? SereneColors.amber : SereneColors.ink),
+                      style: SereneType.row.copyWith(height: 1.21, color: playing ? SereneColors.on : SereneColors.ink),
                     ),
                     Text(track.artistDisplay, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.caption.copyWith(height: 1.21)),
                   ],
@@ -107,7 +107,7 @@ class AlbumRoundButton extends StatelessWidget {
       width: SereneFit.realDp(context, SereneSizes.iconButton),
       height: SereneFit.realDp(context, SereneSizes.iconButton),
       alignment: Alignment.center,
-      child: SereneIcon(icon, size: SereneFit.realDp(context, SereneSizes.iconButtonGlyph), color: amber ? SereneColors.amber : SereneColors.ink2),
+      child: SereneIcon(icon, size: SereneFit.realDp(context, SereneSizes.iconButtonGlyph), color: amber ? SereneColors.on : SereneColors.ink2),
     ),
   );
 }

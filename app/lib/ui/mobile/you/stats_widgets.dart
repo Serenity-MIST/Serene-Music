@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/desktop/desktop.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
@@ -71,26 +70,33 @@ class StatusDot extends StatelessWidget {
 /// 7 rows (Mon..Sun) by 24 columns (hours), drawn like the mockup's 960 x 300 svg.
 /// `minutes` has 168 values, day * 24 + hour. More listening is a brighter, bigger dot.
 class HeatmapGrid extends StatelessWidget {
-  const HeatmapGrid({super.key, required this.heatmap});
+  const HeatmapGrid({super.key, required this.heatmap, this.width});
+
+  /// The room it fills; the height follows. Null: the phone's own size.
+  final double? width;
   final api.Heatmap heatmap;
   static const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   Widget build(BuildContext context) => SizedBox(
     key: const Key('heatmap'),
-    width: isDesktop ? px(560) : dp(960),
-    height: isDesktop ? px(175) : dp(300),
-    child: CustomPaint(painter: _HeatPainter(heatmap)),
+    width: width ?? dp(960),
+    height: (width ?? dp(960)) * 300 / 960,
+    // On a PC the words are as big as the page's other small words, however wide it is.
+    child: CustomPaint(painter: _HeatPainter(heatmap, width == null ? 28 : px(12) * 960 / width!)),
   );
 }
 
 class _HeatPainter extends CustomPainter {
-  _HeatPainter(this.h);
+  _HeatPainter(this.h, this.words);
+
+  /// The size of the words, before it is scaled.
+  final double words;
   final api.Heatmap h;
 
   void _text(Canvas c, String s, double x, double baseline, Color color, {bool center = false}) {
     final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(fontFamily: 'Inter', fontSize: 28, color: color, height: 1)),
+      text: TextSpan(text: s, style: TextStyle(fontFamily: 'Inter', fontSize: words, color: color, height: 1)),
       textDirection: TextDirection.ltr,
     )..layout();
     final ascent = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
@@ -114,7 +120,7 @@ class _HeatPainter extends CustomPainter {
         canvas.drawCircle(
           Offset(x0 + step * hr + step / 2, cy),
           r,
-          Paint()..color = v == 0 ? SereneColors.fill : SereneColors.amber.withValues(alpha: v),
+          Paint()..color = v == 0 ? SereneColors.fill : SereneColors.on.withValues(alpha: v),
         );
       }
     }
@@ -124,7 +130,7 @@ class _HeatPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HeatPainter o) => o.h != h;
+  bool shouldRepaint(_HeatPainter o) => o.h != h || o.words != words;
 }
 
 /// Phone/PC split: round-capped strokes sized by listening time per device kind, then
@@ -143,7 +149,7 @@ class DeviceSplit extends StatelessWidget {
     final sum = list.fold<int>(0, (a, d) => a + d.ms);
     // Mockup: 16 px strokes, caps included, 12 px between, 696 px in all, starting at x = 2.
     final avail = 696.0 - 16.0 * list.length - 12.0 * (list.length - 1);
-    Color color(int i) => i == 0 ? SereneColors.amber : SereneColors.ink3;
+    Color color(int i) => i == 0 ? SereneColors.on : SereneColors.ink3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

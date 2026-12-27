@@ -320,7 +320,7 @@ class _EditPlaylistPageState extends ConsumerState<EditPlaylistPage> {
                   opacity: _saving ? 0.6 : 1,
                   child: SerenePillButton(
                     label: 'Save',
-                    color: SereneColors.amber,
+                    color: SereneColors.on,
                     onPressed: _saving ? null : _save,
                   ),
                 ),
@@ -526,7 +526,7 @@ class _Field extends StatelessWidget {
           key: fieldKey,
           controller: controller,
           style: style,
-          cursorColor: SereneColors.amber,
+          cursorColor: SereneColors.on,
           cursorWidth: dp(3),
           cursorHeight: dp(46),
           cursorRadius: Radius.circular(dp(2)),
@@ -562,7 +562,7 @@ class _SongRow extends StatelessWidget {
     final handle = SereneIcon(
       SereneIcons.dragHandle2,
       size: dp(40),
-      color: lifted ? SereneColors.amber : SereneColors.ink3,
+      color: lifted ? SereneColors.on : SereneColors.ink3,
     );
     return SizedBox(
       height: fitText(context, SereneSpace.compactRowH),

@@ -138,7 +138,7 @@ class CarModePage extends ConsumerWidget {
           Row(children: [
             Expanded(child: _CarPill(label: 'Recent', icon: PIcons.clock, onTap: () => run(backend.playRecent))),
             SizedBox(width: dp(24)),
-            Expanded(child: _CarPill(label: 'Liked', icon: PIcons.heartFilled, iconColor: SereneColors.amber, onTap: () => run(backend.playLiked))),
+            Expanded(child: _CarPill(label: 'Liked', icon: PIcons.heartFilled, iconColor: SereneColors.on, onTap: () => run(backend.playLiked))),
             SizedBox(width: dp(24)),
             Expanded(child: _CarPill(label: 'Daily mix', icon: PIcons.dailyMix, onTap: () => run(backend.playDailyMix))),
           ]),

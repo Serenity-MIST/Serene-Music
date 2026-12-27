@@ -1,6 +1,8 @@
 /// Library pieces: pinned circles, the sort row with the list/grid switch.
 library;
 
+import 'package:serene_music/core/desktop/desktop.dart';
+import 'package:serene_music/design/desktop/pc_kit.dart' show PcColors;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -101,14 +103,14 @@ class FolderCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = size / 200;
     if (playlists.isEmpty) {
-      return CoverArt(color: SereneColors.surface2, size: size, icon: SereneIcons.folder, iconSize: size * 0.22);
+      return CoverArt(color: (isDesktop ? PcColors.panel : SereneColors.surface2), size: size, icon: SereneIcons.folder, iconSize: size * 0.22);
     }
     final first = playlists[0];
     final second = playlists.length > 1 ? playlists[1] : null;
     Widget cover(Playlist pl, {double ring = 0}) => DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: ring > 0 ? [BoxShadow(color: SereneColors.surface2, spreadRadius: dp(ring) * k)] : null,
+        boxShadow: ring > 0 ? [BoxShadow(color: (isDesktop ? PcColors.panel : SereneColors.surface2), spreadRadius: dp(ring) * k)] : null,
       ),
       child: PlaylistCover(id: pl.id, coverUrl: pl.coverUrl, size: dp(96) * k),
     );
@@ -117,7 +119,7 @@ class FolderCover extends StatelessWidget {
         width: size,
         height: size,
         child: ColoredBox(
-          color: SereneColors.surface2,
+          color: (isDesktop ? PcColors.panel : SereneColors.surface2),
           child: Stack(children: [
             Positioned(left: dp(24) * k, top: dp(40) * k, child: cover(first)),
             if (second != null) Positioned(left: dp(80) * k, top: dp(70) * k, child: cover(second, ring: 6)),
@@ -155,7 +157,7 @@ class PinnedCircle extends ConsumerWidget {
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                style: SereneType.meta.copyWith(color: from ? SereneColors.amber : SereneColors.ink),
+                style: SereneType.meta.copyWith(color: from ? SereneColors.on : SereneColors.ink),
               ),
             ),
             if (item.isFolder) ...[SizedBox(width: dp(10)), const _Triangle()],
@@ -268,7 +270,7 @@ class LibraryGridTile extends ConsumerWidget {
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                style: SereneType.caption.copyWith(height: 1.3, color: from ? SereneColors.amber : SereneColors.ink),
+                style: SereneType.caption.copyWith(height: 1.3, color: from ? SereneColors.on : SereneColors.ink),
               ),
             ),
           ]),

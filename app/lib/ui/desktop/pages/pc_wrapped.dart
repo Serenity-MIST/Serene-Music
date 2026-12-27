@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
+import 'pc_page.dart';
 
 class PcWrapped extends StatelessWidget {
   const PcWrapped({super.key, required this.child, this.whole = false});
@@ -16,9 +17,8 @@ class PcWrapped extends StatelessWidget {
   static final width = px(840);
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: PcColors.content,
-    child: Padding(
+  Widget build(BuildContext context) => PcTinted(
+    child: PcOnWash(child: Padding(
       // With the page's own side space this makes the PC's gutter.
       padding: whole ? EdgeInsets.zero : EdgeInsets.only(left: PcSize.gutter - SereneSpace.gutter, top: px(14)),
       child: Align(
@@ -36,6 +36,6 @@ class PcWrapped extends StatelessWidget {
           },
         ),
       ),
-    ),
+    )),
   );
 }

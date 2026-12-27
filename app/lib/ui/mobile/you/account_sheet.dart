@@ -75,7 +75,7 @@ class _PanelField extends StatelessWidget {
       autocorrect: false,
       enableSuggestions: !obscure,
       style: SereneType.field,
-      cursorColor: SereneColors.amber,
+      cursorColor: SereneColors.on,
       decoration: InputDecoration(border: InputBorder.none, isCollapsed: true, hintText: hint, hintStyle: SereneType.field.copyWith(color: SereneColors.ink3)),
     ),
   );

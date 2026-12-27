@@ -64,13 +64,13 @@ class _ProviderPrioritySheetState extends ConsumerState<ProviderPrioritySheet> {
       decoration: ShapeDecoration(
         color: lifted ? SereneColors.lifted : SereneColors.surface2,
         shadows: lifted ? const [BoxShadow(color: SereneColors.shadow55, blurRadius: 50 / 2.7, offset: Offset(0, 24 / 2.7))] : null,
-        shape: StadiumBorder(side: lifted ? BorderSide(color: SereneColors.amber, width: dp(3)) : BorderSide.none),
+        shape: StadiumBorder(side: lifted ? BorderSide(color: SereneColors.on, width: dp(3)) : BorderSide.none),
       ),
       child: Row(children: [
         Container(
           width: r(SereneSizes.iconButtonSmall),
           height: r(SereneSizes.iconButtonSmall),
-          decoration: BoxDecoration(shape: BoxShape.circle, color: lifted ? SereneColors.amber : SereneColors.fill),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: lifted ? SereneColors.on : SereneColors.fill),
           alignment: Alignment.center,
           child: Text('${i + 1}', style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: SereneType.row.fontSize, height: 1.2, color: lifted ? SereneColors.ground : SereneColors.ink)),
         ),

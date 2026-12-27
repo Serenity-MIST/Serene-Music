@@ -171,7 +171,7 @@ class DownloadMarkPainter extends CustomPainter {
     final rect = Rect.fromCircle(center: c, radius: s / 2 - ringStroke / 2);
 
     if (fill > 0) {
-      canvas.drawCircle(c, rect.width / 2, Paint()..color = SereneColors.amberSoft.withValues(alpha: SereneColors.amberSoft.a * fill));
+      canvas.drawCircle(c, rect.width / 2, Paint()..color = SereneColors.onSoft.withValues(alpha: SereneColors.onSoft.a * fill));
     }
     final done = status == SereneDownloadStatus.done;
     final track = Paint()
@@ -184,7 +184,7 @@ class DownloadMarkPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = ringStroke
         ..strokeCap = ring >= 1 ? StrokeCap.butt : StrokeCap.round
-        ..color = SereneColors.amber;
+        ..color = SereneColors.on;
       canvas.drawArc(rect, -math.pi / 2, 2 * math.pi * ring.clamp(0.0, 1.0), false, p);
     }
 
@@ -195,7 +195,7 @@ class DownloadMarkPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..color = done
-          ? SereneColors.amber
+          ? SereneColors.on
           : status == SereneDownloadStatus.queued
               ? SereneColors.ink3
               : SereneColors.ink2;

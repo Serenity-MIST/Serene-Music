@@ -33,6 +33,7 @@ import '../../mobile/you/stats_page.dart' show StatsPage;
 import '../../mobile/you/update_card.dart';
 import '../../mobile/you/you_backend.dart' show PlayEntry;
 import '../../mobile/you/update_install.dart' show updateCardProvider;
+import '../../mobile/browse/played_order.dart' show playedOrderProvider;
 import '../pc_data.dart';
 import '../pc_icons.dart';
 import '../pc_items.dart';
@@ -123,11 +124,12 @@ class _PcHomeState extends ConsumerState<PcHome> {
     if (r.isEmpty && m.isEmpty && p.isEmpty) return const _Start();
 
     return PcPage(
-      top: 20,
+      wash: true,
+      washHeight: 400,
       slivers: [
         SliverToBoxAdapter(
           child: PcTitle(greetingFor(ref.watch(homeClockProvider)()), bottom: 8, trailing: [
-            PcButton(_asking ? 'Picking songs' : 'Play now', icon: SereneIcons.play, strong: true, onTap: _asking ? null : _playNow),
+            PcButton(_asking ? 'Picking songs' : 'Play now', icon: SereneIcons.play, quiet: true, onTap: _asking ? null : _playNow),
             PcButton('For you', icon: SereneIcons.sparkles, quiet: true, onTap: () => pushBrowse<void>(context, const ForYouPage())),
             PcButton('Ask Serene', icon: SereneIcons.search, quiet: true, onTap: () => pushBrowse<void>(context, const AskPage())),
           ]),
@@ -139,6 +141,7 @@ class _PcHomeState extends ConsumerState<PcHome> {
               tabs: const [(_Show.all, 'Everything'), (_Show.mixes, 'Mixes'), (_Show.playlists, 'Playlists'), (_Show.albums, 'Albums'), (_Show.artists, 'Artists')],
               selected: _show,
               onChanged: (s) => setState(() => _show = s),
+              line: false,
             ),
           ),
         ),
@@ -165,7 +168,7 @@ class _PcHomeState extends ConsumerState<PcHome> {
           _Show.artists => _only('No artists played yet', 'Artists you play show up here.', [for (final x in ref.watch(playedArtistsProvider).value ?? const <RecentItem>[]) items.recent(x)]),
         },
       ],
-    );
+      );
   }
 
   List<Widget> _only(String none, String why, List<PcTileData> tiles) => [
@@ -203,12 +206,12 @@ class _PcHomeState extends ConsumerState<PcHome> {
       if (recentFailed)
         'jump': failedShelf('what you played last')
       else if (r.length > 1)
-        'jump': PcGrid([for (final x in r.skip(song == null ? 1 : 0)) items.recent(x)], rows: 1),
-      if (pins.isNotEmpty) 'pins': PcGrid(pinTiles(context, ref, pins)),
+        'jump': SliverToBoxAdapter(child: _Quick([for (final x in r.skip(song == null ? 1 : 0)) items.recent(x)])),
+      if (pins.isNotEmpty) 'pins': SliverToBoxAdapter(child: PcShelf(pinTiles(context, ref, pins))),
       'mood': inset(
         Wrap(spacing: px(8), runSpacing: px(8), children: [for (final mood in MoodKind.values) if (moodLabels[mood] case final name?) PcButton(name, onTap: () => playMoodMix(context, ref, mood))]),
       ),
-      if (week != null) 'week': inset(_Week(week)),
+      if (week != null) 'week': SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: PcSize.gutter), child: _Week(week))),
       if (past.isNotEmpty)
         'onthisday': inset(
           Column(
@@ -225,23 +228,37 @@ class _PcHomeState extends ConsumerState<PcHome> {
             ],
           ),
         ),
-      if (mixesFailed) 'made': failedShelf('your mixes') else if (m.isNotEmpty) 'made': PcGrid([for (final x in m) items.mix(x)], rows: 1),
+      if (mixesFailed) 'made': failedShelf('your mixes') else if (m.isNotEmpty) 'made': SliverToBoxAdapter(child: PcShelf([for (final x in m) items.mix(x)])),
     };
+    SliverToBoxAdapter shelf(String name, _Show all, List<PcTileData> tiles) => SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PcSection(name, trailing: PcButton('Show all', quiet: true, onTap: () => setState(() => _show = all))),
+          PcShelf(tiles),
+        ],
+      ),
+    );
+    final lists = ref.watch(playedOrderProvider).playlists(ref.watch(playlistsProvider).value ?? const <Playlist>[]);
+    final artists = ref.watch(playedArtistsProvider).value ?? const <RecentItem>[];
+    final albums = ref.watch(playedAlbumsProvider).value ?? const <RecentItem>[];
     final shown = [for (final x in prefs) if (!x.hidden && parts.containsKey(x.id)) x.id];
 
     return [
       const SliverToBoxAdapter(child: _Update()),
       if (left != null)
         SliverToBoxAdapter(
-          child: _Pair(
-            first: ('Where you left off', left),
-            second: unfinished.isEmpty ? null : ('Not finished', Column(children: [for (final u in unfinished) _Unfinished(u)])),
-          ),
+          child: Padding(padding: EdgeInsets.fromLTRB(PcSize.gutter, px(16), PcSize.gutter, 0), child: left),
         ),
       for (final id in shown) ...[
         SliverToBoxAdapter(child: _ShelfName(homeShelfTitles[id]!, onMenu: (at) => _shelfMenu(at, id, shown))),
         parts[id]!,
       ],
+      if (unfinished.isNotEmpty)
+        SliverToBoxAdapter(child: _Pair(first: null, second: ('Not finished', Column(children: [for (final u in unfinished) _Unfinished(u)])))),
+      if (lists.length > 1) shelf('Your playlists', _Show.playlists, [for (final x in lists.take(20)) items.playlist(x)]),
+      if (artists.length > 1) shelf('Artists you play', _Show.artists, [for (final x in artists.take(20)) items.recent(x)]),
+      if (albums.length > 1) shelf('Albums you play', _Show.albums, [for (final x in albums.take(20)) items.recent(x)]),
       if (today.isNotEmpty || added.isNotEmpty)
         SliverToBoxAdapter(
           child: _Pair(
@@ -291,7 +308,7 @@ class _ShelfNameState extends State<_ShelfName> {
       behavior: HitTestBehavior.opaque,
       onSecondaryTapDown: (d) => widget.onMenu(d.globalPosition),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(PcSize.gutter, px(24), PcSize.gutter, px(6)),
+        padding: EdgeInsets.fromLTRB(PcSize.gutter, px(32), PcSize.gutter, px(8)),
         child: Row(
           children: [
             Flexible(child: Semantics(header: true, child: Text(widget.text, style: PcType.section))),
@@ -329,15 +346,17 @@ class _Week extends StatelessWidget {
     return PcTap(
       onTap: () => pushBrowse<void>(context, const StatsPage()),
       label: 'This week, ${w.total}. Open your stats',
+      radius: PcRadius.panel,
+      color: PcColors.card,
       child: Padding(
-        padding: EdgeInsets.all(px(8)),
+        padding: EdgeInsets.symmetric(horizontal: px(24), vertical: px(20)),
         child: Row(
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(w.total, style: PcType.page),
+                  Text(w.total, style: PcType.hero),
                   SizedBox(height: px(2)),
                   Text(w.split.isEmpty ? 'listened this week' : w.split, style: PcType.meta),
                 ],
@@ -345,18 +364,18 @@ class _Week extends StatelessWidget {
             ),
             for (final (i, min) in w.days.indexed)
               SizedBox(
-                width: px(40),
+                width: px(48),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     SizedBox(
-                      height: px(56),
+                      height: px(72),
                       child: Align(
                         alignment: Alignment.bottomCenter,
                         child: Container(
                           width: px(18),
-                          height: px(3 + 53 * min / most),
-                          decoration: BoxDecoration(color: i == w.days.length - 1 ? SereneColors.ink : SereneColors.ink52, borderRadius: BorderRadius.circular(px(3))),
+                          height: px(6 + 66 * min / most),
+                          decoration: BoxDecoration(color: i == w.days.length - 1 ? SereneColors.on : PcTheme.now.value.tone(0.32, 0.6), borderRadius: BorderRadius.circular(px(9))),
                         ),
                       ),
                     ),
@@ -393,7 +412,7 @@ class _Pair extends StatelessWidget {
         child: !wide || both.length == 1
             ? Align(
                 alignment: Alignment.centerLeft,
-                child: ConstrainedBox(constraints: BoxConstraints(maxWidth: px(760)), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in both) part(p)])),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in both) part(p)]),
               )
             : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 11, child: part(both[0])), SizedBox(width: px(40)), Expanded(flex: 10, child: part(both[1]))]),
       );
@@ -453,25 +472,47 @@ class _Big extends StatelessWidget {
   final List<Widget> buttons;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) => Row(
-      children: [
-        cover(px(box.maxWidth < px(420) ? 120 : 172)),
-        SizedBox(width: px(24)),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.page),
-              SizedBox(height: px(4)),
-              Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row),
-              if (where.isNotEmpty) ...[SizedBox(height: px(3)), Text(where, style: PcType.meta)],
-              SizedBox(height: px(16)),
-              Wrap(spacing: px(8), runSpacing: px(8), children: buttons),
-            ],
-          ),
+    builder: (context, box) {
+      final wide = box.maxWidth >= px(720);
+      return ClipRRect(
+        borderRadius: PcRadius.panel,
+        child: Stack(
+          children: [
+            const Positioned.fill(child: PcScene()),
+            Container(
+              constraints: BoxConstraints(minHeight: pxBig(wide ? 240 : 184)),
+              padding: EdgeInsets.all(px(wide ? 36 : 20)),
+              child: Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.shadow45, offset: Offset(0, px(8)), blurRadius: px(28))]),
+                    child: cover(pxBig(wide ? 120 : 88)),
+                  ),
+                  SizedBox(width: px(wide ? 32 : 20)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Where you left off', style: PcType.rowStrong.copyWith(color: SereneColors.on)),
+                        SizedBox(height: px(4)),
+                        PcBigName(title, most: wide ? 46 : 36),
+                        SizedBox(height: px(8)),
+                        Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row),
+                        if (where.isNotEmpty) ...[SizedBox(height: px(3)), Text(where, style: PcType.meta.copyWith(color: SereneColors.ink80))],
+                        SizedBox(height: px(20)),
+                        Wrap(spacing: px(8), runSpacing: px(8), children: buttons),
+                      ],
+                    ),
+                  ),
+                  if (wide) SizedBox(width: box.maxWidth * 0.18),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
+      );
+    },
   );
 }
 
@@ -625,4 +666,54 @@ class _Start extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What you played last, as small wide cards that fill the row.
+class _Quick extends StatelessWidget {
+  const _Quick(this.items);
+  final List<PcTileData> items;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final across = (box.maxWidth / px(270)).floor().clamp(2, 4);
+        // Whole rows only, so no gap is left at the end.
+        final rows = (items.length / across).floor().clamp(1, 2);
+        final shown = items.take(rows * across).toList();
+        final gap = px(10);
+        final width = (box.maxWidth - gap * (across - 1)) / across;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final d in shown)
+              SizedBox(
+                width: width - 0.01,
+                child: PcTap(
+                  onTap: d.onOpen,
+                  onMenu: d.onMenu,
+                  color: PcColors.panel,
+                  radius: BorderRadius.circular(px(34)),
+                  builder: (context, active, _) => SizedBox(
+                    height: px(68),
+                    child: Row(
+                      children: [
+                        SizedBox(width: px(8)),
+                        d.cover(px(52)),
+                        SizedBox(width: px(14)),
+                        Expanded(child: Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(color: d.playing ? SereneColors.on : null))),
+                        SizedBox(width: px(8)),
+                        if (active && d.onPlay != null) ...[ExcludeFocus(child: PcPlay(name: 'Play ${d.title}', size: 40, shadow: true, onTap: d.onPlay)), SizedBox(width: px(12))],
+                      ],
+                    ),
+                  ),
+                  child: const SizedBox.shrink(),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
 }

@@ -12,6 +12,8 @@ import 'stats_motion.dart';
 import 'stats_widgets.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
+import '../../desktop/pages/pc_page.dart';
+import '../../desktop/pages/pc_stats.dart';
 
 const statsPeriodLabels = ['Today', 'Week', 'Month', 'Year', 'All'];
 
@@ -91,6 +93,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     if (days != null) _lastBars = weekdayMinutes(days);
     final fresh = stats.value;
     if (fresh != null) _last = fresh;
+    if (isDesktop) return _pc(stats);
     // Opens inside the Profile tab: the shell keeps the mini player and nav (board 03).
     return SereneScaffold(
       tint: SereneColors.tint,
@@ -130,6 +133,56 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     );
   }
 
+  /// The PC's own page: everything side by side, across the window.
+  Widget _pc(AsyncValue<api.StatsSummary> stats) {
+    Widget body(api.StatsSummary s) => PcStatsBody(stats: s, weekdays: _lastBars, devices: ref.watch(devicesProvider).value ?? const <api.Device>[]);
+    void open(Widget page) => pushYou<void>(context, page, inTab: true);
+    return PcPage(
+      slivers: [
+        SliverToBoxAdapter(
+          child: PcTitle(
+            'Stats',
+            bottom: 12,
+            trailing: [
+              PcButton('History', key: const Key('historyRow'), icon: SereneIcons.clock, quiet: true, onTap: () => open(const HistoryPage())),
+              PcButton('Your music story', key: const Key('musicStoryRow'), icon: SereneIcons.sparkles, quiet: true, onTap: () => open(const StoryPage())),
+              PcButton('All-time Wrapped', key: const Key('allTimeWrappedRow'), icon: SereneIcons.star, quiet: true, onTap: () => open(const RecapPage(allTime: true))),
+            ],
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(16)),
+            child: Wrap(
+              spacing: px(8),
+              runSpacing: px(8),
+              children: [
+                PcDropdown<int>(
+                  name: 'Time',
+                  options: [
+                    for (final (i, h) in _heading.indexed) (i, h),
+                    if (_range != null) (statsCustomIndex, rangeLabel(_range!)),
+                  ],
+                  value: _period,
+                  onChanged: _choose,
+                ),
+                PcButton('Pick dates', key: const Key('pickDates'), icon: SereneIcons.edit, quiet: true, onTap: _pick),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: stats.value == null && _last != null && stats.isLoading
+              ? body(_last!)
+              : asyncBody<api.StatsSummary>(stats, body, loading: SizedBox(height: px(480)), onRetry: () {
+                  ref.invalidate(statsProvider);
+                  ref.invalidate(statsRangeProvider);
+                }),
+        ),
+      ],
+    );
+  }
+
   Widget _content(api.StatsSummary s) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,7 +205,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                 SizedBox(height: pageGap(24)),
                 DeviceSplit(totals: s.totals, devices: ref.watch(devicesProvider).value ?? const <api.Device>[]),
               ]),
-              Positioned(right: 0, top: 0, child: StreakDisc(days: s.streaks.currentDays, size: isDesktop ? px(76) : dp(170))),
+              Positioned(right: 0, top: 0, child: StreakDisc(days: s.streaks.currentDays, size: dp(170))),
             ],
           ),
         ),

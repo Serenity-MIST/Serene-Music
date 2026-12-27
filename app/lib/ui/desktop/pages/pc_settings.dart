@@ -174,7 +174,7 @@ class _PcSettingsState extends ConsumerState<PcSettings> {
                   alignment: Alignment.topLeft,
                   child: LayoutBuilder(
                     builder: (context, room) {
-                      final w = room.maxWidth.clamp(0.0, px(800) + SereneSpace.gutter * 2);
+                      final w = room.maxWidth.clamp(0.0, px(1000) + SereneSpace.gutter * 2);
                       return SizedBox(
                         width: w,
                         child: MediaQuery(
@@ -212,8 +212,7 @@ class _Part extends StatelessWidget {
         height: px(under == null ? 36 : 48),
         child: Row(
           children: [
-            Container(width: px(3), height: px(16), decoration: BoxDecoration(color: on ? SereneColors.ink : null, borderRadius: BorderRadius.circular(px(2)))),
-            SizedBox(width: px(9)),
+            SizedBox(width: px(12)),
             SereneIcon(part.icon, size: px(16), color: SereneColors.ink),
             SizedBox(width: px(12)),
             Expanded(

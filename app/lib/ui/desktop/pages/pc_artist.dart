@@ -13,6 +13,7 @@ import '../../mobile/browse/providers.dart';
 import '../../mobile/extras/block/block.dart';
 import '../../mobile/extras/edit/edit_sheet.dart' show showEditArtist;
 import '../../mobile/extras/share/share.dart';
+import '../../mobile/playing/playing_backend.dart' show playingBackendProvider;
 import '../pc_items.dart';
 import '../pc_pins.dart';
 import '../../../design/desktop/pc_kit.dart';
@@ -64,59 +65,44 @@ class _PcArtistState extends ConsumerState<PcArtist> {
         final ctx = PlayContext(contextType: ContextType.artist, contextId: a.id, title: a.name);
         void play({Track? start, bool shuffle = false}) => playCollection(context, ref, tracks: p.topTracks, ctx: ctx, start: start, shuffle: shuffle);
         final songs = _all ? p.topTracks : p.topTracks.take(5).toList();
+        final facts = [
+          if (a.genres.isNotEmpty) a.genres.take(3).join(', '),
+          if (blocked) 'Blocked. Serene won’t play their songs.' else if (played > 0) 'You’ve played ${played == 1 ? 'one song' : '$played songs'} by them',
+        ];
+        final from = ref.watch(playingContextProvider);
+        final on = ref.watch(isPlayingProvider) && from?.contextType == ContextType.artist && from?.contextId == a.id;
         return PcPage(
+      wash: true,
           slivers: [
             SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(PcSize.gutter, 0, PcSize.gutter, px(4)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CoverArt(image: imageForSize(context, a.artworkUrl, px(116) * 2.7), gradient: coverForNamed(a.artworkUrl, a.name, a.id), size: px(116)),
-                        SizedBox(width: px(24)),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Artist', style: PcType.meta),
-                              SizedBox(height: px(3)),
-                              Semantics(header: true, child: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.hero)),
-                              if (a.genres.isNotEmpty) ...[SizedBox(height: px(6)), Text(a.genres.take(3).join(', '), style: PcType.meta)],
-                              if (blocked)
-                                Padding(padding: EdgeInsets.only(top: px(6)), child: Text('Blocked. Serene won’t play their songs.', style: PcType.meta))
-                              else if (played > 0)
-                                Padding(padding: EdgeInsets.only(top: px(6)), child: Text('You’ve played ${played == 1 ? 'one song' : '$played songs'} by them', style: PcType.meta)),
-                            ],
-                          ),
-                        ),
-                      ],
+              child: PcHead(
+                cover: (s) => CoverArt(image: imageForSize(context, a.artworkUrl, s * 2.7), gradient: coverForNamed(a.artworkUrl, a.name, a.id), size: s),
+                kind: 'Artist',
+                title: a.name,
+                under: [for (final f in facts) Text(f, style: PcType.row.copyWith(color: SereneColors.ink80))],
+              ),
+            ),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: PcActions(
+                title: a.name,
+                play: PcPlay(name: on ? 'Pause' : 'Play', playing: on, onTap: p.topTracks.isEmpty ? null : on ? () => ref.read(playingBackendProvider).playPause() : play),
+                actions: [
+                  PcIcon(SereneIcons.shuffle, name: 'Shuffle', size: 40, glyph: 22, color: SereneColors.ink80, onTap: p.topTracks.isEmpty ? null : () => play(shuffle: true)),
+                  if (a.id.isNotEmpty) PcButton(following ? 'Following' : 'Follow', icon: following ? SereneIcons.check : SereneIcons.userAdd, onTap: () => _follow(a, !following)),
+                  if (a.id.isNotEmpty)
+                    Builder(
+                      builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', size: 40, glyph: 22, color: SereneColors.ink80, onTap: () => showPcMenuUnder(c, [
+                        if (!ref.read(isOfflineProvider)) PcMenuItem(SereneIcons.radioWaves, 'Start radio', () => playRadio(context, ref, RadioSeedKind.artist, a.id)),
+                        PcMenuItem(SereneIcons.edit, 'Edit artist info', () => showEditArtist(context, ref, a)),
+                        PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.artist(a))),
+                        null,
+                        ...pinItems(context, ref, PinKind.artist, a.id, a.name),
+                        null,
+                        PcMenuItem(SereneIcons.eyeOff, blocked ? 'Unblock artist' : 'Block artist', () => setArtistBlocked(context, ref, id: a.id, name: a.name, block: !blocked)),
+                      ])),
                     ),
-                    SizedBox(height: px(20)),
-                    Wrap(
-                      spacing: px(4),
-                      runSpacing: px(6),
-                      children: [
-                        PcButton('Play', icon: SereneIcons.play, strong: true, onTap: p.topTracks.isEmpty ? null : play),
-                        PcButton('Shuffle', icon: SereneIcons.shuffle, quiet: true, onTap: p.topTracks.isEmpty ? null : () => play(shuffle: true)),
-                        if (a.id.isNotEmpty) PcButton(following ? 'Following' : 'Follow', icon: following ? SereneIcons.check : SereneIcons.userAdd, quiet: true, onTap: () => _follow(a, !following)),
-                        if (a.id.isNotEmpty)
-                          Builder(
-                            builder: (c) => PcIcon(SereneIcons.moreHorizontal, name: 'More', color: SereneColors.ink, onTap: () => showPcMenuUnder(c, [
-                              if (!ref.read(isOfflineProvider)) PcMenuItem(SereneIcons.radioWaves, 'Start radio', () => playRadio(context, ref, RadioSeedKind.artist, a.id)),
-                              PcMenuItem(SereneIcons.edit, 'Edit artist info', () => showEditArtist(context, ref, a)),
-                              PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.artist(a))),
-                              null,
-                              ...pinItems(context, ref, PinKind.artist, a.id, a.name),
-                              null,
-                              PcMenuItem(SereneIcons.eyeOff, blocked ? 'Unblock artist' : 'Block artist', () => setArtistBlocked(context, ref, id: a.id, name: a.name, block: !blocked)),
-                            ])),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
+                ],
               ),
             ),
             if (songs.isNotEmpty) ...[
@@ -134,7 +120,7 @@ class _PcArtistState extends ConsumerState<PcArtist> {
               PcGrid([for (final x in p.similar) items.artist(x)], rows: 1),
             ],
           ],
-        );
+          );
       },
     );
   }

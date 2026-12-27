@@ -588,3 +588,10 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: an update to a source said only its version numbers, not what it does.
 - Who needs it: types, sources, api, Music sources.
 - Status: done (26 Dec 2026)
+
+### How popular a song is
+- Chat: cloud session, 27 Dec 2026 (asked for by the user in that chat)
+- What: `types` gains `ProviderTrack::popularity` (0 to 100, left out when a source does not know). The SDK's `Track` gains the same.
+- Why: search and artist pages order songs by how much the world plays them, from Deezer.
+- Who needs it: types, catalog, the Deezer plugin.
+- Status: done (27 Dec 2026)

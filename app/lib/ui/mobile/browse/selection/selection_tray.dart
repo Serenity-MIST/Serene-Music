@@ -126,7 +126,7 @@ class SelectTick extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: picked ? SereneColors.amber : SereneColors.transparent,
+        color: picked ? SereneColors.on : SereneColors.transparent,
         border: picked ? null : Border.all(color: SereneColors.ink3, width: dp(3)),
       ),
       child: picked ? Center(child: SereneIcon(SereneIcons.check, size: dp(28), color: SereneColors.ground)) : null,

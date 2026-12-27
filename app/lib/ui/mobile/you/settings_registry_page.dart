@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/pages/pc_look_settings.dart' show PcLookChoice, resetPcLook;
 import '../../../core/player/player_providers.dart';
 import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
@@ -140,7 +141,7 @@ class _Section extends StatelessWidget {
         PcGroup(children: [
           for (final e in entries)
             if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented)
-              _PcChoice(entry: e)
+              PcLook.keys.contains(e.key) ? PcLookChoice(entry: e) : _PcChoice(entry: e)
             else if (e.kind == SettingKind.note)
               Padding(padding: EdgeInsets.symmetric(horizontal: px(16), vertical: px(12)), child: Text(e.title, style: PcType.meta))
             else
@@ -183,7 +184,7 @@ class _Soon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(top: SereneFit.realDp(context, 4)),
-    child: Text('Coming soon', key: const Key('comingSoon'), style: SereneType.meta.copyWith(color: SereneColors.amber, fontWeight: FontWeight.w700)),
+    child: Text('Coming soon', key: const Key('comingSoon'), style: SereneType.meta.copyWith(color: SereneColors.on, fontWeight: FontWeight.w700)),
   );
 }
 
@@ -351,7 +352,7 @@ class ChoiceBlock extends ConsumerWidget {
               height: SereneFit.realDp(context, SereneSizes.iconButtonVisible - 8),
               child: value == c.value
                   ? DecoratedBox(
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.on),
                       child: Center(child: SereneIcon(SereneIcons.checkBold, size: SereneFit.realDp(context, SereneSizes.rowIcon - 4), color: SereneColors.ground)),
                     )
                   : DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: SereneColors.ink3, width: 2))),
@@ -374,6 +375,8 @@ Future<String?> runSettingAction(BuildContext context, WidgetRef ref, SettingEnt
         done = true;
       });
       return done ? 'Lyrics timing reset.' : null;
+    case 'reset_look':
+      await resetPcLook(ref);
     case 'reset_home':
       if (!await confirmSheet(context, 'Reset Home layout?', 'Home goes back to its default order, with every section showing.', 'Reset')) return null;
       if (!context.mounted) return null;

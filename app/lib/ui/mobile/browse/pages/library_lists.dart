@@ -18,6 +18,7 @@ import 'list_search_bar.dart';
 import '../helpers.dart';
 import '../nav.dart';
 import '../playlist_cover.dart';
+import '../played_order.dart';
 import '../providers.dart';
 import '../rise_once.dart';
 import '../row_list.dart';
@@ -207,7 +208,7 @@ class DownloadedSongsPage extends ConsumerWidget {
             color: SereneColors.amberFaint,
             size: dp(260),
             icon: SereneIcons.download,
-            iconColor: SereneColors.amber,
+            iconColor: SereneColors.on,
             iconSize: dp(114),
           ),
           tracks: tracks,
@@ -228,6 +229,7 @@ class FolderPage extends ConsumerWidget {
   final Folder folder;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final order = ref.watch(playedOrderProvider);
     final lists = ref.watch(playlistsProvider);
     final offline = ref.watch(isOfflineProvider);
     final ready =
@@ -242,10 +244,10 @@ class FolderPage extends ConsumerWidget {
             failedLabel: 'Couldn’t load this folder · Try again',
             onRetry: () => ref.invalidate(playlistsProvider),
             builder: (all) {
-              final inside = [
+              final inside = order.playlists([
                 for (final p in all)
                   if (p.folderId == folder.id) p,
-              ];
+              ]);
               return ListView(
                 controller: scroll,
                 scrollCacheExtent: browseCacheExtent(context),

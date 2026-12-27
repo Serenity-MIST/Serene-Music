@@ -16,7 +16,6 @@ import '../mobile/browse/nav.dart';
 import '../mobile/browse/providers.dart';
 import '../mobile/playing/calm_mode.dart';
 import '../mobile/playing/bookmarks.dart' show bookmarksProvider;
-import '../mobile/playing/covers.dart';
 import '../mobile/playing/lyrics_prefs.dart' show coverSpinProvider, movingBackgroundProvider;
 import '../mobile/playing/playing_backend.dart';
 import '../mobile/playing/source_sheet.dart';
@@ -139,13 +138,13 @@ class _PcNowPlayingState extends ConsumerState<PcNowPlaying> {
   }
 }
 
-/// The cover's colours moving behind the page (off unless you ask for it).
+/// The app's colour moving behind the page (off unless you ask for it).
 class _Colours extends ConsumerWidget {
   const _Colours(this.t);
   final Track t;
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
-      SereneAmbience(colors: coverColorsFor(ref, t), playing: ref.watch(isPlayingProvider), moving: !MediaQuery.disableAnimationsOf(context), bpm: t.bpm);
+      SereneAmbience(colors: SereneCoverColors(tint: PcTones.wash, accent: PcLook.on, accent2: PcTheme.now.value.near(24, 0.55)), playing: ref.watch(isPlayingProvider), moving: !MediaQuery.disableAnimationsOf(context), bpm: t.bpm);
 }
 
 /// Turns the cover like a record while music plays (off unless you ask for it).
@@ -305,7 +304,7 @@ class _Ring extends CustomPainter {
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
     canvas.drawPath(circleOfArcs(Rect.fromCircle(center: c, radius: r)), paint..color = SereneColors.ringTrack);
-    if (at > 0) canvas.drawPath(Path()..addArc(Rect.fromCircle(center: c, radius: r), -math.pi / 2, math.pi * 2 * at), paint..color = SereneColors.amber);
+    if (at > 0) canvas.drawPath(Path()..addArc(Rect.fromCircle(center: c, radius: r), -math.pi / 2, math.pi * 2 * at), paint..color = SereneColors.on);
   }
 
   @override

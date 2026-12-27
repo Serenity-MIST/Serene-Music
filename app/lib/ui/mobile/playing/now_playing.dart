@@ -1044,7 +1044,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           builder: (_, k, _) => label(PIcons.calm, 'Calm', Color.lerp(SereneColors.ink80, SereneColors.ground, k)!),
         ),
         label: 'Calm mode',
-        bg: _calmOn ? SereneColors.amber : SereneColors.fill,
+        bg: _calmOn ? SereneColors.on : SereneColors.fill,
         key: calmKey,
         onTap: t == null
             ? null
@@ -1078,7 +1078,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> with TickerProv
           240,
           const _SleepChipLabel(),
           label: 'Sleep timer',
-          bg: SereneColors.amberSoft,
+          bg: SereneColors.onSoft,
           onTap: () => showSereneSheet<void>(context, builder: (_) => const SleepSheet()),
           // Five more minutes, when it counts minutes; songs are counted by themselves.
           onLongPress: ref.watch(sleepTimerStateProvider).remaining == null
@@ -1246,9 +1246,9 @@ class _SleepChipLabel extends ConsumerWidget {
     }
     // One line that shrinks to fit (down to 70%); the chip keeps its size.
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      PIcon(PIcons.moon, size: dp(40), color: SereneColors.amber),
+      PIcon(PIcons.moon, size: dp(40), color: SereneColors.on),
       SizedBox(width: dp(14)),
-      Flexible(child: SereneFitLabel(text, key: const ValueKey('sleep-chip-text'), style: _inter(34, color: SereneColors.amber).tabular, textAlign: TextAlign.start)),
+      Flexible(child: SereneFitLabel(text, key: const ValueKey('sleep-chip-text'), style: _inter(34, color: SereneColors.on).tabular, textAlign: TextAlign.start)),
     ]);
   }
 }
@@ -1271,7 +1271,7 @@ class _WordFill extends ConsumerWidget {
         for (var i = 0; i < words.length; i++)
           TextSpan(
             text: words[i].text + (i < words.length - 1 && !words[i].text.endsWith(' ') ? ' ' : ''),
-            style: TextStyle(color: i < sung ? SereneColors.amber : SereneColors.ink52),
+            style: TextStyle(color: i < sung ? SereneColors.on : SereneColors.ink52),
           ),
       ]),
     );
@@ -1453,7 +1453,7 @@ class _ProgressBarState extends ConsumerState<_ProgressBar> {
             width: w,
             child: Stack(children: [
               Positioned(left: 0, right: 0, top: 0, height: dp(12), child: const DecoratedBox(decoration: ShapeDecoration(color: SereneColors.ink16, shape: StadiumBorder()))),
-              Positioned(left: 0, width: w * p, top: 0, height: dp(12), child: const DecoratedBox(decoration: ShapeDecoration(color: SereneColors.amber, shape: StadiumBorder()))),
+              Positioned(left: 0, width: w * p, top: 0, height: dp(12), child: DecoratedBox(decoration: ShapeDecoration(color: SereneColors.on, shape: StadiumBorder()))),
             ]),
           ),
         ),
@@ -1554,7 +1554,7 @@ class _LyricsArea extends ConsumerWidget {
 /// Line states (#37): the current line clear (amber), the next one soft, the
 /// rest ahead softer, lines already sung faded.
 Color _lineColour(int i, int cur) {
-  if (i == cur) return SereneColors.amber;
+  if (i == cur) return SereneColors.on;
   if (cur < 0) return SereneColors.ink52;
   if (i < cur) return SereneColors.ink3;
   if (i == cur + 1) return SereneColors.ink70;

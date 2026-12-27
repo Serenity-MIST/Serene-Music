@@ -194,7 +194,7 @@ class LyricsTimingBar extends ConsumerWidget {
             child: SizedBox(
               width: 104,
               height: _h,
-              child: Center(child: Text(lyricsOffsetLabel(ms), key: const ValueKey('lyrics-offset'), style: SereneType.value.copyWith(color: ms == 0 ? SereneColors.ink2 : SereneColors.amber))),
+              child: Center(child: Text(lyricsOffsetLabel(ms), key: const ValueKey('lyrics-offset'), style: SereneType.value.copyWith(color: ms == 0 ? SereneColors.ink2 : SereneColors.on))),
             ),
           ),
           Expanded(child: _Step(label: 'Later', hint: 'Show lyrics a little later', onTap: ms <= -lyricsMaxOffsetMs ? null : () => n.nudge(trackId, -lyricsNudgeStepMs))),

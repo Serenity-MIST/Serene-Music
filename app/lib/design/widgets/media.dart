@@ -214,7 +214,7 @@ class TrackRow extends StatelessWidget {
         CoverArt(image: coverImage, gradient: coverGradient, cover: coverArt, size: size, grey: unavailableOffline, ring: nowPlaying ? dp(4) : null);
     if (nowPlaying && cover != null) {
       // The mockup's `box-shadow: 0 0 0 4px amber`: a ring hugging the cover, outside it.
-      art = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.amber, spreadRadius: dp(4))]), child: art);
+      art = DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: SereneColors.on, spreadRadius: dp(4))]), child: art);
     }
     final status = downloadStatus ?? (downloaded ? SereneDownloadStatus.done : SereneDownloadStatus.none);
     // The mark never taller than the artist line, so the row keeps its height.
@@ -235,7 +235,7 @@ class TrackRow extends StatelessWidget {
             constraints: BoxConstraints(minWidth: SereneFit.minTapOf(context), minHeight: SereneFit.minTapOf(context)),
             alignment: Alignment.center,
             padding: EdgeInsets.all(r(10)),
-            child: SereneIcon(liked ? SereneIcons.heartFilled : SereneIcons.heart, size: r(SereneSizes.iconButtonGlyph), color: liked ? SereneColors.amber : SereneColors.ink3),
+            child: SereneIcon(liked ? SereneIcons.heartFilled : SereneIcons.heart, size: r(SereneSizes.iconButtonGlyph), color: liked ? SereneColors.on : SereneColors.ink3),
           ),
         ),
       if (nowPlaying)
@@ -257,7 +257,7 @@ class TrackRow extends StatelessWidget {
           ? null
           : [if (unavailableOffline) 'not available offline', if (nowPlaying) 'now playing'].join(', '),
       compact: compact,
-      titleColor: nowPlaying ? SereneColors.amber : null,
+      titleColor: nowPlaying ? SereneColors.on : null,
       scrollTitle: nowPlaying,
       scrollActive: isPlayingAnimation,
       trailing: trailing,
@@ -268,7 +268,7 @@ class TrackRow extends StatelessWidget {
     final out = rank == null
         ? row
         : Row(children: [
-            SizedBox(width: r(28), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: nowPlaying ? SereneColors.amber : SereneColors.ink3))),
+            SizedBox(width: r(28), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: nowPlaying ? SereneColors.on : SereneColors.ink3))),
             SizedBox(width: r(8)),
             Expanded(child: row),
           ]);
@@ -506,7 +506,7 @@ class TopResultCard extends StatelessWidget {
           SizedBox(width: SereneFit.realDp(context, 14)),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _title.copyWith(color: playing ? SereneColors.amber : SereneColors.ink)),
+              Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _title.copyWith(color: playing ? SereneColors.on : SereneColors.ink)),
               SizedBox(height: dp(6)),
               if (onArtistTap == null)
                 SubtitleLine(subtitle, downloaded: downloaded)
@@ -727,7 +727,7 @@ class StreakDisc extends StatelessWidget {
       child: Container(
       width: d,
       height: d,
-      decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amber),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.on),
       // A decorative figure in a fixed disc: its text stops growing at 1.2x (like the other
       // display cards), so the number never spills out of the circle.
       child: MediaQuery.withClampedTextScaling(

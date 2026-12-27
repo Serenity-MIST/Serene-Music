@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../core/desktop/desktop_window.dart' show DesktopWindow;
+import 'desktop/pc_theme.dart';
 import 'tokens.dart';
 
 /// Fits the whole app to the phone's real width: the mockups are 1080 px wide and
@@ -67,10 +69,23 @@ class SereneFit extends StatelessWidget {
     return (size.height * 0.5).clamp(320.0, size.width);
   }
 
+  /// How much bigger or smaller than normal the PC app is drawn, as set in Settings. In a
+  /// small window it only grows as far as everything still has its place.
+  static double zoomIn(Size window) {
+    final by = PcLook.size.value.by;
+    return by <= 1 ? by : math.min(by, math.max(1, math.min(window.width / 800, window.height / 560)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
-    if (desktop) return _FitScale(scale: 1, child: _scaled(mq, desktopScale));
+    if (desktop) {
+      return ValueListenableBuilder(
+        valueListenable: DesktopWindow.mini,
+        // The small player's window is made to measure.
+        builder: (_, mini, _) => _FitScale(scale: 1, child: _scaled(mq, desktopScale * (mini ? 1 : zoomIn(mq.size)))),
+      );
+    }
     final wide = appWidth(mq.size);
     if (wide < mq.size.width) {
       return ColoredBox(

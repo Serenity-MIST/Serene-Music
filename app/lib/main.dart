@@ -1,5 +1,6 @@
 import 'diagnostics/device_events.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -25,6 +26,7 @@ import 'core/state/bundled_plugins.dart';
 import 'core/state/folder_check.dart';
 import 'core/state/startup.dart';
 import 'design/design.dart';
+import 'design/desktop/pc_theme.dart';
 import 'diagnostics/app_log.dart';
 import 'diagnostics/app_version.dart';
 import 'diagnostics/crash_log.dart';
@@ -122,6 +124,7 @@ Future<Widget> _boot() async {
       observers: [FailedPages()],
       overrides: [serenePlayerProvider.overrideWithValue(player), ...coreHookOverrides(player)],
     );
+    if (isDesktop) await _loadPcTheme();
     if (isDesktop) await DesktopWindow.start(player);
     // Once the app is up (not before it can show).
     unawaited(Future<void>(() => _afterBoot(container)));
@@ -135,6 +138,17 @@ Future<Widget> _boot() async {
     return SereneApp(greeting: '$greeting\nPlayer failed to start: $e');
   }
 }
+
+/// The colour chosen in Settings, before the first page shows.
+Future<void> _loadPcTheme() => Future.wait([
+  for (final key in PcLook.keys)
+    () async {
+      try {
+        final raw = await getDeviceSetting(key: key);
+        if (raw != null) PcLook.take(key, jsonDecode(raw));
+      } catch (_) {/* the first choice is fine */}
+    }(),
+]);
 
 Future<void> _afterBoot(ProviderContainer container) async {
   try {
@@ -281,7 +295,9 @@ class SereneMusicApp extends StatelessWidget {
     return _app();
   }
 
-  Widget _app() => MaterialApp(
+  Widget _app() => isDesktop ? PcRepaint(builder: (_) => _material()) : _material();
+
+  Widget _material() => MaterialApp(
     navigatorObservers: [AppLogRouteObserver(), ScreenWatch()],
     title: 'Serene',
     debugShowCheckedModeBanner: false,

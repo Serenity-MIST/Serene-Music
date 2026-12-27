@@ -695,7 +695,7 @@ class _ScrimPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5
-        ..color = SereneColors.amber,
+        ..color = SereneColors.on,
     );
   }
 

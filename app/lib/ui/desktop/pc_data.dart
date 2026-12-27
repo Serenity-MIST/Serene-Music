@@ -18,17 +18,6 @@ final pcPlaysProvider = FutureProvider<List<PlayEntry>>((ref) {
   return ref.watch(youBackendProvider).recentPlays(limit: 200);
 });
 
-/// When a list or album was last played, by its id. Only what was played lately is in it.
-final pcLastPlayedProvider = FutureProvider<Map<String, int>>((ref) async {
-  ref.watch(playsChangedProvider);
-  try {
-    final data = ref.watch(browseDataProvider);
-    return {for (final r in await data.recentlyPlayed(60)) r.contextType == ContextType.liked ? 'liked' : r.contextId: r.lastPlayedAt.toInt()};
-  } catch (_) {
-    return const {};
-  }
-});
-
 /// An album left partway: [next] is the song to go on from.
 class PcUnfinished {
   const PcUnfinished(this.page, this.next);

@@ -231,13 +231,13 @@ class _QueuePageState extends ConsumerState<QueuePage> {
                   Expanded(
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('Now playing', style: SereneType.meta),
-                      Text(cur.track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(fontWeight: FontWeight.w700, color: SereneColors.amber)),
+                      Text(cur.track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(fontWeight: FontWeight.w700, color: SereneColors.on)),
                       Text('${cur.track.artistDisplay} · ${sereneDuration(snap.position)}${dur == null ? '' : ' / ${sereneDuration(dur)}'}',
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.tabular),
                     ]),
                   ),
                   SizedBox(width: real(SereneSizes.gapInside)),
-                  PIcon(PIcons.bars, size: real(SereneSizes.iconButtonGlyph), color: SereneColors.amber),
+                  PIcon(PIcons.bars, size: real(SereneSizes.iconButtonGlyph), color: SereneColors.on),
                 ]),
               ),
             ),

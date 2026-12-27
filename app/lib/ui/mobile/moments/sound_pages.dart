@@ -129,7 +129,7 @@ class _EqualiserPageState extends ConsumerState<EqualiserPage> {
                 value: _gains[i],
                 min: info.minDb,
                 max: info.maxDb,
-                activeColor: _on ? SereneColors.amber : SereneColors.ink3,
+                activeColor: _on ? SereneColors.on : SereneColors.ink3,
                 inactiveColor: SereneColors.fill,
                 semanticFormatterCallback: (v) => '${hzLabel(info.bandsHz[i])}, ${v.round()} decibels',
                 onChanged: (v) => _change(() {

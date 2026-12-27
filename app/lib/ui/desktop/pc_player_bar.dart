@@ -49,7 +49,7 @@ class PcPlayerBar extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final small = box.maxWidth < px(1000);
-        final side = small ? px(236) : px(300);
+        final side = small ? px(236) : px(330);
         return SizedBox(
           height: PcSize.playerBar,
           child: Row(
@@ -77,6 +77,7 @@ class PcPlayerBar extends ConsumerWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    if (!small) PcIcon(SereneIcons.disc, name: 'Playing song beside the page', size: 34, open: track != null && nav.showing == PcPanel.playing && !nav.nowPlaying, color: SereneColors.ink, onTap: () => nav.togglePanel(PcPanel.playing)),
                     PcIcon(SereneIcons.lyrics, name: 'Lyrics', keys: 'Ctrl+Shift+L', size: 34, open: nav.panel == PcPanel.lyrics && !nav.nowPlaying, color: SereneColors.ink, onTap: () => nav.togglePanel(PcPanel.lyrics)),
                     PcIcon(SereneIcons.queueNext, name: 'Queue', keys: 'Ctrl+U', size: 34, open: nav.panel == PcPanel.queue && !nav.nowPlaying, color: SereneColors.ink, onTap: () => nav.togglePanel(PcPanel.queue)),
                     _Sleep(open: fly),
@@ -123,7 +124,7 @@ class _Now extends ConsumerWidget {
           radius: BorderRadius.circular(px(26)),
           label: nav.nowPlaying ? 'Close Now Playing' : 'Open Now Playing',
           tooltip: nav.nowPlaying ? 'Close Now Playing' : 'Now Playing (Ctrl+P)',
-          child: CoverArt(image: imageForSize(context, t.artworkUrl, px(52) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(52)),
+          child: CoverArt(image: imageForSize(context, t.artworkUrl, px(56) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(56)),
         ),
         SizedBox(width: px(12)),
         Flexible(
@@ -186,8 +187,8 @@ class _Controls extends ConsumerWidget {
             onTap: on ? b.playPause : null,
             label: playing ? 'Pause' : 'Play',
             radius: BorderRadius.circular(px(20)),
-            color: on ? SereneColors.ink : SereneColors.fill,
-            hover: const Color(0x24000000),
+            color: on ? SereneColors.on : SereneColors.fill,
+            hover: const Color(0x33FFFFFF),
             child: SizedBox.square(
               dimension: px(40),
               child: buffering && playing
@@ -232,7 +233,7 @@ class _LineState extends ConsumerState<_Line> {
     final style = PcType.meta.copyWith(color: SereneColors.ink80).tabular;
     final timeLeft = ref.watch(npTimeLeftProvider);
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: px(520)),
+      constraints: BoxConstraints(maxWidth: px(620)),
       child: Row(
         children: [
           SizedBox(width: px(44), child: Text(total == 0 ? '' : formatClock(of(v)), textAlign: TextAlign.right, style: style)),
@@ -283,7 +284,7 @@ class _Volume extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Opacity(opacity: v == 0 ? 0.5 : 1, child: PcIcon(SereneIcons.volume, name: v == 0 ? 'Turn the sound on' : 'Mute', keys: 'Ctrl+M', color: SereneColors.ink80, onTap: n.mute)),
-        SizedBox(width: width, child: PcSlider(name: 'Volume', value: v, wheel: true, say: (x) => '${(x * 100).round()}%', onChanged: (x) => n.slide(
+        SizedBox(width: width, child: PcSlider(name: 'Volume', value: v, amber: true, wheel: true, say: (x) => '${(x * 100).round()}%', onChanged: (x) => n.slide(
           x,
           playing: ref.read(playerSnapshotProvider).value?.playing ?? false,
           ask: (yes) => showSereneMessage(context, 'That is much louder than now.', action: 'Turn it up', onAction: yes),

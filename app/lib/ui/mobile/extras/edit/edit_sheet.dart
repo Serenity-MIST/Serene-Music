@@ -215,7 +215,7 @@ class _EditSheetState extends State<_EditSheet> {
     child: TextField(
       controller: _c[f.key],
       style: SereneType.field,
-      cursorColor: SereneColors.amber,
+      cursorColor: SereneColors.on,
       minLines: f.multiline ? 3 : 1,
       maxLines: f.multiline ? 6 : 1,
       keyboardType: f.multiline ? TextInputType.multiline : TextInputType.text,

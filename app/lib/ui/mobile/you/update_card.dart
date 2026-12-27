@@ -108,7 +108,7 @@ class _UpdateCardState extends ConsumerState<UpdateCard> with WidgetsBindingObse
               curve: SereneMotion.move,
               builder: (_, v, _) => Align(
                 alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(widthFactor: v, child: const ColoredBox(color: SereneColors.amber, child: SizedBox.expand())),
+                child: FractionallySizedBox(widthFactor: v, child: ColoredBox(color: SereneColors.on, child: SizedBox.expand())),
               ),
             ),
           ),

@@ -47,7 +47,7 @@ SnackBar sereneMessageBar(BuildContext context, Object message, {String? action,
     final free = MediaQuery.sizeOf(context).width - px(420);
     return SnackBar(
       content: Text(sereneMessageText(message), maxLines: 2, overflow: TextOverflow.ellipsis, style: PcType.cell),
-      action: hasAction ? SnackBarAction(label: action, textColor: SereneColors.amber, onPressed: onAction ?? () {}) : null,
+      action: hasAction ? SnackBarAction(label: action, textColor: SereneColors.on, onPressed: onAction ?? () {}) : null,
       persist: false,
       backgroundColor: PcColors.flyout,
       elevation: 0,

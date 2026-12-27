@@ -199,7 +199,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     SizedBox(height: dp(80)),
-                    Center(child: SereneIcon(s.icon, size: dp(160), color: SereneColors.amber)),
+                    Center(child: SereneIcon(s.icon, size: dp(160), color: SereneColors.on)),
                     SizedBox(height: dp(60)),
                     Text(s.title, textAlign: TextAlign.center, style: SereneType.title),
                     SizedBox(height: dp(20)),
@@ -226,7 +226,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         height: dp(16),
                         decoration: ShapeDecoration(
                           shape: const StadiumBorder(),
-                          color: i == _index ? SereneColors.amber : SereneColors.ink20,
+                          color: i == _index ? SereneColors.on : SereneColors.ink20,
                         ),
                       ),
                     ),

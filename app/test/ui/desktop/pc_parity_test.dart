@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart';
 import 'package:serene_music/core/desktop/desktop.dart';
 import 'package:serene_music/design/desktop/pc_kit.dart';
+import 'package:serene_music/ui/desktop/pc_songs.dart' show PcSongs;
 import 'package:serene_music/ui/desktop/pages/pc_collection.dart';
 import 'package:serene_music/ui/desktop/pages/pc_home.dart';
 import 'package:serene_music/ui/desktop/pages/pc_library.dart';
@@ -108,17 +109,23 @@ void main() {
 
   testWidgets('a part of Home can be hidden, moved and brought back', (t) async {
     await pump(t);
+    await t.ensureVisible(inHome('Mood mixes'));
+    await settle(t);
     await t.tap(inHome('Mood mixes'), buttons: kSecondaryButton);
     await settle(t);
     await t.tap(find.text('Hide').last);
     await settle(t);
     expect(inHome('Mood mixes'), findsNothing);
     expect(store.kept, contains('{"id":"mood","hidden":true}'));
+    await t.ensureVisible(inHome('This week'));
+    await settle(t);
     await t.tap(inHome('This week'), buttons: kSecondaryButton);
     await settle(t);
     await t.tap(find.text('Move up').last);
     await settle(t);
     expect(t.getTopLeft(inHome('This week')).dy, lessThan(t.getTopLeft(inHome('Pinned')).dy));
+    await t.ensureVisible(find.text('Show the hidden parts of Home'));
+    await settle(t);
     await t.tap(find.text('Show the hidden parts of Home'));
     await settle(t);
     expect(inHome('Mood mixes'), findsOneWidget);
@@ -216,8 +223,8 @@ void main() {
     await pump(t, data: FakeData(liked: {'t1'}, downloaded: {'t1'}, tracks: [track('t1', 'First Light')]));
     nav(t).open(const PcLiked());
     await settle(t);
-    expect(find.text('Downloaded'), findsOneWidget);
-    expect(find.text('Download'), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is PcIcon && w.name == 'Downloaded'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is PcIcon && w.name == 'Download'), findsNothing);
   });
 
   testWidgets('search can show only what is on this PC', (t) async {
@@ -238,7 +245,8 @@ void main() {
     nav(t).open(const PcLiked());
     await settle(t);
     expect(find.descendant(of: find.byType(PcLiked), matching: find.textContaining('Hidden')), findsOneWidget);
-    expect(find.byTooltip('Downloaded'), findsNothing);
+    // The page says it once, beside Play; the song's own row does not.
+    expect(find.descendant(of: find.byWidgetPredicate((w) => w is PcSongs), matching: find.byTooltip('Downloaded')), findsNothing);
   });
 
   testWidgets('a recent song or radio plays when it is opened', (t) async {

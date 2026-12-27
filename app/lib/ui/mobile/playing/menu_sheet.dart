@@ -210,7 +210,7 @@ class _MenuRow extends StatelessWidget {
               PIcon(icon, size: dp(48)),
               SizedBox(width: dp(28)),
               Expanded(child: Text(label, style: SereneType.row)),
-              if (note != null) Text(note!, style: SereneType.meta.copyWith(color: SereneColors.amber)),
+              if (note != null) Text(note!, style: SereneType.meta.copyWith(color: SereneColors.on)),
             ]),
           ),
         ),

@@ -52,6 +52,7 @@ class _StoryPageState extends ConsumerState<StoryPage> {
   @override
   Widget build(BuildContext context) {
     final s = _story;
+    // ignore: sort_child_properties_last, the story comes before its songs
     return MomentPage(title: 'Music story', children: [
       Chips(children: [
         SereneChip(key: const Key('storyWeek'), label: 'Last 7 days', selected: !_year, onTap: () => _pick(false)),
@@ -68,7 +69,10 @@ class _StoryPageState extends ConsumerState<StoryPage> {
         Heading(s.title),
         Text(s.message, style: SereneType.row),
         if (s.answeredBy.isNotEmpty) Note('Written by ${s.answeredBy} from your real numbers'),
-        if (s.tracks.isNotEmpty) const Heading('Your top songs'),
+      ],
+    ], result: [
+      if (s != null && s.tracks.isNotEmpty && s.kind != api.AskKind.needsPaidOk && _error == null) ...[
+        const Heading('Your top songs'),
         for (var i = 0; i < s.tracks.length; i++)
           ReasonRow(track: s.tracks[i], onTap: () => playSet(context, ref, s.tracks, contextId: 'moment:story', title: s.title, start: i)),
       ],

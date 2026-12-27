@@ -17,6 +17,9 @@ const IT: &str = data::PLUGIN_MUSICBRAINZ;
 struct ScriptRt {
     inner: Arc<dyn PluginRuntime>,
     albums: Mutex<HashMap<(String, String), ProviderAlbum>>,
+    /// What a plugin says about an artist, and how often it was asked.
+    artists: Mutex<HashMap<(String, String), ProviderArtist>>,
+    artist_calls: std::sync::atomic::AtomicUsize,
     /// What a plugin answers to an album search.
     found: Mutex<HashMap<String, Vec<ProviderAlbum>>>,
     /// How many times `get_album` was asked.
@@ -84,6 +87,21 @@ impl PluginRuntime for ScriptRt {
                 ..Default::default()
             });
         }
+        let asked = q.text.as_deref().unwrap_or_default().to_lowercase();
+        let known: Vec<ProviderArtist> = self
+            .artists
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((plugin, _), a)| plugin == p && a.name.to_lowercase().contains(&asked))
+            .map(|(_, a)| a.clone())
+            .collect();
+        if q.types == [ProviderSearchType::Artist] && !known.is_empty() {
+            return Ok(ProviderSearchResults {
+                artists: known,
+                ..Default::default()
+            });
+        }
         self.inner.search(p, q).await
     }
     async fn get_track(&self, p: &str, id: &str) -> Result<Option<ProviderTrack>> {
@@ -105,6 +123,18 @@ impl PluginRuntime for ScriptRt {
         }
     }
     async fn get_artist(&self, p: &str, id: &str) -> Result<Option<ProviderArtist>> {
+        let hit = self
+            .artists
+            .lock()
+            .unwrap()
+            .get(&(p.into(), id.into()))
+            .cloned();
+        if hit.is_some() {
+            self.artist_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.busy(p).await?;
+            return Ok(hit);
+        }
         self.inner.get_artist(p, id).await
     }
     async fn get_playlist(&self, p: &str, id: &str) -> Result<Option<ProviderPlaylist>> {
@@ -221,6 +251,8 @@ fn setup() -> (CatalogService, FakeBundle, Arc<ScriptRt>) {
     let rt = Arc::new(ScriptRt {
         inner: b.sources.runtime(),
         albums: Mutex::new(HashMap::new()),
+        artists: Mutex::new(HashMap::new()),
+        artist_calls: std::sync::atomic::AtomicUsize::new(0),
         found: Mutex::new(HashMap::new()),
         album_calls: std::sync::atomic::AtomicUsize::new(0),
         album_searches: std::sync::atomic::AtomicUsize::new(0),
@@ -2111,4 +2143,97 @@ async fn two_catalogs_that_agree_are_enough() {
         "{:?}",
         began.elapsed()
     );
+}
+
+/// Deezer's page of an artist, with `songs` (by number) from the most played down.
+fn famous(rt: &ScriptRt, name: &str, songs: &[usize]) {
+    let who = ProviderArtistRef {
+        name: name.into(),
+        ..artist()
+    };
+    let top = songs.iter().map(|n| ProviderTrack {
+        artists: vec![who.clone()],
+        ..song(DZ, *n)
+    });
+    let a = ProviderArtist {
+        id: "ar-km".into(),
+        name: name.into(),
+        top_tracks: Some(top.collect()),
+        ..Default::default()
+    };
+    rt.artists
+        .lock()
+        .unwrap()
+        .insert((DZ.into(), a.id.clone()), a);
+}
+
+fn titles(tracks: &[Track]) -> Vec<&str> {
+    tracks.iter().map(|t| t.title.as_str()).collect()
+}
+
+#[tokio::test]
+async fn an_artists_songs_are_in_the_order_the_world_plays_them() {
+    let (c, _b, rt) = setup();
+    // Songs 0 to 3 are known already, from a source that does not count plays.
+    let mut own = Vec::new();
+    for n in 0..4 {
+        let mut t = song(IT, n);
+        t.artists[0].id = Some("it-km".into());
+        own.push(
+            c.ingest_track(&ProviderTrackRef {
+                plugin_id: IT.into(),
+                track: t.clone(),
+            })
+            .await
+            .unwrap(),
+        );
+    }
+    famous(&rt, "Kelvin Momo", &[5, 2, 0]);
+    let id = own[0].artists[0].artist_id.clone();
+    let page = c.artist(&id).await.unwrap().unwrap();
+    assert_eq!(
+        titles(&page.top_tracks)[..3],
+        [NAMES[5], NAMES[2], NAMES[0]]
+    );
+    assert_eq!(page.top_tracks.len(), 5, "the others follow, none twice");
+    assert_eq!(
+        page.top_tracks[1].id, own[2].id,
+        "the song you have is kept"
+    );
+    // The order is remembered.
+    let calls = rt.artist_calls.load(std::sync::atomic::Ordering::SeqCst);
+    let again = c.artist(&id).await.unwrap().unwrap();
+    assert_eq!(titles(&again.top_tracks), titles(&page.top_tracks));
+    assert_eq!(
+        rt.artist_calls.load(std::sync::atomic::Ordering::SeqCst),
+        calls
+    );
+}
+
+#[tokio::test]
+async fn an_artist_page_still_opens_when_nobody_knows_what_is_popular() {
+    let (c, _b, rt) = setup();
+    let mut t = song(IT, 0);
+    t.artists[0].id = Some("it-km".into());
+    let own = c
+        .ingest_track(&ProviderTrackRef {
+            plugin_id: IT.into(),
+            track: t.clone(),
+        })
+        .await
+        .unwrap();
+    let id = own.artists[0].artist_id.clone();
+    // Deezer only has someone with a longer name.
+    famous(&rt, "Kelvin Momo Tribute", &[5, 2]);
+    let page = c.artist(&id).await.unwrap().unwrap();
+    assert_eq!(titles(&page.top_tracks), [NAMES[0]]);
+    // Deezer does not answer.
+    famous(&rt, "Kelvin Momo", &[5, 2]);
+    rt.timing_out.lock().unwrap().insert(DZ.into());
+    let page = c.artist(&id).await.unwrap().unwrap();
+    assert_eq!(titles(&page.top_tracks), [NAMES[0]]);
+    // It answers again: not held against it.
+    rt.timing_out.lock().unwrap().clear();
+    let page = c.artist(&id).await.unwrap().unwrap();
+    assert_eq!(titles(&page.top_tracks), [NAMES[5], NAMES[2], NAMES[0]]);
 }

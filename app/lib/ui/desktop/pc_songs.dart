@@ -303,11 +303,11 @@ class _PcSongsState extends ConsumerState<PcSongs> {
     final pos = Scrollable.maybeOf(context)?.position;
     final sliver = _sliver.currentContext?.findRenderObject();
     if (pos == null || sliver is! RenderSliver) return;
-    final top = sliver.constraints.precedingScrollExtent + i * PcSize.row;
+    final top = sliver.constraints.precedingScrollExtent + i * PcSize.song;
     final want = top < pos.pixels + px(36)
         ? top - px(36)
-        : top + PcSize.row > pos.pixels + pos.viewportDimension
-        ? top + PcSize.row - pos.viewportDimension + px(8)
+        : top + PcSize.song > pos.pixels + pos.viewportDimension
+        ? top + PcSize.song - pos.viewportDimension + px(8)
         : null;
     if (want != null) pos.jumpTo(want.clamp(pos.minScrollExtent, pos.maxScrollExtent));
   }
@@ -337,7 +337,7 @@ class _PcSongsState extends ConsumerState<PcSongs> {
         ),
         SliverFixedExtentList(
           key: _sliver,
-          itemExtent: PcSize.row,
+          itemExtent: PcSize.song,
           delegate: SliverChildBuilderDelegate(childCount: widget.tracks.length, (context, i) {
             final t = widget.tracks[i];
             // Hidden by itself, or by an artist who is blocked.
@@ -409,7 +409,7 @@ class _Shape {
   final bool cover, artist, album, added;
   final (double, double, double) share;
 
-  static final number = px(36);
+  static final number = px(40);
   static final day = px(84);
   static final heart = px(32);
   static final length = px(48);
@@ -442,7 +442,8 @@ class _Header extends SliverPersistentHeaderDelegate {
   @override
   double get maxExtent => px(32);
   @override
-  Widget build(BuildContext context, double shrink, bool overlaps) => child;
+  // Clear on the page's colour, solid once songs go under it.
+  Widget build(BuildContext context, double shrink, bool overlaps) => ColoredBox(color: shrink > 0 || overlaps ? PcColors.content : SereneColors.transparent, child: child);
   @override
   bool shouldRebuild(_Header old) => old.child.shape != child.shape || old.child.sort != child.sort || old.child.down != child.down;
 }
@@ -520,8 +521,7 @@ class _Columns extends ConsumerWidget {
         }
       }
 
-      return Container(
-        color: PcColors.content,
+      return Padding(
         padding: EdgeInsets.symmetric(horizontal: PcSize.gutter - px(12)),
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: px(12)),
@@ -609,7 +609,7 @@ class _RowState extends State<_Row> {
     final w = widget;
     final t = w.track;
     final ink = w.now
-        ? SereneColors.amber
+        ? SereneColors.on
         : w.dim
         ? SereneColors.ink3
         : SereneColors.ink;
@@ -653,10 +653,10 @@ class _RowState extends State<_Row> {
                   child: Row(
                     children: [
                       if (w.shape.cover) ...[
-                        CoverArt(image: imageForSize(context, t.artworkUrl, px(26) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(26), grey: w.dim),
-                        SizedBox(width: px(10)),
+                        CoverArt(image: imageForSize(context, t.artworkUrl, px(38) * 2.7), gradient: coverFor(t.artworkUrl, t.albumId ?? t.id), size: px(38), grey: w.dim),
+                        SizedBox(width: px(14)),
                       ],
-                      Flexible(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: ink))),
+                      Flexible(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.row.copyWith(color: ink, fontWeight: FontWeight.w600))),
                       // With no room for the artist's own column.
                       if (c.artist == 0 && w.shape.artist) Flexible(child: Text('   ${t.artistDisplay}', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.cell.copyWith(color: quiet))),
                       if (w.note != null) ...[SizedBox(width: px(8)), Text(w.note!, maxLines: 1, style: PcType.meta)],

@@ -225,7 +225,7 @@ class _SelectList extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Row(children: [
                 Expanded(child: SereneMarquee(spec.options[i].label, style: SereneType.row.copyWith(color: i == selected ? SereneColors.ink : SereneColors.ink2))),
-                if (i == selected) SereneIcon(SereneIcons.check, size: r(SereneSizes.chevron), color: SereneColors.amber),
+                if (i == selected) SereneIcon(SereneIcons.check, size: r(SereneSizes.chevron), color: SereneColors.on),
               ]),
             ),
           ),
@@ -323,7 +323,7 @@ class _KeyField extends StatelessWidget {
       autocorrect: false,
       enableSuggestions: !obscure,
       style: SereneType.field,
-      cursorColor: SereneColors.amber,
+      cursorColor: SereneColors.on,
       decoration: InputDecoration(
         border: InputBorder.none,
         isCollapsed: true,

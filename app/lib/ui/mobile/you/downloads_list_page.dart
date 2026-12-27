@@ -237,7 +237,7 @@ class _Summary extends StatelessWidget {
       SizedBox(width: dp(48)),
       Expanded(
         child: Column(children: [
-          line(SereneColors.amber, 'You downloaded', '${formatBytes(manual)} · never auto-removed'),
+          line(SereneColors.on, 'You downloaded', '${formatBytes(manual)} · never auto-removed'),
           SizedBox(height: dp(20)),
           line(SereneColors.ink.withValues(alpha: 0.55), 'Smart and recently played', '${formatBytes(smart)} of ${formatMb(limitMb ?? (limit / 1e6).round())} limit'),
           SizedBox(height: dp(20)),
@@ -264,7 +264,7 @@ class _StoragePainter extends CustomPainter {
     canvas.drawCircle(rect.center, rect.width / 2, p);
     const gap = 8 / 102; // 8 px of arc between the two
     final a = manual * 2 * math.pi, s = smart * 2 * math.pi;
-    if (a > 0) canvas.drawArc(rect, -math.pi / 2, a, false, p..color = SereneColors.amber);
+    if (a > 0) canvas.drawArc(rect, -math.pi / 2, a, false, p..color = SereneColors.on);
     if (s > 0) canvas.drawArc(rect, -math.pi / 2 + a + (a > 0 ? gap : 0), s, false, p..color = SereneColors.ink.withValues(alpha: 0.55));
   }
 

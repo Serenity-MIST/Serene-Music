@@ -26,7 +26,8 @@ class PcTile extends StatelessWidget {
   Widget build(BuildContext context) => PcTap(
     onTap: d.onOpen,
     onMenu: d.onMenu,
-    radius: PcRadius.group,
+    radius: PcRadius.panel,
+    hover: const Color(0x12F4F1EA),
     builder: (context, active, _) => LayoutBuilder(
       builder: (context, box) {
         final size = box.maxWidth - px(24);
@@ -39,18 +40,21 @@ class PcTile extends StatelessWidget {
                 dimension: size,
                 child: Stack(
                   children: [
-                    d.cover(size),
+                    DecoratedBox(
+                      decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: const Color(0x55000000), offset: Offset(0, px(8)), blurRadius: px(20))]),
+                      child: d.cover(size),
+                    ),
                     if (active && d.onPlay != null)
                       Positioned(
                         right: px(2),
                         bottom: px(2),
-                        child: ExcludeFocus(child: PcIcon(SereneIcons.play, name: 'Play ${d.title}', size: 40, glyph: 16, round: true, color: SereneColors.ink, fill: PcColors.flyout, onTap: d.onPlay)),
+                        child: ExcludeFocus(child: PcPlay(name: 'Play ${d.title}', size: 48, shadow: true, onTap: d.onPlay)),
                       ),
                   ],
                 ),
               ),
               SizedBox(height: px(12)),
-              Text(d.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(color: d.playing ? SereneColors.amber : null)),
+              Text(d.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.rowStrong.copyWith(color: d.playing ? SereneColors.on : null)),
               SizedBox(height: px(2)),
               Text(d.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
             ],
@@ -64,7 +68,7 @@ class PcTile extends StatelessWidget {
 
 /// How many tiles fit, and how tall one is, in [width].
 ({int across, double height}) _fit(BuildContext context, double width) {
-  final across = (width / px(174)).floor().clamp(2, 12);
+  final across = (width / pxBig(172)).floor().clamp(2, 12);
   final text = MediaQuery.textScalerOf(context).scale(px(14) * 1.3 + px(12) * 1.35);
   return (across: across, height: width / across + text + px(16));
 }
@@ -90,5 +94,81 @@ class PcGrid extends StatelessWidget {
         );
       },
     ),
+  );
+}
+
+/// One row of tiles that goes on to the right: the arrows at its ends, the mouse wheel
+/// with Shift, or a trackpad move it.
+class PcShelf extends StatefulWidget {
+  const PcShelf(this.items, {super.key});
+  final List<PcTileData> items;
+  @override
+  State<PcShelf> createState() => _PcShelfState();
+}
+
+class _PcShelfState extends State<PcShelf> {
+  final _scroll = ScrollController();
+  bool _over = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _go(double by) {
+    final to = (_scroll.offset + by).clamp(0.0, _scroll.position.maxScrollExtent);
+    if (MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
+    _scroll.animateTo(to, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final side = PcSize.gutter - px(12);
+      final f = _fit(context, box.maxWidth - side * 2);
+      // Whole tiles when they all fit; otherwise the next one looks round the corner.
+      final more = widget.items.length > f.across;
+      final width = (box.maxWidth - side * 2) / (more ? f.across + 0.35 : f.across);
+      final height = f.height - (box.maxWidth - side * 2) / f.across + width;
+      return MouseRegion(
+        onEnter: (_) => setState(() => _over = true),
+        onExit: (_) => setState(() => _over = false),
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            children: [
+              ListView.builder(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(horizontal: side),
+                itemExtent: width,
+                itemCount: widget.items.length,
+                itemBuilder: (_, i) => PcTile(widget.items[i]),
+              ),
+              if (more && _over)
+                AnimatedBuilder(
+                  animation: _scroll,
+                  builder: (context, _) {
+                    final p = _scroll.position;
+                    Widget arrow(bool right) => Positioned(
+                      left: right ? null : px(10),
+                      right: right ? px(10) : null,
+                      top: width / 2 - px(20),
+                      child: ExcludeFocus(
+                        child: RotatedBox(
+                          quarterTurns: right ? 0 : 2,
+                          child: PcIcon(SereneIcons.chevronRight, name: right ? 'Next' : 'Back', size: 40, glyph: 18, round: true, color: SereneColors.ink, fill: PcColors.flyout, onTap: () => _go((right ? 1 : -1) * width * f.across)),
+                        ),
+                      ),
+                    );
+                    return Stack(children: [if (p.pixels > 1) arrow(false), if (p.pixels < p.maxScrollExtent - 1) arrow(true)]);
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }

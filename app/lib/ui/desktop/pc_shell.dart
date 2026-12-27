@@ -210,7 +210,6 @@ class _PcShellState extends ConsumerState<PcShell> {
     final nav = ref.watch(pcNavProvider);
     final track = ref.watch(playerSnapshotProvider.select((s) => s.value?.track));
     ref.watch(coverLookReadyProvider);
-    final cover = track == null ? null : lookFor(track).tint;
     final still = MediaQuery.disableAnimationsOf(context);
     return ValueListenableBuilder<bool>(
       valueListenable: DesktopWindow.mini,
@@ -233,7 +232,7 @@ class _PcShellState extends ConsumerState<PcShell> {
         ],
       ),
       child: Scaffold(
-        backgroundColor: PcColors.frame(cover),
+        backgroundColor: PcColors.frame,
         body: Listener(
           // The mouse's own Back and Forward buttons.
           onPointerDown: (e) {
@@ -242,17 +241,24 @@ class _PcShellState extends ConsumerState<PcShell> {
           },
           child: AnimatedContainer(
             duration: still ? Duration.zero : const Duration(milliseconds: 500),
-            color: nav.nowPlaying ? PcColors.stage(cover) : PcColors.frame(cover),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: nav.nowPlaying ? [PcTones.wash, PcColors.stage, PcColors.frame] : [for (var i = 0; i < 3; i++) PcColors.frame],
+              ),
+            ),
             child: LayoutBuilder(
               builder: (context, box) {
                 final compact = box.maxWidth < PcSize.compact;
                 // In a narrow window the panel lies over the page instead of squeezing it.
                 final beside = box.maxWidth >= px(1160);
-                final panel = nav.panel == PcPanel.none ? null : const RepaintBoundary(child: PcSidePanel());
+                final show = nav.shown(roomy: box.maxWidth >= px(1440) && track != null);
+                final panel = show == PcPanel.none ? null : RepaintBoundary(child: PcSidePanel(show));
                 return Column(
                   children: [
                     // Each part keeps its own picture: a change in one leaves the others alone.
-                    RepaintBoundary(child: PcTitleBar(compact: compact, search: _search)),
+                    RepaintBoundary(child: PcTitleBar(compact: compact, wide: box.maxWidth >= PcSize.wide, search: _search)),
                     Expanded(
                       child: Stack(
                         children: [
@@ -263,10 +269,12 @@ class _PcShellState extends ConsumerState<PcShell> {
                                 excluding: nav.nowPlaying,
                                 child: Row(
                                   children: [
-                                    RepaintBoundary(child: PcSidebar(compact: compact)),
+                                    SizedBox(width: PcSize.gap),
+                                    RepaintBoundary(child: PcSidebar(compact: compact, wide: box.maxWidth >= PcSize.wide)),
+                                    SizedBox(width: PcSize.gap),
                                     Expanded(
                                       child: ClipRRect(
-                                        borderRadius: BorderRadius.horizontal(left: Radius.circular(px(8))),
+                                        borderRadius: PcRadius.panel,
                                         child: ColoredBox(
                                           color: PcColors.content,
                                           child: Row(
@@ -289,12 +297,13 @@ class _PcShellState extends ConsumerState<PcShell> {
                                                 ),
                                                 ),
                                               ),
-                                              if (panel != null && beside) panel,
                                             ],
                                           ),
                                         ),
                                       ),
                                     ),
+                                    if (panel != null && beside) ...[SizedBox(width: PcSize.gap), ClipRRect(borderRadius: PcRadius.panel, child: panel)],
+                                    SizedBox(width: PcSize.gap),
                                   ],
                                 ),
                               ),

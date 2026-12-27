@@ -61,6 +61,8 @@ function toTrack(t, albumOverride) {
     bpm: t.bpm ? Math.round(t.bpm) : undefined,
     artwork: covers(album),
     url: t.link,
+    // Deezer counts to a million.
+    popularity: t.rank > 0 ? Math.min(100, Math.round(t.rank / 10000)) : undefined,
   };
 }
 

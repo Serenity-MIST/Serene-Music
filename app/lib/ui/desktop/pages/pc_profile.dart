@@ -8,7 +8,6 @@ import '../../../core/bridge/bridge.dart' as api;
 import '../../../core/state/private_session_provider.dart';
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
-import '../../mobile/browse/helpers.dart' show coverForNamed, imageForSize;
 import '../../mobile/browse/nav.dart' show openArtist;
 import '../../mobile/you/account_sheet.dart' show showAccountSheet;
 import '../../mobile/you/activity_page.dart';
@@ -25,7 +24,9 @@ import '../../mobile/you/you_backend.dart' show youBackendProvider;
 import '../../mobile/you/you_common.dart';
 import '../../mobile/you/you_providers.dart';
 import '../pc_tiles.dart';
+import '../../mobile/browse/helpers.dart' show coverForNamed, imageForSize;
 import 'pc_page.dart';
+import 'pc_stats.dart' show PcAcross;
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -39,6 +40,7 @@ class PcProfile extends ConsumerWidget {
     final profile = ref.watch(profileProvider).value;
     final devices = ref.watch(devicesProvider).value ?? const <api.Device>[];
     final all = ref.watch(statsProvider(api.StatsPeriodKind.allTime)).value;
+    final month = ref.watch(statsProvider(api.StatsPeriodKind.thisMonth)).value;
     final firstPlay = ref.watch(firstPlayProvider).value;
     final starts = [...devices.map((d) => d.firstSeenAt.toInt()), ?firstPlay]..sort();
     final since = starts.isEmpty ? null : DateTime.fromMillisecondsSinceEpoch(starts.first);
@@ -52,33 +54,27 @@ class PcProfile extends ConsumerWidget {
     void open(Widget page) => pushYou<void>(context, page);
 
     return PcPage(
+      wash: true,
       slivers: [
+        SliverToBoxAdapter(
+          child: PcHead(
+            cover: (s) => ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath, size: s),
+            kind: 'Profile',
+            title: profile?.displayName ?? 'Your profile',
+            under: [
+              Text(account, style: PcType.row.copyWith(color: SereneColors.ink80)),
+              if (session != null) const _SyncLine(),
+              if (since != null) Text('Listening since ${_months[since.month - 1]} ${since.year}', style: PcType.row.copyWith(color: SereneColors.ink80)),
+              if (ref.watch(privateSessionProvider).value ?? false) Text('Private session is on', style: PcType.row.copyWith(color: SereneColors.on)),
+            ],
+          ),
+        ),
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    ProfileAvatar(initial: profileInitial(profile?.displayName), path: profile?.avatarPath, size: px(116)),
-                    SizedBox(width: px(24)),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Semantics(header: true, child: Text(profile?.displayName ?? 'Your profile', maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.hero)),
-                          SizedBox(height: px(6)),
-                          Text(account, style: PcType.meta),
-                          if (session != null) const _SyncLine(),
-                          if (since != null) Text('Listening since ${_months[since.month - 1]} ${since.year}', style: PcType.meta),
-                          if (ref.watch(privateSessionProvider).value ?? false) Text('Private session is on', style: PcType.meta.copyWith(color: SereneColors.amber)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: px(20)),
                 Wrap(
                   spacing: px(8),
                   runSpacing: px(8),
@@ -102,31 +98,23 @@ class PcProfile extends ConsumerWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: PcSize.gutter),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: px(800)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const PcGroupName('Your listening'),
-                    PcGroup(
-                      children: [
-                        NavRow(
-                          grouped: true,
-                          title: 'All time',
-                          subtitle: split,
-                          trailing: Text(all == null ? '' : [all.totals.total.text, if (streak > 1) '$streak days in a row'].join(', '), style: PcType.meta),
-                          onTap: () => open(const StatsPage()),
-                        ),
-                        NavRow(grouped: true, title: 'This month', subtitle: 'The artists you play most', onTap: () => open(const ActivityPage())),
-                        NavRow(grouped: true, title: 'Your year in music', subtitle: 'The last 12 months', onTap: () => open(const RecapPage())),
-                        NavRow(grouped: true, title: 'History', subtitle: 'Every song you played, newest first', onTap: () => open(const HistoryPage())),
-                      ],
-                    ),
-                  ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const PcSection('Your listening', inset: false),
+                LayoutBuilder(
+                  builder: (context, box) => PcAcross(
+                    across: box.maxWidth >= px(900) ? 4 : 2,
+                    gap: 16,
+                    children: [
+                      _Card(name: 'All time', value: all?.totals.total.text ?? '', under: [?split, if (streak > 1) '$streak days in a row'].join(', '), onTap: () => open(const StatsPage(initial: 4))),
+                      _Card(name: 'This month', value: month?.totals.total.text ?? '', under: 'What you play most', onTap: () => open(const ActivityPage())),
+                      _Card(name: 'Your year in music', value: 'Wrapped', under: 'The last 12 months', onTap: () => open(const RecapPage())),
+                      _Card(name: 'History', value: all == null ? '' : sereneCount(all.totals.plays, 'play'), under: 'Every song, newest first', onTap: () => open(const HistoryPage())),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -146,8 +134,35 @@ class PcProfile extends ConsumerWidget {
           ),
         ],
       ],
-    );
+      );
   }
+}
+
+/// One way into your listening: a name, its number, and what is behind it.
+class _Card extends StatelessWidget {
+  const _Card({required this.name, required this.value, required this.under, required this.onTap});
+  final String name, value, under;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => PcTap(
+    onTap: onTap,
+    color: PcColors.panel,
+    radius: PcRadius.group,
+    label: '$name, $value',
+    child: Padding(
+      padding: EdgeInsets.all(px(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name, style: PcType.meta),
+          SizedBox(height: px(6)),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.page),
+          SizedBox(height: px(6)),
+          Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: PcType.meta),
+        ],
+      ),
+    ),
+  );
 }
 
 /// How sync is doing, so it never just looks like nothing happens.

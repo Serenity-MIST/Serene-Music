@@ -126,7 +126,7 @@ class _LimitBlock extends StatelessWidget {
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Flexible(
           child: Text.rich(TextSpan(children: [
-            TextSpan(text: used, style: const TextStyle(color: SereneColors.amber)),
+            TextSpan(text: used, style: TextStyle(color: SereneColors.on)),
             TextSpan(text: usedRest),
           ]), style: SereneType.meta),
         ),
@@ -172,7 +172,7 @@ class _StorageBlock extends ConsumerWidget {
             borderRadius: BorderRadius.circular(dp(12)),
             child: Stack(children: [
               Container(height: dp(14), color: SereneColors.track),
-              FractionallySizedBox(widthFactor: settings.usedFraction, child: Container(height: dp(14), color: SereneColors.amber)),
+              FractionallySizedBox(widthFactor: settings.usedFraction, child: Container(height: dp(14), color: SereneColors.on)),
             ]),
           ),
         ),
@@ -181,7 +181,7 @@ class _StorageBlock extends ConsumerWidget {
       Padding(
         padding: EdgeInsets.symmetric(horizontal: dp(4)),
         child: Text.rich(TextSpan(children: [
-          TextSpan(text: used, style: const TextStyle(color: SereneColors.amber)),
+          TextSpan(text: used, style: TextStyle(color: SereneColors.on)),
           TextSpan(text: ' of $limit used'),
           if (cache > 0) TextSpan(text: ' · incl. ${sizeText(cache)} recently played'),
         ]), key: const Key('storageUsedLine'), style: SereneType.meta),

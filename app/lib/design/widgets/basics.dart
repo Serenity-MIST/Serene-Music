@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+
+import '../desktop/pc_scene.dart';
+import '../desktop/pc_theme.dart';
 import '../../core/desktop/desktop.dart';
 import '../cover_colors.dart';
 import '../covers.dart';
@@ -118,6 +121,8 @@ class CoverArt extends StatelessWidget {
         return (_titleDisc(d, title!, size), d);
       }
       if (color != null) return (ColoredBox(color: color!), color);
+      // The PC app has pictures of its own, in its own colour.
+      if (c != null && isDesktop) return (PcSceneCover(c), PcTheme.now.value.tone(0.2, 0.6));
       if (c != null && icon != null) {
         // An icon cover is a flat tint disc: the painted art (the north window, the
         // lantern glow) would sit behind the glyph and swallow it.
@@ -133,7 +138,7 @@ class CoverArt extends StatelessWidget {
       // Real song, no painted cover asked for: a calm flat disc in the cover's own
       // colour (or surface-2 until it is known), never a fake cover or a grey flash.
       final p = placeholderColor ?? cached?.tint;
-      fill = ColoredBox(color: p ?? SereneColors.surface2);
+      fill = ColoredBox(color: p ?? (isDesktop ? PcTheme.now.value.tone(0.115, 0.3) : SereneColors.surface2));
       shadowTint = p;
     } else {
       final r = standIn(titleDisc);
@@ -193,7 +198,7 @@ class CoverArt extends StatelessWidget {
       );
     }
     final shadows = <BoxShadow>[
-      if (ring != null) BoxShadow(color: SereneColors.amber, spreadRadius: ring!),
+      if (ring != null) BoxShadow(color: SereneColors.on, spreadRadius: ring!),
       if (shadow) ...coverShadows(shadowTint, paused: paused),
     ];
     if (shadows.isNotEmpty) {
@@ -263,14 +268,16 @@ class ProgressRing extends StatelessWidget {
     required this.progress,
     required this.size,
     this.stroke = SereneSpace.ringStroke,
-    this.color = SereneColors.amber,
+    this.color,
     this.trackColor,
     this.child,
   });
   final double progress; // 0..1
   final double size;
   final double stroke;
-  final Color color;
+
+  /// Null: [SereneColors.on].
+  final Color? color;
   final Color? trackColor;
   final Widget? child;
 
@@ -279,7 +286,7 @@ class ProgressRing extends StatelessWidget {
         width: size,
         height: size,
         child: CustomPaint(
-          painter: _RingPainter(progress.clamp(0.0, 1.0), stroke, color, trackColor),
+          painter: _RingPainter(progress.clamp(0.0, 1.0), stroke, color ?? SereneColors.on, trackColor),
           child: child == null ? null : Center(child: child),
         ),
       );
@@ -316,8 +323,8 @@ class DownloadedMark extends StatelessWidget {
         width: size,
         height: size,
         alignment: Alignment.center,
-        decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.amberSoft),
-        child: SereneIcon(SereneIcons.downloadedArrowBold, size: size * 22 / 34, color: SereneColors.amber),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.onSoft),
+        child: SereneIcon(SereneIcons.downloadedArrowBold, size: size * 22 / 34, color: SereneColors.on),
       );
 }
 
@@ -325,10 +332,12 @@ class DownloadedMark extends StatelessWidget {
 /// four round-capped 3/24 strokes at x 5, 10, 15, 20 standing on y 20, at rest
 /// 8, 14, 10 and 5 high. While [animate] they rise and fall around those heights.
 class NowPlayingBars extends StatefulWidget {
-  const NowPlayingBars({super.key, this.animate = true, this.size = 40 / 2.7, this.color = SereneColors.amber});
+  const NowPlayingBars({super.key, this.animate = true, this.size = 40 / 2.7, this.color});
   final bool animate;
   final double size;
-  final Color color;
+
+  /// Null: [SereneColors.on].
+  final Color? color;
   @override
   State<NowPlayingBars> createState() => _NowPlayingBarsState();
 }
@@ -383,7 +392,7 @@ class _NowPlayingBarsState extends State<NowPlayingBars> with SingleTickerProvid
         child: RepaintBoundary(
           child: AnimatedBuilder(
             animation: _c,
-            builder: (_, _) => CustomPaint(painter: _BarsPainter(_moves ? _c.value : null, widget.color)),
+            builder: (_, _) => CustomPaint(painter: _BarsPainter(_moves ? _c.value : null, (widget.color ?? SereneColors.on))),
           ),
         ),
       );

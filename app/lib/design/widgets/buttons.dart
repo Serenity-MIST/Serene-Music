@@ -154,7 +154,7 @@ class SerenePillButton extends StatelessWidget {
       ButtonKind.primary => (SereneColors.ink, SereneColors.inkPressed, SereneColors.ground, null),
       ButtonKind.secondary => (SereneColors.surface, SereneColors.surface2, SereneColors.ink, null),
       ButtonKind.outline => (SereneColors.transparent, SereneColors.fill, SereneColors.ink, SereneColors.outline),
-      ButtonKind.amber => (SereneColors.amber, SereneColors.amberPressed, SereneColors.ground, null),
+      ButtonKind.amber => (SereneColors.on, SereneColors.onPressed, SereneColors.ground, null),
     };
     final style = small ? SereneType.buttonSmall : SereneType.button;
     final disabled = onPressed == null;
@@ -217,7 +217,7 @@ class SereneTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isDesktop) return Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1, child: PcButton(label, onTap: onPressed, quiet: true));
     final tap = SereneFit.minTapOf(context);
-    final colour = tone == TextButtonTone.amber ? SereneColors.amber : SereneColors.ink;
+    final colour = tone == TextButtonTone.amber ? SereneColors.on : SereneColors.ink;
     final base = strong ? SereneType.rowStrong : SereneType.meta;
     return Opacity(
       opacity: onPressed == null ? 0.4 : 1,
@@ -285,7 +285,7 @@ class IconCircleButton extends StatelessWidget {
     final box = size ?? SereneFit.realDp(context, SereneSizes.iconButtonVisible);
     final tap = SereneFit.minTapOf(context);
     final glyph = iconSize ?? (size == null ? SereneFit.realDp(context, SereneSizes.iconButtonGlyph) : size! * 0.5);
-    final bg = filled ? SereneColors.ink : amber ? SereneColors.amber : surface ? SereneColors.surface : SereneColors.fill;
+    final bg = filled ? SereneColors.ink : amber ? SereneColors.on : surface ? SereneColors.surface : SereneColors.fill;
     final fg = iconColor ?? ((filled || amber) ? SereneColors.ground : SereneColors.ink2);
     return PressableSurface(
       onTap: onPressed,
@@ -389,7 +389,7 @@ class SereneChip extends StatelessWidget {
       );
     }
     final on = selected;
-    final bg = on ? (amber ? SereneColors.amber : SereneColors.ink) : SereneColors.fill;
+    final bg = on ? (amber ? SereneColors.on : SereneColors.ink) : SereneColors.fill;
     final style = on ? SereneType.chipOn : SereneType.chip;
     double r(double v) => SereneFit.realDp(context, v);
     // Shrinks to fit when the chip has a bounded width; in a scrolling row it keeps its natural width.
@@ -560,7 +560,7 @@ class SearchField extends StatelessWidget {
               onChanged: onChanged,
               onTap: onTap,
               readOnly: readOnly,
-              cursorColor: SereneColors.amber,
+              cursorColor: SereneColors.on,
               cursorWidth: r(2),
               cursorHeight: r(24),
               cursorRadius: Radius.circular(dp(2)),

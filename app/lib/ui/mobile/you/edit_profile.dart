@@ -60,9 +60,9 @@ class ProfileAvatar extends StatelessWidget {
       width: size,
       height: size,
       padding: EdgeInsets.all(size * 0.04),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.amber, SereneColors.bloom], transform: GradientRotation(-math.pi / 2)),
+        gradient: SweepGradient(colors: [SereneColors.bloom, SereneColors.on, SereneColors.bloom], transform: GradientRotation(-math.pi / 2)),
       ),
       child: ClipOval(
         child: Image.file(File(p), fit: BoxFit.cover, errorBuilder: (_, _, _) => AvatarRing(initial: initial, size: size)),
@@ -212,7 +212,7 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
               inputFormatters: [LengthLimitingTextInputFormatter(maxDisplayName)],
               textCapitalization: TextCapitalization.words,
               style: SereneType.field,
-              cursorColor: SereneColors.amber,
+              cursorColor: SereneColors.on,
               decoration: InputDecoration(border: InputBorder.none, isCollapsed: true, hintText: 'Display name', hintStyle: SereneType.field.copyWith(color: SereneColors.ink3)),
             ),
           ),

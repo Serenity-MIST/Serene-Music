@@ -148,7 +148,7 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: px(12), vertical: px(4)),
             child: Row(children: [
-              SereneIcon(SereneIcons.phone, size: px(16), color: SereneColors.amber),
+              SereneIcon(SereneIcons.phone, size: px(16), color: SereneColors.on),
               SizedBox(width: px(12)),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -182,7 +182,7 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
           onTap: _open,
           child: Row(children: [
             SizedBox(width: dp(40)),
-            const SereneIcon(SereneIcons.phone, color: SereneColors.amber),
+            SereneIcon(SereneIcons.phone, color: SereneColors.on),
             SizedBox(width: dp(28)),
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -191,7 +191,7 @@ class _DeviceWatchState extends ConsumerState<DeviceWatch> {
                   '${on ? 'Playing' : 'Paused'} on ${d.name}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: SereneType.meta.copyWith(color: SereneColors.amber),
+                  style: SereneType.meta.copyWith(color: SereneColors.on),
                 ),
               ]),
             ),

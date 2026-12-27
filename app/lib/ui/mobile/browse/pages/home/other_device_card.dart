@@ -74,7 +74,7 @@ class _OtherDeviceCardState extends State<OtherDeviceCard> {
     return Padding(
       padding: EdgeInsets.only(bottom: dp(40)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(s.playing ? 'Playing on ${d.name}' : 'Paused on ${d.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(color: SereneColors.amber)),
+          Text(s.playing ? 'Playing on ${d.name}' : 'Paused on ${d.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.row.copyWith(color: SereneColors.on)),
           SizedBox(height: pageGap(24)),
           Row(children: [
             CoverArt(image: imageFor(s.coverUrl), size: SereneFit.realDp(context, SereneSizes.rowCover)),

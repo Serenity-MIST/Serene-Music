@@ -3,6 +3,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../core/desktop/desktop.dart';
+import 'desktop/pc_scene.dart';
+
 /// The nine made-up covers from the mockups (`.cv-*` in mobile/tokens.css),
 /// redrawn as painters so they match a browser render. Everything is a
 /// fraction of the box, exactly as the CSS percentages are.
@@ -80,6 +83,7 @@ class SereneCoverArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) return SizedBox(width: size, height: size, child: ClipOval(child: PcSceneCover(cover)));
     final art = ClipOval(
       child: CustomPaint(painter: CoverPainter(cover), size: Size.square(size ?? 0)),
     );

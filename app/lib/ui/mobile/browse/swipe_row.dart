@@ -181,7 +181,7 @@ class _SwipeBackground extends StatelessWidget {
   final bool amber;
   @override
   Widget build(BuildContext context) {
-    final color = amber ? SereneColors.amber : SereneColors.ink;
+    final color = amber ? SereneColors.on : SereneColors.ink;
     return Container(
       color: amber ? SereneColors.amberFaint : SereneColors.fill,
       padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),

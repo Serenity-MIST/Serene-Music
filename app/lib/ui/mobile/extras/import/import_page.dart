@@ -340,7 +340,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.go,
                   style: SereneType.field,
-                  cursorColor: SereneColors.amber,
+                  cursorColor: SereneColors.on,
                   onChanged: (_) {
                     if (_invalid) setState(() => _invalid = false);
                   },
@@ -478,7 +478,7 @@ class _Bar extends StatelessWidget {
               duration: duration,
               curve: SereneMotion.move,
               builder: (_, v, child) => FractionallySizedBox(widthFactor: v, child: child),
-              child: const ColoredBox(color: SereneColors.amber),
+              child: ColoredBox(color: SereneColors.on),
             ),
           ],
         ),

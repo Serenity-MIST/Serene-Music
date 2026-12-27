@@ -26,13 +26,16 @@
 ## On your PC
 
 <div align="center">
-<img src="docs/readme/screens/pc-home.png" width="860" alt="Serene on Windows: Home with the queue open">
+<img src="docs/readme/screens/pc-home.png" width="860" alt="Serene on Windows: Home with the playing song beside it">
 </div>
 
 <table align="center">
   <tr>
     <td align="center" width="50%"><img src="docs/readme/screens/pc-now-playing.png" width="420" alt="Now Playing on Windows"><br><b>Now Playing</b><br><sub>The song's ring, with lyrics, the queue or the song's details beside it</sub></td>
-    <td align="center" width="50%"><img src="docs/readme/screens/pc-list.png" width="420" alt="Liked Songs on Windows"><br><b>Your lists</b><br><sub>Sort, select many, drag to a playlist, right-click for the rest</sub></td>
+    <td align="center" width="50%"><img src="docs/readme/screens/pc-list.png" width="420" alt="A playlist on Windows"><br><b>Your lists</b><br><sub>Sort, select many, drag to a playlist, right-click for the rest</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/readme/screens/pc-look.png" width="600" alt="Look and feel on Windows"><br><b>Make it yours</b><br><sub>Mix your own colours, pick a picture for Home, and choose how big and how round things are</sub></td>
   </tr>
 </table>
 
@@ -117,10 +120,10 @@ A real Windows app with its own layout: a mini player, a tray icon, media keys a
 <!-- code count: scripts/count-code.mjs -->
 <div align="center">
 
-### 219,547 lines of code in 971 files
+### 222,253 lines of code in 983 files
 
-<sub>Rust 104,081 · Dart 103,273 · JavaScript 7,381 · Kotlin 2,225 · C++ 1,410 · SQL 1,177</sub><br>
-<sub>54,314 of those lines are tests. Empty lines and generated files are not counted.</sub>
+<sub>Dart 105,656 · Rust 104,347 · JavaScript 7,438 · Kotlin 2,225 · C++ 1,410 · SQL 1,177</sub><br>
+<sub>54,789 of those lines are tests. Empty lines and generated files are not counted.</sub>
 
 </div>
 <!-- end of code count -->

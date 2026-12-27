@@ -112,7 +112,7 @@ class _BookmarksSheetState extends ConsumerState<BookmarksSheet> {
             child: TextField(
               controller: _note,
               style: SereneType.field,
-              cursorColor: SereneColors.amber,
+              cursorColor: SereneColors.on,
               decoration: InputDecoration(
                 hintText: 'Note (optional)',
                 hintStyle: SereneType.field.copyWith(color: SereneColors.ink3),
@@ -194,7 +194,7 @@ class _BookmarkRow extends ConsumerWidget {
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: dp(12), vertical: dp(16)),
               child: Row(children: [
-                Text(formatClock(at), style: SereneType.value.copyWith(color: SereneColors.amber).tabular),
+                Text(formatClock(at), style: SereneType.value.copyWith(color: SereneColors.on).tabular),
                 SizedBox(width: dp(28)),
                 Expanded(
                   child: Text(

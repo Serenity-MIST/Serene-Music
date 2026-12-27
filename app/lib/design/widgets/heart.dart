@@ -137,7 +137,7 @@ class _SereneHeartButtonState extends State<SereneHeartButton> with TickerProvid
                 Opacity(
                   key: const Key('sereneHeartFilled'),
                   opacity: f,
-                  child: Transform.scale(scale: scale, child: SereneIcon(SereneIcons.heartFilled, size: size, color: SereneColors.amber)),
+                  child: Transform.scale(scale: scale, child: SereneIcon(SereneIcons.heartFilled, size: size, color: SereneColors.on)),
                 ),
               ],
             ),
@@ -165,7 +165,7 @@ class _BurstPainter extends CustomPainter {
       final angle = -math.pi / 2 + i * 2 * math.pi / SereneHeartButton.dots;
       final dist = s * (0.52 + 0.38 * t);
       final r = s * 0.075 * (1 - 0.7 * t);
-      paint.color = (i.isEven ? SereneColors.amber : SereneColors.amberLight).withValues(alpha: fade);
+      paint.color = (i.isEven ? SereneColors.on : SereneColors.amberLight).withValues(alpha: fade);
       canvas.drawCircle(centre + Offset(math.cos(angle), math.sin(angle)) * dist, r, paint);
     }
   }

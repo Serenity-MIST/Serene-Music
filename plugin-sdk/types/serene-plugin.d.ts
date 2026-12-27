@@ -193,6 +193,8 @@ export interface Track extends ExternalIds {
   genres?: string[];
   credits?: Credit[];
   bpm?: number;
+  /** How much the world plays it, 0 to 100, when the service says. */
+  popularity?: number;
   artwork?: Artwork[];
   /** Public web page for the track on the service, if any. */
   url?: string;

@@ -2,6 +2,9 @@
 // Mockup values are measured at 1080 px wide; dp = px / 2.7 (see [dp]).
 import 'package:flutter/material.dart';
 
+import '../core/desktop/desktop.dart';
+import 'desktop/pc_theme.dart';
+
 /// Converts a mockup pixel value (1080 px wide board) to logical pixels.
 double dp(num px) => px / 2.7;
 
@@ -16,6 +19,11 @@ class SereneColors {
   static const ink3 = Color(0x61F4F1EA); // 38%
   static const line = Color(0x1AF4F1EA); // 10%
   static const amber = Color(0xFFF2A541);
+
+  /// Playing, chosen or switched on: amber on a phone, the chosen colour on a PC.
+  static Color get on => isDesktop ? PcLook.on : amber;
+  static Color get onSoft => isDesktop ? PcLook.on.withValues(alpha: 0.18) : amberSoft;
+  static Color get onPressed => isDesktop ? Color.lerp(PcLook.on, ground, 0.14)! : amberPressed;
   static const bloom = Color(0xFFD71A20); // brand moments only
   static const ok = Color(0xFF6FCF8E);
   static const warn = Color(0xFFF2C14E);
