@@ -364,6 +364,7 @@ class MainActivity : AudioServiceActivity() {
             "deviceModel" -> result.success(
                 "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
             )
+            "phoneState" -> NativeBridge.background(result) { PhoneState.text(applicationContext) }
             "exitReasons" -> NativeBridge.background(result) { exitReasons() }
             "installApk" -> installApk(call.argument<String>("path"), result)
             "initialLink" -> {
