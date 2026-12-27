@@ -6,6 +6,7 @@
 /// (run in `app/`); never edit them by hand.
 library;
 
+import '../../diagnostics/core_calls.dart';
 import 'generated/frb_generated.dart';
 
 export 'generated/frb_generated.dart' show RustLib;
@@ -46,5 +47,5 @@ export 'generated/simple.dart';
 /// Rust `init_app`. Call once before any other Rust call.
 Future<void> initRustCore() async {
   if (RustLib.instance.initialized) return;
-  await RustLib.init();
+  await RustLib.init(handler: LoggedCoreHandler());
 }

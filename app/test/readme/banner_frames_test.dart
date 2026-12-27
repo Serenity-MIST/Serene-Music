@@ -77,7 +77,7 @@ class _Banner extends StatelessWidget {
           Positioned.fill(child: Opacity(opacity: fold, child: CustomPaint(painter: SereneBloomPainter(time: 0, centre: centre, unit: unit)))),
         Positioned(left: 640, top: 240 - 145, child: _Word('Serene', word, t, _wordStart, _wordDur, 6)),
         Positioned(left: 640, top: 240 - 145 + 120, child: _Word('Music', music, t, _wordStart + _wordGap, _wordDur, 6)),
-        Positioned(left: 644, top: 240 + 100, child: _Word('A calm, private music player for Android.', tag, t, _tagStart, _tagDur, 8)),
+        Positioned(left: 644, top: 240 + 100, child: _Word('A calm, private music player for phone and PC.', tag, t, _tagStart, _tagDur, 8)),
       ]),
     );
   }

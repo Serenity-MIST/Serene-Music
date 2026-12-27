@@ -334,6 +334,7 @@ class _PcAlbumState extends ConsumerState<PcAlbum> {
           PcMenuItem(SereneIcons.queueNext, 'Play next', () => ref.read(browseDataProvider).playNext([for (final t in p.tracks) t.id])),
           PcMenuItem(SereneIcons.queueAdd, 'Add to queue', () => ref.read(browseDataProvider).addToQueue([for (final t in p.tracks) t.id])),
           PcMenuItem(SereneIcons.plus, 'Add to playlist', () => showAddToPlaylist(context, ref, [for (final t in p.tracks) t.id])),
+          if (!ref.read(isOfflineProvider)) PcMenuItem(SereneIcons.radioWaves, 'Start radio', () => playRadio(context, ref, RadioSeedKind.album, a.id)),
           PcMenuItem(SereneIcons.edit, 'Edit album info', () => showEditAlbum(context, ref, a)),
           PcMenuItem(SereneIcons.share, 'Share', () => showShareSheet(context, target: ShareTarget.album(a))),
           null,

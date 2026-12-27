@@ -260,6 +260,7 @@ void main() {
       final part = '${rig.dir.path}/${a.name}.part';
       File(part).writeAsBytesSync([1]);
       File('$part.json').writeAsStringSync(jsonEncode({'url': a.url, 'validator': '"x"', 'total': 9}));
+      File('${rig.dir.path}/${a.name}.asked').writeAsStringSync('');
       final again = rig.container();
       await again.read(updateProvider.notifier).check();
       again.read(updateInstallProvider);

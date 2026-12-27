@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/diagnostics/log_bundle.dart';
+import 'package:serene_music/diagnostics/log_sender.dart';
 import 'package:serene_music/ui/mobile/you/about_section.dart';
 import 'package:serene_music/ui/mobile/you/settings_registry.dart';
 import 'package:serene_music/ui/mobile/you/you_common.dart' show StaggerIn;
@@ -278,6 +280,45 @@ void main() {
       expect(saved?.path, contains('serene-logs-'));
       expect(shared, isFalse);
       expect(find.text('Logs saved'), findsOneWidget);
+    });
+
+    testWidgets('Send log shows the code, and Copy code copies it', (t) async {
+      tall(t);
+      String? sent, copied;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'Clipboard.setData') copied = (c.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await t.pumpWidget(_Over([
+        ...over((f) async => fail('not shared')),
+        logSenderProvider.overrideWithValue((f) async {
+          sent = f.readAsStringSync();
+          return 'K7QM-4XPA-9TRD';
+        }),
+      ], host(const AboutPage(), _Backend())));
+      await t.pump();
+      await t.tap(find.byKey(const Key('sendLogRow')));
+      await drain(t, () => find.byKey(const Key('logCode')).evaluate().isNotEmpty);
+      expect(sent, contains('hello app'));
+      expect(find.text('K7QM-4XPA-9TRD'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 600));
+      await t.tap(find.text('Copy code'));
+      await t.pump(const Duration(milliseconds: 600));
+      expect(copied, 'K7QM-4XPA-9TRD');
+    });
+
+    testWidgets('a log that could not be sent says why, in its own words', (t) async {
+      tall(t);
+      await t.pumpWidget(_Over([
+        ...over((f) async {}),
+        logSenderProvider.overrideWithValue((f) async => throw const LogSendFailure('No connection. Check your internet and try again')),
+      ], host(const AboutPage(), _Backend())));
+      await t.pump();
+      await t.tap(find.byKey(const Key('sendLogRow')));
+      await drain(t, () => find.byType(SnackBar).evaluate().isNotEmpty);
+      expect(find.text('No connection. Check your internet and try again'), findsOneWidget);
+      expect(find.byKey(const Key('logCode')), findsNothing);
     });
 
     testWidgets('a failure shows a plain message', (t) async {

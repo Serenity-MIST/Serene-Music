@@ -1,31 +1,28 @@
-//! The core's log lines on Android: logcat (tag "serene", info and up, as
-//! before) and a file `core-log.txt` in the app's external files folder
-//! (`/storage/emulated/<user>/Android/data/<app id>/files/logs`), so every
-//! build, release included, can share it (some phones, e.g. Honor, hide app
-//! lines from logcat, and release builds are not debuggable for run-as).
+//! The core's log lines, in the file `core-log.txt` in the app's logs folder,
+//! so every build, release included, can share it. On Android that is the
+//! external files folder (`/storage/emulated/<user>/Android/data/<app id>/files/logs`)
+//! and logcat (tag "serene", info and up) gets them too; some phones, e.g. Honor,
+//! hide app lines from logcat.
 //!
 //! - Folder: the app may call `set_log_dir` before `init_core`; otherwise it
 //!   is worked out from `data_dir`. If it can't be used, `<data_dir>/logs` is
 //!   used and the log says so once.
-//! - Level: `info` (`rquickjs=warn`). In non-prod builds (app id ends in
-//!   `.test` or `.debug`) the file also gets `debug` for the relay, player
-//!   hand-off, matcher and plugin host. Logcat stays info.
+//! - Level: `info` (`rquickjs=warn`), and `debug` for Serene's own parts (each
+//!   is one small thing that failed). Logcat stays info.
 //! - Size: past 5 MB the file moves to `core-log.1.txt` (replacing the older
 //!   one) and a fresh `core-log.txt` starts: 5 to 10 MB of newest lines.
 //! - Secrets are redacted before a line is written to the file.
 //! - A panic hook writes message, location and backtrace to the file first.
 //!
-//! Elsewhere (tests, CLI) `init` does nothing.
+//! Where the app names no folder (tests, CLI) `init` does nothing.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 /// The log file rotates when it reaches this size.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 const LOG_NAME: &str = "core-log.txt";
 
 // ---------------------------------------------------------------- settings
@@ -61,7 +58,6 @@ pub(crate) fn add_secret(value: &str) {
 
 // ----------------------------------------------------------------- folders
 
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 fn components(path: &str) -> Vec<String> {
     path.replace('\\', "/")
         .split('/')
@@ -72,7 +68,6 @@ fn components(path: &str) -> Vec<String> {
 
 /// `/data/user/<N>/<pkg>/...` or `/data/data/<pkg>/...` becomes
 /// `(/storage/emulated/<N or 0>/Android/data/<pkg>/files/logs, <pkg>)`.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn derive_log_dir(data_dir: &str) -> Option<(String, String)> {
     let c = components(data_dir);
     let (user, pkg) = match c.as_slice() {
@@ -90,53 +85,23 @@ pub(crate) fn derive_log_dir(data_dir: &str) -> Option<(String, String)> {
     ))
 }
 
-/// The package folder name in `.../Android/data/<pkg>/...`.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
-fn app_id_from_external(path: &str) -> Option<String> {
-    let c = components(path);
-    c.windows(3)
-        .find(|w| w[0] == "Android" && w[1] == "data")
-        .map(|w| w[2].clone())
-}
-
-/// Non-prod builds end in `.test` or `.debug`.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
-pub(crate) fn is_non_prod(app_id: Option<&str>) -> bool {
-    app_id.is_some_and(|a| a.ends_with(".test") || a.ends_with(".debug"))
-}
-
 /// The filter for the log file.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
-pub(crate) fn file_filter(app_id: Option<&str>) -> String {
-    let mut f = String::from("info,rquickjs=warn");
-    if is_non_prod(app_id) {
-        f.push_str(
-            ",serene_downloads::relay=debug,serene_api::player=debug,\
-             serene_matcher=debug,serene_plugin_host=debug",
-        );
-    }
-    f
-}
+const FILE_FILTER: &str = "info,rquickjs=warn,serene_api=debug,serene_catalog=debug,\
+     serene_downloads=debug,serene_lyrics=debug,serene_matcher=debug,serene_plugin_host=debug";
 
 /// Open the log: the wanted folder first, then `<data_dir>/logs`. Returns the
-/// file, the app id (if known) and a note when the fallback was used.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+/// file and a note when the fallback was used.
 pub(crate) fn open_log(
     wanted: Option<&str>,
     data_dir: &str,
     cap: u64,
-) -> Option<(LogFile, Option<String>, Option<String>)> {
+) -> Option<(LogFile, Option<String>)> {
     let derived = derive_log_dir(data_dir);
-    let primary = wanted
-        .map(str::to_string)
-        .or_else(|| derived.as_ref().map(|d| d.0.clone()));
-    let app_id = wanted
-        .and_then(app_id_from_external)
-        .or_else(|| derived.map(|d| d.1));
+    let primary = wanted.map(str::to_string).or_else(|| derived.map(|d| d.0));
     let mut note = None;
     if let Some(dir) = &primary {
         match try_open(Path::new(dir), cap) {
-            Ok(f) => return Some((f, app_id, None)),
+            Ok(f) => return Some((f, None)),
             Err(e) => {
                 note = Some(format!(
                     "log folder {dir} not usable ({e}); using data_dir/logs"
@@ -145,10 +110,9 @@ pub(crate) fn open_log(
         }
     }
     let fallback = Path::new(data_dir).join("logs");
-    try_open(&fallback, cap).ok().map(|f| (f, app_id, note))
+    try_open(&fallback, cap).ok().map(|f| (f, note))
 }
 
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 fn try_open(dir: &Path, cap: u64) -> std::io::Result<LogFile> {
     std::fs::create_dir_all(dir)?;
     LogFile::open_with_cap(&dir.join(LOG_NAME), cap)
@@ -213,7 +177,6 @@ impl LogFile {
         Self::open_with_cap(path, MAX_LOG_BYTES)
     }
 
-    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fn open_with_cap(path: &Path, cap: u64) -> std::io::Result<Self> {
         let mut inner = Inner {
             file: None,
@@ -268,18 +231,15 @@ pub(crate) fn panic_text(message: &str, location: Option<&str>, backtrace: &str)
     )
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn stamp_now() -> String {
     chrono::Local::now()
         .format("%Y-%m-%d %H:%M:%S%.3f")
         .to_string()
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 static FILE: OnceLock<LogFile> = OnceLock::new();
 
 /// Write panics to the log file, then call the previous hook.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn install_panic_hook() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -524,6 +484,26 @@ fn redact_emails(line: &str) -> String {
     out
 }
 
+/// The person's name in a Windows path: `C:\Users\<name>\...`.
+fn redact_home(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(i) = [":\\Users\\", ":/Users/", ":\\\\Users\\\\"]
+        .iter()
+        .filter_map(|k| rest.find(k).map(|i| i + k.len()))
+        .min()
+    {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        if let Some(end) = rest.find(['\\', '/']) {
+            out.push_str("[me]");
+            rest = &rest[end..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Remove secrets from one log line.
 pub(crate) fn redact(line: &str) -> String {
     let mut s = redact_headers(line);
@@ -532,6 +512,7 @@ pub(crate) fn redact(line: &str) -> String {
     s = redact_jwt(&s);
     s = redact_url_query(&s);
     s = redact_emails(&s);
+    s = redact_home(&s);
     if let Ok(g) = SECRETS.lock() {
         for secret in g.iter() {
             if s.contains(secret.as_str()) {
@@ -580,70 +561,66 @@ mod android {
             Ok(())
         }
     }
+}
 
-    /// One formatted log line per write, to the log file.
-    pub(super) struct ToFile;
+/// One formatted log line per write, to the log file.
+struct ToFile;
 
-    impl Write for ToFile {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            let text = String::from_utf8_lossy(buf);
-            let text = text.trim_end();
-            if !text.is_empty() {
-                if let Some(file) = super::FILE.get() {
-                    file.line(&super::stamp_now(), text);
-                }
+impl Write for ToFile {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let text = String::from_utf8_lossy(buf);
+        let text = text.trim_end();
+        if !text.is_empty() {
+            if let Some(file) = FILE.get() {
+                file.line(&stamp_now(), text);
             }
-            Ok(buf.len())
         }
+        Ok(buf.len())
+    }
 
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
-/// Send the core's logs to logcat and the log file (Android only; once).
+/// Send the core's logs to the log file, and on Android to logcat (once).
 pub(crate) fn init(data_dir: &str) {
-    #[cfg(target_os = "android")]
-    {
-        use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            let wanted = LOG_DIR.lock().ok().and_then(|g| g.clone());
-            let opened = open_log(wanted.as_deref(), data_dir, MAX_LOG_BYTES);
-            let mut app_id = None;
-            let mut note = None;
-            if let Some((file, id, n)) = opened {
-                app_id = id;
-                note = n;
-                let _ = FILE.set(file);
-                install_panic_hook();
-            }
-            let logcat = tracing_subscriber::fmt::layer()
+    use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let wanted = LOG_DIR.lock().ok().and_then(|g| g.clone());
+    if wanted.is_none() && !cfg!(target_os = "android") {
+        return;
+    }
+    ONCE.call_once(|| {
+        let mut note = None;
+        if let Some((file, n)) = open_log(wanted.as_deref(), data_dir, MAX_LOG_BYTES) {
+            note = n;
+            let _ = FILE.set(file);
+            install_panic_hook();
+        }
+        let file_layer = FILE.get().map(|_| {
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .without_time()
+                .with_target(true)
+                .with_writer(|| ToFile)
+                .with_filter(EnvFilter::new(FILE_FILTER))
+        });
+        let all = tracing_subscriber::registry().with(file_layer);
+        #[cfg(target_os = "android")]
+        let all = all.with(
+            tracing_subscriber::fmt::layer()
                 .with_ansi(false)
                 .without_time()
                 .with_target(false)
                 .with_writer(|| android::Logcat)
-                .with_filter(EnvFilter::new("info,rquickjs=warn"));
-            let file_layer = FILE.get().map(|_| {
-                tracing_subscriber::fmt::layer()
-                    .with_ansi(false)
-                    .without_time()
-                    .with_target(true)
-                    .with_writer(|| android::ToFile)
-                    .with_filter(EnvFilter::new(file_filter(app_id.as_deref())))
-            });
-            let _ = tracing_subscriber::registry()
-                .with(logcat)
-                .with(file_layer)
-                .try_init();
-            if let Some(n) = note {
-                tracing::warn!("{n}");
-            }
-        });
-    }
-    #[cfg(not(target_os = "android"))]
-    let _ = data_dir;
+                .with_filter(EnvFilter::new("info,rquickjs=warn")),
+        );
+        let _ = all.try_init();
+        if let Some(n) = note {
+            tracing::warn!("{n}");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -714,13 +691,6 @@ mod tests {
             ))
         );
         assert_eq!(derive_log_dir("C:\\Users\\me\\data"), None);
-        assert_eq!(
-            app_id_from_external(
-                "/storage/emulated/0/Android/data/music.serene.app.debug/files/logs"
-            )
-            .as_deref(),
-            Some("music.serene.app.debug")
-        );
     }
 
     #[test]
@@ -732,35 +702,38 @@ mod tests {
         let wanted = blocker.join("logs");
         let data = dir.join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let (file, _, note) =
+        let (file, note) =
             open_log(wanted.to_str(), data.to_str().unwrap(), MAX_LOG_BYTES).unwrap();
         assert!(note.unwrap().contains("not usable"));
         file.line("t", "hello");
         assert!(data.join("logs").join("core-log.txt").exists());
         // A usable folder gives no note.
         let ok = dir.join("ext").join("logs");
-        let (_, _, note) = open_log(ok.to_str(), data.to_str().unwrap(), MAX_LOG_BYTES).unwrap();
+        let (_, note) = open_log(ok.to_str(), data.to_str().unwrap(), MAX_LOG_BYTES).unwrap();
         assert!(note.is_none() && ok.join("core-log.txt").exists());
         drop(file);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Also on a PC, where for a long time nothing was written.
     #[test]
-    fn debug_only_in_non_prod() {
-        assert_eq!(file_filter(Some("music.serene.app")), "info,rquickjs=warn");
-        assert_eq!(file_filter(None), "info,rquickjs=warn");
-        for id in ["music.serene.app.test", "music.serene.app.debug"] {
-            let f = file_filter(Some(id));
-            for t in [
-                "serene_downloads::relay=debug",
-                "serene_api::player=debug",
-                "serene_matcher=debug",
-                "serene_plugin_host=debug",
-            ] {
-                assert!(f.contains(t), "{f}");
-            }
-            assert!(f.starts_with("info,rquickjs=warn"));
-        }
+    fn a_named_folder_gets_the_core_log_on_every_platform() {
+        init("unused"); // no folder named: nothing happens, and it can still start later
+        let dir = tmp("init");
+        set_log_dir(dir.to_str().unwrap());
+        init("unused");
+        tracing::info!("search took ms=12");
+        tracing::debug!("a source said no, token=abc123");
+        let text = std::fs::read_to_string(dir.join("core-log.txt")).unwrap();
+        assert!(
+            text.contains("INFO serene_api::logging::tests: search took ms=12"),
+            "{text}"
+        );
+        assert!(
+            text.contains("DEBUG serene_api::logging::tests: a source said no, token=[redacted]"),
+            "{text}"
+        );
+        set_log_dir("");
     }
 
     const JWT: &str = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.c2lnbmF0dXJlX3ZhbHVl";
@@ -826,6 +799,15 @@ mod tests {
             redact("GET https://example.com/a/b ok"),
             "GET https://example.com/a/b ok"
         );
+    }
+
+    #[test]
+    fn hides_the_name_in_a_windows_path() {
+        assert_eq!(
+            redact(r"no file C:\Users\Sam Smith\AppData\x.db or D:/Users/sam/y"),
+            r"no file C:\Users\[me]\AppData\x.db or D:/Users/[me]/y"
+        );
+        assert_eq!(redact(r#""C:\\Users\\sam\\x""#), r#""C:\\Users\\[me]\\x""#);
     }
 
     #[test]

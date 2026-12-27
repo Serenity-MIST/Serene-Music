@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "pc_facts.cpp"
   "serene_native.cpp"
+  "pc_log.cpp"
   "taskbar_buttons.cpp"
   "utils.cpp"
   "win32_window.cpp"

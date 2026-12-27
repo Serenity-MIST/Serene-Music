@@ -22,6 +22,7 @@ class SongDownloadService : Service() {
         private const val NOTIFICATION_ID = 7310
         private const val EXTRA_LEFT = "left"
         private var running = false
+        val isRunning get() = running
         private var stopAsked = false
 
         /** Starts it, or only changes the number. False when Android refused (the app is hidden). */

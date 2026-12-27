@@ -32,7 +32,7 @@ import '../../mobile/you/sources_page.dart';
 import '../../mobile/you/stats_page.dart' show StatsPage;
 import '../../mobile/you/update_card.dart';
 import '../../mobile/you/you_backend.dart' show PlayEntry;
-import '../../mobile/you/update_providers.dart' show updateOfferProvider;
+import '../../mobile/you/update_install.dart' show updateCardProvider;
 import '../pc_data.dart';
 import '../pc_icons.dart';
 import '../pc_items.dart';
@@ -560,7 +560,7 @@ class _Played extends StatelessWidget {
 class _Update extends ConsumerWidget {
   const _Update();
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref.watch(updateOfferProvider) == null
+  Widget build(BuildContext context, WidgetRef ref) => ref.watch(updateCardProvider) == null
       ? const SizedBox.shrink()
       : Padding(
           padding: EdgeInsets.fromLTRB(PcSize.gutter, px(24), PcSize.gutter, 0),

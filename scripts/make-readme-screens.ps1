@@ -1,4 +1,4 @@
-# Makes the phone screenshots for the public README, from made-up test data only
+# Makes the phone and Windows screenshots for the public README, from made-up test data only
 # (Mara Ellis, Drift Line ... never a real phone capture).
 #
 # Run from anywhere:  powershell -File scripts\make-readme-screens.ps1

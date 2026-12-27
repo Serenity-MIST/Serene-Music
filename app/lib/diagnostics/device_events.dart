@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/desktop/desktop.dart';
+import '../core/desktop/device_word.dart';
 import 'app_log.dart';
 import 'pc_watch.dart';
 
@@ -21,6 +22,10 @@ const _device = MethodChannel('music.serene/device');
 
 /// "Samsung SM-A336E · Android 15 (SDK 35)", or null when the phone does not say.
 Future<String?> deviceModelLine() async {
+  if (Platform.isWindows) {
+    final m = await askPc('pcFacts');
+    return m == null ? null : pcModelText(m, Platform.operatingSystemVersion);
+  }
   try {
     return await _device.invokeMethod<String>('deviceModel');
   } catch (_) {
@@ -57,12 +62,21 @@ Future<void> _logSameProcess() async {
   } catch (_) {}
 }
 
+Future<void> _logPhoneState() async {
+  if (!Platform.isAndroid) return;
+  try {
+    final said = await _device.invokeMethod<String>('phoneState');
+    if (said != null) AppLog.line('phone-state', said);
+  } catch (_) {} // no screen open: it is asked again
+}
+
 /// Logs the phone model and every app close Android remembers that is newer than the
 /// last one logged. Run once at start.
 Future<void> logPhoneAndExitReasons() async {
   await _logSameProcess();
   final model = await deviceModelLine();
-  if (model != null) AppLog.line('app', 'phone $model');
+  if (model != null) AppLog.line('app', '$deviceWord $model');
+  await _logPhoneState();
   try {
     final raw = await _device.invokeListMethod<Object?>('exitReasons') ?? const [];
     final seenFile = AppLog.directory == null ? null : File('${AppLog.directory!.path}/exit-seen.txt');
@@ -224,6 +238,7 @@ void watchMemory() {
     final hidden = WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused;
     final before = memoryMb();
     if (hidden) releaseFreedMemory();
+    unawaited(_logPhoneState());
     AppLog.line('memory', '${hidden ? 'in the background: $before MB, handed back what was free, ' : ''}now ${memoryLine()}');
   });
 }

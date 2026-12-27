@@ -63,16 +63,16 @@ Future<void> startSereneCore() async {
 /// The Supabase project is built into the app (scripts/build-app.ps1 passes
 /// it from .env with --dart-define-from-file), so people only ever see
 /// "Sign in". Saved silently on first start; a no-op afterwards.
-const _syncUrl = String.fromEnvironment('SERENE_SUPABASE_URL');
-const _syncAnonKey = String.fromEnvironment('SERENE_SUPABASE_ANON_KEY');
+const builtInSyncUrl = String.fromEnvironment('SERENE_SUPABASE_URL');
+const builtInSyncKey = String.fromEnvironment('SERENE_SUPABASE_ANON_KEY');
 
 /// true when this build has the Supabase project built in.
-bool get hasBuiltInSync => _syncUrl.isNotEmpty && _syncAnonKey.isNotEmpty;
+bool get hasBuiltInSync => builtInSyncUrl.isNotEmpty && builtInSyncKey.isNotEmpty;
 
 Future<void> _builtInSync() async {
   if (!hasBuiltInSync) return;
   try {
-    await ensureSyncConfig(url: _syncUrl, anonKey: _syncAnonKey);
+    await ensureSyncConfig(url: builtInSyncUrl, anonKey: builtInSyncKey);
   } catch (e) {
     // Sync stays off; the rest of the app works without it.
     // ignore: avoid_print

@@ -320,9 +320,9 @@ final allSettingEntries = <SettingEntry>[
   ),
   // About Serene. The row itself is drawn by the About page (ShareLogsRow); search opens that page and glows it.
   SettingEntry(
-    page: 'about', section: 'About', kind: SettingKind.link, title: 'Share logs', subtitle: "Send the app's logs to report a problem", coreReads: true,
+    page: 'about', section: 'About', kind: SettingKind.link, title: 'Share logs', subtitle: 'Send a log for a code, share the file, or save it', coreReads: true,
     link: () => const AboutPage(highlight: shareLogsEntryId),
-    keywords: 'logs report a problem bug send logs diagnostics support',
+    keywords: 'logs report a problem bug send log send logs code online diagnostics support',
   ),
 ];
 

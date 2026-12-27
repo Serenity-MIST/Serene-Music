@@ -11,6 +11,7 @@ import '../../core/player/player_providers.dart';
 import '../../design/design.dart';
 import '../mobile/browse/providers.dart' show playingContextProvider;
 import '../mobile/you/profile_page.dart';
+import '../mobile/you/update_install.dart' show updateInstallProvider, updateReadyProvider;
 import 'pc_icons.dart';
 import '../../design/desktop/pc_kit.dart';
 import 'pc_nav.dart';
@@ -57,6 +58,10 @@ class PcTitleBar extends ConsumerWidget {
                   child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: px(460)), child: PcSearchBox(focus: search))),
                 ),
               ),
+              if (ref.watch(updateReadyProvider)) ...[
+                PcButton('Restart to update', key: const Key('pcRestartToUpdate'), onTap: ref.read(updateInstallProvider.notifier).start),
+                SizedBox(width: px(8)),
+              ],
               PcIcon(PcIcons.profile, name: 'Profile', glyph: 18, color: SereneColors.ink, onTap: () => nav.open(const ProfilePage())),
               SizedBox(width: px(12)),
               const PcWindowButtons(),

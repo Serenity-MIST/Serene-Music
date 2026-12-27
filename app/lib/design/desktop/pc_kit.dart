@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/desktop/desktop.dart';
+import '../../diagnostics/use_log.dart';
 import '../design.dart';
 
 export 'pc_menu.dart';
@@ -187,9 +188,19 @@ class _PcTapState extends State<PcTap> {
     if (_focus) setState(() {});
   }
 
+  void _tap() {
+    logPress(context, label: widget.label ?? widget.tooltip);
+    widget.onTap?.call();
+  }
+
+  void _menu(Offset at) {
+    logPress(context, label: widget.label ?? widget.tooltip, how: 'opened the menu of');
+    widget.onMenu?.call(at);
+  }
+
   void _menuFromKeyboard() {
     final box = context.findRenderObject()! as RenderBox;
-    widget.onMenu?.call(box.localToGlobal(box.size.center(Offset.zero)));
+    _menu(box.localToGlobal(box.size.center(Offset.zero)));
   }
 
   @override
@@ -215,7 +226,7 @@ class _PcTapState extends State<PcTap> {
           : const {SingleActivator(LogicalKeyboardKey.contextMenu): _MenuIntent(), SingleActivator(LogicalKeyboardKey.f10, shift: true): _MenuIntent()},
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
-          widget.onTap?.call();
+          _tap();
           return null;
         }),
         _MenuIntent: CallbackAction<_MenuIntent>(onInvoke: (_) {
@@ -225,11 +236,11 @@ class _PcTapState extends State<PcTap> {
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
+        onTap: on ? _tap : null,
         onTapDown: on ? (_) => setState(() => _down = true) : null,
         onTapUp: on ? (_) => setState(() => _down = false) : null,
         onTapCancel: on ? () => setState(() => _down = false) : null,
-        onSecondaryTapDown: widget.onMenu == null ? null : (d) => widget.onMenu!(d.globalPosition),
+        onSecondaryTapDown: widget.onMenu == null ? null : (d) => _menu(d.globalPosition),
         child: DecoratedBox(
           decoration: BoxDecoration(color: fill, borderRadius: radius),
           position: DecorationPosition.background,

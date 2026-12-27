@@ -100,6 +100,13 @@ object NativeBridge {
                     UpdateDownloadService.stop(app)
                     result.success(null)
                 }
+                "updateCanQuietly" -> result.success(UpdateInstaller.canQuietly(app))
+                "updateNow" -> background(result) { UpdateInstaller.now(app, call.argument<String>("path"), true) }
+                "updateLater" -> background(result) { UpdateInstaller.later(app, call.argument<String>("path")) }
+                "updateNever" -> {
+                    UpdateInstaller.never(app)
+                    result.success(null)
+                }
                 "songSavingShow" -> result.success(SongDownloadService.show(app, call.argument<Int>("left") ?: 0))
                 "songSavingStop" -> {
                     SongDownloadService.stop(app)

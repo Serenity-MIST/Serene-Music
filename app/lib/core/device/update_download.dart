@@ -34,7 +34,8 @@ class UpdateDownloader {
             httpDownload(url, dest, onProgress: onProgress, cancel: cancel, log: (l) => log('[update] $l'));
   }
 
-  final UpdateDownloadCalls calls;
+  /// Null: nothing keeps it going while Serene is hidden.
+  final UpdateDownloadCalls? calls;
   late final ApkDownloader fetch;
   final void Function(String line) log;
 
@@ -52,11 +53,11 @@ class UpdateDownloader {
 
     // One call after another, so a late "show" can never come after the "stop".
     void show(int percent) {
-      if (!calls.available || percent == shown) return;
+      if (calls?.available != true || percent == shown) return;
       shown = percent;
       native = native.then((_) async {
         try {
-          final ok = await calls.show(percent);
+          final ok = await calls!.show(percent);
           if (!ok && !refused) log('[update] Android refused to keep it going while hidden');
           refused = !ok;
         } catch (e) {
@@ -89,9 +90,9 @@ class UpdateDownloader {
       rethrow;
     } finally {
       await native;
-      if (calls.available) {
+      if (calls?.available == true) {
         try {
-          await calls.stop();
+          await calls!.stop();
         } catch (_) {}
       }
     }

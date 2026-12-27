@@ -7,6 +7,7 @@ Serene syncs through **your own** free Supabase project. Nothing about it is wri
 | File | What it does |
 |---|---|
 | `migrations/20261206000000_serene_initial.sql` | Every synced table, last-write-wins trigger, Row Level Security, Realtime, private Storage buckets for covers and snapshots |
+| `migrations/20261227000000_shared_logs.sql` | Send log: locked logs, readable only with their code, deleted after 3 days. Run it once in the SQL Editor; running it again does no harm |
 
 Only what PLAN.md says syncs has a table here. These stay on each device and have no table: downloads, download rules, data usage, local folders and files, caches, source health, device settings, made-for-you mixes, and the sync outbox.
 

@@ -30,9 +30,16 @@ class WindowsInstaller implements ApkInstaller {
   Future<String?> deviceAbi() async => 'windows';
 
   @override
-  Future<void> install(String path) async {
-    if (!await File(path).exists()) throw StateError("Couldn't find the downloaded update.");
-    // The setup closes Serene, replaces it and starts it again.
-    await Process.start(path, const ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/UPDATE=1'], mode: ProcessStartMode.detached);
-  }
+  Future<void> install(String path) => runWindowsSetup(path, reopen: true);
+}
+
+/// Starts the setup file without a window of its own. It waits until Serene has
+/// closed (windows/installer.iss), replaces it, and opens it again when [reopen].
+Future<void> runWindowsSetup(String path, {required bool reopen}) async {
+  if (!await File(path).exists()) throw StateError("Couldn't find the downloaded update.");
+  await Process.start(
+    path,
+    ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/UPDATE=${reopen ? 1 : 2}'],
+    mode: ProcessStartMode.detached,
+  );
 }

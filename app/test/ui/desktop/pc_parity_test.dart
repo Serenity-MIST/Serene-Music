@@ -2,7 +2,7 @@
 // folders, and the queue.
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart' hide RepeatMode;
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope, WidgetRef;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serene_music/core/bridge/bridge.dart';
 import 'package:serene_music/core/desktop/desktop.dart';
@@ -11,6 +11,7 @@ import 'package:serene_music/ui/desktop/pages/pc_collection.dart';
 import 'package:serene_music/ui/desktop/pages/pc_home.dart';
 import 'package:serene_music/ui/desktop/pages/pc_library.dart';
 import 'package:serene_music/ui/desktop/pages/pc_search.dart';
+import 'package:serene_music/ui/desktop/pc_items.dart';
 import 'package:serene_music/ui/desktop/pc_nav.dart';
 import 'package:serene_music/ui/mobile/browse/data.dart' show SearchView, WeekListening;
 import 'package:serene_music/ui/mobile/browse/features/home_extras.dart';
@@ -230,5 +231,23 @@ void main() {
     await settle(t);
     expect(inSearch('First Snow'), findsNothing);
     expect(inSearch('First Light'), findsOneWidget);
+  });
+
+  testWidgets('songs by a blocked artist are greyed out, and a downloaded song has no mark', (t) async {
+    await pump(t, data: FakeData(liked: {'t1'}, downloaded: {'t1'}, tracks: [track('t1', 'First Light')]), more: [hiddenTrackIdsProvider.overrideWith((_) async => {'ar1'})]);
+    nav(t).open(const PcLiked());
+    await settle(t);
+    expect(find.descendant(of: find.byType(PcLiked), matching: find.textContaining('Hidden')), findsOneWidget);
+    expect(find.byTooltip('Downloaded'), findsNothing);
+  });
+
+  testWidgets('a recent song or radio plays when it is opened', (t) async {
+    final data = FakeData(recent: const [RecentItem(contextType: ContextType.radio, contextId: 'artist:ar1', title: 'Mara Ellis radio', lastPlayedAt: 1)]);
+    await pump(t, data: data);
+    PcItems(t.element(find.byType(PcHome)), t.element(find.byType(PcHome)) as WidgetRef).recent(data.recent.first)
+      ..onOpen()
+      ..onPlay!();
+    await settle(t);
+    expect(data.calls.where((c) => c == 'recent:artist:ar1'), hasLength(2));
   });
 }

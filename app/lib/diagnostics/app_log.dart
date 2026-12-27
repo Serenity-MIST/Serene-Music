@@ -284,6 +284,10 @@ class AppLog {
     }
   }
 
+  /// Lines not written yet; all of them while no file is open (for tests).
+  @visibleForTesting
+  static List<String> get waiting => List.of(_buf);
+
   /// How many batches could not be written (for tests).
   @visibleForTesting
   static int get writeFailures => _writeFailures;
@@ -342,6 +346,8 @@ class AppLog {
     r'\b((?:key|token)\s*=\s*)[^\s&"\x27,;]+',
     caseSensitive: false,
   );
+  /// The person's name in a Windows path.
+  static final _home = RegExp(r'([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"\x27]+(?: [^\\/\s"\x27]+)*(?=[\\/])');
   static final _email = RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}');
   static final _hex = RegExp(r'\b[0-9a-fA-F]{32,}\b');
   static final _blob = RegExp(r'[A-Za-z0-9+_]{32,}={0,2}');
@@ -362,6 +368,7 @@ class AppLog {
     o = o.replaceAllMapped(_jsonSecret, (m) => '${m[1]}"[redacted]"');
     o = o.replaceAllMapped(_kvLong, (m) => '${m[1]}[redacted]');
     o = o.replaceAllMapped(_kvShort, (m) => '${m[1]}[redacted]');
+    o = o.replaceAllMapped(_home, (m) => '${m[1]}[me]');
     o = o.replaceAll(_email, '[email]');
     o = o.replaceAll(_hex, '[redacted]');
     o = o.replaceAllMapped(_blob, (m) {

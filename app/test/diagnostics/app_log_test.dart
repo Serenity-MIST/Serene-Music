@@ -280,4 +280,8 @@ void main() {
     expect(sameProcessNote(stat(41, 900), kept2).$1, contains('start 3'));
     expect(sameProcessNote(stat(41, 7000), kept2).$1, isNull, reason: 'the number was used again by a new process');
   });
+
+  test("the person's name in a Windows path is hidden", () {
+    expect(AppLog.redact(r"path = 'C:\Users\Sam Smith\AppData\a.jpg'"), r"path = 'C:\Users\[me]\AppData\a.jpg'");
+  });
 }

@@ -16,7 +16,8 @@ import 'slow_watch.dart';
 
 const _device = MethodChannel('music.serene/device');
 
-Future<Map<Object?, Object?>?> _ask(String method) async {
+/// Asks Windows (runner/serene_native.cpp); null when it doesn't answer.
+Future<Map<Object?, Object?>?> askPc(String method) async {
   try {
     return await _device.invokeMapMethod<Object?, Object?>(method);
   } catch (_) {
@@ -37,6 +38,17 @@ String pcFactsText(Map<Object?, Object?> m) {
       'graphics: ${cards.isEmpty ? 'unknown' : cards.join(' and ')}';
 }
 
+/// "Dell Inc. XPS 13 9310 · 11th Gen Intel(R) Core(TM) i7 · Windows 11 ... · 8 processors".
+String pcModelText(Map<Object?, Object?> m, String windows) {
+  final made = ['${m['maker'] ?? ''}'.trim(), '${m['model'] ?? ''}'.trim()].where((s) => s.isNotEmpty).join(' ');
+  return [made, '${m['processor'] ?? ''}'.trim(), windows].where((s) => s.isNotEmpty).join(' · ');
+}
+
+/// "speakers: Headphones (WH-1000XM4), volume 40%, 48000 Hz, 2 channels".
+String pcSoundText(Map<Object?, Object?> m) => m['name'] == null
+    ? 'no speakers or headphones'
+    : 'speakers: ${m['name']}, volume ${m['volume'] ?? '?'}%${m['muted'] == true ? ' (MUTED)' : ''}, ${m['hz'] ?? '?'} Hz, ${m['channels'] ?? '?'} channels';
+
 /// Everything Windows knows about Serene's memory, in one line. [cpu] is the share of the
 /// whole PC's processor since the last line, in percent.
 String pcMemoryText(Map<Object?, Object?> m, {double? cpu}) {
@@ -56,15 +68,16 @@ String pcMemoryText(Map<Object?, Object?> m, {double? cpu}) {
 /// Writes the lines: at start, every minute, after each page, on a jump, and when the
 /// window changes.
 class PcWatch {
-  PcWatch({int Function()? memory, Future<Map<Object?, Object?>?> Function()? ask, void Function(String tag, String line)? log})
+  PcWatch({int Function()? memory, Future<Map<Object?, Object?>?> Function()? ask, Future<Map<Object?, Object?>?> Function()? sound, void Function(String tag, String line)? log})
     : _memory = memory ?? memoryMb,
-      _askMemory = ask ?? (() => _ask('pcMemory')),
+      _askMemory = ask ?? (() => askPc('pcMemory')),
+      _askSound = sound ?? (() => askPc('pcSound')),
       _log = log ?? AppLog.line;
 
   static PcWatch? instance;
 
   final int Function() _memory;
-  final Future<Map<Object?, Object?>?> Function() _askMemory;
+  final Future<Map<Object?, Object?>?> Function() _askMemory, _askSound;
   final void Function(String tag, String line) _log;
 
   /// Growth in ten seconds, or since the last line, that gets its own line.
@@ -84,7 +97,11 @@ class PcWatch {
   final _seen = <String>[];
 
   void start() {
+    // Windows' own side writes too, from here on (runner/pc_log.cpp).
+    final folder = AppLog.directory?.path;
+    if (folder != null) unawaited(_device.invokeMethod<void>('logFolder', folder).catchError((Object _) {}));
     unawaited(_facts());
+    unawaited(_sound());
     unawaited(_lastTime());
     unawaited(say('at start'));
     _tick = Timer.periodic(const Duration(seconds: 10), (_) => unawaited(tick()));
@@ -96,13 +113,26 @@ class PcWatch {
   }
 
   Future<void> _facts() async {
-    final m = await _ask('pcFacts');
+    final m = await askPc('pcFacts');
     if (m != null) _log('pc', pcFactsText(m));
+  }
+
+  String? _soundSaid;
+
+  /// Other headphones, another volume or a mute: said when it changes.
+  Future<void> _sound() async {
+    final m = await _askSound();
+    if (m == null) return;
+    final now = pcSoundText(m);
+    if (now == _soundSaid) return;
+    _soundSaid = now;
+    _log('sound', now);
   }
 
   @visibleForTesting
   Future<void> tick() async {
     _ticks++;
+    unawaited(_sound());
     final up = _memory() - (_said ?? _memory());
     if (up.abs() >= jumpMb) {
       await say('${up > 0 ? 'went up' : 'came down'} ${up.abs()} MB');

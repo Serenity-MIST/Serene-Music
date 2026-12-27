@@ -15,7 +15,8 @@
 // and what the log says about memory.
 class SereneNative {
  public:
-  SereneNative(flutter::BinaryMessenger* messenger, std::string initial_link);
+  SereneNative(flutter::BinaryMessenger* messenger, HWND window,
+               std::string initial_link);
 
   // A second Serene was opened with a link: hands it to the app.
   void OnLink(const std::string& link);
