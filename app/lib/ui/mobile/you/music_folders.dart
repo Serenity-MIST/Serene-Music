@@ -119,7 +119,7 @@ class _MusicFoldersSectionState extends ConsumerState<MusicFoldersSection> {
 
 /// Last part of a folder path ("/storage/emulated/0/Music" gives "Music").
 String folderName(String path) {
-  final parts = path.split(RegExp(r'[\/]')).where((p) => p.isNotEmpty);
+  final parts = path.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty);
   return parts.isEmpty ? path : parts.last;
 }
 

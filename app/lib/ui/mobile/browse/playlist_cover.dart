@@ -95,7 +95,8 @@ class PlaylistCover extends ConsumerWidget {
     final first = urls.isEmpty ? null : urls.first;
     return CoverArt(
       image: imageForSize(context, first, px),
-      gradient: coverFor(first, id),
+      // Not coverFor: the songs may still be loading, which is no missing cover.
+      gradient: namedCover(first) ?? gradientFor(id),
       size: size,
       grey: grey,
       shadow: shadow,

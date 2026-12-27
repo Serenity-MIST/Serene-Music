@@ -100,7 +100,7 @@ String plainInstallError(Object e) {
 
 /// A file name that is safe to create in the update folder.
 String _safeName(String n) {
-  final base = n.split(RegExp(r'[\/]')).last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  final base = n.split(RegExp(r'[\\/]')).last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
   return base.isEmpty ? 'update.apk' : base;
 }
 

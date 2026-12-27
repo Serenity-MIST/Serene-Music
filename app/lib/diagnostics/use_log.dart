@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/bridge/bridge.dart' as api;
+import '../core/images/cover_image.dart' show logNoCovers;
 import '../core/player/log_safe.dart';
 import 'app_log.dart';
 import 'slow_watch.dart';
@@ -103,6 +104,7 @@ class StandstillWatch with WidgetsBindingObserver {
 
   @visibleForTesting
   void look() {
+    logNoCovers();
     final now = _clock();
     final over = now.difference(_last) - beat;
     _last = now;

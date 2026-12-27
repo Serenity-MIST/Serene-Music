@@ -12,6 +12,7 @@ import '../../../design/design.dart';
 /// (the design widgets then show their gradient placeholder).
 ImageProvider? imageFor(String? url) {
   final u = normaliseImageUrl(url);
+  if (u == null && url != null && url.trim().isNotEmpty && !url.startsWith(namedCoverPrefix)) noteNoCover('a link that is no picture (${url.trim().split(':').first})');
   return u == null ? null : sereneCoverImage(u);
 }
 
@@ -62,7 +63,10 @@ Gradient? namedCover(String? artworkUrl) {
 
 /// Placeholder cover for an item: its named mockup cover, else a stable
 /// made-up gradient from its id. Use with [imageFor] for real art.
-Gradient coverFor(String? artworkUrl, String? id) => namedCover(artworkUrl) ?? gradientFor(id);
+Gradient coverFor(String? artworkUrl, String? id) {
+  if (id != null && (artworkUrl == null || artworkUrl.trim().isEmpty)) noteNoCover(id);
+  return namedCover(artworkUrl) ?? gradientFor(id);
+}
 
 /// A stable made-up gradient for an id, used when there is no cover. The hash
 /// is FNV-1a, which is the same on every run (String.hashCode is not

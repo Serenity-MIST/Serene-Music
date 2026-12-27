@@ -35,6 +35,44 @@ var _loads = 0, _loadBytes = 0, _loadBiggest = 0;
 /// Covers whose failure is in the log already.
 final _failed = <String>{};
 
+void _logFailed(String cover, String where, Object e) {
+  if (_failed.length < 200 && _failed.add(cover)) AppLog.line('cover', 'not loaded on ${ScreenNow.name} from $where: ${logReason(e)}');
+}
+
+/// Waits before trying a picture again. A page can stay open for hours, and
+/// nothing else would ask for its missing pictures again.
+@visibleForTesting
+List<Duration> coverRetries = const [Duration(seconds: 2), Duration(seconds: 10), Duration(seconds: 40)];
+
+/// [load], and again after each of [coverRetries] while it is [worth] it.
+Future<T> _again<T>(Future<T> Function() load, bool Function(Object e) worth, void Function(Object e) failed) async {
+  for (var i = 0; ; i++) {
+    try {
+      return await load();
+    } catch (e) {
+      failed(e);
+      if (i >= coverRetries.length || !worth(e)) rethrow;
+      await Future<void>.delayed(coverRetries[i]);
+    }
+  }
+}
+
+final _noAddress = <String>{}, _noAddressSaid = <String>{};
+
+/// A song, album or artist is drawn that has no picture address at all.
+void noteNoCover(String id) {
+  if (_noAddressSaid.length < 2000 && !_noAddressSaid.contains(id)) _noAddress.add(id);
+}
+
+/// Says which those were since the last look (use_log.dart asks each second).
+void logNoCovers() {
+  if (_noAddress.isEmpty) return;
+  final n = _noAddress.length;
+  AppLog.line('cover', '$n on ${ScreenNow.name} ${n == 1 ? 'has' : 'have'} no picture address: ${_noAddress.take(8).join(', ')}${n > 8 ? ', ...' : ''}');
+  _noAddressSaid.addAll(_noAddress);
+  _noAddress.clear();
+}
+
 /// The shared cover cache. Replaceable in tests.
 CacheManager get coverCacheManager => _manager ??= CacheManager(
   Config(
@@ -52,10 +90,11 @@ set coverCacheManager(CacheManager? m) => _manager = m;
 final LinkedHashMap<String, ImageProvider> _providers = LinkedHashMap();
 const int _maxProviders = 600;
 
+/// A path on this device; Windows writes `C:\Users\...`.
 bool _isLocal(String url) =>
     url.startsWith('/') ||
     url.startsWith('file:') ||
-    RegExp(r'^[A-Za-z]:[\/]').hasMatch(url);
+    RegExp(r'^[A-Za-z]:[\\/]').hasMatch(url);
 
 /// The cover for [url]: a network picture read from the disk cache first, or a
 /// file picture for local paths and `file://` URLs. Cheap and synchronous to
@@ -67,9 +106,7 @@ ImageProvider sereneCoverImage(String url) {
     return hit;
   }
   final ImageProvider p = _isLocal(url)
-      ? FileImage(
-          File(url.startsWith('file:') ? Uri.parse(url).toFilePath() : url),
-        )
+      ? _FileCover(url.startsWith('file:') ? Uri.parse(url).toFilePath() : url)
       : _CachedCover(url);
   _providers[url] = p;
   if (_providers.length > _maxProviders) {
@@ -135,10 +172,12 @@ class _CachedCover extends ImageProvider<_CachedCover> {
   Future<ui.Codec> _load(_CachedCover key, ImageDecoderCallback decode) async {
     final done = SlowWatch.instance.picture();
     try {
-      return await _fetch(key, decode);
-    } catch (e) {
-      // Once for each cover: offline a whole page fails at once.
-      if (_failed.length < 200 && _failed.add(key.url)) AppLog.line('cover', 'not loaded: ${logReason(e)}');
+      // A picture that isn't there (404) won't be there in a moment either.
+      return await _again(() => _fetch(key, decode), (e) => e is IOException && !(e is HttpExceptionWithStatus && e.statusCode < 500 && e.statusCode != 429), (e) {
+        done(); // waiting to try again is not slowness
+        _logFailed(key.url, urlHost(key.url), e);
+      });
+    } catch (_) {
       // Flutter keeps a failed picture under its key: let go of it, so the
       // next screen that shows the cover tries again.
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
@@ -179,4 +218,38 @@ class _CachedCover extends ImageProvider<_CachedCover> {
 
   @override
   String toString() => 'SereneCover($url)';
+}
+
+/// A cover kept as a file on this device. One that isn't there yet may be on
+/// its way (a playlist's own cover comes with sync).
+class _FileCover extends ImageProvider<_FileCover> {
+  const _FileCover(this.path);
+  final String path;
+
+  @override
+  Future<_FileCover> obtainKey(ImageConfiguration configuration) => SynchronousFuture<_FileCover>(this);
+
+  @override
+  ImageStreamCompleter loadImage(_FileCover key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _load(key, decode), scale: 1.0, debugLabel: path);
+
+  Future<ui.Codec> _load(_FileCover key, ImageDecoderCallback decode) async {
+    try {
+      final bytes = await _again(() => File(path).readAsBytes(), (e) => e is FileSystemException, (e) => _logFailed(path, 'a file on this device', e));
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (e) {
+      _logFailed(path, 'a file on this device', e);
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) => other is _FileCover && other.path == path;
+
+  @override
+  int get hashCode => path.hashCode;
+
+  @override
+  String toString() => 'SereneFileCover($path)';
 }

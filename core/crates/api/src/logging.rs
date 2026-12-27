@@ -484,6 +484,26 @@ fn redact_emails(line: &str) -> String {
     out
 }
 
+/// The person's name in a Windows path: `C:\Users\<name>\...`.
+fn redact_home(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(i) = [":\\Users\\", ":/Users/", ":\\\\Users\\\\"]
+        .iter()
+        .filter_map(|k| rest.find(k).map(|i| i + k.len()))
+        .min()
+    {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        if let Some(end) = rest.find(['\\', '/']) {
+            out.push_str("[me]");
+            rest = &rest[end..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Remove secrets from one log line.
 pub(crate) fn redact(line: &str) -> String {
     let mut s = redact_headers(line);
@@ -492,6 +512,7 @@ pub(crate) fn redact(line: &str) -> String {
     s = redact_jwt(&s);
     s = redact_url_query(&s);
     s = redact_emails(&s);
+    s = redact_home(&s);
     if let Ok(g) = SECRETS.lock() {
         for secret in g.iter() {
             if s.contains(secret.as_str()) {
@@ -778,6 +799,15 @@ mod tests {
             redact("GET https://example.com/a/b ok"),
             "GET https://example.com/a/b ok"
         );
+    }
+
+    #[test]
+    fn hides_the_name_in_a_windows_path() {
+        assert_eq!(
+            redact(r"no file C:\Users\Sam Smith\AppData\x.db or D:/Users/sam/y"),
+            r"no file C:\Users\[me]\AppData\x.db or D:/Users/[me]/y"
+        );
+        assert_eq!(redact(r#""C:\\Users\\sam\\x""#), r#""C:\\Users\\[me]\\x""#);
     }
 
     #[test]

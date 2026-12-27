@@ -13,6 +13,10 @@ All notable changes to Serene Music. Newest first.
 - **"What happened last, in order"** at the top of the log file: the newest lines of everything together.
 
 ### Fixed
+- **Playlist pictures on Windows** that are kept on the PC never loaded: Serene took their Windows path for a web address.
+- **A picture that fails is tried again** after 2, 10 and 40 seconds, on Windows and Android, instead of staying empty until you leave the page.
+- **The log names missing pictures:** the page, where the picture comes from and why it failed, and which songs, albums and artists have no picture at all.
+- **Your name in a Windows folder path** is taken out of the log.
 - **Windows logs were missing the core:** searching, sources, streaming, downloads and sync wrote nothing there. Now they do, as on Android.
 
 ## [1.1.2] (27 Dec 2026)
