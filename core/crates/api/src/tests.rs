@@ -2469,6 +2469,34 @@ async fn the_small_counts_match_the_lists() {
             .unwrap(),
         0
     );
+
+    // Kept, but counted again once a song was heard.
+    let song = top.item.id.to_string();
+    let lib = &core.services.library;
+    let mut heard = lib
+        .play_events(st::TimeRange::all(), false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.track_id == top.item.id && !e.skipped)
+        .unwrap();
+    heard.id = st::SereneId::from("heard-again");
+    lib.record_play(&heard).await.unwrap();
+    crate::changes_api::plays_imported(&core);
+    let again = crate::stats_api::play_counts(vec![song]).await.unwrap();
+    assert_eq!(again[0].plays, top.plays + 1);
+    // The same numbers as the Stats screen has.
+    let artists = core
+        .services
+        .stats
+        .top_artists(st::StatsPeriod::AllTime, 100)
+        .await
+        .unwrap();
+    assert!(!artists.is_empty());
+    for a in artists {
+        let n = crate::stats_api::artist_play_count(a.item.id.0).await;
+        assert_eq!(n.unwrap(), a.plays);
+    }
 }
 
 #[test]

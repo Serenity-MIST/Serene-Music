@@ -63,6 +63,8 @@ pub(crate) struct Core {
     /// Held while the night work or the listening to saved songs runs.
     pub(crate) night_work: tokio::sync::Mutex<()>,
     pub(crate) listening: tokio::sync::Mutex<()>,
+    /// See `stats_api`: how often each song and artist was played.
+    pub(crate) counted_plays: tokio::sync::Mutex<Option<crate::stats_api::CountedPlays>>,
 }
 
 /// Is a mix rebuild running, and should it run again when done.
@@ -477,6 +479,7 @@ pub(crate) fn new_core(services: Services, config: st::CoreConfig) -> Core {
         moments: Mutex::new(Default::default()),
         moments_write: tokio::sync::Mutex::new(()),
         night_work: tokio::sync::Mutex::new(()),
+        counted_plays: tokio::sync::Mutex::new(None),
         listening: tokio::sync::Mutex::new(()),
     }
 }
