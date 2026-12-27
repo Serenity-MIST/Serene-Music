@@ -160,6 +160,9 @@ const PAGE_SOURCE_WAIT: Duration = Duration::from_secs(8);
 /// The most it waits for what it can do without: the photo, similar artists.
 const PAGE_EXTRA_WAIT: Duration = Duration::from_secs(4);
 
+/// How long an artist's most played songs stay as they were read.
+const POPULAR_FOR: Duration = Duration::from_secs(12 * 60 * 60);
+
 impl CatalogService {
     /// Report one plugin call to source health.
     pub(crate) async fn record<T: Sync>(
@@ -1271,8 +1274,9 @@ impl CatalogService {
             Some(found)
         };
         // At the same time: the songs must not wait for "similar artists".
-        let (fetched, similar) = tokio::join!(
+        let (fetched, popular, similar) = tokio::join!(
             fetch,
+            self.popular_tracks(&artist),
             self.similar_artists_impl(&artist.id, 10, Some(PAGE_EXTRA_WAIT))
         );
         if let Some(found) = fetched {
@@ -1284,10 +1288,14 @@ impl CatalogService {
             }
         }
         let blocked = self.blocked_artists().await?;
-        // Most played first, then the provider's own top tracks to fill up.
+        // What the world plays most, then what you play most, then the source's own
+        // top tracks to fill up. The same song twice is one, and yours is kept.
         let mut top_tracks: Vec<Track> = Vec::new();
         let mut seen = HashSet::new();
-        for t in self.load_tracks(top).await?.into_iter().chain(fetched_top) {
+        let own = self.load_tracks(top).await?;
+        let own_ids: HashSet<SereneId> = own.iter().map(|t| t.id.clone()).collect();
+        let all: Vec<Track> = popular.into_iter().chain(own).chain(fetched_top).collect();
+        for t in crate::dedupe::dedupe_tracks(all, &own_ids).0 {
             if top_tracks.len() >= 10 {
                 break;
             }
@@ -1312,6 +1320,98 @@ impl CatalogService {
             albums,
             similar,
         }))
+    }
+
+    /// The artist's songs in the order the world plays them, from a catalogue that
+    /// counts. Empty when none is installed or it is too slow: the page then shows
+    /// what you play most, as before.
+    async fn popular_tracks(&self, artist: &Artist) -> Vec<Track> {
+        let known = self.st().popular.get(&artist.id).cloned();
+        let ids = match known {
+            Some((read, ids)) if read.elapsed() < POPULAR_FOR => ids,
+            _ => {
+                let asked = self.fetch_popular(artist);
+                match tokio::time::timeout(PAGE_EXTRA_WAIT, asked).await {
+                    Ok(Ok(Some(ids))) => {
+                        let now = Instant::now();
+                        self.st()
+                            .popular
+                            .insert(artist.id.clone(), (now, ids.clone()));
+                        ids
+                    }
+                    Ok(Ok(None)) => return Vec::new(),
+                    Ok(Err(e)) => {
+                        tracing::warn!("popular songs left out: {e}");
+                        return Vec::new();
+                    }
+                    Err(_) => {
+                        tracing::info!("popular songs left out: too slow");
+                        return Vec::new();
+                    }
+                }
+            }
+        };
+        let mut out = Vec::new();
+        for id in &ids {
+            if let Ok(Some(row)) = self.library.track(id).await
+                && let Ok(t) = self.load_track(row).await
+            {
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    /// The songs' ids. `None` when no catalogue knows this artist.
+    async fn fetch_popular(&self, artist: &Artist) -> Result<Option<Vec<SereneId>>> {
+        let able = self
+            .sources
+            .plugins_providing(PluginFunction::GetArtist)
+            .await?;
+        let Some(plugin) = able
+            .into_iter()
+            .find(|p| crate::search::POPULARITY_PLUGINS.contains(&p.as_str()))
+        else {
+            return Ok(None);
+        };
+        let rt = self.sources.runtime();
+        let linked = self
+            .link_ref(EntityType::Artist, &artist.id, &plugin)
+            .await?;
+        let there = match linked {
+            Some(r) => r,
+            None => {
+                let q = ProviderSearchQuery {
+                    text: Some(artist.name.clone()),
+                    types: vec![ProviderSearchType::Artist],
+                    limit: Some(5),
+                    ..Default::default()
+                };
+                let want = artist.name.trim().to_lowercase();
+                let found = rt.search(&plugin, &q).await?;
+                let same = |a: &ProviderArtist| a.name.trim().to_lowercase() == want;
+                match found.artists.into_iter().find(same) {
+                    Some(a) => a.id,
+                    None => return Ok(None),
+                }
+            }
+        };
+        let started = Instant::now();
+        let res = rt.get_artist(&plugin, &there).await;
+        self.record(&plugin, PluginFunction::GetArtist, started, &res)
+            .await;
+        let Some(pa) = res? else { return Ok(None) };
+        let _guard = self.ingest_lock.lock().await;
+        let mut ids = Vec::new();
+        for t in pa.top_tracks.iter().flatten() {
+            match self.ingest_track_inner(&plugin, t, None).await {
+                // Someone else of the same name is a different artist here.
+                Ok(x) if x.artists.iter().any(|c| c.artist_id == artist.id) => ids.push(x.id),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("popular song skipped: {e}"),
+            }
+        }
+        Ok(Some(ids))
     }
 
     /// Ask the artist's providers for top tracks, albums and similar artists

@@ -389,6 +389,9 @@ pub struct ProviderTrack {
     /// leave it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// How much the world plays it, 0 to 100, from a catalogue that knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popularity: Option<u32>,
 }
 
 /// `Album` in the SDK.

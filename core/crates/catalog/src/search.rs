@@ -13,6 +13,13 @@ use std::time::{Duration, Instant};
 /// a catalogue). Every other source's artist pictures are dropped from search.
 pub(crate) const ARTIST_PHOTO_PLUGINS: [&str; 1] = ["serene.deezer"];
 
+/// Plugins that know which songs of an artist the world plays most.
+pub(crate) const POPULARITY_PLUGINS: [&str; 1] = ["serene.deezer"];
+
+/// What the most played song in the world gets on top of its place in the list:
+/// enough to pass a neighbour or two, never enough to beat a better match.
+const POPULAR_VOTE: f32 = 0.02;
+
 /// Items with a relevance score. Every voter (a provider, or the local store)
 /// adds `1 / (10 + rank)`, so a song several providers return near the top
 /// beats one a single provider returns first.
@@ -30,7 +37,12 @@ impl<T> Ranked<T> {
     }
 
     fn vote(&mut self, id: SereneId, rank: usize, item: T) {
-        let score = 1.0 / (10.0 + rank as f32);
+        self.vote_with(id, rank, 0.0, item);
+    }
+
+    /// A vote with `extra` on top.
+    fn vote_with(&mut self, id: SereneId, rank: usize, extra: f32, item: T) {
+        let score = 1.0 / (10.0 + rank as f32) + extra;
         match self.index.get(&id) {
             Some(i) => {
                 // Later ingests have merged more providers: keep the newest copy.
@@ -169,7 +181,12 @@ impl CatalogService {
                 }
                 let _guard = self.ingest_lock.lock().await;
                 match self.ingest_track_inner(plugin, &t, None).await {
-                    Ok(x) => b.tracks.push((i, x)),
+                    Ok(x) => {
+                        if let Some(p) = t.popularity {
+                            b.popularity.insert(x.id.clone(), p);
+                        }
+                        b.tracks.push((i, x));
+                    }
                     Err(e) => tracing::warn!(plugin = %plugin, "track skipped: {e}"),
                 }
             }
@@ -280,7 +297,9 @@ impl CatalogService {
         let mut artists = Ranked::new();
         for b in batches.iter().flatten() {
             for (i, t) in &b.tracks {
-                tracks.vote(t.id.clone(), *i, t.clone());
+                let known = b.popularity.get(&t.id).copied().unwrap_or(0).min(100);
+                let extra = known as f32 / 100.0 * POPULAR_VOTE;
+                tracks.vote_with(t.id.clone(), *i, extra, t.clone());
             }
             for (i, a) in &b.albums {
                 albums.vote(a.id.clone(), *i, a.clone());
@@ -880,6 +899,8 @@ impl Recent {
 #[derive(Default)]
 pub(crate) struct Batch {
     tracks: Vec<(usize, Track)>,
+    /// How much the world plays them, 0 to 100, where the plugin said.
+    popularity: HashMap<SereneId, u32>,
     albums: Vec<(usize, Album)>,
     artists: Vec<(usize, Artist)>,
     playlists: Vec<RemotePlaylist>,
@@ -1002,5 +1023,33 @@ mod artist_photo_tests {
         assert_eq!(out.artists.len(), 1);
         assert_eq!(out.artists[0].artwork_url, None);
         assert_eq!(out.albums[0].artwork_url.as_deref(), Some(COVER));
+    }
+}
+
+#[cfg(test)]
+mod popularity_tests {
+    use super::*;
+
+    fn order(votes: &[(&'static str, usize, u32)]) -> Vec<&'static str> {
+        let mut r = Ranked::new();
+        for (name, place, popularity) in votes {
+            let id = SereneId::new();
+            let extra = *popularity as f32 / 100.0 * POPULAR_VOTE;
+            r.vote_with(id, *place, extra, *name);
+        }
+        r.sorted()
+    }
+
+    #[test]
+    fn a_popular_song_passes_its_neighbour() {
+        assert_eq!(order(&[("quiet", 0, 5), ("hit", 1, 90)]), ["hit", "quiet"]);
+    }
+
+    #[test]
+    fn a_popular_song_does_not_pass_a_much_better_match() {
+        assert_eq!(
+            order(&[("wanted", 0, 5), ("hit", 4, 100)]),
+            ["wanted", "hit"]
+        );
     }
 }

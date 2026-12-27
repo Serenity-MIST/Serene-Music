@@ -7,7 +7,7 @@
     {
       "id": "serene.deezer",
       "name": "Deezer",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "description": "Deezer's public catalog API: ISRC and UPC lookups, large covers, BPM, contributors, related artists and new releases. No key needed.",
       "kinds": [
         "metadata"
@@ -16,13 +16,13 @@
       "files": [
         {
           "path": "manifest.json",
-          "sha256": "18fde8b5fa8a316343c4ce6903998ef0e1edd96e9f766b30eddc609de9465b12",
+          "sha256": "84df96dfd354c7b43882ac4d1e87939c53b1c6ebedbea79a8420ac0973322081",
           "size": 761
         },
         {
           "path": "plugin.js",
-          "sha256": "a93777d53543b88fd43a95dcc5160c92f07d01ffc35b7790cec59eb5e69630db",
-          "size": 9535
+          "sha256": "a166db8b0e28e77c2cb9fdaa0c43c2ce8a846cd422cf3148a54d8cce4650baa6",
+          "size": 9654
         }
       ]
     },

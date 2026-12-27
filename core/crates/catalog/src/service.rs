@@ -28,6 +28,8 @@ pub(crate) struct State {
     pub(crate) resting: HashMap<PluginId, std::time::Instant>,
     /// Albums not to fetch again before this time.
     pub(crate) album_cooldown: HashMap<SereneId, (std::time::Instant, u64)>,
+    /// An artist's songs, the world's most played first, and when they were read.
+    pub(crate) popular: HashMap<SereneId, (std::time::Instant, Vec<SereneId>)>,
 }
 
 /// The combined catalog over a [`LibraryStore`] and a [`SourceManager`].
