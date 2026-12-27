@@ -9,7 +9,8 @@
 - Side panel (300, queue or lyrics) is docked beside the page.
 - Under 960 wide the sidebar becomes a strip of icons. Under 1160 the panel lies over the page. The smallest window is 800 x 560.
 - Sizes in the code are real pixels, `px(…)`. Shared widgets are drawn at 0.8 (`SereneFit.desktopScale`).
-- Pages line up on the left, 28 from the edge. Settings: list of sections (220), then rows no wider than 800.
+- Pages line up on the left, 28 from the edge. Settings: list of sections (220), then rows no wider than 1000.
+- A page that shows music or numbers fills the window: parts side by side, choices at the left and what they found at the right. Only a form (import, a new smart playlist) stays at a reading width.
 
 ## Pieces
 

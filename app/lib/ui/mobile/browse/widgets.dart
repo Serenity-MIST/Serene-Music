@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart';
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
+import '../../../design/desktop/pc_kit.dart';
 import 'async_view.dart';
 import 'helpers.dart';
 import 'nav.dart' show openTrackArtist;
@@ -46,6 +48,8 @@ class PageFrame extends ConsumerWidget {
         duration: SereneMotion.colour,
         curve: SereneMotion.power2InOut,
         builder: (_, c, child) {
+          // A PC page is flat: no tint behind part of the window.
+          if (isDesktop) return ColoredBox(color: PcColors.content, child: child);
           final fade = full ? SereneColors.tintBg(c ?? t) : SereneColors.tintTop(c ?? t);
           return DecoratedBox(
             decoration: BoxDecoration(gradient: fade),

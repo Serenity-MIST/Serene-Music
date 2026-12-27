@@ -111,6 +111,7 @@ class _AskPageState extends ConsumerState<AskPage> {
     ref.watch(isOfflineProvider);
     return MomentPage(
       title: 'Ask Serene',
+      // ignore: sort_child_properties_last, what was asked comes before what was found
       children: [
         Row(children: [
           Expanded(
@@ -161,6 +162,8 @@ class _AskPageState extends ConsumerState<AskPage> {
               },
             ),
         ]),
+      ],
+      result: [
         if (_busy) ...[
           const Note('Looking…', top: 30),
           const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]),

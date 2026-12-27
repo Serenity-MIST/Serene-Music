@@ -6,6 +6,9 @@ All notable changes to Serene Music. Newest first.
 
 ### Changed
 - The Library, and the playlists beside it on a PC, go by what you played last. What you start moves to the top at once
+- **Stats, Listening history, For you now, Ask Serene and Profile** fill the window on a PC. The hours and weekdays, and your top songs, artists, albums and genres, stand side by side
+- **"For you now" on a PC** starts with the mix for the time of day
+- Settings are wider on a big window
 
 ## [Unreleased]
 

@@ -15,7 +15,13 @@ import '../mobile/browse/pages/library_lists.dart';
 import 'pages/pc_artist.dart';
 import 'pages/pc_collection.dart';
 import 'pages/pc_home.dart';
+import '../mobile/ask/ask_page.dart';
+import '../mobile/ask/story_page.dart';
+import '../mobile/moments/for_you_page.dart';
+import '../mobile/you/activity_page.dart';
+import '../mobile/you/history_page.dart';
 import '../mobile/you/profile_page.dart';
+import '../mobile/you/stats_page.dart';
 import '../mobile/you/recap_page.dart';
 import 'pages/pc_library.dart';
 import 'pages/pc_profile.dart';
@@ -69,6 +75,9 @@ PcRoute pcRouteFor(Widget page, [Widget? from]) => switch (page) {
   PcDownloads() || DownloadedSongsPage() => PcRoute(const PcDownloads(), PcPlace.downloads, null),
   ProfilePage() || PcProfile() => PcRoute(const PcProfile(), PcPlace.profile, null),
   PcSettings(:final section, :final child) => PcRoute(page, PcPlace.settings, child == null ? section.name : null),
+  // Laid out for the PC already.
+  StatsPage() || HistoryPage() || ForYouPage() || AskPage() || StoryPage() => PcRoute(PcWrapped(whole: true, child: page), PcPlace.other, null),
+  ActivityPage() => PcRoute(const PcWrapped(whole: true, child: StatsPage(initial: 2)), PcPlace.other, null),
   _ => switch (pcSettingsFor(page) ?? (from is PcSettings ? PcSettings(section: from.section, child: page) : null)) {
     final PcSettings s => PcRoute(s, PcPlace.settings, s.child == null && s.jump == null ? s.section.name : null),
     null => PcRoute(PcWrapped(whole: page is RecapPage, child: page), PcPlace.other, null),

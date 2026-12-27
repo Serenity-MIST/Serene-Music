@@ -174,7 +174,7 @@ class _PcSettingsState extends ConsumerState<PcSettings> {
                   alignment: Alignment.topLeft,
                   child: LayoutBuilder(
                     builder: (context, room) {
-                      final w = room.maxWidth.clamp(0.0, px(800) + SereneSpace.gutter * 2);
+                      final w = room.maxWidth.clamp(0.0, px(1000) + SereneSpace.gutter * 2);
                       return SizedBox(
                         width: w,
                         child: MediaQuery(

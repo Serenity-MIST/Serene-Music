@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
 import '../browse/actions.dart' show runDownload;
 import '../browse/providers.dart';
@@ -58,6 +59,18 @@ class _ForYouPageState extends ConsumerState<ForYouPage> {
   int _turn = 0;
 
   final _result = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    // A PC has room beside the choices, so it starts with the mix for this time of day.
+    if (!isDesktop) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _asked != null) return;
+      final m = momentFor(ref.read(momentsClockProvider)());
+      _show(_Asked('moment:${m.name}', () => ref.read(momentsBackendProvider).momentMix(m, momentLimit)));
+    });
+  }
 
   @override
   void dispose() {
@@ -129,6 +142,7 @@ class _ForYouPageState extends ConsumerState<ForYouPage> {
     final asked = _asked;
     return MomentPage(
       title: 'For you now',
+      // ignore: sort_child_properties_last, what was asked comes before what was found
       children: [
         const Heading('Moment mixes'),
         Chips(children: [
@@ -198,7 +212,10 @@ class _ForYouPageState extends ConsumerState<ForYouPage> {
           expand: true,
           onPressed: () => _show(_Asked('moment:forgotten', () => backend.forgottenFavourites(momentLimit))),
         ),
-        SizedBox(key: _result, height: dp(20)),
+      ],
+      result: [
+        SizedBox(key: _result, height: isDesktop ? 0 : dp(20)),
+        if (isDesktop && asked == null) const Note('Choose something at the left, and the songs show here.'),
         if (_busy) const Column(children: [SkeletonRow(), SkeletonRow(opacity: 0.75)]),
         if (_error != null && asked != null) ErrorState(title: "Couldn't make that set", message: _error!, onRetry: () => _show(asked)),
         if (_set != null && asked != null) _setView(asked, _set!),

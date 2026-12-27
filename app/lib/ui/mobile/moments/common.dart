@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart' as api;
+import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
 import '../browse/actions.dart' show promptName;
@@ -15,13 +16,46 @@ import '../you/you_common.dart' show plainError;
 
 /// A page with a back button and a list that clears the mini player and nav.
 class MomentPage extends StatelessWidget {
-  const MomentPage({super.key, required this.title, required this.children, this.actions = const []});
+  const MomentPage({super.key, required this.title, required this.children, this.actions = const [], this.result});
   final String title;
   final List<Widget> children;
   final List<Widget> actions;
 
+  /// What the page found: under [children], or beside them on a wide PC window. A page
+  /// that gives one, even an empty one, fills the window there.
+  final List<Widget>? result;
+
   @override
-  Widget build(BuildContext context) => SereneScaffold(
+  Widget build(BuildContext context) => isDesktop && result != null ? LayoutBuilder(builder: (context, box) => box.maxWidth >= px(820) ? _beside(context) : _page(context)) : _page(context);
+
+  Widget _beside(BuildContext context) {
+    Widget list(List<Widget> items, EdgeInsets pad) => PcScroll(
+      builder: (context, scroll) => ListView(controller: scroll, padding: pad.copyWith(bottom: px(40)), children: items),
+    );
+    return Material(
+      color: PcColors.content,
+      child: Column(
+        children: [
+          SizedBox(height: px(24)),
+          PageHeader(title: title, actions: actions, padding: EdgeInsets.symmetric(horizontal: PcSize.gutter)),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 9, child: list(children, EdgeInsets.fromLTRB(PcSize.gutter, px(12), px(28), 0))),
+                if (result!.isNotEmpty) ...[
+                  SizedBox(width: px(1), child: const ColoredBox(color: PcColors.line)),
+                  Expanded(flex: 11, child: list(result!, EdgeInsets.fromLTRB(px(28), px(12), PcSize.gutter, 0))),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context) => SereneScaffold(
     tint: SereneColors.ground,
     body: Column(children: [
       SizedBox(height: dp(30)),
@@ -29,7 +63,7 @@ class MomentPage extends StatelessWidget {
       Expanded(
         child: ListView(
           padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(12), SereneSpace.gutter, dp(120) + MediaQuery.paddingOf(context).bottom),
-          children: children,
+          children: [...children, ...?result],
         ),
       ),
     ]),

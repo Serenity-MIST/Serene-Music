@@ -10,6 +10,7 @@ import 'stats_widgets.dart';
 import 'you_backend.dart';
 import 'you_common.dart';
 import 'you_providers.dart';
+import '../../desktop/pages/pc_stats.dart' show PcHistoryBody;
 
 /// Asks before one play is removed from history. True when the person says yes.
 Future<bool> confirmRemovePlay(BuildContext context, PlayEntry p) async {
@@ -117,6 +118,27 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   Widget build(BuildContext context) {
     final paused = ref.watch(privateSessionProvider).value ?? false;
     final can = ref.watch(youBackendProvider).canDeletePlay;
+    if (isDesktop) {
+      return PcHistoryBody(
+        plays: _plays,
+        paused: paused,
+        onPause: (v) => guarded(context, () => ref.read(privateSessionProvider.notifier).set(v)),
+        onRemove: !can
+            ? null
+            : (p) async {
+                if (await confirmRemovePlay(context, p)) await _remove(p);
+              },
+        onEnd: _loadMore,
+        more: _more,
+        instead: _loading
+            ? const LoadingSkeleton(caption: 'Loading your history', rows: 5)
+            : _plays.isNotEmpty
+            ? null
+            : _error != null
+            ? ErrorState(title: 'Could not load this', message: plainError(_error!), onRetry: _load)
+            : const SereneEmptyState(message: 'No plays yet. Play something and it shows up here.'),
+      );
+    }
     return SereneScaffold(
       tint: SereneColors.tint,
       body: Column(children: [
@@ -225,14 +247,10 @@ class _PlayRow extends StatelessWidget {
               Text('$heard${playedAgo(play.playedAtMs)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: SereneType.meta.tabular),
             ]),
           ),
-          if (isDesktop && removable)
-            PcIcon(SereneIcons.close, name: 'Remove “${play.title}” from history', size: 30, glyph: 13, onTap: () async {
-              if (await confirmRemovePlay(context, play)) onRemove();
-            }),
         ]),
       ),
     );
-    if (!removable || isDesktop) return row;
+    if (!removable) return row;
     return Dismissible(
       key: ValueKey('dismiss:${play.id}'),
       direction: DismissDirection.endToStart,

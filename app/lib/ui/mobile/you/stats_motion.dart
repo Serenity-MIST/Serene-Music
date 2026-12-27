@@ -32,7 +32,10 @@ class CountUpText extends StatelessWidget {
 /// first time they show and move to their new heights when [minutes] changes. Touch or drag a
 /// finger across the chart to read one bar's time.
 class WeekdayBars extends StatefulWidget {
-  const WeekdayBars({super.key, required this.minutes, this.today});
+  const WeekdayBars({super.key, required this.minutes, this.today, this.height});
+
+  /// The tallest bar. Null: the phone's own size.
+  final double? height;
 
   /// Today's weekday (0 = Monday): its name is shown in amber.
   final int? today;
@@ -74,7 +77,7 @@ class _WeekdayBarsState extends State<WeekdayBars> {
   Widget build(BuildContext context) {
     final reduced = SereneMotion.reduced(context);
     final peak = widget.minutes.fold<int>(0, (a, b) => b > a ? b : a);
-    final box = dp(220);
+    final box = widget.height ?? dp(220);
     final t = _touched;
     final busiest = peak > 0 ? widget.minutes.indexOf(peak) : -1;
     // Untouched, it names the white bar: it marks the busiest day, not today.
