@@ -12,6 +12,7 @@ import '../../../core/bridge/bridge.dart' show HistoryImportProgress;
 import '../browse/pages/home/home_shelves.dart' show defaultShelves, homeShelvesProvider;
 import '../extras/import/history_import_progress_page.dart';
 import '../extras/import/history_import_text.dart';
+import 'app_icon_block.dart';
 import 'data_parts.dart' show confirmSheet;
 import 'playback_page.dart' show MkChoiceCard, MkGroup, MkItem, MkLabel, MkPage, MkSubtitle;
 import 'setting_anchor.dart';
@@ -163,6 +164,9 @@ class _Section extends StatelessWidget {
       if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented) {
         flush();
         parts.add(ChoiceBlock(entry: e));
+      } else if (e.actionId == appIconAction) {
+        flush();
+        parts.add(AppIconBlock(entry: e));
       } else if (e.kind == SettingKind.note) {
         flush();
         parts.add(MkSubtitle(e.title, top: 14));

@@ -104,6 +104,8 @@ flutter:
     - assets/certs/cacert.pem
     - assets/icons/
     - assets/logo/
+    # The app icons to choose from (tool/brand/make_app_icons.mjs).
+    - assets/app-icons/
 
   # Serene design system: Inter (OFL), 700 file also serves 900.
   fonts:

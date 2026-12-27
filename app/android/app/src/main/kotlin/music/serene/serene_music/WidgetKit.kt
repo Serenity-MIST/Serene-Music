@@ -53,10 +53,19 @@ object WidgetKit {
             .setComponent(ComponentName(ctx.packageName, MEDIA_RECEIVER))
             .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
 
+    /**
+     * Opens Serene's screen. It names the screen itself, not the launcher entry: that one
+     * changes with the app icon (AppIcon.kt), and a widget keeps its intent for a long time.
+     */
+    private fun open(ctx: Context): Intent =
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClass(ctx, SereneActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     /** Opens the app. */
     fun openApp(ctx: Context): PendingIntent {
-        val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()
-        return PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return PendingIntent.getActivity(ctx, 0, open(ctx), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     /** quick_actions hands this extra to Dart (quick_shortcuts.dart), like an app-icon shortcut. */
@@ -64,9 +73,7 @@ object WidgetKit {
 
     /** Opens the app and does [action]: "open|kind|id" or "play|kind|id". */
     fun tap(ctx: Context, action: String): PendingIntent {
-        val i = (ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent())
-            .putExtra(TAP, action)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val i = open(ctx).putExtra(TAP, action)
         return PendingIntent.getActivity(ctx, action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 

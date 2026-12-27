@@ -170,7 +170,7 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/android/app/src/main/j
 # 2. build and install the app
 cd ../app
 flutter build apk --debug
-flutter install
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
 For Windows, the steps are in [`windows-build.yml`](.github/workflows/windows-build.yml): it builds the Rust core, the app and the installer, then installs and opens it.

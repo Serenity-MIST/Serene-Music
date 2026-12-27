@@ -52,7 +52,7 @@ object SereneAlarm {
     private fun showPending(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context, REQUEST_CODE,
-            Intent(context, MainActivity::class.java)
+            Intent(context, SereneActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

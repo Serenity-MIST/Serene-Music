@@ -157,12 +157,16 @@ String _songsAdjusted(Object? v) {
 /// generic page skips this entry; search still finds it and glows that row.
 const playOrderEntryId = 'playback:Play order';
 
+/// The app icon row draws itself (AppIconBlock); Android keeps the choice, so it has no key.
+const appIconAction = 'app_icon';
+
 /// Every setting. Keys and values are in plans/settings-keys.md.
 /// Settings that only mean something on a phone: calls, the car, vibration, and
 /// how the phone's own Now Playing looks. The PC app leaves them out.
 bool isPhoneOnly(SettingEntry e) =>
     e.page == 'notifications' ||
     e.section == 'Car' ||
+    e.actionId == appIconAction ||
     const {
       'resume_on_connect', 'pause_on_call', 'duck_on_notification', //
       'lyrics_blur_cover', 'lyrics_preview', 'mini_player_glow', 'haptics_enabled',
@@ -348,6 +352,11 @@ final allSettingEntries = <SettingEntry>[
   SettingEntry(
     page: 'look', section: 'Home', key: 'home.shelves', store: SettingStore.account, kind: SettingKind.action, title: 'Reset Home layout',
     subtitle: isPc ? 'Right-click a name on Home to move or hide that part.' : 'Long-press a Home section title to move or hide it.', actionId: 'reset_home', actionLabel: 'Reset', coreReads: true,
+  ),
+  const SettingEntry(
+    page: 'look', section: 'Home screen', kind: SettingKind.action, title: 'App icon',
+    subtitle: 'The picture you open Serene with. Your home screen may need a moment, and you may have to put the icon back in its place.',
+    actionId: appIconAction, coreReads: true, keywords: 'logo picture launcher shortcut change hu tao furina',
   ),
   const SettingEntry(page: 'look', section: 'Motion and feel', key: 'mini_player_glow', title: 'Mini player glow', subtitle: 'A soft glow behind the mini player.', def: false, enc: SettingEnc.json, coreReads: true),
   const SettingEntry(

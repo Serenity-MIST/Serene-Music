@@ -26,7 +26,7 @@ class AlarmReceiver : BroadcastReceiver() {
         private const val LOUD_CHANNEL_ID = "music.serene.alarm.sound"
 
         private fun openIntent(context: Context, rangAt: Long) =
-            Intent(context, MainActivity::class.java)
+            Intent(context, SereneActivity::class.java)
                 .putExtra(EXTRA_ALARM, true)
                 .putExtra(EXTRA_AT, rangAt)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -84,7 +84,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (intent.action == ACTION_STOP) {
             hide(context)
             // Stop means stop: also the music, or the start of it.
-            MainActivity.alarmWaiting = false
+            SereneActivity.alarmWaiting = false
             NativeBridge.alarmStop()
             return
         }
