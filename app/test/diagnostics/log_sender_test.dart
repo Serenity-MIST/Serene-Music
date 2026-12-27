@@ -9,15 +9,15 @@ void main() {
     final codes = {for (var i = 0; i < 200; i++) newLogCode()};
     expect(codes, hasLength(200));
     for (final c in codes) {
-      expect(c, matches(RegExp(r'^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$')));
+      expect(c, matches(RegExp(r'^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$')));
     }
   });
 
   test('the name is the same however the code is typed, and is not the code', () async {
-    final id = await logId('K7QM-4XPA-9TRD');
+    final id = await logId('K7QM-4XPA');
     expect(id, matches(RegExp(r'^[0-9a-f]{32}$')));
-    expect(await logId(' k7qm 4xpa9trd '), id);
-    expect(await logId('K7QM-4XPA-9TRE'), isNot(id));
+    expect(await logId(' k7qm4xpa '), id);
+    expect(await logId('K7QM-4XPB'), isNot(id));
   });
 
   group('sending', () {

@@ -24,7 +24,7 @@ const logKeptDays = 3;
 
 /// No 0, O, 1, I or L, which look alike when a code is typed over.
 const _letters = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const _codeLength = 12;
+const _codeLength = 8;
 
 /// The most the server takes, with a little room.
 const _mostBytes = 5900000;
@@ -37,11 +37,12 @@ class LogSendFailure implements Exception {
   String toString() => message;
 }
 
-/// `K7QM-4XPA-9TRD`: 12 letters from [_letters], about 59 bits.
+/// `K7QM-4XPA`: 8 letters from [_letters], about 40 bits. Trying them all
+/// at the server within the 3 days a log exists takes 3 million tries a second.
 String newLogCode([Random? random]) {
   final r = random ?? Random.secure();
   final c = [for (var i = 0; i < _codeLength; i++) _letters[r.nextInt(_letters.length)]].join();
-  return '${c.substring(0, 4)}-${c.substring(4, 8)}-${c.substring(8)}';
+  return '${c.substring(0, 4)}-${c.substring(4)}';
 }
 
 String _plain(String code) => code.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
