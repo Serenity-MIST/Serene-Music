@@ -2,7 +2,9 @@
 
 All notable changes to Serene Music. Newest first.
 
-## [Unreleased]
+## [1.1.3-beta.1] (27 Dec 2026)
+
+The first test version of 1.1.3. Send a log with a code, updates that install themselves, and the pictures that were missing on Windows.
 
 ### Added
 - **Send log.** About Serene can put the log online and give you a short code to pass on. The log is locked with that code and deleted after 3 days. On Windows, "Send Serene log" in the Start menu does the same when Serene does not open.
