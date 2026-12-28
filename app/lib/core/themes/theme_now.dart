@@ -3,6 +3,7 @@ library;
 
 export 'theme_choice.dart';
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -13,6 +14,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../design/theme/effects.dart';
 import '../../design/theme/opening.dart';
 import '../../design/theme/skin.dart';
+import '../desktop/desktop.dart';
 import 'theme_choice.dart';
 import 'theme_package.dart';
 import 'theme_shop.dart';
@@ -99,9 +101,11 @@ class ThemeNow with WidgetsBindingObserver {
     fx
       ..side = s
       ..sprites = sprites
+      ..films = const {}
       ..allowed = (cue) => has(ThemePart.of(cue));
     _statusBar(s);
     Skin.current.value = s == null ? null : (has(ThemePart.letters) ? s.skin : s.skin.plainLetters);
+    if (s != null && t != null && s.films.isNotEmpty && has(ThemePart.effects)) unawaited(_films(t, s, turn));
   }
 
   static bool _barSet = false;
@@ -125,6 +129,19 @@ class ThemeNow with WidgetsBindingObserver {
       ThemeOpening.now = await ThemeOpening.read(t, side!, size.isEmpty ? const Size(1080, 2340) : size);
     } catch (e) {
       debugPrint('theme: could not start ($e)');
+    }
+  }
+
+  /// Films are big, so they come one by one after the look is on, and never hold up the start.
+  Future<void> _films(KeptTheme t, ThemeSide s, int turn) async {
+    final got = <String, ({ui.Image image, Film film})>{};
+    final most = isDesktop ? 4096.0 : 2048.0;
+    for (final e in s.films.entries) {
+      try {
+        got[e.key] = (image: await readPicture(t.file(e.value.path), most: most), film: e.value);
+      } catch (_) {/* an effect without this film still plays the rest */}
+      if (turn != _turn) return;
+      ThemeEffects.instance.films = {...got};
     }
   }
 

@@ -36,6 +36,15 @@ class EffectLayer {
   final Map<String, Object?> of;
 }
 
+/// Many drawings in one picture, played one after another: a ribbon that curls, a curtain
+/// that opens. Rows of [across], from the top left.
+class Film {
+  const Film(this.path, this.frames, this.across);
+  final String path;
+  final int frames, across;
+  int get down => (frames / across).ceil();
+}
+
 class Effect {
   const Effect(this.layers, {this.every = 70, this.distance = 14});
   final List<EffectLayer> layers;
@@ -46,7 +55,7 @@ class Effect {
 
 /// The light or the dark side of a theme.
 class ThemeSide {
-  const ThemeSide({required this.name, required this.skin, required this.scene, required this.art, required this.sprites, required this.effects, required this.launch, this.edge = 12});
+  const ThemeSide({required this.name, required this.skin, required this.scene, required this.art, required this.sprites, this.films = const {}, required this.effects, required this.launch, this.edge = 12});
   final String name;
 
   /// How high the player bar's edge is.
@@ -57,6 +66,7 @@ class ThemeSide {
   final String? scene;
   final Map<ThemeArt, String> art;
   final Map<String, String> sprites;
+  final Map<String, Film> films;
 
   /// By name; a [ThemeCue]'s name, or one only the opening uses.
   final Map<String, Effect> effects;
@@ -146,7 +156,7 @@ class ThemePackage {
       if (modes[key] is! Map<String, Object?>) return null;
       final m = map(modes[key]);
       final skin = _skin(id, map(m['vars']), shape, fonts, light: key == 'light');
-      final art = <ThemeArt, String>{}, sprites = <String, String>{}, effects = <String, Effect>{};
+      final art = <ThemeArt, String>{}, sprites = <String, String>{}, films = <String, Film>{}, effects = <String, Effect>{};
       for (final from in [map(raw['art']), map(m['art'])]) {
         for (final a in ThemeArt.values) {
           final p = file(from[a.name]);
@@ -155,6 +165,11 @@ class ThemePackage {
       }
       for (final from in [map(raw['sprites']), map(m['sprites'])]) {
         for (final e in from.entries) {
+          if (e.value case {'film': final path, 'frames': final int n, 'across': final int w} when n > 0 && n <= 64 && w > 0 && w <= n) {
+            final p = file(path);
+            if (p != null && !p.endsWith('.svg')) films[e.key] = Film(p, n, w);
+            continue;
+          }
           final p = file(e.value);
           if (p != null) sprites[e.key] = p;
         }
@@ -171,7 +186,7 @@ class ThemePackage {
           if (p != null) sprites[i['sprite']! as String] = p;
         }
       }
-      return ThemeSide(name: words(m['name'], key == 'light' ? 'Light' : 'Dark', 40), skin: skin, scene: file(m['scene']), art: art, sprites: sprites, effects: effects, launch: launch.isEmpty ? null : launch, edge: (double.tryParse('${shape['edgeH'] ?? 12}'.replaceAll('px', '')) ?? 12).clamp(2, 40).toDouble());
+      return ThemeSide(name: words(m['name'], key == 'light' ? 'Light' : 'Dark', 40), skin: skin, scene: file(m['scene']), art: art, sprites: sprites, films: films, effects: effects, launch: launch.isEmpty ? null : launch, edge: (double.tryParse('${shape['edgeH'] ?? 12}'.replaceAll('px', '')) ?? 12).clamp(2, 40).toDouble());
     }
 
     final dark = side('dark'), light = side('light');

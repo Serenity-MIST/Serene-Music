@@ -73,6 +73,9 @@ class ThemeEffects {
   /// Its pictures, by the names the effects use.
   Map<String, ui.Image> sprites = const {};
 
+  /// Its films, by the same names. They can come a little after the pictures.
+  Map<String, ({ui.Image image, Film film})> films = const {};
+
   /// Which of them the user left on.
   bool Function(ThemeCue cue) allowed = (_) => true;
 
@@ -217,11 +220,11 @@ class ThemeEffects {
   }
 
   static final _ink = Paint()..filterQuality = FilterQuality.medium;
-  static void drawSprite(Canvas c, ui.Image i, double width, [double opacity = 1, BlendMode blend = BlendMode.srcOver]) {
+  static void drawSprite(Canvas c, ui.Image i, double width, [double opacity = 1, BlendMode blend = BlendMode.srcOver, Rect? part]) {
     final o = opacity.clamp(0.0, 1.0);
     if (o == 0 || width <= 0) return;
-    final h = width * i.height / i.width;
-    c.drawImageRect(i, Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()), Rect.fromCenter(center: Offset.zero, width: width, height: h), _ink
+    final from = part ?? Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()), h = width * from.height / from.width;
+    c.drawImageRect(i, from, Rect.fromCenter(center: Offset.zero, width: width, height: h), _ink
       ..blendMode = blend
       ..color = Color.from(alpha: o, red: 0, green: 0, blue: 0));
   }
@@ -289,18 +292,29 @@ class ThemeEffects {
     }
   }
 
-  /// One picture that grows, turns and fades in place.
+  /// One picture that grows, turns and fades in place. With a film it plays the drawings in
+  /// [play] (all of them when it says nothing), one each [pace] seconds, and stays on the last.
   void _stamp(_Nums n, Offset p) {
-    final i = _sprite(n.of['sprite']);
+    final film = films[n.of['sprite']], i = film?.image ?? _sprite(n.of['sprite']);
     if (i == null) return;
+    final parts = <Rect>[];
+    if (film != null) {
+      final f = film.film, w = i.width / f.across, h = i.height / f.down;
+      final play = [for (final v in n.of['play'] is List ? (n.of['play']! as List).take(200) : const []) if (v is int && v >= 0 && v < f.frames) v];
+      // Half a pixel in, so the drawing beside it never shows at the edge.
+      for (final k in play.isEmpty ? Iterable<int>.generate(f.frames) : play) {
+        parts.add(Rect.fromLTWH(k % f.across * w, k ~/ f.across * h, w, h).deflate(0.5));
+      }
+    }
+    final pace = n.n('pace', 0.034, least: 0.01, most: 2);
     final rot = n.n('rot', 0), size = n.n('size', 60, least: 0, most: 3000), open = n.n('open', 0.6, least: 0.01, most: 1), dx = n.n('dx', 0), dy = n.n('dy', 0), rise = n.n('rise', 0), spin = n.n('spin', 0);
     final from = n.n('from', 0.2), to = n.n('to', 1), squash = n.maybe('squash'), opacity = n.opacity, fadeIn = n.n('in', 0.05, least: 0, most: 1), hold = n.n('hold', 0.5, least: 0, most: 1), move = n.yes('move'), ease = n.of['ease'] ?? 'out';
-    _add(n.n('life', 0.8, least: 0.02, most: 6), n.delay, (c, t, _, _) {
+    _add(n.n('life', 0.8, least: 0.02, most: 6), n.delay, (c, t, age, _) {
       final e = easeNamed(ease, math.min(1, t / open));
       c.translate(p.dx + dx * (move ? e : 1), p.dy + dy * (move ? e : 1) + rise * easeOut(t));
       c.rotate((rot + spin * e) * _d);
       if (squash != null) c.scale(1, squash);
-      drawSprite(c, i, size * (from + (to - from) * e), opacity * _fade(t, fadeIn, hold));
+      drawSprite(c, i, size * (from + (to - from) * e), opacity * _fade(t, fadeIn, hold), BlendMode.srcOver, parts.isEmpty ? null : parts[math.min(age ~/ pace, parts.length - 1)]);
     });
   }
 

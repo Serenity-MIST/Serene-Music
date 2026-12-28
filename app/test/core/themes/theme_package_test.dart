@@ -128,6 +128,19 @@ void main() {
     expect(c.none.off, c.off, reason: 'what the user turned off stays off for the next theme');
   });
 
+  test('a film is many drawings in one picture, and a broken one is left out', () {
+    Map<String, Object?> film(Object? path, Object? frames, Object? across) => {'film': path, 'frames': frames, 'across': across};
+    final p = packageOf(themeJson(more: {
+      'sprites': {'petal': 'fx/petal.svg', 'fan': film('./fx/fan.webp', 13, 4), 'none': film('fx/a.webp', 0, 1), 'wide': film('fx/b.webp', 3, 9), 'odd': film('../x.webp', 4, 2), 'words': film('fx/c.webp', '4', 2)},
+    }));
+    final f = p.dark!.films;
+    expect(f.keys, ['fan']);
+    expect((f['fan']!.path, f['fan']!.frames, f['fan']!.across, f['fan']!.down), ('fx/fan.webp', 13, 4, 4));
+    expect(p.dark!.sprites.keys, contains('petal'));
+    expect(p.files, contains('fx/fan.webp'));
+    expect(p.files, isNot(contains('fx/a.webp')));
+  });
+
   test('what a version changed, newest first, and only what is new to you', () {
     final p = packageOf(themeJson(version: '1.2', more: {
       'changes': [
