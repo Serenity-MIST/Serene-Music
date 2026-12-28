@@ -4,6 +4,15 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3-beta.5] (28 Dec 2026)
+
+The fifth test version of 1.1.3. Theme makers can write their own animations, and Furina's theme can move the way it was made to.
+
+### Added
+- **Themes can bring their own animations**, written in code. The code runs in a locked box that can only draw: no internet, no files, and nothing about your music or your account. Code that freezes or is too heavy is stopped, and the rest of the theme keeps working
+- **A switch for a theme's own animations** in Imported themes
+- **Film strips in themes:** many drawings in one picture, played one after another, for ribbons, curtains and bows
+
 ## [1.1.3-beta.4] (28 Dec 2026)
 
 The fourth test version of 1.1.3. Whole new looks from GitHub, and a choice of app icon on Android.
