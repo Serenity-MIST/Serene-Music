@@ -10,6 +10,7 @@ import 'package:serene_music/ui/mobile/you/profile_page.dart';
 import 'package:serene_music/ui/mobile/you/recap_page.dart';
 import 'package:serene_music/ui/mobile/you/stats_motion.dart';
 import 'package:serene_music/ui/mobile/you/stats_page.dart';
+import 'package:serene_music/ui/mobile/you/stats_widgets.dart' show StatRow;
 import 'package:serene_music/ui/mobile/you/you_backend.dart';
 import 'package:serene_music/ui/mobile/you/you_providers.dart';
 
@@ -24,8 +25,9 @@ Future<void> settle(WidgetTester t) async {
 
 api.TopArtist _artist(int rank, String id, String name) => api.TopArtist(rank: rank, artist: api.Artist(id: id, name: name, genres: const []), plays: 50 - rank, time: dur('3 h'));
 
-Widget _app(Widget page, FakeBackend b, {DateTimeRange? picks, FakePrivate? priv}) => ProviderScope(
+Widget _app(Widget page, FakeBackend b, {DateTimeRange? picks, FakePrivate? priv, Future<List<api.Track>> Function(String)? genre}) => ProviderScope(
   overrides: [
+    if (genre != null) genreSongsProvider.overrideWithValue(genre),
     youBackendProvider.overrideWithValue(b),
     ...testStateOverrides,
     dateRangePickerProvider.overrideWithValue((context, current) async => picks),
@@ -41,6 +43,13 @@ void main() {
     t.view.physicalSize = const Size(1080, 4200);
     t.view.devicePixelRatio = 2.5;
     addTearDown(t.view.reset);
+  }
+
+  /// To the end of the page.
+  Future<void> down(WidgetTester t) async {
+    final page = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
+    await t.drag(page, const Offset(0, -3000));
+    await settle(t);
   }
 
   final plays = [
@@ -250,6 +259,38 @@ void main() {
       expect(b.lastPeriod!.to!.toInt(), DateTime(2026, 12, 9).millisecondsSinceEpoch - 1);
       expect(find.byKey(const Key('rangeChip')), findsOneWidget);
       expect(find.text('12 Nov - 8 Dec'), findsWidgets);
+    });
+
+    testWidgets('a genre plays its songs, and says so when it has none', (t) async {
+      tall(t);
+      final asked = <String>[];
+      await t.pumpWidget(_app(const StatsPage(), FakeBackend(), genre: (name) async {
+        asked.add(name);
+        return const [];
+      }));
+      await settle(t);
+      await down(t);
+      await t.drag(find.text('Albums'), const Offset(-300, 0));
+      await settle(t);
+      await t.tap(find.text('Genres'));
+      await settle(t);
+      await t.tap(find.text('Ambient folk'));
+      await settle(t);
+      expect(asked, ['Ambient folk']);
+      expect(find.text('No songs to play from Ambient folk yet.'), findsOneWidget);
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('an artist opens their page', (t) async {
+      tall(t);
+      await t.pumpWidget(_app(const StatsPage(), FakeBackend()..artists = [_artist(1, 'a1', 'Moon Harbour')]));
+      await settle(t);
+      await down(t);
+      await t.tap(find.text('Artists'));
+      await settle(t);
+      final row = find.byType(StatRow).first;
+      expect(t.widget<StatRow>(row).onTap, isNotNull);
+      expect(t.getSemantics(row).flagsCollection.isButton, isTrue);
     });
 
     testWidgets('cancelling the picker keeps the current period', (t) async {

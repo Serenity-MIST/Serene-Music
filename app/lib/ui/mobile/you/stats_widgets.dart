@@ -192,14 +192,20 @@ class DeviceSplit extends StatelessWidget {
 
 /// One row of a top list: rank, round cover, two lines, the plays on the right.
 class StatRow extends StatelessWidget {
-  const StatRow({super.key, required this.rank, required this.title, this.subtitle, this.cover, required this.trailing});
+  const StatRow({super.key, required this.rank, required this.title, this.subtitle, this.cover, required this.trailing, this.onTap});
   final int rank;
   final String title;
   final String? subtitle;
   final Widget? cover;
   final String trailing;
+  final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
+  Widget build(BuildContext context) => onTap == null ? _row(context) : Semantics(
+    button: true,
+    child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: PressDip(child: _row(context))),
+  );
+
+  Widget _row(BuildContext context) => ConstrainedBox(
     constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
     child: Row(children: [
       SizedBox(width: dp(44), child: Text('$rank', textAlign: TextAlign.center, style: SereneType.chip.copyWith(color: SereneColors.ink3))),
