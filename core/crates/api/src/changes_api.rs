@@ -298,6 +298,73 @@ pub(crate) fn library_changed(core: &Core) {
     });
 }
 
+// ---- one artist, one entry ----
+
+/// After the start, and at most this often after songs or pulled rows came in.
+const ARTISTS_FIRST: Duration = Duration::from_secs(20);
+const ARTISTS_WAIT: Duration = Duration::from_secs(10);
+
+/// Join artists that are stored more than once: after the start, and each time
+/// the library got new songs, from here or from another device.
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn keep_artists_single(core: &Arc<Core>) {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut changes = core.changes.subscribe();
+    let core = core.clone();
+    state::runtime().spawn(async move {
+        let mut wait = ARTISTS_FIRST;
+        let mut apart = None;
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = ARTISTS_WAIT;
+            // What came in until now is looked at in this round.
+            changes = changes.resubscribe();
+            join_artists(&core, &mut apart);
+            loop {
+                match changes.recv().await {
+                    Ok(c)
+                        if matches!(
+                            c.kind,
+                            LibraryChangeKind::Library | LibraryChangeKind::Synced
+                        ) =>
+                    {
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(RecvError::Lagged(_)) => break,
+                    Err(RecvError::Closed) => return,
+                }
+            }
+        }
+    });
+}
+
+/// `apart` is how many were left as two people the last time: said when it changes.
+pub(crate) fn join_artists(core: &Core, apart: &mut Option<usize>) {
+    let Some(store) = serene_library::store_behind(&core.services.sync_store) else {
+        return;
+    };
+    let started = std::time::Instant::now();
+    match store.join_artist_doubles() {
+        Ok(j) => {
+            if !j.joined.is_empty() || *apart != Some(j.kept_apart) {
+                tracing::info!(
+                    joined = j.joined.len(),
+                    kept_apart = j.kept_apart,
+                    ms = started.elapsed().as_millis() as u64,
+                    "artists stored more than once"
+                );
+            }
+            *apart = Some(j.kept_apart);
+            if !j.joined.is_empty() {
+                core.services.sync.notify_local_change();
+                library_changed(core);
+            }
+        }
+        Err(e) => tracing::warn!(error = %e, "artists stored twice were not joined"),
+    }
+}
+
 // ---- changes that arrive from other devices (sync) ----
 
 /// Wait this long after the first pulled rows before telling the app (a big

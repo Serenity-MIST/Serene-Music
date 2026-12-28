@@ -26,6 +26,7 @@ The fifth test version of 1.1.3. Theme makers can write their own animations, an
 - **Windows:** a theme's opening fills the window instead of a strip in the middle
 - **Stats:** songs, artists, albums and genres can be tapped, on the phone and the PC
 - A theme's sky with a gradient from top to bottom shows its colours
+- **One artist, one entry:** an artist saved on two devices, or listed twice by a music catalogue, becomes one again with all their songs and plays. Two people who share a name stay apart when nothing shows they are the same
 - Changing a song's source no longer gives an error when the sheet closes first
 - A weekly backup that fails no longer starts over each time the internet returns
 

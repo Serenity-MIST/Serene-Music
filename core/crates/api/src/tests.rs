@@ -4476,3 +4476,38 @@ async fn a_change_made_here_reaches_the_app_once_per_burst() {
     }
     assert_eq!(n, 1);
 }
+
+#[tokio::test]
+async fn an_artist_from_two_devices_becomes_one_after_a_sync() {
+    use serene_types::traits::LibraryStore;
+    let _g = LOCK.lock().await;
+    let store = serene_library::SqliteStore::open_in_memory().unwrap();
+    for (id, at) in [("phone", 1), ("pc", 2)] {
+        let a = st::Artist {
+            id: id.into(),
+            name: "Nova Lights".into(),
+            created_at: at,
+            ..Default::default()
+        };
+        store.upsert_artist(&a).await.unwrap();
+    }
+    let core = state::install_for_tests(
+        crate::wiring::build_on_store(store.clone(), &config()),
+        config(),
+    );
+    let mut changes = core.changes.subscribe();
+    let mut apart = None;
+    crate::changes_api::join_artists(&core, &mut apart);
+    assert_eq!(apart, Some(0));
+    assert_eq!(
+        store
+            .find_artist_by_name("Nova Lights")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    // The screens are told.
+    let told = tokio::time::timeout(Duration::from_secs(5), changes.recv()).await;
+    assert!(told.unwrap().is_ok());
+}

@@ -17,6 +17,7 @@ mod sync_store;
 pub mod wire;
 
 pub use db::SqliteStore;
+pub use library_store::ArtistJoins;
 
 /// Synced setting holding the ids of plays removed from the history (a JSON
 /// list of strings). The play rows stay; reads hide them.

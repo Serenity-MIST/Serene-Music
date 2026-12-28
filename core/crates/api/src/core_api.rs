@@ -49,6 +49,7 @@ pub(crate) fn spawn_background(
     });
     // Rows pulled from other devices refresh the app screens.
     crate::changes_api::watch_remote_changes(&bg);
+    crate::changes_api::keep_artists_single(&bg);
     // Sources that came in by sync have rows but no files: restore them (see wiring).
     let restore = crate::wiring::start_restore_driver(&bg.services);
     state::runtime().spawn(async move {
