@@ -110,6 +110,7 @@ Future<Widget> _boot() async {
   try {
     await initRustCore();
     bootTiming.mark(BootStep.rustLibLoaded);
+    ThemeNow.instance.coreUp();
     greeting = coreGreeting();
   } catch (e, s) {
     reportCrash(e, s);

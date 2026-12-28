@@ -128,6 +128,16 @@ void main() {
     expect(c.none.off, c.off, reason: 'what the user turned off stays off for the next theme');
   });
 
+  test('a theme can bring one file of code, beside its theme.json', () {
+    expect(packageOf(themeJson()).code, isNull);
+    final p = packageOf(themeJson(more: {'code': './moves.js'}));
+    expect(p.code, 'moves.js');
+    expect(p.files, contains('moves.js'));
+    for (final bad in ['../x.js', 'https://x.y/z.js', 'a.txt', 7, 'x/../../y.js']) {
+      expect(packageOf(themeJson(more: {'code': bad})).code, isNull, reason: '$bad');
+    }
+  });
+
   test('a film is many drawings in one picture, and a broken one is left out', () {
     Map<String, Object?> film(Object? path, Object? frames, Object? across) => {'film': path, 'frames': frames, 'across': across};
     final p = packageOf(themeJson(more: {

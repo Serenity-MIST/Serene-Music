@@ -63,6 +63,9 @@ class ThemeOpening {
   /// The one that plays when Serene opens; null for Serene's own.
   static ThemeOpening? now;
 
+  /// How many seconds of the opening have played.
+  static double played = 0;
+
   /// Seconds since the opening began to give way; null when it is not on. The parts of
   /// Home come in with it ([OpeningPart]).
   static final leaving = ValueNotifier<double?>(null);
@@ -160,6 +163,7 @@ class ThemeOpening {
 
   /// Plays the effects due between [from] and [to], seconds since the start.
   void fire(double from, double to, Size size) {
+    played = to;
     final (k, o) = fit(size);
     for (final f in _fires) {
       if (f.at >= from && f.at < to) ThemeEffects.instance.play(f.name, at: o + f.place * k);

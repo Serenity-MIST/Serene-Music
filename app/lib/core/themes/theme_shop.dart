@@ -92,7 +92,7 @@ class ThemeShop {
       var done = 0, weight = 0;
       final wait = p.files.toList();
       Future<void> one(String path) async {
-        final b = await _fetch(offer.link.file(path), ThemeLimits.file);
+        final b = await _fetch(offer.link.file(path), path.endsWith('.js') ? ThemeLimits.code : ThemeLimits.file);
         if (b == null) throw ThemeProblem('This theme is missing a file ($path).');
         if (!_isWhatItSays(path, b)) throw ThemeProblem('A file in this theme is damaged ($path).');
         if ((weight += b.length) > ThemeLimits.all) throw const ThemeProblem('This theme is too big.');
@@ -186,9 +186,18 @@ class ThemeShop {
 
   Future<void> remove(KeptTheme theme) => theme.folder.delete(recursive: true);
 
+  static bool _isText(Uint8List b) {
+    try {
+      return !b.contains(0) && utf8.decode(b).trim().isNotEmpty;
+    } on FormatException {
+      return false;
+    }
+  }
+
   static bool _isWhatItSays(String path, Uint8List b) {
     bool at(int i, String s) => b.length >= i + s.length && String.fromCharCodes(b, i, i + s.length) == s;
     return switch (path.split('.').last) {
+      'js' => _isText(b),
       'webp' => at(0, 'RIFF') && at(8, 'WEBP'),
       'png' => b.length > 8 && b[0] == 0x89 && at(1, 'PNG'),
       'jpg' || 'jpeg' => b.length > 3 && b[0] == 0xFF && b[1] == 0xD8,

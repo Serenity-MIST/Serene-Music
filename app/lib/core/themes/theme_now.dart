@@ -11,9 +11,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../design/theme/code.dart';
 import '../../design/theme/effects.dart';
 import '../../design/theme/opening.dart';
 import '../../design/theme/skin.dart';
+import '../../diagnostics/app_log.dart';
 import '../desktop/desktop.dart';
 import 'theme_choice.dart';
 import 'theme_package.dart';
@@ -67,6 +69,7 @@ class ThemeNow with WidgetsBindingObserver {
       _watching = true;
       WidgetsBinding.instance.addObserver(this);
     }
+    _shop = shop;
     final turn = ++_turn;
     final t = to.key == null ? null : kept ?? await shop.kept(to.key!);
     if (t != null) await _letters(t);
@@ -102,9 +105,11 @@ class ThemeNow with WidgetsBindingObserver {
       ..side = s
       ..sprites = sprites
       ..films = const {}
+      ..code = null
       ..allowed = (cue) => has(ThemePart.of(cue));
     _statusBar(s);
     Skin.current.value = s == null ? null : (has(ThemePart.letters) ? s.skin : s.skin.plainLetters);
+    if (s != null && t != null) unawaited(_code(t, s, turn));
     if (s != null && t != null && s.films.isNotEmpty && has(ThemePart.effects)) unawaited(_films(t, s, turn));
   }
 
@@ -131,6 +136,43 @@ class ThemeNow with WidgetsBindingObserver {
       debugPrint('theme: could not start ($e)');
     }
   }
+
+  ThemeShop? _shop;
+  bool _coreUp = false;
+
+  /// The core is loaded, so a theme's code has its box to run in.
+  void coreUp() {
+    _coreUp = true;
+    final s = side, t = theme.value;
+    if (s != null && t != null) unawaited(_code(t, s, _turn));
+  }
+
+  Future<void> _code(KeptTheme t, ThemeSide s, int turn) async {
+    final path = t.package.code;
+    if (path == null || !_coreUp || !has(ThemePart.effects) || !has(ThemePart.code)) return;
+    void closed(String why, bool hangs) {
+      AppLog.line('theme', 'the code of ${t.package.id} was stopped: $why');
+      // It may be tried again when Serene opens next, but not if it hangs.
+      if (!hangs || _shop == null) return;
+      choice.value = choice.value.to(off: {...choice.value.off, ThemePart.code});
+      unawaited(_shop!.choose(choice.value));
+    }
+
+    try {
+      final face = t.package.fonts.keys.firstOrNull;
+      final c = await ThemeCode.open(await t.file(path).readAsString(), side: s, light: s.skin.light, phone: !isDesktop, font: face == null ? null : ThemePackage.familyFor(t.package.id, face), closed: closed);
+      if (turn != _turn) return c.stop();
+      final fx = ThemeEffects.instance..code = c;
+      final o = ThemeOpening.now;
+      if (o != null && !_opened && ThemeOpening.played < o.length && has(ThemePart.opening)) fx.tell('opening', fx.size.center(Offset.zero), more: {'late': ThemeOpening.played, 'length': o.length});
+      _opened = true;
+    } catch (e) {
+      closed('$e', '$e'.contains('hangs'));
+    }
+  }
+
+  /// The opening plays once each time Serene starts.
+  bool _opened = false;
 
   /// Films are big, so they come one by one after the look is on, and never hold up the start.
   Future<void> _films(KeptTheme t, ThemeSide s, int turn) async {

@@ -141,7 +141,7 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
             _adder(context),
             for (final o in _offers) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapGroup)), child: _offer(o, list)),
             SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
-            const MkSubtitle('A theme is pictures, colours, letters and animations. It cannot run anything or see your music.'),
+            const MkSubtitle('A theme is pictures, colours, letters and animations. Animations its maker wrote run in a locked box that can only draw: it cannot use the internet or see your files, your music or your account.'),
           ],
         );
       },
@@ -199,8 +199,9 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
     bool any(bool Function(ThemeSide s) has) => [?p.dark, ?p.light].any(has);
     bool cue(ThemePart x) => any((s) => ThemeCue.values.any((c) => ThemePart.of(c) == x && s.effects.containsKey(c.name)));
     return switch (part) {
-      ThemePart.effects => any((s) => s.effects.isNotEmpty),
+      ThemePart.effects => p.code != null || any((s) => s.effects.isNotEmpty),
       ThemePart.taps || ThemePart.actions || ThemePart.trails || ThemePart.wide => cue(part),
+      ThemePart.code => p.code != null,
       ThemePart.opening => any((s) => s.launch != null),
       ThemePart.ring || ThemePart.ringTurns => any((s) => s.art.containsKey(ThemeArt.ring)),
       ThemePart.pictures => any((s) => s.scene != null || s.art.containsKey(ThemeArt.panel)),
@@ -263,6 +264,7 @@ class ThemeOfferCard extends StatelessWidget {
         Text(package.name, style: (isDesktop ? PcType.section : SereneType.section).copyWith(color: s.ink)),
         Text([if (package.author.isNotEmpty) 'By ${package.author}', from].join(', '), style: small.copyWith(color: s.ink2)),
         if (package.about.isNotEmpty) Padding(padding: EdgeInsets.only(top: r(8)), child: Text(package.about, style: small.copyWith(color: s.ink))),
+        if (package.code != null) Padding(padding: EdgeInsets.only(top: r(8)), child: Text('Has animations of its own. They run in a locked box that can only draw.', style: small.copyWith(color: s.ink2))),
         for (final c in news) Padding(padding: EdgeInsets.only(top: r(8)), child: Text('New in ${c.version}: ${c.text}', style: small.copyWith(color: s.ink))),
         SizedBox(height: r(14)),
         Row(children: [

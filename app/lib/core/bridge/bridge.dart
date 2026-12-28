@@ -39,6 +39,7 @@ export 'generated/share_api.dart';
 export 'generated/sources_api.dart';
 export 'generated/stats_api.dart';
 export 'generated/sync_api.dart';
+export 'generated/theme_api.dart';
 export 'generated/versions_api.dart';
 export 'generated/wrong_song_api.dart';
 export 'generated/simple.dart';

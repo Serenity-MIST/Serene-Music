@@ -12,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/themes/theme_package.dart';
+import 'code.dart';
 
 /// One thing on the layer. [draw] gets how far along it is (0 to 1), its age and the time
 /// since the last frame, in seconds.
@@ -75,6 +76,15 @@ class ThemeEffects {
 
   /// Its films, by the same names. They can come a little after the pictures.
   Map<String, ({ui.Image image, Film film})> films = const {};
+
+  /// The theme's own code, once it runs; it answers before the recipes do.
+  ThemeCode? get code => _code;
+  ThemeCode? _code;
+  set code(ThemeCode? c) {
+    _code?.stop();
+    _code = c;
+    _frame.value++;
+  }
 
   /// Which of them the user left on.
   bool Function(ThemeCue cue) allowed = (_) => true;
@@ -140,12 +150,22 @@ class ThemeEffects {
     if (cue != ThemeCue.tap) _cues++;
     if (side == null || calm || !allowed(cue)) return;
     if (cue == ThemeCue.move || cue == ThemeCue.drag) {
-      final e = side!.effects[cue.name], p = at ?? pointer, now = _clock.elapsedMilliseconds.toDouble();
+      final own = code?.answers.contains(cue.name) ?? false;
+      final e = own ? const Effect([], every: 16, distance: 3) : side!.effects[cue.name], p = at ?? pointer, now = _clock.elapsedMilliseconds.toDouble();
       if (e == null || now - _trailAt < e.every || (p - _lastTrail).distance < e.distance) return;
       _trailAt = now;
       _lastTrail = p;
     }
-    play(cue.name, at: at ?? (box != null && !box.inflate(24).contains(pointer) ? box.center : pointer), box: box);
+    final where = at ?? (box != null && !box.inflate(24).contains(pointer) ? box.center : pointer);
+    if (code?.answers.contains(cue.name) ?? false) return tell(cue.name, where, box: box);
+    play(cue.name, at: where, box: box);
+  }
+
+  /// Lets the theme's code know of something, and keeps the frames coming while it draws.
+  void tell(String name, Offset at, {Rect? box, Map<String, Object?> more = const {}}) {
+    if (code == null || calm || !code!.answers.contains(name)) return;
+    code!.tell(name, at, box: box, more: more);
+    _wake();
   }
 
   /// [scale] enlarges all of it about [at], for a window much bigger than a phone.
@@ -168,10 +188,13 @@ class ThemeEffects {
           ..scale = scale;
       }
     }
-    if (_pieces.isNotEmpty && _ticker != null && !_ticker!.isActive) {
-      _last = Duration.zero;
-      _ticker!.start();
-    }
+    if (_pieces.isNotEmpty) _wake();
+  }
+
+  void _wake() {
+    if (_ticker == null || _ticker!.isActive) return;
+    _last = Duration.zero;
+    _ticker!.start();
   }
 
   void clear() {
@@ -194,7 +217,8 @@ class ThemeEffects {
       p.age += _dt;
     }
     _pieces.removeWhere((p) => p.age >= p.life);
-    if (_pieces.isEmpty) _ticker!.stop();
+    code?.step(_dt, size, pointer, (name, at) => play(name, at: at));
+    if (_pieces.isEmpty && !(code?.moving ?? false)) _ticker!.stop();
     _frame.value++;
   }
 
@@ -210,6 +234,7 @@ class ThemeEffects {
       p.draw(c, p.age / p.life, p.age, _dt);
       c.restore();
     }
+    code?.paint(c, this);
     // Painted again without time passing (a resize): nothing may move twice.
     _dt = 0;
   }
@@ -217,6 +242,12 @@ class ThemeEffects {
   ui.Image? _sprite(Object? name) {
     final n = name is List && name.isNotEmpty ? name[_rnd.nextInt(name.length)] : name;
     return n is String ? sprites[n] : null;
+  }
+
+  /// Where drawing [k] of a film is. Half a pixel in, so the one beside it never shows.
+  static Rect drawing(({ui.Image image, Film film}) film, int k) {
+    final f = film.film, w = film.image.width / f.across, h = film.image.height / f.down;
+    return Rect.fromLTWH(k % f.across * w, k ~/ f.across * h, w, h).deflate(0.5);
   }
 
   static final _ink = Paint()..filterQuality = FilterQuality.medium;
@@ -299,11 +330,10 @@ class ThemeEffects {
     if (i == null) return;
     final parts = <Rect>[];
     if (film != null) {
-      final f = film.film, w = i.width / f.across, h = i.height / f.down;
+      final f = film.film;
       final play = [for (final v in n.of['play'] is List ? (n.of['play']! as List).take(200) : const []) if (v is int && v >= 0 && v < f.frames) v];
-      // Half a pixel in, so the drawing beside it never shows at the edge.
       for (final k in play.isEmpty ? Iterable<int>.generate(f.frames) : play) {
-        parts.add(Rect.fromLTWH(k % f.across * w, k ~/ f.across * h, w, h).deflate(0.5));
+        parts.add(drawing(film, k));
       }
     }
     final pace = n.n('pace', 0.034, least: 0.01, most: 2);

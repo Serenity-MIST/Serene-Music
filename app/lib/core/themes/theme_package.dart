@@ -1,6 +1,6 @@
-/// A theme someone made: colours, pictures, letters and recipes for effects. It is data
-/// only. Nothing in it is ever run as code, and anything it asks for that is not on the
-/// list here is left out.
+/// A theme someone made: colours, pictures, letters and recipes for effects. Anything it
+/// asks for that is not on the list here is left out. It may bring one file of code for its
+/// own animations, which only ever runs in the locked box.
 library;
 
 import 'dart:convert';
@@ -20,7 +20,7 @@ class ThemeProblem implements Exception {
 /// The most a theme may weigh.
 class ThemeLimits {
   ThemeLimits._();
-  static const json = 1024 * 1024, file = 4 * 1024 * 1024, all = 24 * 1024 * 1024, files = 300;
+  static const code = 256 * 1024, json = 1024 * 1024, file = 4 * 1024 * 1024, all = 24 * 1024 * 1024, files = 300;
 }
 
 /// Pictures a theme can put in the app's own places.
@@ -82,11 +82,14 @@ class ThemeChange {
 }
 
 class ThemePackage {
-  const ThemePackage({required this.id, required this.name, required this.author, required this.version, required this.about, this.changes = const [], required this.dark, required this.light, required this.icon, required this.fonts, required this.files});
+  const ThemePackage({required this.id, required this.name, required this.author, required this.version, required this.about, this.changes = const [], this.code, required this.dark, required this.light, required this.icon, required this.fonts, required this.files});
 
   /// The folder it is kept in.
   final String id;
   final String name, author, version, about;
+
+  /// Its own animations, as a file of code for the locked box (`ThemeCode`).
+  final String? code;
 
   /// Newest first.
   final List<ThemeChange> changes;
@@ -191,6 +194,8 @@ class ThemePackage {
 
     final dark = side('dark'), light = side('light');
     if (dark == null && light == null) throw const ThemeProblem('This theme has no colours in it.');
+    final code = raw['code'] is String && RegExp(r'^(?:\./)?[A-Za-z0-9_-]+\.js$').hasMatch(raw['code']! as String) ? (raw['code']! as String).replaceFirst('./', '') : null;
+    if (code != null) files.add(code);
     final icons = raw['icons'];
     final first = raw['icon'] ?? (icons is List && icons.isNotEmpty && icons.first is List ? (icons.first as List).firstOrNull : null);
     return ThemePackage(
@@ -204,6 +209,7 @@ class ThemePackage {
           for (final c in all.whereType<Map<String, Object?>>().take(20))
             if (words(c['text'], '', 600) case final String t when t.isNotEmpty) ThemeChange(words(c['version'], '1', 20), t),
       ],
+      code: code,
       dark: dark,
       light: light,
       icon: file(first),
