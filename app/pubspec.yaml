@@ -46,6 +46,8 @@ dependencies:
   package_info_plus: ^10.2.1
   url_launcher: ^6.3.3
   flutter_svg: ^2.5.1
+  # Drawings of a theme made into pixels once (design/theme/theme_art.dart); flutter_svg brings it.
+  vector_graphics: ^1.3.2
   lucide_icons_flutter: ^4.0.5
   image_picker: ^1.2.1
   file_picker: ^13.5.0

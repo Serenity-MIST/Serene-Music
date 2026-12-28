@@ -2,17 +2,23 @@
 /// player. Each shows the app's own when there is no theme, or when the theme has none.
 library;
 
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:vector_graphics/vector_graphics_compat.dart' show RenderingStrategy;
 
+import '../../core/desktop/desktop.dart';
 import '../../core/themes/theme_now.dart';
 import '../../core/themes/theme_package.dart';
 import 'effects.dart';
 import 'skin.dart';
 
 /// A picture from a theme's folder. One that cannot be drawn leaves nothing behind.
+/// A drawing is made into pixels once: some have hundreds of shapes, and drawing those
+/// anew in every frame is what made a slow PC stand still.
 class ThemePicture extends StatelessWidget {
   const ThemePicture(this.file, {super.key, this.fit = BoxFit.contain, this.align = Alignment.center, this.width, this.height});
   final File file;
@@ -24,7 +30,7 @@ class ThemePicture extends StatelessWidget {
     // An update puts a new picture under the same name.
     key: ValueKey(ThemeNow.instance.theme.value?.package.version),
     child: file.path.endsWith('.svg')
-        ? SvgPicture.file(file, fit: fit, alignment: align, width: width, height: height, errorBuilder: (_, _, _) => const SizedBox.shrink())
+        ? SvgPicture.file(file, fit: fit, alignment: align, width: width, height: height, renderingStrategy: RenderingStrategy.raster, errorBuilder: (_, _, _) => const SizedBox.shrink())
         : Image.file(file, fit: fit, alignment: align, width: width, height: height, filterQuality: FilterQuality.medium, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
   );
 }
@@ -45,7 +51,9 @@ class ThemeOr extends StatelessWidget {
 }
 
 /// The theme's decoration round the big cover of the playing song. It turns once in 40
-/// seconds while music plays, on a layer of its own, and stands still otherwise.
+/// seconds while music plays, on a layer of its own, and stands still otherwise. It moves
+/// 20 times a second (30 on a PC): so slow a turn looks the same, and a phone that has to
+/// draw 60 or 120 times a second for as long as music plays gets hot.
 class ThemeCoverRing extends StatefulWidget {
   const ThemeCoverRing({super.key, required this.child, required this.playing, this.out = 14 / 192});
   final Widget child;
@@ -57,8 +65,10 @@ class ThemeCoverRing extends StatefulWidget {
   State<ThemeCoverRing> createState() => _ThemeCoverRingState();
 }
 
-class _ThemeCoverRingState extends State<ThemeCoverRing> with SingleTickerProviderStateMixin {
-  late final AnimationController _turn = AnimationController(vsync: this, duration: const Duration(seconds: 40));
+class _ThemeCoverRingState extends State<ThemeCoverRing> {
+  final _turn = ValueNotifier<double>(0);
+  Timer? _steps;
+  static final _step = Duration(milliseconds: isDesktop ? 33 : 50);
 
   @override
   void initState() {
@@ -69,6 +79,7 @@ class _ThemeCoverRingState extends State<ThemeCoverRing> with SingleTickerProvid
   @override
   void dispose() {
     ThemeEffects.instance.covers.remove(this);
+    _steps?.cancel();
     _turn.dispose();
     super.dispose();
   }
@@ -77,7 +88,12 @@ class _ThemeCoverRingState extends State<ThemeCoverRing> with SingleTickerProvid
   Widget build(BuildContext context) {
     final f = themeArt(ThemeArt.ring);
     final turns = f != null && widget.playing && ThemeNow.instance.has(ThemePart.ringTurns) && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && TickerMode.valuesOf(context).enabled;
-    if (turns != _turn.isAnimating) turns ? _turn.repeat() : _turn.stop();
+    if (!turns) {
+      _steps?.cancel();
+      _steps = null;
+    } else {
+      _steps ??= Timer.periodic(_step, (_) => _turn.value = (_turn.value + _step.inMilliseconds / 40000) % 1);
+    }
     return LayoutBuilder(
       builder: (context, box) {
         final by = box.biggest.isFinite ? box.biggest.shortestSide * widget.out : 0.0;
@@ -92,7 +108,11 @@ class _ThemeCoverRingState extends State<ThemeCoverRing> with SingleTickerProvid
                 top: -by,
                 right: -by,
                 bottom: -by,
-                child: IgnorePointer(child: RepaintBoundary(child: RotationTransition(turns: _turn, child: RepaintBoundary(child: ThemePicture(f))))),
+                child: IgnorePointer(child: RepaintBoundary(child: ValueListenableBuilder(
+                  valueListenable: _turn,
+                  builder: (_, v, child) => Transform.rotate(angle: v * 2 * math.pi, child: child),
+                  child: RepaintBoundary(child: ThemePicture(f)),
+                ))),
               ),
           ],
         );
@@ -204,9 +224,12 @@ class ThemeTopScene extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: RepaintBoundary(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF000000), Color(0xB0000000), Color(0x00000000)], stops: [0, 0.3, 0.82]).createShader(r),
+      // The page's own colour laid over it: a real fade needs a second full layer each frame.
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [for (final a in const [0.0, 0.31, 1.0]) Skin.now!.bg.withValues(alpha: a)], stops: const [0, 0.3, 0.82]),
+        ),
         child: SizedBox.expand(child: ThemePicture(scene, fit: BoxFit.cover, align: Alignment.centerRight)),
       ),
     ),
