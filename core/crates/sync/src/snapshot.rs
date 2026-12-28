@@ -10,6 +10,17 @@ use serde_json::{Value, json};
 
 const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
 const KEEP_WEEKLY: usize = 8;
+/// Collecting everything is heavy work for a phone. One that could not be uploaded is
+/// not tried again before this, however often the connection comes back.
+const TRY_AGAIN_MS: i64 = 6 * 3600 * 1000;
+const TRIED_AT: &str = "weekly_snapshot_tried_at";
+/// The file is megabytes: a slow connection needs longer than for a normal request.
+const UPLOAD_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// The server reads and packs thousands of rows.
+const SERVER_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+/// The `storage_path` of a copy the server made itself: no file, read table by table.
+const ON_SERVER: &str = "server/";
 
 fn row_str(r: &Value, k: &str) -> String {
     r.get(k).and_then(Value::as_str).unwrap_or("").to_string()
@@ -62,8 +73,11 @@ impl SupabaseSync {
             label: "Collecting your data".into(),
             fraction: 0.1,
         });
+        // Many times the size of the file: gone from memory before the upload starts.
         let data = self.sync_store.export_all().await?;
-        let bytes = gzip_json(&data)?;
+        let bytes = tokio::task::spawn_blocking(move || gzip_json(&data))
+            .await
+            .map_err(|e| SereneError::Other(format!("could not pack the snapshot: {e}")))??;
         let id = SereneId::new().0;
         let path = format!("{}/{}.json.gz", session.user_id, id);
         self.emit(SyncEvent::Progress {
@@ -78,6 +92,7 @@ impl SupabaseSync {
             )
             .header("x-upsert", "true")
             .header("content-type", "application/gzip")
+            .timeout(UPLOAD_LIMIT)
             .body(bytes);
         let (status, text) = Api::send(rb).await?;
         if !status.is_success() {
@@ -109,6 +124,11 @@ impl SupabaseSync {
     }
 
     pub(crate) async fn do_snapshot_if_due(&self) -> Result<Option<SnapshotInfo>> {
+        let tried = self.sync_store.sync_state(TRIED_AT).await?;
+        let since = tried.and_then(|v| v.as_i64()).map(|t| now_ms() - t);
+        if since.is_some_and(|ms| (0..TRY_AGAIN_MS).contains(&ms)) {
+            return Ok(None);
+        }
         let (api, _) = self.connect().await?;
         let rows = self.snapshot_rows(&api).await?;
         let newest = rows
@@ -117,11 +137,100 @@ impl SupabaseSync {
         if newest.is_some_and(|t| now_ms() - t < WEEK_MS) {
             return Ok(None);
         }
-        let info = self.take_snapshot("weekly").await?;
+        self.sync_store
+            .set_sync_state(TRIED_AT, &json!(now_ms()))
+            .await?;
+        let started = std::time::Instant::now();
+        let by_server = self.server_snapshot(&api).await?;
+        let made_by = if by_server.is_some() {
+            "the server"
+        } else {
+            "this device"
+        };
+        let info = match by_server {
+            Some(None) => return Ok(None),
+            Some(Some(row)) => {
+                let names = self.library.devices().await.unwrap_or_default();
+                self.to_info(&row, &names)
+            }
+            None => self.take_snapshot("weekly").await?,
+        };
+        tracing::info!(
+            made_by,
+            kb = info.size_bytes / 1024,
+            secs = started.elapsed().as_secs(),
+            "weekly snapshot saved"
+        );
         if let Err(e) = self.prune_weekly(&api).await {
             tracing::warn!(error = %e, "could not prune old snapshots");
         }
         Ok(Some(info))
+    }
+
+    /// Everything that syncs is on the server already: it makes the copy itself
+    /// (supabase/migrations/20261228000000_server_snapshots.sql). `None`: this server
+    /// was not set up for that. `Some(None)`: another device was first.
+    async fn server_snapshot(&self, api: &Api) -> Result<Option<Option<Value>>> {
+        let rb = api
+            .request(Method::POST, "/rest/v1/rpc/serene_snapshot_if_due")
+            .timeout(SERVER_LIMIT)
+            .json(&json!({ "p_device": self.library.device_id().0 }));
+        let (status, text) = Api::send(rb).await?;
+        if status.as_u16() == 404 {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(status_error(status, &text));
+        }
+        let row: Value = serde_json::from_str(&text)?;
+        Ok(Some(row.is_object().then_some(row)))
+    }
+
+    /// A copy the server made. Its listening history is not in it: that is never
+    /// changed on the server and comes with the normal sync.
+    async fn read_server_snapshot(&self, api: &Api, row: &Value) -> Result<BackupData> {
+        let id = row_str(row, "id");
+        let mut tables = std::collections::BTreeMap::new();
+        for table in self.sync_store.synced_tables() {
+            let rb = api
+                .request(Method::POST, "/rest/v1/rpc/serene_snapshot_read")
+                .timeout(SERVER_LIMIT)
+                .json(&json!({ "p_id": id, "p_table": table }));
+            let (status, text) = Api::send(rb).await?;
+            if !status.is_success() {
+                return Err(status_error(status, &text));
+            }
+            if let Some(rows) = serde_json::from_str::<Option<Vec<Value>>>(&text)? {
+                tables.insert(table, rows);
+            }
+        }
+        if tables.is_empty() {
+            return Err(SereneError::NotFound(format!("snapshot {id}")));
+        }
+        Ok(BackupData {
+            version: 1,
+            created_at: row.get("created_at").and_then(Value::as_i64).unwrap_or(0),
+            device_id: row_str(row, "device_id"),
+            tables,
+        })
+    }
+
+    async fn download_snapshot(&self, api: &Api, row: &Value) -> Result<BackupData> {
+        let path = row_str(row, "storage_path");
+        if path.starts_with(ON_SERVER) {
+            return self.read_server_snapshot(api, row).await;
+        }
+        let rb = api.request(
+            Method::GET,
+            &format!("/storage/v1/object/authenticated/snapshots/{path}"),
+        );
+        let resp = rb.send().await.map_err(crate::auth::net_error)?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(status_error(status, &text));
+        }
+        gunzip_backup(&resp.bytes().await.map_err(crate::auth::net_error)?)
     }
 
     /// Keep the newest 8 weekly snapshots: delete the file, tombstone the row.
@@ -131,13 +240,16 @@ impl SupabaseSync {
         let weekly = rows.iter().filter(|r| row_str(r, "kind") == "weekly");
         for r in weekly.skip(KEEP_WEEKLY) {
             let path = row_str(r, "storage_path");
-            let rb = api.request(
-                Method::DELETE,
-                &format!("/storage/v1/object/snapshots/{path}"),
-            );
-            let (status, text) = Api::send(rb).await?;
-            if !status.is_success() && status.as_u16() != 404 {
-                return Err(status_error(status, &text));
+            // The server drops its own copy when the row below says deleted.
+            if !path.starts_with(ON_SERVER) {
+                let rb = api.request(
+                    Method::DELETE,
+                    &format!("/storage/v1/object/snapshots/{path}"),
+                );
+                let (status, text) = Api::send(rb).await?;
+                if !status.is_success() && status.as_u16() != 404 {
+                    return Err(status_error(status, &text));
+                }
             }
             let mut tomb = r.clone();
             if let Some(o) = tomb.as_object_mut() {
@@ -166,25 +278,13 @@ impl SupabaseSync {
         let row = rows
             .first()
             .ok_or_else(|| SereneError::NotFound(format!("snapshot {id}")))?;
-        let path = row_str(row, "storage_path");
         // Safety net first.
         self.take_snapshot("before_restore").await?;
         self.emit(SyncEvent::Progress {
             label: "Downloading the snapshot".into(),
             fraction: 0.3,
         });
-        let rb = api.request(
-            Method::GET,
-            &format!("/storage/v1/object/authenticated/snapshots/{path}"),
-        );
-        let resp = rb.send().await.map_err(crate::auth::net_error)?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            return Err(status_error(status, &text));
-        }
-        let bytes = resp.bytes().await.map_err(crate::auth::net_error)?;
-        let data = gunzip_backup(&bytes)?;
+        let data = self.download_snapshot(&api, row).await?;
         self.emit(SyncEvent::Progress {
             label: "Restoring".into(),
             fraction: 0.7,

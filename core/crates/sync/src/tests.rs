@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use serene_types::fakes::{FakeBundle, FakeSyncServer, data};
 use std::sync::Arc;
 use std::time::Duration;
-use wiremock::matchers::{method, path, path_regex, query_param};
+use wiremock::matchers::{body_partial_json, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use crate::engine::SupabaseSync;
@@ -626,6 +626,129 @@ async fn snapshot_upload_and_list() {
     assert_eq!(list[0].size_bytes, 123);
     assert_eq!(list[0].device_name.as_deref(), Some("Test phone"));
     // The newest is only a second old: no weekly snapshot is due.
+    assert!(e.snapshot_if_due().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_weekly_snapshot_that_fails_waits_before_the_next_try() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/v1/snapshots"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path_regex("^/storage/v1/object/snapshots/.*"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    assert!(e.snapshot_if_due().await.is_err());
+    // The connection comes back again and again: nothing is collected or sent.
+    for _ in 0..3 {
+        assert!(e.snapshot_if_due().await.unwrap().is_none());
+    }
+    // Hours later it may try again.
+    b.store
+        .set_sync_state(
+            "weekly_snapshot_tried_at",
+            &json!(now_ms() - 7 * 3600 * 1000),
+        )
+        .await
+        .unwrap();
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/v1/snapshots"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path_regex("^/(storage/v1/object|rest/v1)/snapshots"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    assert!(e.snapshot_if_due().await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn the_server_makes_the_weekly_snapshot_and_nothing_is_uploaded() {
+    let server = MockServer::start().await;
+    let made = json!({
+        "id": "w1", "kind": "weekly", "storage_path": "server/w1", "size_bytes": 2048,
+        "device_id": "dev-a", "schema_version": 1, "created_at": now_ms(),
+        "updated_at": now_ms(), "updated_by": "dev-a", "deleted": false
+    });
+    Mock::given(method("GET"))
+        .and(path("/rest/v1/snapshots"))
+        .and(query_param("id", "eq.w1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([made.clone()])))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/rest/v1/.*"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/rest/v1/rpc/serene_snapshot_if_due"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&made))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
+    let info = e.snapshot_if_due().await.unwrap().unwrap();
+    assert_eq!((info.id.as_str(), info.size_bytes), ("w1", 2048));
+    let uploads = server.received_requests().await.unwrap();
+    assert!(
+        !uploads
+            .iter()
+            .any(|r| r.url.path().starts_with("/storage/"))
+    );
+
+    // Restoring reads it back table by table.
+    let like = json!({
+        "track_id": data::TRACK_02, "liked_at": 5, "updated_at": now_ms() + 1000,
+        "updated_by": "other-device", "deleted": false
+    });
+    Mock::given(method("POST"))
+        .and(path("/rest/v1/rpc/serene_snapshot_read"))
+        .and(body_partial_json(
+            json!({ "p_id": "w1", "p_table": "likes" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([like])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/rest/v1/rpc/serene_snapshot_read"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(null)))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let report = e.restore_snapshot("w1").await.unwrap();
+    assert!(report.tables.contains(&("likes".to_string(), 1)));
+}
+
+#[tokio::test]
+async fn no_weekly_snapshot_when_another_device_was_first() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/v1/snapshots"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/rest/v1/rpc/serene_snapshot_if_due"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(null)))
+        .mount(&server)
+        .await;
+    let b = bundle(true, "dev-a");
+    let e = signed_in(&b, &server.uri()).await;
     assert!(e.snapshot_if_due().await.unwrap().is_none());
 }
 
