@@ -104,7 +104,7 @@ class ThemeOpening {
         i.image = images[i.sprite];
       }
       final h = _map(l['handoff']);
-      final (ground, gradient) = _background(l['background'], side);
+      final (ground, gradient) = groundOf(l['background'], side);
       return ThemeOpening._(
         _num(l['length'], 1.5, 0.1, 6),
         gradient,
@@ -141,20 +141,38 @@ class ThemeOpening {
     )..layout();
   }
 
-  /// A colour, or `radial-gradient(110% 62% at 50% 44%,#6B2620 0,#3A1816 48%,#1C1011 100%)`.
-  static (Color, Gradient?) _background(Object? v, ThemeSide side) {
+  /// The colours and places of a CSS gradient; null when one is not a colour.
+  static (List<Color>, List<double>)? _stops(String of) {
+    final colours = <Color>[], stops = <double>[], parts = of.split(RegExp(r',(?![^(]*\))')).take(8).toList();
+    for (final (n, raw) in parts.indexed) {
+      final s = raw.trim(), at = s.lastIndexOf(' '), placed = at > 0 && !s.endsWith(')');
+      final c = colourOf(placed ? s.substring(0, at) : s);
+      if (c == null) return null;
+      colours.add(c);
+      final place = placed ? (double.tryParse(s.substring(at + 1).replaceAll('%', '')) ?? 0) / 100 : parts.length < 2 ? 1.0 : n / (parts.length - 1);
+      stops.add(math.max(stops.lastOrNull ?? 0, _part(place)));
+    }
+    return (colours, stops);
+  }
+
+  /// A colour, `linear-gradient(#B9BCCB 0,#E9E9EF 68%,#F8F7F9 100%)` from top to bottom, or
+  /// `radial-gradient(110% 62% at 50% 44%,#6B2620 0,#3A1816 48%,#1C1011 100%)`.
+  @visibleForTesting
+  static (Color, Gradient?) groundOf(Object? v, ThemeSide side) {
     final plain = colourOf(v);
     if (plain != null) return (plain, null);
     double part(String s) => (double.tryParse(s.replaceAll('%', '')) ?? 0) / 100;
+    final line = RegExp(r'^linear-gradient\((?:\s*(?:180deg|to bottom)\s*,)?(.+)\)$').firstMatch('$v');
+    if (line != null) {
+      final got = _stops(line[1]!);
+      if (got == null) return (side.skin.bg, null);
+      return (got.$1.last, got.$1.length < 2 ? null : LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: got.$1, stops: got.$2));
+    }
     final m = RegExp(r'^radial-gradient\(\s*([\d.]+)%\s+([\d.]+)%\s+at\s+([\d.]+)%\s+([\d.]+)%\s*,(.+)\)$').firstMatch('$v');
     if (m == null) return (side.skin.bg, null);
-    final colours = <Color>[], stops = <double>[];
-    for (final s in m[5]!.split(RegExp(r',(?![^(]*\))')).take(8)) {
-      final at = s.trim().lastIndexOf(' '), c = colourOf(at < 0 ? s : s.trim().substring(0, at));
-      if (c == null) return (side.skin.bg, null);
-      colours.add(c);
-      stops.add(math.max(stops.lastOrNull ?? 0, _part(at < 0 ? 1 : part(s.trim().substring(at + 1)))));
-    }
+    final got = _stops(m[5]!);
+    if (got == null) return (side.skin.bg, null);
+    final (colours, stops) = got;
     if (colours.length < 2) return (colours.first, null);
     return (colours.last, RadialGradient(center: Alignment(part(m[3]!) * 2 - 1, part(m[4]!) * 2 - 1), radius: 1, colors: colours, stops: stops, transform: _Oval(part(m[1]!), part(m[2]!), Offset(part(m[3]!), part(m[4]!)))));
   }

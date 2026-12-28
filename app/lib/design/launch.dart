@@ -425,8 +425,9 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
               key: SereneBoot.overlayKey,
               child: MediaQuery.fromView(
                 view: View.of(context),
-                child: SereneFit(
-                  child: ListenableBuilder(
+                child: _fitted(
+                  _themed != null,
+                  ListenableBuilder(
                     listenable: _clock,
                     builder: (context, _) => IgnorePointer(
                       ignoring: _exiting,
@@ -683,3 +684,7 @@ class SereneBloomPainter extends CustomPainter {
   @override
   bool shouldRepaint(SereneBloomPainter old) => old.time != time || old.centre != centre || old.unit != unit;
 }
+
+/// A theme's opening fits itself to the whole window. In the phone's shape it was a strip
+/// in the middle of a PC's screen.
+Widget _fitted(bool themed, Widget child) => themed ? child : SereneFit(child: child);
