@@ -12,6 +12,8 @@
 
 ### No ads. No tracking. No feed. Just your music.
 
+<sub>[Privacy policy](PRIVACY.md) · [Disclaimer](DISCLAIMER.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Make a theme](https://github.com/Serenity-MIST/serene-themes/blob/main/MAKING-THEMES.md)</sub>
+
 <br>
 
 <a href="https://github.com/Serenity-MIST/Serene-Music/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-F2A93B?style=for-the-badge&logo=android&logoColor=0E1116" height="44" alt="Download for Android"></a>
@@ -114,6 +116,8 @@ A real Windows app with its own layout: a mini player, a tray icon, media keys a
 - Music sources you add stay on your devices. Sync only keeps the links to them, never the files.
 - Logs stay on your device until you send one yourself. What you type is never written in them.
 - AI is off until you add your own key.
+
+The [privacy policy](PRIVACY.md) says exactly what is kept, where, and who can see it.
 
 ## The code
 
