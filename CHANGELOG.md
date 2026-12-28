@@ -4,6 +4,22 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3-beta.4] (28 Dec 2026)
+
+The fourth test version of 1.1.3. Whole new looks from GitHub, and a choice of app icon on Android.
+
+### Added
+- **Themes from GitHub** in Settings, Look and feel, Imported themes, on Windows and Android. Paste a link, see the theme in its own colours, and add it. A theme brings its colours, letters, pictures, effects when you press things, and its own opening
+- **Turn off the parts of a theme you don't want:** the opening, the effects (all, or some), the ring, the pictures or the letters
+- **What's new in a theme** shows before you update it
+- **Pick the app icon on Android:** Serene, Hu Tao or Furina. Or put a second icon on the home screen and keep the usual one
+
+### Changed
+- Nothing about Serene's own look. It stays as it is until you choose a theme
+
+### Fixed
+- **Windows:** Serene no longer stays open in the background after you close it
+
 ## [1.1.3-beta.3] (27 Dec 2026)
 
 The third test version of 1.1.3. A new look for the PC app that you can make your own, and popular songs first.
