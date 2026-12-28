@@ -23,12 +23,8 @@ const radial = (x, y, r, list) => `<gradient android:type="radial" android:cente
 const down = (y1, y2, list) => `<gradient android:type="linear" android:startX="54" android:startY="${y1}" android:endX="54" android:endY="${y2}">${stops(list)}</gradient>`;
 
 const PETAL = 'M0,-14C-16,-20 -37,-40 -33,-62C-30,-80 -12,-88 0,-77C12,-88 30,-80 33,-62C37,-40 16,-20 0,-14Z';
-const LEFT = 'M0,-70 C-16,-40 -46,-12 -46,22 A46,46 0 0 0 0,68Z';
-const RIGHT = 'M0,-70 C16,-40 46,-12 46,22 A46,46 0 0 1 0,68Z';
-// The small drop inside: 0.42 of the big one, 14 lower.
-const IN_LEFT = 'M0,-15.4 C-6.72,-2.8 -19.32,8.96 -19.32,23.24 A19.32,19.32 0 0 0 0,42.56Z';
-const IN_RIGHT = 'M0,-15.4 C6.72,-2.8 19.32,8.96 19.32,23.24 A19.32,19.32 0 0 1 0,42.56Z';
-const drop = { scale: 0.92, lift: -14 }; // keeps the drop inside the 66 dp every mask shows
+// Furina's hat in one colour, traced from its picture: the shape, and what shines on it.
+const HAT = JSON.parse(fs.readFileSync('tool/brand/icons/furina-mono.json', 'utf8'));
 
 const icons = {
   hutao: {
@@ -45,19 +41,12 @@ ${[0, 72, 144, 216, 288].map((a) => `    <group android:rotation="${a}"><path an
     front: svg('hutao').replace(/<rect [^>]*\/>/g, '').replace('viewBox="-128 -128 256 256"', 'viewBox="-192 -192 384 384"'),
   },
   furina: {
-    background: [
-      full(down(18, 90, [[0, '#FF0B1148'], [0.55, '#FF2144B2'], [1, '#FF64BEF2']])),
-      full(radial(54, 54, 34, [[0, '#8CA8DEFF'], [1, '#005AA6F0']])),
-    ].join('\n'),
-    mono: `  <group android:translateX="54" android:translateY="${54 + (16 + drop.lift) * drop.scale * 0.28125}" android:scaleX="${1.45 * drop.scale * 0.28125}" android:scaleY="${1.45 * drop.scale * 0.28125}">
-    <path android:pathData="${LEFT} ${IN_LEFT}" android:fillType="evenOdd" android:fillColor="#FFFFFFFF"/>
-    <path android:pathData="${RIGHT} ${IN_RIGHT}" android:fillType="evenOdd" android:fillColor="#80FFFFFF"/>
-    <path android:pathData="${IN_LEFT}" android:fillColor="#80FFFFFF"/>
-    <path android:pathData="${IN_RIGHT}" android:fillColor="#FFFFFFFF"/>
+    background: full(radial(56.16, 54, 48, [[0, '#FFA9D8FF'], [0.36, '#FF5F9FFC'], [0.62, '#FF2C5DE4'], [0.88, '#FF1230A4'], [1, '#FF0A1858']])),
+    mono: `  <group android:translateX="54" android:translateY="54" android:scaleX="0.28125" android:scaleY="0.28125">
+    <path android:pathData="${HAT.shape}" android:fillType="evenOdd" android:fillColor="#80FFFFFF"/>
+    <path android:pathData="${HAT.light}" android:fillType="evenOdd" android:fillColor="#FFFFFFFF"/>
   </group>`,
-    front: svg('furina').replace(/<rect [^>]*\/>/g, '').replace(/<ellipse [^>]*\/>/g, '')
-      .replace('viewBox="0 0 256 256" width="256" height="256"', 'viewBox="-64 -64 384 384"')
-      .replace('translate(0,16) scale(1.45)', `translate(0,${(16 + drop.lift) * drop.scale}) scale(${1.45 * drop.scale})`),
+    front: svg('furina').replace(/<rect [^>]*\/>/g, '').replace('viewBox="-128 -128 256 256"', 'viewBox="-192 -192 384 384"'),
   },
 };
 
