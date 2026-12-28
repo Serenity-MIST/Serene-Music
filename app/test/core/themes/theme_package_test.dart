@@ -128,6 +128,24 @@ void main() {
     expect(c.none.off, c.off, reason: 'what the user turned off stays off for the next theme');
   });
 
+  test('what a version changed, newest first, and only what is new to you', () {
+    final p = packageOf(themeJson(version: '1.2', more: {
+      'changes': [
+        {'version': '1.2', 'text': 'New petals.'},
+        {'version': '1.1', 'text': 'A softer red.'},
+        {'version': '1.0', 'text': 'The first version.'},
+        {'version': '0.9'},
+        'nonsense',
+      ],
+    }));
+    String at(List<ThemeChange> l) => l.map((c) => '${c.version} ${c.text}').join('|');
+    expect(p.changes.length, 3);
+    expect(at(p.since('1.0')), '1.2 New petals.|1.1 A softer red.');
+    expect(p.since('1.2'), isEmpty);
+    expect(at(p.since('0.5')), '1.2 New petals.', reason: 'it cannot tell how far back, so only the newest');
+    expect(packageOf(themeJson()).changes, isEmpty);
+  });
+
   test('every cue belongs to a switch', () {
     for (final cue in ThemeCue.values) {
       expect(ThemePart.of(cue).under, ThemePart.effects);

@@ -65,12 +65,28 @@ class ThemeSide {
   final Map<String, Object?>? launch;
 }
 
+/// What a version of a theme changed.
+class ThemeChange {
+  const ThemeChange(this.version, this.text);
+  final String version, text;
+}
+
 class ThemePackage {
-  const ThemePackage({required this.id, required this.name, required this.author, required this.version, required this.about, required this.dark, required this.light, required this.icon, required this.fonts, required this.files});
+  const ThemePackage({required this.id, required this.name, required this.author, required this.version, required this.about, this.changes = const [], required this.dark, required this.light, required this.icon, required this.fonts, required this.files});
 
   /// The folder it is kept in.
   final String id;
   final String name, author, version, about;
+
+  /// Newest first.
+  final List<ThemeChange> changes;
+
+  /// What is new for someone who has version [have]. A list that never names [have]
+  /// tells only about the newest.
+  List<ThemeChange> since(String have) {
+    final i = changes.indexWhere((c) => c.version == have);
+    return changes.take(i < 0 ? 1 : i).toList();
+  }
 
   /// At least one of them is there.
   final ThemeSide? dark, light;
@@ -168,6 +184,11 @@ class ThemePackage {
       author: words(raw['author'], '', 60),
       version: words(raw['version'], '1', 20),
       about: words(raw['about'] ?? raw['lead'], '', 240),
+      changes: [
+        if (raw['changes'] case final List<Object?> all)
+          for (final c in all.whereType<Map<String, Object?>>().take(20))
+            if (words(c['text'], '', 600) case final String t when t.isNotEmpty) ThemeChange(words(c['version'], '1', 20), t),
+      ],
       dark: dark,
       light: light,
       icon: file(first),

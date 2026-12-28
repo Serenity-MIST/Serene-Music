@@ -137,11 +137,18 @@ void main() {
     await settle(t);
     expect(find.textContaining('up to date'), findsOneWidget);
     await t.pump(const Duration(seconds: 6));
-    final next = themeJson(version: '2.0');
+    final next = themeJson(version: '2.0', more: {
+      'changes': [
+        {'version': '2.0', 'text': 'Colder light.'},
+        {'version': '1.0', 'text': 'The first version.'},
+      ],
+    });
     (((next['modes']! as Map)['dark'] as Map)['vars'] as Map)['on'] = '#6ae0ff';
     hub.put(_at, next);
     await t.tap(find.byKey(const Key('themeCheck')));
     await settle(t);
+    expect(find.textContaining('Colder light.'), findsOneWidget);
+    expect(find.textContaining('The first version.'), findsNothing, reason: 'they have that one');
     await t.tap(find.text('Update to version 2.0'));
     await settle(t);
     expect(SereneColors.on, const Color(0xFF6AE0FF));

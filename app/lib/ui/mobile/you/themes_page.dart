@@ -182,8 +182,17 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
           MkItem(key: const Key('themeCheck'), title: 'Look for an update', subtitle: _busy == 'check' ? 'Looking…' : 'From ${t.link!.page}', onTap: () => _check(t)),
         MkItem(key: const Key('themeRemove'), title: 'Remove ${p.name}', onTap: () => _remove(t)),
       ]),
+      ...switch (_newer[t.key]) {
+        final ThemeOffer n => _news(n.package.since(p.version)),
+        null => _news(p.changes.take(3)),
+      },
     ];
   }
+
+  static List<Widget> _news(Iterable<ThemeChange> changes) => [
+    if (changes.isNotEmpty) const MkLabel("What's new", bold: true),
+    for (final c in changes) Padding(padding: const EdgeInsets.only(bottom: 10), child: MkSubtitle('Version ${c.version}\n${c.text}')),
+  ];
 
   /// A switch for something this theme does not have would do nothing.
   static bool _offered(ThemePart part, ThemePackage p) {
@@ -224,6 +233,7 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
     final same = have?.package.version == o.package.version;
     return ThemeOfferCard(
       package: o.package,
+      news: have == null || same ? const [] : o.package.since(have.package.version),
       from: o.link.page,
       action: _busy == key ? _progress : have == null ? 'Add' : same ? 'Add again' : 'Update',
       onTap: _busy == null ? () => _add(o) : null,
@@ -233,8 +243,11 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
 
 /// A theme before it is added, already in its own colours.
 class ThemeOfferCard extends StatelessWidget {
-  const ThemeOfferCard({super.key, required this.package, required this.from, required this.action, required this.onTap});
+  const ThemeOfferCard({super.key, required this.package, this.news = const [], required this.from, required this.action, required this.onTap});
   final ThemePackage package;
+
+  /// What an update brings.
+  final List<ThemeChange> news;
   final String from, action;
   final VoidCallback? onTap;
 
@@ -250,6 +263,7 @@ class ThemeOfferCard extends StatelessWidget {
         Text(package.name, style: (isDesktop ? PcType.section : SereneType.section).copyWith(color: s.ink)),
         Text([if (package.author.isNotEmpty) 'By ${package.author}', from].join(', '), style: small.copyWith(color: s.ink2)),
         if (package.about.isNotEmpty) Padding(padding: EdgeInsets.only(top: r(8)), child: Text(package.about, style: small.copyWith(color: s.ink))),
+        for (final c in news) Padding(padding: EdgeInsets.only(top: r(8)), child: Text('New in ${c.version}: ${c.text}', style: small.copyWith(color: s.ink))),
         SizedBox(height: r(14)),
         Row(children: [
           for (final x in sides)
