@@ -16,6 +16,7 @@ import '../../design/theme/effects.dart';
 import '../../design/theme/opening.dart';
 import '../../design/theme/skin.dart';
 import '../../diagnostics/app_log.dart';
+import '../../diagnostics/slow_watch.dart';
 import '../desktop/desktop.dart';
 import 'theme_choice.dart';
 import 'theme_package.dart';
@@ -68,6 +69,7 @@ class ThemeNow with WidgetsBindingObserver {
     if (!_watching) {
       _watching = true;
       WidgetsBinding.instance.addObserver(this);
+      ThemeEffects.instance.onPlayed = _played;
     }
     _shop = shop;
     final turn = ++_turn;
@@ -97,7 +99,17 @@ class ThemeNow with WidgetsBindingObserver {
     }
   }
 
+  /// An effect is over: how smooth it was goes in the log, and the next draws less if this
+  /// one was too much. The engine tells about its frames up to a second later.
+  void _played(String names, DateTime began, double seconds, int pieces) => Timer(const Duration(milliseconds: 1300), () {
+    final fx = ThemeEffects.instance, s = SlowWatch.instance.between(began, seconds), room = fx.room;
+    fx.measured(frames: s.frames, late: s.late33);
+    if (names == 'move' && s.late33 == 0) return;
+    AppLog.line('slow', 'effect: $names on ${ScreenNow.name}, ${seconds.toStringAsFixed(1)} s, $s, $pieces pieces at most, drawn at ${(room * 100).round()}%${fx.room == room ? '' : ', from now ${(fx.room * 100).round()}%'}');
+  });
+
   Future<void> _dress(int turn) async {
+    final took = Stopwatch()..start();
     final s = side, t = theme.value, fx = ThemeEffects.instance;
     final sprites = s == null || t == null ? const <String, ui.Image>{} : await _sprites(t, s);
     if (turn != _turn) return;
@@ -109,10 +121,22 @@ class ThemeNow with WidgetsBindingObserver {
       ..allowed = (cue) => has(ThemePart.of(cue));
     _statusBar(s);
     Skin.current.value = s == null ? null : (has(ThemePart.letters) ? s.skin : s.skin.plainLetters);
+    if (s != null && t != null) {
+      AppLog.line('theme', 'on: ${t.package.name} ${t.package.version} from ${t.key}, ${s.skin.light ? 'light' : 'dark'}, ${sprites.length} of ${s.sprites.length} pictures in ${took.elapsedMilliseconds} ms, ${s.films.length} films, ${t.package.code == null ? 'no code' : 'with code'}, turned off: ${choice.value.off.isEmpty ? 'nothing' : choice.value.off.map((p) => p.name).join(', ')}');
+      unawaited(WidgetsBinding.instance.endOfFrame.then((_) async {
+        final w = Stopwatch()..start();
+        if (turn == _turn && has(ThemePart.effects)) await ThemeEffects.instance.warm();
+        AppLog.line('theme', 'effects made ready in ${w.elapsedMilliseconds} ms');
+      }));
+    } else if (_wasOn) {
+      AppLog.line('theme', 'off: the app looks as it always does');
+    }
+    _wasOn = s != null;
     if (s != null && t != null) unawaited(_code(t, s, turn));
     if (s != null && t != null && s.films.isNotEmpty && has(ThemePart.effects)) unawaited(_films(t, s, turn));
   }
 
+  bool _wasOn = false;
   static bool _barSet = false;
 
   /// The clock and battery at the top of a phone have to show on a light theme too.
@@ -162,6 +186,7 @@ class ThemeNow with WidgetsBindingObserver {
       final face = t.package.fonts.keys.firstOrNull;
       final c = await ThemeCode.open(await t.file(path).readAsString(), side: s, light: s.skin.light, phone: !isDesktop, font: face == null ? null : ThemePackage.familyFor(t.package.id, face), closed: closed);
       if (turn != _turn) return c.stop();
+      AppLog.line('theme', 'the code of ${t.package.id} runs and answers ${c.answers.join(', ')}');
       final fx = ThemeEffects.instance..code = c;
       final o = ThemeOpening.now;
       if (o != null && !_opened && ThemeOpening.played < o.length && has(ThemePart.opening)) fx.tell('opening', fx.size.center(Offset.zero), more: {'late': ThemeOpening.played, 'length': o.length});
@@ -181,7 +206,10 @@ class ThemeNow with WidgetsBindingObserver {
     for (final e in s.films.entries) {
       try {
         got[e.key] = (image: await readPicture(t.file(e.value.path), most: most), film: e.value);
-      } catch (_) {/* an effect without this film still plays the rest */}
+      } catch (e) {
+        // An effect without this film still plays the rest.
+        AppLog.line('theme', 'a film could not be read: ${e.runtimeType}');
+      }
       if (turn != _turn) return;
       ThemeEffects.instance.films = {...got};
     }

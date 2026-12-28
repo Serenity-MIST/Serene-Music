@@ -111,6 +111,31 @@ class ThemeEffects {
 
   static const _most = 420;
 
+  /// How much of an effect this device draws, 1 for all of it. It goes down when effects
+  /// come out late and up again when they are smooth for a while (see [measured]).
+  double room = 1;
+  int _smooth = 0;
+
+  /// Told how each effect went: its names, when it began, how long and the most pieces.
+  void Function(String names, DateTime began, double seconds, int pieces)? onPlayed;
+  final _names = <String>{};
+  DateTime _began = DateTime(0);
+  int _peak = 0;
+
+  /// [late] of its [frames] frames took more than 33 ms.
+  void measured({required int frames, required int late}) {
+    if (frames < 8) return;
+    if (late * 5 >= frames) {
+      _smooth = 0;
+      room = room > 0.8 ? 0.7 : 0.45;
+    } else if (late * 30 < frames && ++_smooth >= 8) {
+      _smooth = 0;
+      room = room < 0.6 ? 0.7 : 1;
+    }
+  }
+
+  int _some(double count) => count <= 3 ? count.round() : math.max(3, (count * room).round());
+
   /// Big covers on the screen, the newest last: next and previous play there.
   final List<State> covers = [];
 
@@ -164,6 +189,7 @@ class ThemeEffects {
   /// Lets the theme's code know of something, and keeps the frames coming while it draws.
   void tell(String name, Offset at, {Rect? box, Map<String, Object?> more = const {}}) {
     if (code == null || calm || !code!.answers.contains(name)) return;
+    _names.add(name);
     code!.tell(name, at, box: box, more: more);
     _wake();
   }
@@ -172,6 +198,7 @@ class ThemeEffects {
   void play(String name, {required Offset at, Rect? box, double scale = 1}) {
     final e = side?.effects[name];
     if (e == null || calm) return;
+    _names.add(name);
     final before = _pieces.length;
     for (final l in e.layers) {
       final p = switch (l.of['at']) {
@@ -194,6 +221,8 @@ class ThemeEffects {
   void _wake() {
     if (_ticker == null || _ticker!.isActive) return;
     _last = Duration.zero;
+    _began = DateTime.now();
+    _peak = 0;
     _ticker!.start();
   }
 
@@ -217,8 +246,13 @@ class ThemeEffects {
       p.age += _dt;
     }
     _pieces.removeWhere((p) => p.age >= p.life);
-    code?.step(_dt, size, pointer, (name, at) => play(name, at: at));
-    if (_pieces.isEmpty && !(code?.moving ?? false)) _ticker!.stop();
+    code?.step(_dt, size, pointer, (name, at) => play(name, at: at), room: room);
+    _peak = math.max(_peak, _pieces.length + (code?.drawn ?? 0));
+    if (_pieces.isEmpty && !(code?.moving ?? false)) {
+      _ticker!.stop();
+      if (_names.isNotEmpty) onPlayed?.call(_names.join(', '), _began, DateTime.now().difference(_began).inMilliseconds / 1000, _peak);
+      _names.clear();
+    }
     _frame.value++;
   }
 
@@ -248,6 +282,49 @@ class ThemeEffects {
   static Rect drawing(({ui.Image image, Film film}) film, int k) {
     final f = film.film, w = film.image.width / f.across, h = film.image.height / f.down;
     return Rect.fromLTWH(k % f.across * w, k ~/ f.across * h, w, h).deflate(0.5);
+  }
+
+  /// Draws each kind of thing once where nobody sees it. A PC makes each kind ready the
+  /// first time it is drawn, which can take it a second: better now than in the first tap.
+  Future<void> warm() async {
+    final all = {...sprites.values, for (final f in films.values) f.image};
+    void shape(Canvas c, Paint p) => c.drawCircle(const Offset(32, 32), 20, p);
+    const a = Color(0x80FFFFFF), b = Color(0x00FFFFFF);
+    final kinds = <void Function(Canvas c)>[
+      for (final i in all)
+        (c) {
+          c.translate(32, 32);
+          c.rotate(0.3);
+          drawSprite(c, i, 40, 0.5);
+        },
+      if (all.isNotEmpty)
+        for (final blend in const [BlendMode.screen, BlendMode.plus])
+          (c) {
+            c.translate(32, 32);
+            c.rotate(0.3);
+            drawSprite(c, all.first, 40, 0.5, blend);
+          },
+      (c) => shape(c, Paint()..color = a),
+      (c) => shape(c, Paint()..color = a..style = PaintingStyle.stroke..strokeWidth = 1.6),
+      (c) => c.drawOval(const Rect.fromLTWH(8, 20, 48, 24), Paint()..color = a..style = PaintingStyle.stroke..strokeWidth = 1.6),
+      (c) => shape(c, Paint()..shader = ui.Gradient.radial(const Offset(32, 32), 20, const [a, b])),
+      (c) => c.drawPath(Path()..moveTo(8, 8)..quadraticBezierTo(50, 10, 40, 50)..close(), Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 64), const [a, b])),
+      (c) => c.drawPath(Path()..moveTo(8, 8)..quadraticBezierTo(50, 10, 40, 50), Paint()..color = a..style = PaintingStyle.stroke..strokeWidth = 2..strokeCap = StrokeCap.round),
+    ];
+    for (final k in kinds) {
+      // Never while something plays; one at a time, so the app stays quick in between.
+      while (_ticker?.isActive ?? false) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      final rec = ui.PictureRecorder();
+      try {
+        k(Canvas(rec));
+      } catch (_) {/* a picture that went away with its theme */}
+      final p = rec.endRecording();
+      (await p.toImage(64, 64)).dispose();
+      p.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
   }
 
   static final _ink = Paint()..filterQuality = FilterQuality.medium;
@@ -287,7 +364,7 @@ class ThemeEffects {
 
   /// Pieces thrown out: petals, butterflies, drops, bubbles.
   void _burst(_Nums n, Offset p, double rx) {
-    final count = n.n('count', 8, least: 0, most: 80).round();
+    final count = _some(n.n('count', 8, least: 0, most: 80));
     final spread = n.n('spread', 360), angle = n.n('angle', -90), edge = _edge(n, rx);
     final gravity = n.n('gravity', 0), drag = n.n('drag', 1.6, least: 0, most: 30), home = n.maybe('home');
     final scatter = n.n('scatter', 0), scatterY = n.n('scatterY', 0), opacity = n.opacity, stagger = n.n('stagger', 0, least: 0, most: 1);
@@ -431,7 +508,7 @@ class ThemeEffects {
 
   /// Pictures that cross the whole screen, for a change of theme or of light and dark.
   void _flock(_Nums n) {
-    final count = n.n('count', 18, least: 0, most: 80).round(), up = n.of['from'] == 'bottom', down = n.of['from'] == 'top', spread = n.n('spread', 20), window = n.n('window', 0.5, least: 0, most: 4), opacity = n.opacity, straight = n.of['ease'] == 'lin';
+    final count = _some(n.n('count', 18, least: 0, most: 80)), up = n.of['from'] == 'bottom', down = n.of['from'] == 'top', spread = n.n('spread', 20), window = n.n('window', 0.5, least: 0, most: 4), opacity = n.opacity, straight = n.of['ease'] == 'lin';
     final angle = n.n('angle', up ? -90 : down ? 90 : 0), w = size.width, h = size.height;
     for (var k = 0; k < count; k++) {
       final i = _sprite(n.of['sprite']);

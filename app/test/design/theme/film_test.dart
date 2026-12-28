@@ -17,6 +17,21 @@ void main() {
     ..side = null
     ..films = const {});
 
+  test('effects that come out late draw less, and more again once they are smooth', () {
+    final fx = ThemeEffects.instance;
+    addTearDown(() => fx.room = 1);
+    fx.measured(frames: 60, late: 28);
+    expect(fx.room, 0.7);
+    fx.measured(frames: 60, late: 20);
+    expect(fx.room, 0.45);
+    for (var i = 0; i < 16; i++) {
+      fx.measured(frames: 60, late: 0);
+    }
+    expect(fx.room, 1);
+    fx.measured(frames: 4, late: 4);
+    expect(fx.room, 1, reason: 'too short to tell');
+  });
+
   for (final (play, want) in [(null, [0, 1, 2, 2]), ([2, 0], [2, 0, 0, 0])]) {
     testWidgets('drawings follow each other ${play ?? 'in order'}', (t) async {
       final rec = ui.PictureRecorder(), c = Canvas(rec);

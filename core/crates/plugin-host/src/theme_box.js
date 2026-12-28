@@ -53,10 +53,13 @@
       try { what(); } finally { opened--; add(8); }
     },
   });
+  let room = 1;
   const screen = { width: 0, height: 0 }, pointer = { x: 0, y: 0 };
   const api = {
     dark: __setup.dark,
     phone: __setup.phone,
+    // 1 when the device keeps up; less (down to 0.45) when effects come out late: draw fewer things.
+    get room() { return room; },
     sprites: Object.freeze(names.slice()),
     screen, pointer,
     on(name, what) {
@@ -94,6 +97,7 @@
   const frame = (text) => {
     const f = JSON.parse(text);
     out = []; words = []; opened = 0;
+    if (f.room > 0) room = f.room;
     screen.width = f.w; screen.height = f.h; pointer.x = f.x; pointer.y = f.y;
     for (const r of running) r.age += f.dt;
     for (const e of f.events) if (heard[e.name]) heard[e.name](e);

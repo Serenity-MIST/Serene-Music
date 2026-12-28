@@ -44,6 +44,9 @@ class ThemeCode {
   double _since = 0;
   bool _asking = false, _busy = false, _over = false;
 
+  /// How many things it draws now.
+  int get drawn => _now.length;
+
   /// It has something on the screen, or is about to.
   bool get moving => !_over && (_asking || _busy || _events.isNotEmpty);
 
@@ -53,14 +56,14 @@ class ThemeCode {
   }
 
   /// The app goes on while the box works; the answer is on the screen a frame later.
-  void step(double dt, Size size, Offset pointer, void Function(String name, Offset at) play) {
+  void step(double dt, Size size, Offset pointer, void Function(String name, Offset at) play, {double room = 1}) {
     _since += dt;
     if (_asking || !moving) return;
     final events = [..._events], by = math.min(_since, 0.1);
     _events.clear();
     _since = 0;
     _asking = true;
-    unawaited(ask(jsonEncode({'dt': by, 'w': size.width, 'h': size.height, 'x': pointer.dx, 'y': pointer.dy, 'events': events})).then((f) {
+    unawaited(ask(jsonEncode({'dt': by, 'w': size.width, 'h': size.height, 'x': pointer.dx, 'y': pointer.dy, 'room': room, 'events': events})).then((f) {
       _asking = false;
       if (_over) return;
       if (f.closed.isNotEmpty) {
