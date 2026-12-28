@@ -12,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/themes/theme_package.dart';
+import 'code.dart';
 
 /// One thing on the layer. [draw] gets how far along it is (0 to 1), its age and the time
 /// since the last frame, in seconds.
@@ -73,6 +74,18 @@ class ThemeEffects {
   /// Its pictures, by the names the effects use.
   Map<String, ui.Image> sprites = const {};
 
+  /// Its films, by the same names. They can come a little after the pictures.
+  Map<String, ({ui.Image image, Film film})> films = const {};
+
+  /// The theme's own code, once it runs; it answers before the recipes do.
+  ThemeCode? get code => _code;
+  ThemeCode? _code;
+  set code(ThemeCode? c) {
+    _code?.stop();
+    _code = c;
+    _frame.value++;
+  }
+
   /// Which of them the user left on.
   bool Function(ThemeCue cue) allowed = (_) => true;
 
@@ -97,6 +110,31 @@ class ThemeEffects {
   int get cues => _cues;
 
   static const _most = 420;
+
+  /// How much of an effect this device draws, 1 for all of it. It goes down when effects
+  /// come out late and up again when they are smooth for a while (see [measured]).
+  double room = 1;
+  int _smooth = 0;
+
+  /// Told how each effect went: its names, when it began, how long and the most pieces.
+  void Function(String names, DateTime began, double seconds, int pieces)? onPlayed;
+  final _names = <String>{};
+  DateTime _began = DateTime(0);
+  int _peak = 0;
+
+  /// [late] of its [frames] frames took more than 33 ms.
+  void measured({required int frames, required int late}) {
+    if (frames < 8) return;
+    if (late * 5 >= frames) {
+      _smooth = 0;
+      room = room > 0.8 ? 0.7 : 0.45;
+    } else if (late * 30 < frames && ++_smooth >= 8) {
+      _smooth = 0;
+      room = room < 0.6 ? 0.7 : 1;
+    }
+  }
+
+  int _some(double count) => count <= 3 ? count.round() : math.max(3, (count * room).round());
 
   /// Big covers on the screen, the newest last: next and previous play there.
   final List<State> covers = [];
@@ -137,18 +175,30 @@ class ThemeEffects {
     if (cue != ThemeCue.tap) _cues++;
     if (side == null || calm || !allowed(cue)) return;
     if (cue == ThemeCue.move || cue == ThemeCue.drag) {
-      final e = side!.effects[cue.name], p = at ?? pointer, now = _clock.elapsedMilliseconds.toDouble();
+      final own = code?.answers.contains(cue.name) ?? false;
+      final e = own ? const Effect([], every: 16, distance: 3) : side!.effects[cue.name], p = at ?? pointer, now = _clock.elapsedMilliseconds.toDouble();
       if (e == null || now - _trailAt < e.every || (p - _lastTrail).distance < e.distance) return;
       _trailAt = now;
       _lastTrail = p;
     }
-    play(cue.name, at: at ?? (box != null && !box.inflate(24).contains(pointer) ? box.center : pointer), box: box);
+    final where = at ?? (box != null && !box.inflate(24).contains(pointer) ? box.center : pointer);
+    if (code?.answers.contains(cue.name) ?? false) return tell(cue.name, where, box: box);
+    play(cue.name, at: where, box: box);
+  }
+
+  /// Lets the theme's code know of something, and keeps the frames coming while it draws.
+  void tell(String name, Offset at, {Rect? box, Map<String, Object?> more = const {}}) {
+    if (code == null || calm || !code!.answers.contains(name)) return;
+    _names.add(name);
+    code!.tell(name, at, box: box, more: more);
+    _wake();
   }
 
   /// [scale] enlarges all of it about [at], for a window much bigger than a phone.
   void play(String name, {required Offset at, Rect? box, double scale = 1}) {
     final e = side?.effects[name];
     if (e == null || calm) return;
+    _names.add(name);
     final before = _pieces.length;
     for (final l in e.layers) {
       final p = switch (l.of['at']) {
@@ -165,10 +215,15 @@ class ThemeEffects {
           ..scale = scale;
       }
     }
-    if (_pieces.isNotEmpty && _ticker != null && !_ticker!.isActive) {
-      _last = Duration.zero;
-      _ticker!.start();
-    }
+    if (_pieces.isNotEmpty) _wake();
+  }
+
+  void _wake() {
+    if (_ticker == null || _ticker!.isActive) return;
+    _last = Duration.zero;
+    _began = DateTime.now();
+    _peak = 0;
+    _ticker!.start();
   }
 
   void clear() {
@@ -191,7 +246,13 @@ class ThemeEffects {
       p.age += _dt;
     }
     _pieces.removeWhere((p) => p.age >= p.life);
-    if (_pieces.isEmpty) _ticker!.stop();
+    code?.step(_dt, size, pointer, (name, at) => play(name, at: at), room: room);
+    _peak = math.max(_peak, _pieces.length + (code?.drawn ?? 0));
+    if (_pieces.isEmpty && !(code?.moving ?? false)) {
+      _ticker!.stop();
+      if (_names.isNotEmpty) onPlayed?.call(_names.join(', '), _began, DateTime.now().difference(_began).inMilliseconds / 1000, _peak);
+      _names.clear();
+    }
     _frame.value++;
   }
 
@@ -207,6 +268,7 @@ class ThemeEffects {
       p.draw(c, p.age / p.life, p.age, _dt);
       c.restore();
     }
+    code?.paint(c, this);
     // Painted again without time passing (a resize): nothing may move twice.
     _dt = 0;
   }
@@ -216,12 +278,61 @@ class ThemeEffects {
     return n is String ? sprites[n] : null;
   }
 
+  /// Where drawing [k] of a film is. Half a pixel in, so the one beside it never shows.
+  static Rect drawing(({ui.Image image, Film film}) film, int k) {
+    final f = film.film, w = film.image.width / f.across, h = film.image.height / f.down;
+    return Rect.fromLTWH(k % f.across * w, k ~/ f.across * h, w, h).deflate(0.5);
+  }
+
+  /// Draws each kind of thing once where nobody sees it. A PC makes each kind ready the
+  /// first time it is drawn, which can take it a second: better now than in the first tap.
+  Future<void> warm() async {
+    final all = {...sprites.values, for (final f in films.values) f.image};
+    void shape(Canvas c, Paint p) => c.drawCircle(const Offset(32, 32), 20, p);
+    const a = Color(0x80FFFFFF), b = Color(0x00FFFFFF);
+    final kinds = <void Function(Canvas c)>[
+      for (final i in all)
+        (c) {
+          c.translate(32, 32);
+          c.rotate(0.3);
+          drawSprite(c, i, 40, 0.5);
+        },
+      if (all.isNotEmpty)
+        for (final blend in const [BlendMode.screen, BlendMode.plus])
+          (c) {
+            c.translate(32, 32);
+            c.rotate(0.3);
+            drawSprite(c, all.first, 40, 0.5, blend);
+          },
+      (c) => shape(c, Paint()..color = a),
+      (c) => shape(c, Paint()..color = a..style = PaintingStyle.stroke..strokeWidth = 1.6),
+      (c) => c.drawOval(const Rect.fromLTWH(8, 20, 48, 24), Paint()..color = a..style = PaintingStyle.stroke..strokeWidth = 1.6),
+      (c) => shape(c, Paint()..shader = ui.Gradient.radial(const Offset(32, 32), 20, const [a, b])),
+      (c) => c.drawPath(Path()..moveTo(8, 8)..quadraticBezierTo(50, 10, 40, 50)..close(), Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 64), const [a, b])),
+      (c) => c.drawPath(Path()..moveTo(8, 8)..quadraticBezierTo(50, 10, 40, 50), Paint()..color = a..style = PaintingStyle.stroke..strokeWidth = 2..strokeCap = StrokeCap.round),
+    ];
+    for (final k in kinds) {
+      // Never while something plays; one at a time, so the app stays quick in between.
+      while (_ticker?.isActive ?? false) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      final rec = ui.PictureRecorder();
+      try {
+        k(Canvas(rec));
+      } catch (_) {/* a picture that went away with its theme */}
+      final p = rec.endRecording();
+      (await p.toImage(64, 64)).dispose();
+      p.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+  }
+
   static final _ink = Paint()..filterQuality = FilterQuality.medium;
-  static void drawSprite(Canvas c, ui.Image i, double width, [double opacity = 1, BlendMode blend = BlendMode.srcOver]) {
+  static void drawSprite(Canvas c, ui.Image i, double width, [double opacity = 1, BlendMode blend = BlendMode.srcOver, Rect? part]) {
     final o = opacity.clamp(0.0, 1.0);
     if (o == 0 || width <= 0) return;
-    final h = width * i.height / i.width;
-    c.drawImageRect(i, Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()), Rect.fromCenter(center: Offset.zero, width: width, height: h), _ink
+    final from = part ?? Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()), h = width * from.height / from.width;
+    c.drawImageRect(i, from, Rect.fromCenter(center: Offset.zero, width: width, height: h), _ink
       ..blendMode = blend
       ..color = Color.from(alpha: o, red: 0, green: 0, blue: 0));
   }
@@ -253,7 +364,7 @@ class ThemeEffects {
 
   /// Pieces thrown out: petals, butterflies, drops, bubbles.
   void _burst(_Nums n, Offset p, double rx) {
-    final count = n.n('count', 8, least: 0, most: 80).round();
+    final count = _some(n.n('count', 8, least: 0, most: 80));
     final spread = n.n('spread', 360), angle = n.n('angle', -90), edge = _edge(n, rx);
     final gravity = n.n('gravity', 0), drag = n.n('drag', 1.6, least: 0, most: 30), home = n.maybe('home');
     final scatter = n.n('scatter', 0), scatterY = n.n('scatterY', 0), opacity = n.opacity, stagger = n.n('stagger', 0, least: 0, most: 1);
@@ -289,18 +400,28 @@ class ThemeEffects {
     }
   }
 
-  /// One picture that grows, turns and fades in place.
+  /// One picture that grows, turns and fades in place. With a film it plays the drawings in
+  /// [play] (all of them when it says nothing), one each [pace] seconds, and stays on the last.
   void _stamp(_Nums n, Offset p) {
-    final i = _sprite(n.of['sprite']);
+    final film = films[n.of['sprite']], i = film?.image ?? _sprite(n.of['sprite']);
     if (i == null) return;
+    final parts = <Rect>[];
+    if (film != null) {
+      final f = film.film;
+      final play = [for (final v in n.of['play'] is List ? (n.of['play']! as List).take(200) : const []) if (v is int && v >= 0 && v < f.frames) v];
+      for (final k in play.isEmpty ? Iterable<int>.generate(f.frames) : play) {
+        parts.add(drawing(film, k));
+      }
+    }
+    final pace = n.n('pace', 0.034, least: 0.01, most: 2);
     final rot = n.n('rot', 0), size = n.n('size', 60, least: 0, most: 3000), open = n.n('open', 0.6, least: 0.01, most: 1), dx = n.n('dx', 0), dy = n.n('dy', 0), rise = n.n('rise', 0), spin = n.n('spin', 0);
     final from = n.n('from', 0.2), to = n.n('to', 1), squash = n.maybe('squash'), opacity = n.opacity, fadeIn = n.n('in', 0.05, least: 0, most: 1), hold = n.n('hold', 0.5, least: 0, most: 1), move = n.yes('move'), ease = n.of['ease'] ?? 'out';
-    _add(n.n('life', 0.8, least: 0.02, most: 6), n.delay, (c, t, _, _) {
+    _add(n.n('life', 0.8, least: 0.02, most: 6), n.delay, (c, t, age, _) {
       final e = easeNamed(ease, math.min(1, t / open));
       c.translate(p.dx + dx * (move ? e : 1), p.dy + dy * (move ? e : 1) + rise * easeOut(t));
       c.rotate((rot + spin * e) * _d);
       if (squash != null) c.scale(1, squash);
-      drawSprite(c, i, size * (from + (to - from) * e), opacity * _fade(t, fadeIn, hold));
+      drawSprite(c, i, size * (from + (to - from) * e), opacity * _fade(t, fadeIn, hold), BlendMode.srcOver, parts.isEmpty ? null : parts[math.min(age ~/ pace, parts.length - 1)]);
     });
   }
 
@@ -387,7 +508,7 @@ class ThemeEffects {
 
   /// Pictures that cross the whole screen, for a change of theme or of light and dark.
   void _flock(_Nums n) {
-    final count = n.n('count', 18, least: 0, most: 80).round(), up = n.of['from'] == 'bottom', down = n.of['from'] == 'top', spread = n.n('spread', 20), window = n.n('window', 0.5, least: 0, most: 4), opacity = n.opacity, straight = n.of['ease'] == 'lin';
+    final count = _some(n.n('count', 18, least: 0, most: 80)), up = n.of['from'] == 'bottom', down = n.of['from'] == 'top', spread = n.n('spread', 20), window = n.n('window', 0.5, least: 0, most: 4), opacity = n.opacity, straight = n.of['ease'] == 'lin';
     final angle = n.n('angle', up ? -90 : down ? 90 : 0), w = size.width, h = size.height;
     for (var k = 0; k < count; k++) {
       final i = _sprite(n.of['sprite']);

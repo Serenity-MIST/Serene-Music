@@ -1,6 +1,6 @@
-/// A theme someone made: colours, pictures, letters and recipes for effects. It is data
-/// only. Nothing in it is ever run as code, and anything it asks for that is not on the
-/// list here is left out.
+/// A theme someone made: colours, pictures, letters and recipes for effects. Anything it
+/// asks for that is not on the list here is left out. It may bring one file of code for its
+/// own animations, which only ever runs in the locked box.
 library;
 
 import 'dart:convert';
@@ -20,7 +20,7 @@ class ThemeProblem implements Exception {
 /// The most a theme may weigh.
 class ThemeLimits {
   ThemeLimits._();
-  static const json = 1024 * 1024, file = 4 * 1024 * 1024, all = 24 * 1024 * 1024, files = 300;
+  static const code = 256 * 1024, json = 1024 * 1024, file = 4 * 1024 * 1024, all = 24 * 1024 * 1024, files = 300;
 }
 
 /// Pictures a theme can put in the app's own places.
@@ -36,6 +36,15 @@ class EffectLayer {
   final Map<String, Object?> of;
 }
 
+/// Many drawings in one picture, played one after another: a ribbon that curls, a curtain
+/// that opens. Rows of [across], from the top left.
+class Film {
+  const Film(this.path, this.frames, this.across);
+  final String path;
+  final int frames, across;
+  int get down => (frames / across).ceil();
+}
+
 class Effect {
   const Effect(this.layers, {this.every = 70, this.distance = 14});
   final List<EffectLayer> layers;
@@ -46,7 +55,7 @@ class Effect {
 
 /// The light or the dark side of a theme.
 class ThemeSide {
-  const ThemeSide({required this.name, required this.skin, required this.scene, required this.art, required this.sprites, required this.effects, required this.launch, this.edge = 12});
+  const ThemeSide({required this.name, required this.skin, required this.scene, required this.art, required this.sprites, this.films = const {}, required this.effects, required this.launch, this.edge = 12});
   final String name;
 
   /// How high the player bar's edge is.
@@ -57,6 +66,7 @@ class ThemeSide {
   final String? scene;
   final Map<ThemeArt, String> art;
   final Map<String, String> sprites;
+  final Map<String, Film> films;
 
   /// By name; a [ThemeCue]'s name, or one only the opening uses.
   final Map<String, Effect> effects;
@@ -72,11 +82,14 @@ class ThemeChange {
 }
 
 class ThemePackage {
-  const ThemePackage({required this.id, required this.name, required this.author, required this.version, required this.about, this.changes = const [], required this.dark, required this.light, required this.icon, required this.fonts, required this.files});
+  const ThemePackage({required this.id, required this.name, required this.author, required this.version, required this.about, this.changes = const [], this.code, required this.dark, required this.light, required this.icon, required this.fonts, required this.files});
 
   /// The folder it is kept in.
   final String id;
   final String name, author, version, about;
+
+  /// Its own animations, as a file of code for the locked box (`ThemeCode`).
+  final String? code;
 
   /// Newest first.
   final List<ThemeChange> changes;
@@ -146,7 +159,7 @@ class ThemePackage {
       if (modes[key] is! Map<String, Object?>) return null;
       final m = map(modes[key]);
       final skin = _skin(id, map(m['vars']), shape, fonts, light: key == 'light');
-      final art = <ThemeArt, String>{}, sprites = <String, String>{}, effects = <String, Effect>{};
+      final art = <ThemeArt, String>{}, sprites = <String, String>{}, films = <String, Film>{}, effects = <String, Effect>{};
       for (final from in [map(raw['art']), map(m['art'])]) {
         for (final a in ThemeArt.values) {
           final p = file(from[a.name]);
@@ -155,6 +168,11 @@ class ThemePackage {
       }
       for (final from in [map(raw['sprites']), map(m['sprites'])]) {
         for (final e in from.entries) {
+          if (e.value case {'film': final path, 'frames': final int n, 'across': final int w} when n > 0 && n <= 64 && w > 0 && w <= n) {
+            final p = file(path);
+            if (p != null && !p.endsWith('.svg')) films[e.key] = Film(p, n, w);
+            continue;
+          }
           final p = file(e.value);
           if (p != null) sprites[e.key] = p;
         }
@@ -171,11 +189,13 @@ class ThemePackage {
           if (p != null) sprites[i['sprite']! as String] = p;
         }
       }
-      return ThemeSide(name: words(m['name'], key == 'light' ? 'Light' : 'Dark', 40), skin: skin, scene: file(m['scene']), art: art, sprites: sprites, effects: effects, launch: launch.isEmpty ? null : launch, edge: (double.tryParse('${shape['edgeH'] ?? 12}'.replaceAll('px', '')) ?? 12).clamp(2, 40).toDouble());
+      return ThemeSide(name: words(m['name'], key == 'light' ? 'Light' : 'Dark', 40), skin: skin, scene: file(m['scene']), art: art, sprites: sprites, films: films, effects: effects, launch: launch.isEmpty ? null : launch, edge: (double.tryParse('${shape['edgeH'] ?? 12}'.replaceAll('px', '')) ?? 12).clamp(2, 40).toDouble());
     }
 
     final dark = side('dark'), light = side('light');
     if (dark == null && light == null) throw const ThemeProblem('This theme has no colours in it.');
+    final code = raw['code'] is String && RegExp(r'^(?:\./)?[A-Za-z0-9_-]+\.js$').hasMatch(raw['code']! as String) ? (raw['code']! as String).replaceFirst('./', '') : null;
+    if (code != null) files.add(code);
     final icons = raw['icons'];
     final first = raw['icon'] ?? (icons is List && icons.isNotEmpty && icons.first is List ? (icons.first as List).firstOrNull : null);
     return ThemePackage(
@@ -189,6 +209,7 @@ class ThemePackage {
           for (final c in all.whereType<Map<String, Object?>>().take(20))
             if (words(c['text'], '', 600) case final String t when t.isNotEmpty) ThemeChange(words(c['version'], '1', 20), t),
       ],
+      code: code,
       dark: dark,
       light: light,
       icon: file(first),

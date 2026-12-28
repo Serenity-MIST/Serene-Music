@@ -5,6 +5,7 @@
 #include <shlobj.h>
 #include <wrl/client.h>
 
+#include "app_icon.h"
 #include "pc_facts.h"
 #include "pc_log.h"
 
@@ -126,6 +127,18 @@ SereneNative::SereneNative(flutter::BinaryMessenger* messenger, HWND window,
             result->Success();
           } else {
             result->Error("not_saved");
+          }
+        } else if (method == "end") {
+          // Dart has saved everything by now (desktop_window.dart, _quit).
+          PcLogLine("closed");
+          ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
+        } else if (method == "setAppIcon") {
+          const auto* file = std::get_if<std::string>(call.arguments());
+          if (file == nullptr) {
+            result->Error("no_file");
+          } else {
+            result->Success(
+                flutter::EncodableValue(SetAppIcon(window, Wide(*file))));
           }
         } else if (method == "releaseMemory") {
           ReleaseFreedMemory();

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/desktop/desktop.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
+import '../browse/actions.dart' show errorText, playCollection;
+import '../browse/nav.dart' show openAlbum, openArtist;
 import '../../../design/desktop/pc_kit.dart';
 import 'history_page.dart';
 import '../ask/story_page.dart';
@@ -14,6 +16,24 @@ import 'you_common.dart';
 import 'you_providers.dart';
 import '../../desktop/pages/pc_page.dart';
 import '../../desktop/pages/pc_stats.dart';
+
+/// Plays the top songs of the stats from [start] on.
+void playTopSong(BuildContext context, WidgetRef ref, api.StatsSummary s, api.Track start) =>
+    playCollection(context, ref, tracks: [for (final t in s.topTracks) t.track], ctx: const api.PlayContext(contextType: api.ContextType.other, title: 'Top songs'), start: start);
+
+/// A genre has no page: it plays a mix of the songs of it.
+Future<void> playGenre(BuildContext context, WidgetRef ref, String name) async {
+  try {
+    final songs = await ref.read(genreSongsProvider)(name);
+    if (!context.mounted) return;
+    if (songs.isEmpty) return showSereneMessage(context, 'No songs to play from $name yet.');
+    await playCollection(context, ref, tracks: songs, ctx: api.PlayContext(contextType: api.ContextType.other, title: name));
+  } catch (e) {
+    if (context.mounted) showSereneMessage(context, errorText(e, "Couldn't play $name. Try again."));
+  }
+}
+
+final genreSongsProvider = Provider<Future<List<api.Track>> Function(String name)>((ref) => (name) => api.genreMix(genre: name, limit: 100));
 
 const statsPeriodLabels = ['Today', 'Week', 'Month', 'Year', 'All'];
 
@@ -264,10 +284,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   List<Widget> _rows(api.StatsSummary s) {
     final rows = switch (_top) {
-      0 => [for (final t in s.topTracks) (t.rank, t.track.title, t.track.artistDisplay, t.plays, t.track.artworkUrl, t.track.id)],
-      1 => [for (final t in s.topArtists) (t.rank, t.artist.name, null as String?, t.plays, t.artist.artworkUrl, t.artist.id)],
-      2 => [for (final t in s.topAlbums) (t.rank, t.album.title, t.album.artistDisplay as String?, t.plays, t.album.artworkUrl, t.album.id)],
-      _ => [for (final t in s.topGenres) (t.rank, t.name, null as String?, t.plays, null as String?, null as String?)],
+      0 => [for (final t in s.topTracks) (t.rank, t.track.title, t.track.artistDisplay, t.plays, t.track.artworkUrl, t.track.id, () => playTopSong(context, ref, s, t.track))],
+      1 => [for (final t in s.topArtists) (t.rank, t.artist.name, null as String?, t.plays, t.artist.artworkUrl, t.artist.id, () => openArtist(context, t.artist.id, name: t.artist.name))],
+      2 => [for (final t in s.topAlbums) (t.rank, t.album.title, t.album.artistDisplay as String?, t.plays, t.album.artworkUrl, t.album.id, () => openAlbum(context, t.album.id))],
+      _ => [for (final t in s.topGenres) (t.rank, t.name, null as String?, t.plays, null as String?, null as String?, () => playGenre(context, ref, t.name))],
     };
     if (rows.isEmpty) return [const NoteLine('Nothing here yet. Play something and it shows up.')];
     return [
@@ -278,6 +298,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           subtitle: r.$3,
           cover: _top == 3 ? null : statCover(r.$5, id: r.$6),
           trailing: '${r.$4} ${r.$4 == 1 ? 'play' : 'plays'}',
+          onTap: r.$7,
         ),
     ];
   }

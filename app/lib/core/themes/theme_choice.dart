@@ -23,6 +23,7 @@ enum ThemePart {
   actions('Like, play and skip effects', 'The bigger ones.'),
   trails('Slider and mouse trail', 'What follows your finger or the mouse.'),
   wide('Full-screen effects', 'When the theme or light and dark change.'),
+  code('The theme\'s own animations', 'Movements its maker wrote. They run in a locked box that can only draw.'),
   opening('Opening animation', 'The theme\'s own when Serene opens.'),
   ring('Ring round the cover', 'The decoration round the playing song.'),
   ringTurns('Turn the ring', 'It turns slowly while music plays.'),
@@ -34,7 +35,7 @@ enum ThemePart {
 
   /// The switch that has to be on for this one to matter.
   ThemePart? get under => switch (this) {
-    taps || actions || trails || wide => effects,
+    taps || actions || trails || wide || code => effects,
     ringTurns => ring,
     _ => null,
   };

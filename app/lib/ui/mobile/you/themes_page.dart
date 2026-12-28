@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/pc_app_icon.dart';
+import '../../../core/device/app_icons.dart';
 import '../../../core/themes/theme_link.dart';
 import '../../../core/themes/theme_now.dart';
 import '../../../core/themes/theme_package.dart';
@@ -84,9 +88,11 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
   });
 
   Future<void> _wear(ThemeShop shop, ThemeChoice to, {KeptTheme? kept, ThemeCue? cue = ThemeCue.theme}) async {
+    final was = ThemeNow.instance.choice.value.key;
     final on = await ThemeNow.instance.wear(to, shop, kept: kept);
     await shop.choose(on);
     if (cue != null) ThemeEffects.instance.cue(cue);
+    if (isDesktop && was != on.key) unawaited(PcAppIcon.wear(ThemeNow.instance.theme.value));
   }
 
   void _choose(ThemeChoice to, {KeptTheme? kept, ThemeCue? cue = ThemeCue.theme}) {
@@ -141,7 +147,7 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
             _adder(context),
             for (final o in _offers) Padding(padding: EdgeInsets.only(top: SereneFit.realDp(context, SereneSizes.gapGroup)), child: _offer(o, list)),
             SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
-            const MkSubtitle('A theme is pictures, colours, letters and animations. It cannot run anything or see your music.'),
+            const MkSubtitle('A theme is pictures, colours, letters and animations. Animations its maker wrote run in a locked box that can only draw: it cannot use the internet or see your files, your music or your account.'),
           ],
         );
       },
@@ -176,6 +182,12 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
       ]),
       SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
       MkGroup(children: [
+        // On a PC the icon comes with the theme; Android may take it off the home screen.
+        if (PcAppIcon.madeFor(t) case final String icon when !isDesktop && (ref.watch(appIconProvider).value ?? icon) != icon)
+          MkItem(key: const Key('themeIcon'), title: 'Use its app icon too', subtitle: 'You may have to put the icon back on your home screen.', onTap: () => _work('icon', (_) async {
+            await ref.read(appIconsProvider).choose(icon);
+            ref.invalidate(appIconProvider);
+          })),
         if (_newer[t.key] case final ThemeOffer n)
           MkItem(title: 'Update to version ${n.package.version}', subtitle: _busy == t.key ? _progress : 'From ${n.link.page}', onTap: () => _add(n), trailing: SereneIcon(SereneIcons.download, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.on))
         else if (t.link != null)
@@ -199,8 +211,9 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
     bool any(bool Function(ThemeSide s) has) => [?p.dark, ?p.light].any(has);
     bool cue(ThemePart x) => any((s) => ThemeCue.values.any((c) => ThemePart.of(c) == x && s.effects.containsKey(c.name)));
     return switch (part) {
-      ThemePart.effects => any((s) => s.effects.isNotEmpty),
+      ThemePart.effects => p.code != null || any((s) => s.effects.isNotEmpty),
       ThemePart.taps || ThemePart.actions || ThemePart.trails || ThemePart.wide => cue(part),
+      ThemePart.code => p.code != null,
       ThemePart.opening => any((s) => s.launch != null),
       ThemePart.ring || ThemePart.ringTurns => any((s) => s.art.containsKey(ThemeArt.ring)),
       ThemePart.pictures => any((s) => s.scene != null || s.art.containsKey(ThemeArt.panel)),
@@ -263,6 +276,7 @@ class ThemeOfferCard extends StatelessWidget {
         Text(package.name, style: (isDesktop ? PcType.section : SereneType.section).copyWith(color: s.ink)),
         Text([if (package.author.isNotEmpty) 'By ${package.author}', from].join(', '), style: small.copyWith(color: s.ink2)),
         if (package.about.isNotEmpty) Padding(padding: EdgeInsets.only(top: r(8)), child: Text(package.about, style: small.copyWith(color: s.ink))),
+        if (package.code != null) Padding(padding: EdgeInsets.only(top: r(8)), child: Text('Has animations of its own. They run in a locked box that can only draw.', style: small.copyWith(color: s.ink2))),
         for (final c in news) Padding(padding: EdgeInsets.only(top: r(8)), child: Text('New in ${c.version}: ${c.text}', style: small.copyWith(color: s.ink))),
         SizedBox(height: r(14)),
         Row(children: [

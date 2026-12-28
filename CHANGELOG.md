@@ -4,6 +4,32 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3-beta.5] (28 Dec 2026)
+
+The fifth test version of 1.1.3. Theme makers can write their own animations, and Furina's theme can move the way it was made to.
+
+### Added
+- **Themes can bring their own animations**, written in code. The code runs in a locked box that can only draw: no internet, no files, and nothing about your music or your account. Code that freezes or is too heavy is stopped, and the rest of the theme keeps working
+- **A switch for a theme's own animations** in Imported themes
+- **Film strips in themes:** many drawings in one picture, played one after another, for ribbons, curtains and bows
+- **Windows: the app icon follows the theme** on the taskbar, the desktop, the Start menu and beside the clock. Or pick one in Settings, Look and feel. On Android a theme offers its icon
+- **The log says more:** how smooth each page was every minute, each effect with its late frames, themes as they are put on, and each step of closing
+
+### Changed
+- **The weekly backup is made by your server.** Your device no longer collects everything and uploads it each week.
+- An effect draws fewer pieces on a device that cannot keep up
+
+### Fixed
+- **Freezes and stutter with a theme on:** its pictures are made ready once instead of in every frame, and its effects before the first tap
+- **Less work while a song plays with a theme on:** the ring round the cover draws 20 times a second instead of up to 120
+- **Windows:** closing Serene no longer crashes it or says "Not responding"
+- **Windows:** a theme's opening fills the window instead of a strip in the middle
+- **Stats:** songs, artists, albums and genres can be tapped, on the phone and the PC
+- A theme's sky with a gradient from top to bottom shows its colours
+- **One artist, one entry:** an artist saved on two devices, or listed twice by a music catalogue, becomes one again with all their songs and plays. Two people who share a name stay apart when nothing shows they are the same
+- Changing a song's source no longer gives an error when the sheet closes first
+- A weekly backup that fails no longer starts over each time the internet returns
+
 ## [1.1.3-beta.4] (28 Dec 2026)
 
 The fourth test version of 1.1.3. Whole new looks from GitHub, and a choice of app icon on Android.

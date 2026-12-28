@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/bridge/bridge.dart' as api;
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_kit.dart';
-import '../../mobile/browse/actions.dart' show playCollection;
+import '../../mobile/you/stats_page.dart' show playGenre, playTopSong;
 import '../../mobile/browse/nav.dart' show openAlbum, openArtist;
 import '../../mobile/you/device_types.dart';
 import '../../mobile/you/stats_motion.dart';
@@ -28,9 +28,8 @@ class PcStatsBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = stats;
     final split = typeBreakdown(s.totals.perDevice, devices) ?? const <TypeTotal>[];
-    final songs = [for (final t in s.topTracks) t.track];
     int most(Iterable<int> plays) => plays.fold(1, (a, b) => a > b ? a : b);
-    void playTop(api.TopTrack t) => playCollection(context, ref, tracks: songs, ctx: const api.PlayContext(contextType: api.ContextType.other, title: 'Top songs'), start: t.track);
+    void playTop(api.TopTrack t) => playTopSong(context, ref, s, t.track);
     final tops = [
       _Top('Songs', [
         for (final t in s.topTracks)
@@ -42,7 +41,7 @@ class PcStatsBody extends ConsumerWidget {
       _Top('Albums', [
         for (final t in s.topAlbums) _TopRow(t.rank, t.album.title, t.album.artistDisplay, t.plays, most(s.topAlbums.map((x) => x.plays)), statCover(t.album.artworkUrl, id: t.album.id, size: px(44)), () => openAlbum(context, t.album.id)),
       ]),
-      _Top('Genres', [for (final t in s.topGenres) _TopRow(t.rank, t.name, t.time.text, t.plays, most(s.topGenres.map((x) => x.plays)), null, null)]),
+      _Top('Genres', [for (final t in s.topGenres) _TopRow(t.rank, t.name, t.time.text, t.plays, most(s.topGenres.map((x) => x.plays)), null, () => playGenre(context, ref, t.name))]),
     ];
     final song = s.topTracks.firstOrNull, artist = s.topArtists.firstOrNull, album = s.topAlbums.firstOrNull;
     final firsts = [

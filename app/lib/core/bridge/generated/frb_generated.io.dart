@@ -42,6 +42,7 @@ import 'simple.dart';
 import 'sources_api.dart';
 import 'stats_api.dart';
 import 'sync_api.dart';
+import 'theme_api.dart';
 import 'versions_api.dart';
 import 'wrong_song_api.dart';
 
@@ -636,6 +637,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PluginSettingValue> dco_decode_list_plugin_setting_value(dynamic raw);
 
   @protected
+  Float64List dco_decode_list_prim_f_64_strict(dynamic raw);
+
+  @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
@@ -1158,6 +1162,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TableCount dco_decode_table_count(dynamic raw);
+
+  @protected
+  ThemeBoxFrame dco_decode_theme_box_frame(dynamic raw);
+
+  @protected
+  ThemeBoxOpened dco_decode_theme_box_opened(dynamic raw);
 
   @protected
   TimeMonth dco_decode_time_month(dynamic raw);
@@ -1891,6 +1901,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Float64List sse_decode_list_prim_f_64_strict(SseDeserializer deserializer);
+
+  @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
@@ -2493,6 +2506,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TableCount sse_decode_table_count(SseDeserializer deserializer);
+
+  @protected
+  ThemeBoxFrame sse_decode_theme_box_frame(SseDeserializer deserializer);
+
+  @protected
+  ThemeBoxOpened sse_decode_theme_box_opened(SseDeserializer deserializer);
 
   @protected
   TimeMonth sse_decode_time_month(SseDeserializer deserializer);
@@ -3415,6 +3434,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_prim_f_64_strict(
+    Float64List self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_32_strict(
     Uint32List self,
     SseSerializer serializer,
@@ -4175,6 +4200,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_table_count(TableCount self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_theme_box_frame(ThemeBoxFrame self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_theme_box_opened(
+    ThemeBoxOpened self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_time_month(TimeMonth self, SseSerializer serializer);

@@ -124,6 +124,7 @@ void main() {
 
     await t.tap(find.byKey(const Key('theme:own')));
     await settle(t);
+    await t.pump(const Duration(seconds: 2)); // the last effect is in the log
     expect(Skin.now, isNull);
     expect(SereneColors.ground, own);
     expect(themeArt(ThemeArt.heartOn), isNull);
@@ -164,6 +165,7 @@ void main() {
     expect(Skin.now, isNotNull);
     await t.tap(find.text('Remove'));
     await settle(t);
+    await t.pump(const Duration(seconds: 2)); // the last effect is in the log
     expect(Skin.now, isNull);
     expect(find.byKey(const Key('theme:me.plum')), findsNothing);
     expect((await t.runAsync(shop.chosen))!.key, isNull);

@@ -1,4 +1,6 @@
 // "Wrong song": in the Now Playing menu and a song's menu, with Undo and the choices.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,12 @@ import 'package:serene_music/ui/mobile/playing/source_sheet.dart';
 import 'package:serene_music/ui/mobile/playing/wrong_song.dart';
 
 import 'fixtures.dart';
+
+class _Slow extends FakeBackend {
+  final saved = Completer<void>();
+  @override
+  Future<void> pickStream(String trackId, String pluginId, String sourceRef) => saved.future;
+}
 
 Future<void> _open(WidgetTester t, FakeBackend f) async {
   useMockupView(t);
@@ -46,6 +54,25 @@ void main() {
     expect(f.calls, ['wrong t-drift', 'pick kestrel r-kestrel']);
     expect(find.text('Which one is it?'), findsNothing);
     await t.pumpAndSettle(const Duration(seconds: 8));
+  });
+
+  testWidgets('a choice saved after the sheet was closed makes no error', (t) async {
+    useMockupView(t);
+    final f = _Slow()..cands = candidateFixtures();
+    await t.pumpWidget(app(
+      Builder(builder: (c) => TextButton(onPressed: () => showModalBottomSheet<void>(context: c, builder: (_) => const SourceSheet()), child: const Text('open'))),
+      f,
+      nowPlayingSnap(),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Kestrel'));
+    await t.pump();
+    t.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await t.pumpAndSettle();
+    f.saved.complete();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('nothing at all is left: it says so and can be undone', (t) async {

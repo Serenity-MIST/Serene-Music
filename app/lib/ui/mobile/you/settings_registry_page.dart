@@ -143,6 +143,8 @@ class _Section extends StatelessWidget {
           for (final e in entries)
             if (e.kind == SettingKind.choice || e.kind == SettingKind.segmented)
               PcLook.keys.contains(e.key) ? PcLookChoice(entry: e) : _PcChoice(entry: e)
+            else if (e.actionId == appIconAction)
+              AppIconBlock(entry: e)
             else if (e.kind == SettingKind.note)
               Padding(padding: EdgeInsets.symmetric(horizontal: px(16), vertical: px(12)), child: Text(e.title, style: PcType.meta))
             else

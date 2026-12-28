@@ -743,6 +743,15 @@ impl SqliteStore {
                             params![into, from],
                         )
                         .db()?;
+                        // One that named both names the artist once.
+                        conn.execute(
+                            &format!(
+                                "DELETE FROM {child} WHERE artist_id = ?1 AND EXISTS (SELECT 1 FROM {child} c \
+                                 WHERE c.{owner} = {child}.{owner} AND c.artist_id = ?1 AND c.position < {child}.position)"
+                            ),
+                            [into],
+                        )
+                        .db()?;
                         for id in owners {
                             bump(ctx, owner_table, &id)?;
                         }

@@ -1,5 +1,5 @@
-/// Serene's picture on an Android phone: which app icon is on, and shortcuts with a
-/// picture of the person's choice. The Android side is AppIcon.kt.
+/// Serene's picture on the device: which app icon is on, and on Android shortcuts with a
+/// picture of the person's choice. The Android side is AppIcon.kt, the PC's is PcAppIcon.
 library;
 
 import 'dart:async';
@@ -7,6 +7,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../desktop/desktop.dart';
+import '../desktop/pc_app_icon.dart';
 import 'native_bridge.dart';
 
 class AppIconChoice {
@@ -34,11 +36,11 @@ class AppIcons {
   static final shortcutAdded = StreamController<String>.broadcast();
 
   /// The id of the icon that is on, read from Android each time.
-  Future<String?> current() => _native.call<String>('appIcon');
+  Future<String?> current() => isDesktop ? PcAppIcon.current() : _native.call<String>('appIcon');
 
-  Future<void> choose(String id) => _native.call<void>('setAppIcon', {'id': id});
+  Future<void> choose(String id) => isDesktop ? PcAppIcon.choose(id) : _native.call<void>('setAppIcon', {'id': id});
 
-  Future<bool> canPin() async => await _native.call<bool>('canPinShortcut') ?? false;
+  Future<bool> canPin() async => !isDesktop && (await _native.call<bool>('canPinShortcut') ?? false);
 
   /// Asks the home screen to add a shortcut that opens Serene. [picture] is any image file's
   /// bytes. False when the question couldn't be asked; [shortcutAdded] tells when it is there.

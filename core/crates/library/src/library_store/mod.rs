@@ -17,6 +17,8 @@
 //! re-entrant); closures use the free functions here on the connection.
 
 mod album_doubles;
+mod artist_doubles;
+pub use artist_doubles::ArtistJoins;
 mod catalog;
 mod flags;
 mod history;

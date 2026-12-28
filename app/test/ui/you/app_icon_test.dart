@@ -127,8 +127,8 @@ void main() {
     expect(tile('serene'), findsOneWidget);
   });
 
-  test('a phone setting only, and search finds it', () {
-    expect(isPhoneOnly(allSettingEntries.singleWhere((e) => e.actionId == appIconAction)), isTrue);
+  test('on a phone and a PC, and search finds it', () {
+    expect(isPhoneOnly(allSettingEntries.singleWhere((e) => e.actionId == appIconAction)), isFalse);
     expect(searchIndex('launcher icon').map((r) => r.title), contains('App icon'));
   });
 

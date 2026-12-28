@@ -1,6 +1,7 @@
-/// Says in the app log when the app was slow, and only then: drawing (from the engine's
-/// own frame times), lists and pictures that took long to arrive. Always on, so it only
-/// adds up numbers. Never a song title or a link.
+/// Says in the app log when the app was slow: drawing (from the engine's
+/// own frame times), lists and pictures that took long to arrive. Also how smooth each page
+/// was, once a minute while something moved, and each effect of a theme. Always on, so it
+/// only adds up numbers. Never a song title or a link.
 library;
 
 import 'dart:io';
@@ -91,6 +92,7 @@ class SlowWatch {
 
   /// The engine's times of the frames just drawn.
   void frames(List<FrameTiming> timings) {
+    _count(timings);
     for (final f in timings) {
       // A still screen draws nothing: what comes after a pause is a new stretch.
       if (_frames.isNotEmpty &&
@@ -100,6 +102,44 @@ class SlowWatch {
       _frames.add(f);
       if (_frames.length >= _stretch || _span(f) >= _frozen) _look();
     }
+  }
+
+  // --- how smooth each page and each effect was
+
+  final Map<String, Smoothness> _pages = {};
+  DateTime? _pagesFrom;
+
+  /// The last frames by the clock on the wall, for the effects.
+  final List<(int, FrameTiming)> _recent = [];
+
+  void _count(List<FrameTiming> timings) {
+    final now = _clock();
+    for (final f in timings) {
+      (_pages[ScreenNow.name] ??= Smoothness()).add(f);
+      _recent.add((f.timestampInMicroseconds(FramePhase.rasterFinishWallTime), f));
+    }
+    if (_recent.length > 900) _recent.removeRange(0, _recent.length - 900);
+    _pagesFrom ??= now;
+    if (now.difference(_pagesFrom!) >= const Duration(minutes: 1)) sayPages();
+  }
+
+  /// Also when the app goes out of sight.
+  void sayPages() {
+    for (final p in _pages.entries) {
+      if (p.value.frames >= 20) _log('smoothness: ${p.key}, ${p.value}');
+    }
+    _pages.clear();
+    _pagesFrom = null;
+  }
+
+  /// How the frames since [began] went, [seconds] long.
+  Smoothness between(DateTime began, double seconds) {
+    final from = began.microsecondsSinceEpoch, to = from + (seconds * 1e6).round() + 50000;
+    final s = Smoothness();
+    for (final (at, f) in _recent) {
+      if (at >= from && at <= to) s.add(f);
+    }
+    return s;
   }
 
   void _look() {
@@ -153,6 +193,24 @@ class SlowWatch {
         ..worst = Duration.zero;
     };
   }
+}
+
+class Smoothness {
+  int frames = 0, late17 = 0, late33 = 0;
+  FrameTiming? worst;
+  void add(FrameTiming f) {
+    frames++;
+    final took = SlowWatch._span(f);
+    if (took > const Duration(milliseconds: 17)) late17++;
+    if (took > SlowWatch._late) late33++;
+    if (worst == null || took > SlowWatch._span(worst!)) worst = f;
+  }
+
+  @override
+  String toString() => frames == 0
+      ? 'no frames'
+      : '$frames frames, $late17 over 17 ms, $late33 over 33 ms, worst ${SlowWatch._span(worst!).inMilliseconds} ms '
+            '(build ${worst!.buildDuration.inMilliseconds} / raster ${worst!.rasterDuration.inMilliseconds})';
 }
 
 class _Loads {
