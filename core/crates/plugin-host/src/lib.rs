@@ -13,7 +13,9 @@ mod limiter;
 mod logs;
 mod runtime;
 mod shared;
+mod theme_box;
 
 pub use client::{WARM_UP_TIMEOUT, WarmUpReport, warm_up, warm_up_with};
 pub use config::HostConfig;
 pub use runtime::QuickJsRuntime;
+pub use theme_box::{ThemeBox, ThemeBoxError, ThemeFrame};

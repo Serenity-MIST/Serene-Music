@@ -595,3 +595,11 @@ Add one entry per change, newest at the bottom. Keep it short.
 - Why: search and artist pages order songs by how much the world plays them, from Deezer.
 - Who needs it: types, catalog, the Deezer plugin.
 - Status: done (27 Dec 2026)
+
+### A locked box for a theme's own animation code
+- Chat: main (28 Dec 2026, the user asked for it)
+- What: new module `api/src/theme_api.rs` (`theme_box_open`, `theme_box_frame`, `theme_box_close`) over `ThemeBox` in `serene-plugin-host`. No existing function or type changes.
+- Why: theme makers should not be held to the moves built into the app.
+- Who needs it: the app's theme layer (`app/lib/design/theme/code.dart`).
+- Workaround meanwhile: none.
+- Status: done.
