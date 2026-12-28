@@ -42,6 +42,8 @@ class ThemeNow with WidgetsBindingObserver {
 
   ThemeSide? get side => theme.value?.package.side(light: light);
 
+  double _sizeOf(ThemeCue cue) => choice.value.sizeOf(ThemeMove.of(cue)).scale;
+
   /// Whether [part] is on, and what it hangs under.
   bool has(ThemePart part) {
     if (theme.value == null) return false;
@@ -118,11 +120,12 @@ class ThemeNow with WidgetsBindingObserver {
       ..sprites = sprites
       ..films = const {}
       ..code = null
-      ..allowed = (cue) => has(ThemePart.of(cue));
+      ..allowed = ((cue) => has(ThemePart.of(cue)) && _sizeOf(cue) > 0)
+      ..sizeOf = _sizeOf;
     _statusBar(s);
     Skin.current.value = s == null ? null : (has(ThemePart.letters) ? s.skin : s.skin.plainLetters);
     if (s != null && t != null) {
-      AppLog.line('theme', 'on: ${t.package.name} ${t.package.version} from ${t.key}, ${s.skin.light ? 'light' : 'dark'}, ${sprites.length} of ${s.sprites.length} pictures in ${took.elapsedMilliseconds} ms, ${s.films.length} films, ${t.package.code == null ? 'no code' : 'with code'}, turned off: ${choice.value.off.isEmpty ? 'nothing' : choice.value.off.map((p) => p.name).join(', ')}');
+      AppLog.line('theme', 'on: ${t.package.name} ${t.package.version} from ${t.key}, ${s.skin.light ? 'light' : 'dark'}, ${sprites.length} of ${s.sprites.length} pictures in ${took.elapsedMilliseconds} ms, ${s.films.length} films, ${t.package.code == null ? 'no code' : 'with code'}, turned off: ${choice.value.off.isEmpty ? 'nothing' : choice.value.off.map((p) => p.name).join(', ')}, sizes: ${choice.value.sizes.isEmpty ? 'as made' : choice.value.sizes.entries.map((e) => '${e.key.name} ${e.value.name}').join(', ')}');
       unawaited(WidgetsBinding.instance.endOfFrame.then((_) async {
         final w = Stopwatch()..start();
         if (turn == _turn && has(ThemePart.effects)) await ThemeEffects.instance.warm();

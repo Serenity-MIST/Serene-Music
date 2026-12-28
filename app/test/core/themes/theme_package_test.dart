@@ -122,6 +122,12 @@ void main() {
     final b = ThemeChoice.read(c.toJson());
     expect((b.key, b.daylight), ('me.plum', ThemeDaylight.device));
     expect(b.off, {ThemePart.taps, ThemePart.ring});
+    final small = c.sized(ThemeMove.page, ThemeSize.small).sized(ThemeMove.tab, ThemeSize.off).sized(ThemeMove.like, ThemeSize.large).sized(ThemeMove.like, ThemeSize.normal);
+    expect(small.sizes, {ThemeMove.page: ThemeSize.small, ThemeMove.tab: ThemeSize.off}, reason: 'normal is not kept');
+    expect(ThemeChoice.read(small.toJson()).sizes, small.sizes);
+    expect(small.none.sizes, small.sizes, reason: 'kept while the own look is on');
+    expect(ThemeChoice.read('{"sizes":{"page":"huge","x":"small","tab":"large"}}').sizes, {ThemeMove.tab: ThemeSize.large});
+    expect({for (final m in ThemeMove.values) ...m.cues}, ThemeCue.values.toSet());
     expect(ThemeChoice.read('{oops').key, isNull);
     expect(ThemeChoice.read('{"key":3,"daylight":"x","off":["x","ring"]}').off, {ThemePart.ring});
     expect(c.none.key, isNull);

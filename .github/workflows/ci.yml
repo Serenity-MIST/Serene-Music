@@ -26,8 +26,32 @@ env:
   NODE_VERSION: "24"
 
 jobs:
+  # A pull request with only text in it (.md, LICENSE, pictures of the readme) has nothing to
+  # test. GitHub counts a skipped job as passed, also where it is a required check.
+  looks:
+    name: What changed?
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the merge commit and main, its first parent
+      - id: look
+        run: |
+          code=yes
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if [ -n "$files" ] && ! echo "$files" | grep -qvE '^([^/]+\.md|LICENSE|docs/.*|plans/.*\.md|design/.*\.md|release-notes/.*\.md)$'; then code=no; fi
+          fi
+          echo "code: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   plugin-sdk:
     name: Plugin SDK (offline)
+    needs: looks
+    if: ${{ !cancelled() && needs.looks.outputs.code != 'no' }} # also when the look itself failed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +73,8 @@ jobs:
 
   schema:
     name: Library database schema
+    needs: looks
+    if: ${{ !cancelled() && needs.looks.outputs.code != 'no' }} # also when the look itself failed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +86,8 @@ jobs:
 
   rust:
     name: Rust core
+    needs: looks
+    if: ${{ !cancelled() && needs.looks.outputs.code != 'no' }} # also when the look itself failed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +119,8 @@ jobs:
 
   flutter:
     name: Flutter app
+    needs: looks
+    if: ${{ !cancelled() && needs.looks.outputs.code != 'no' }} # also when the look itself failed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

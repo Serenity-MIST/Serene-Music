@@ -4,6 +4,16 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3] (28 Dec 2026)
+
+Everything from the five test versions below, and a little more.
+
+### Added
+- **The size of each theme effect:** Off, Small, Normal or Large for taps, tabs, pages, play, next, like and the rest, in Imported themes. It works with every theme, and the effect plays when you choose
+
+### Changed
+- Pull requests with only text in them no longer wait for the app and core tests
+
 ## [1.1.3-beta.5] (28 Dec 2026)
 
 The fifth test version of 1.1.3. Theme makers can write their own animations, and Furina's theme can move the way it was made to.
