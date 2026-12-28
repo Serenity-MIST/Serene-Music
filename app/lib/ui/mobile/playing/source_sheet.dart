@@ -47,10 +47,12 @@ class SourceSheet extends ConsumerWidget {
       }
     }
 
+    // The sheet may be closed by the time the choice is saved; what it showed is still old.
+    final all = ProviderScope.containerOf(context, listen: false);
     Future<void> done() async {
       if (t == null) return;
-      ref.invalidate(candidatesProvider(t.id));
-      ref.invalidate(wrongSongCountProvider(t.id));
+      all.invalidate(candidatesProvider(t.id));
+      all.invalidate(wrongSongCountProvider(t.id));
     }
 
     return PxSheet(
