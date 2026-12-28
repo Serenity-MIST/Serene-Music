@@ -16,7 +16,7 @@ The fifth test version of 1.1.3. Theme makers can write their own animations, an
 - **The log says more:** how smooth each page was every minute, each effect with its late frames, themes as they are put on, and each step of closing
 
 ### Changed
-- **The weekly backup is made by your server.** Your device no longer collects everything and uploads it each week. It needs one more file run in Supabase (`supabase/README.md`); without it the device makes the backup, as before
+- **The weekly backup is made by your server.** Your device no longer collects everything and uploads it each week.
 - An effect draws fewer pieces on a device that cannot keep up
 
 ### Fixed
