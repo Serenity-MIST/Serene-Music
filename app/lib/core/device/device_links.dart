@@ -103,7 +103,7 @@ void startSignInLinkListener() {
       appLog('sign-in link received (while running)');
       await _handleLink(call.arguments as String);
     } else if (call.method == 'networkDrop' && !kReleaseMode) {
-      // Debug-only test hook (adb broadcast, see MainActivity.kt).
+      // Debug-only test hook (adb broadcast, see SereneActivity.kt).
       final seconds = call.arguments is int ? call.arguments as int : 20;
       appLog('[player] network drop hook: asked for $seconds s');
       _networkDrops.add(seconds);

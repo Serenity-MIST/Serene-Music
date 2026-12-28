@@ -13,6 +13,7 @@ import '../../core/bridge/bridge.dart' show Track;
 import '../../core/desktop/desktop_window.dart';
 import '../../core/player/player_providers.dart';
 import '../../core/player/serene_player.dart' show openSongChoices;
+import '../../design/theme/opening.dart';
 import '../../design/design.dart';
 import '../../diagnostics/app_log.dart';
 import '../mobile/browse/actions.dart' show toggleLike;
@@ -258,7 +259,7 @@ class _PcShellState extends ConsumerState<PcShell> {
                 return Column(
                   children: [
                     // Each part keeps its own picture: a change in one leaves the others alone.
-                    RepaintBoundary(child: PcTitleBar(compact: compact, wide: box.maxWidth >= PcSize.wide, search: _search)),
+                    OpeningPart(0, child: RepaintBoundary(child: PcTitleBar(compact: compact, wide: box.maxWidth >= PcSize.wide, search: _search))),
                     Expanded(
                       child: Stack(
                         children: [
@@ -270,10 +271,10 @@ class _PcShellState extends ConsumerState<PcShell> {
                                 child: Row(
                                   children: [
                                     SizedBox(width: PcSize.gap),
-                                    RepaintBoundary(child: PcSidebar(compact: compact, wide: box.maxWidth >= PcSize.wide)),
+                                    OpeningPart(0.2, child: RepaintBoundary(child: PcSidebar(compact: compact, wide: box.maxWidth >= PcSize.wide))),
                                     SizedBox(width: PcSize.gap),
                                     Expanded(
-                                      child: ClipRRect(
+                                      child: OpeningPart(0.4, child: ClipRRect(
                                         borderRadius: PcRadius.panel,
                                         child: ColoredBox(
                                           color: PcColors.content,
@@ -300,9 +301,9 @@ class _PcShellState extends ConsumerState<PcShell> {
                                             ],
                                           ),
                                         ),
-                                      ),
+                                      )),
                                     ),
-                                    if (panel != null && beside) ...[SizedBox(width: PcSize.gap), ClipRRect(borderRadius: PcRadius.panel, child: panel)],
+                                    if (panel != null && beside) ...[SizedBox(width: PcSize.gap), OpeningPart(0.75, child: ClipRRect(borderRadius: PcRadius.panel, child: panel))],
                                     SizedBox(width: PcSize.gap),
                                   ],
                                 ),
@@ -313,7 +314,7 @@ class _PcShellState extends ConsumerState<PcShell> {
                         ],
                       ),
                     ),
-                    const RepaintBoundary(child: PcPlayerBar()),
+                    const OpeningPart(1, child: RepaintBoundary(child: PcPlayerBar())),
                   ],
                 );
               },

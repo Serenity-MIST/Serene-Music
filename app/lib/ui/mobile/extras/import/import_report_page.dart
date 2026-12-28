@@ -177,7 +177,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                     ),
                   ),
                 if (r.uncertain.isNotEmpty) ...[
-                  _Section('Check this one', top: 48),
+                  const _Section('Check this one', top: 48),
                   for (final m in r.uncertain)
                     _MissRow(
                       miss: m,
@@ -276,7 +276,7 @@ class _MissRow extends StatelessWidget {
               Container(
                 width: dp(18),
                 height: dp(18),
-                decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.warn),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.warn),
               ),
               SizedBox(width: dp(8)),
               Flexible(
@@ -305,7 +305,7 @@ class _MissRow extends StatelessWidget {
         child: Row(
           children: [
             uncertain
-                ? CoverArt(gradient: SereneCovers.dust, size: SereneSpace.rowCover)
+                ? const CoverArt(gradient: SereneCovers.dust, size: SereneSpace.rowCover)
                 : CoverArt(
                     color: SereneColors.surface2,
                     size: SereneSpace.rowCover,

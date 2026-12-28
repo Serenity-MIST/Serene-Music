@@ -101,7 +101,7 @@ class _SyncCapsuleState extends State<SyncCapsule> {
     final dot = outer * 0.34;
     final capsule = LayoutBuilder(builder: (context, c) {
       // CSS linear-gradient(110deg, ...): direction and line length for this box.
-      final a = 110 * math.pi / 180;
+      const a = 110 * math.pi / 180;
       final dx = math.sin(a), dy = -math.cos(a);
       final len = c.maxWidth * dx.abs() + height * dy.abs();
       final ax = dx * len / c.maxWidth, ay = dy * len / height;

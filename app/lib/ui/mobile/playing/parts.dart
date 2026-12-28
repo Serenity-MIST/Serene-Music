@@ -4,6 +4,8 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide RepeatMode;
+import 'package:serene_music/core/themes/theme_package.dart' show ThemeCue;
+import 'package:serene_music/design/theme/effects.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -35,6 +37,7 @@ Future<void> toggleLike(WidgetRef ref, String trackId, bool liked) async {
   final page = ref.context;
   final all = ProviderScope.containerOf(page, listen: false);
   try {
+    ThemeEffects.instance.came(!liked ? ThemeCue.like : ThemeCue.unlike);
     await all.read(playingBackendProvider).setLiked(trackId, !liked);
   } catch (_) {
     if (page.mounted) showSereneMessage(page, liked ? "Couldn't unlike this song." : "Couldn't like this song.");
@@ -67,12 +70,13 @@ class GentleError extends StatelessWidget {
 /// The mockups' progress ring: track at ink 14 %, amber arc from 12 o'clock
 /// with round caps. [radius] is the circle the stroke is centred on.
 class RingPainter extends CustomPainter {
-  RingPainter({required this.progress, required this.radius, required this.stroke, this.track = SereneColors.ink14, this.opacity = 1, this.knob = 0});
+  RingPainter({required this.progress, required this.radius, required this.stroke, this._track, this.opacity = 1, this.knob = 0});
   final double progress, radius, stroke, opacity;
 
   /// Diameter of the ink knob drawn at the arc end while seeking (0 = none).
   final double knob;
-  final Color track;
+  final Color? _track;
+  Color get track => _track ?? SereneColors.ink14;
 
   /// Draws one ring frame; shared with [SmoothRing].
   static void draw(
@@ -81,10 +85,11 @@ class RingPainter extends CustomPainter {
     required double progress,
     required double radius,
     required double stroke,
-    Color track = SereneColors.ink14,
+    Color? track,
     double opacity = 1,
     double knob = 0,
   }) {
+    track ??= SereneColors.ink14;
     if (opacity <= 0) return;
     final c = size.center(Offset.zero);
     final p = Paint()
@@ -562,7 +567,7 @@ class FlightCover extends StatelessWidget {
             decoded(coverDecodeAt(img, miniCoverLogicalOf(context), dpr)),
             decoded(coverDecodeAt(img, big, dpr), fade: true),
             // The hairline ring, as on every CoverArt.
-            const DecoratedBox(
+            DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: SereneColors.fill))),
             ),
@@ -681,7 +686,7 @@ class _UpNextPeekState extends ConsumerState<UpNextPeek> {
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onTap,
                 child: DecoratedBox(
-                  decoration: const ShapeDecoration(color: SereneColors.ink7, shape: StadiumBorder()),
+                  decoration: ShapeDecoration(color: SereneColors.ink7, shape: const StadiumBorder()),
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(dp(6), dp(4), dp(28), dp(4)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [

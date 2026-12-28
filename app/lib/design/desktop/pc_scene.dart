@@ -6,7 +6,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../core/themes/theme_now.dart';
 import '../covers.dart' show SereneCover;
+import '../theme/skin.dart';
+import '../theme/theme_art.dart';
 import 'pc_theme.dart';
 
 /// Shades of grey become dark to light in the app's colour, turned [by] degrees.
@@ -29,7 +32,9 @@ class PcScene extends StatelessWidget {
   const PcScene({super.key});
   @override
   Widget build(BuildContext context) {
-    final deep = PcTheme.now.value.tone(0.05, 0.7);
+    final scene = ThemeNow.instance.scene;
+    if (scene != null) return ThemeScene(scene);
+    final deep = Skin.or(PcTheme.worn.tone(0.05, 0.7), (s) => s.card);
     return RepaintBoundary(
       child: ExcludeSemantics(
         child: Stack(
@@ -65,7 +70,7 @@ class PcPictureArt extends StatelessWidget {
         // The picture may have been a file that is gone, or not a picture at all.
         if (p == PcPicture.own) return Image.file(File(own!), fit: BoxFit.cover, cacheWidth: wide, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => plain);
         return ColorFiltered(
-          colorFilter: _coloured(PcTheme.now.value, 0),
+          colorFilter: _coloured(PcTheme.worn, 0),
           child: Image.asset(p.asset, fit: BoxFit.cover, alignment: Alignment.centerRight, cacheWidth: picture == null ? null : wide, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox.expand()),
         );
       },
@@ -81,7 +86,7 @@ class PcSceneCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => ColorFiltered(
-      colorFilter: _coloured(PcTheme.now.value, (cover.index * 5 % 9 - 4) * 7.0),
+      colorFilter: _coloured(PcTheme.worn, (cover.index * 5 % 9 - 4) * 7.0),
       child: Image.asset(
         'assets/scenes/${cover.name}.webp',
         fit: BoxFit.cover,

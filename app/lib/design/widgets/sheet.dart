@@ -67,7 +67,7 @@ class SheetScaffold extends StatelessWidget {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
       padding: EdgeInsets.fromLTRB(SereneSpace.gutter, dp(30), SereneSpace.gutter, dp(80) + bottom),
-      decoration: const BoxDecoration(color: SereneColors.sheet, borderRadius: SereneRadii.sheet),
+      decoration: BoxDecoration(color: SereneColors.sheet, borderRadius: SereneRadii.sheet),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Center(child: ExcludeSemantics(child: Container(width: SereneSpace.grabW, height: SereneSpace.grabH, decoration: BoxDecoration(color: SereneColors.grabHandle, borderRadius: BorderRadius.circular(SereneSpace.grabH / 2))))),
         SizedBox(height: dp(40)),

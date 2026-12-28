@@ -28,6 +28,8 @@ import 'pages/pc_profile.dart';
 import 'pages/pc_settings.dart';
 import 'pages/pc_search.dart';
 import 'pages/pc_wrapped.dart';
+import 'package:serene_music/core/themes/theme_package.dart';
+import 'package:serene_music/design/theme/effects.dart';
 
 /// Which page is open, for the sidebar's highlight.
 enum PcPlace { home, search, library, liked, downloads, playlist, album, artist, settings, profile, other }
@@ -152,6 +154,7 @@ class PcNav extends ChangeNotifier {
       return Future.value();
     }
     _forward.clear();
+    ThemeEffects.instance.came(ThemeCue.page);
     return _push(r);
   }
 

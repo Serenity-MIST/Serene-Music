@@ -81,7 +81,7 @@ class _FileRow extends StatelessWidget {
     return Container(
       key: Key('importFile:${f.name}'),
       padding: EdgeInsets.symmetric(vertical: dp(18)),
-      decoration: const BoxDecoration(border: Border(top: BorderSide(color: SereneColors.line))),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: SereneColors.line))),
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -99,7 +99,7 @@ class _FileRow extends StatelessWidget {
               child: SizedBox(
                 height: dp(10),
                 child: Stack(children: [
-                  const Positioned.fill(child: ColoredBox(color: SereneColors.track)),
+                  Positioned.fill(child: ColoredBox(color: SereneColors.track)),
                   Positioned.fill(
                     child: Align(
                       alignment: Alignment.centerLeft,

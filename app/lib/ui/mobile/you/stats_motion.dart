@@ -4,6 +4,7 @@ import '../../../core/desktop/desktop.dart';
 import '../../../design/design.dart';
 import '../../../design/desktop/pc_theme.dart';
 import 'you_backend.dart' show DayStat;
+import 'package:serene_music/design/theme/skin.dart';
 
 /// A number that counts up from 0 the first time it is shown (and glides to a new value when it
 /// changes). Under "remove animations" it just shows the final text. [finalText] is what shows
@@ -118,7 +119,7 @@ class _WeekdayBarsState extends State<WeekdayBars> {
                         width: dp(40),
                         height: (_grown || reduced) && peak > 0 ? (box * widget.minutes[i] / peak).clamp(dp(8), box) : dp(8),
                         decoration: BoxDecoration(
-                          color: t == i ? SereneColors.on : (widget.minutes[i] == peak && peak > 0 ? (isDesktop ? SereneColors.on : SereneColors.ink) : isDesktop ? PcTheme.now.value.tone(0.32, 0.6) : SereneColors.ink20),
+                          color: t == i ? SereneColors.on : (widget.minutes[i] == peak && peak > 0 ? (isDesktop ? SereneColors.on : SereneColors.ink) : isDesktop ? Skin.or(PcTheme.worn.tone(0.32, 0.6), (s) => s.dim) : SereneColors.ink20),
                           borderRadius: SereneRadii.pill,
                         ),
                       ),

@@ -1,22 +1,37 @@
 import 'package:flutter/material.dart';
+import 'theme/skin.dart';
 import 'tokens.dart';
 
 /// Dark Serene theme: Inter, no splash, pill-shaped controls. Amber is NOT the
 /// Material primary colour (HANDOFF rule 3): stray Material parts come out ink; the
 /// design widgets set amber themselves where the mockups use it (on, progress, playing).
 ThemeData sereneTheme() {
-  const scheme = ColorScheme.dark(
-    primary: SereneColors.ink,
-    onPrimary: SereneColors.ground,
-    secondary: SereneColors.ink,
-    onSecondary: SereneColors.ground,
-    surface: SereneColors.surface,
-    onSurface: SereneColors.ink,
-    surfaceContainerHighest: SereneColors.surface2,
-    error: SereneColors.bad,
-    onError: SereneColors.ground,
-    outline: SereneColors.line,
-  );
+  final light = Skin.now?.light ?? false;
+  final scheme = light
+      ? ColorScheme.light(
+        primary: SereneColors.ink,
+        onPrimary: SereneColors.ground,
+        secondary: SereneColors.ink,
+        onSecondary: SereneColors.ground,
+        surface: SereneColors.surface,
+        onSurface: SereneColors.ink,
+        surfaceContainerHighest: SereneColors.surface2,
+        error: SereneColors.bad,
+        onError: SereneColors.ground,
+        outline: SereneColors.line,
+        )
+      : ColorScheme.dark(
+        primary: SereneColors.ink,
+        onPrimary: SereneColors.ground,
+        secondary: SereneColors.ink,
+        onSecondary: SereneColors.ground,
+        surface: SereneColors.surface,
+        onSurface: SereneColors.ink,
+        surfaceContainerHighest: SereneColors.surface2,
+        error: SereneColors.bad,
+        onError: SereneColors.ground,
+        outline: SereneColors.line,
+        );
   final text = TextTheme(
     displayLarge: SereneType.hero,
     headlineLarge: SereneType.title,
@@ -32,7 +47,7 @@ ThemeData sereneTheme() {
   );
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: light ? Brightness.light : Brightness.dark,
     fontFamily: SereneType.family,
     colorScheme: scheme,
     scaffoldBackgroundColor: SereneColors.ground,
@@ -42,14 +57,14 @@ ThemeData sereneTheme() {
     highlightColor: SereneColors.transparent,
     textSelectionTheme: TextSelectionThemeData(cursorColor: SereneColors.on, selectionColor: SereneColors.amberFaint, selectionHandleColor: SereneColors.on),
     dividerColor: SereneColors.line,
-    dividerTheme: const DividerThemeData(color: SereneColors.line, thickness: 0.75, space: 0.75),
-    iconTheme: const IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
-    primaryIconTheme: const IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
+    dividerTheme: DividerThemeData(color: SereneColors.line, thickness: 0.75, space: 0.75),
+    iconTheme: IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
+    primaryIconTheme: IconThemeData(color: SereneColors.ink, size: SereneSizes.themeIcon / SereneSizes.testScale),
     appBarTheme: const AppBarTheme(backgroundColor: SereneColors.transparent, elevation: 0, scrolledUnderElevation: 0),
-    bottomSheetTheme: const BottomSheetThemeData(
+    bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: SereneColors.sheet,
       modalBarrierColor: SereneColors.scrim,
-      shape: RoundedRectangleBorder(borderRadius: SereneRadii.sheet),
+      shape: const RoundedRectangleBorder(borderRadius: SereneRadii.sheet),
       showDragHandle: false,
     ),
     sliderTheme: SliderThemeData(
@@ -58,7 +73,7 @@ ThemeData sereneTheme() {
       inactiveTrackColor: SereneColors.track,
       thumbColor: SereneColors.ink,
       overlayColor: SereneColors.transparent,
-      thumbShape: RoundSliderThumbShape(enabledThumbRadius: SereneSpace.sliderKnob / 2, elevation: 0, pressedElevation: 0),
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: SereneSpace.sliderKnob / 2, elevation: 0, pressedElevation: 0),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? SereneColors.ground : SereneColors.ink),

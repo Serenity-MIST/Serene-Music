@@ -86,7 +86,7 @@ class _StatusIcons extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 130);
-    const ink = SereneColors.ink;
+    final ink = SereneColors.ink;
     final bars = Paint()..color = offline ? SereneColors.ink3 : ink;
     for (final r in const [Rect.fromLTWH(4, 26, 4, 4), Rect.fromLTWH(12, 20, 4, 10), Rect.fromLTWH(20, 14, 4, 16), Rect.fromLTWH(28, 8, 4, 22)]) {
       canvas.drawRect(r, bars);

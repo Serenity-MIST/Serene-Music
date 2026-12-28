@@ -138,7 +138,7 @@ class _UnlockCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Container(
     margin: EdgeInsets.only(bottom: dp(24)),
     padding: EdgeInsets.all(dp(40)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Your keys are locked', style: SereneType.row),
       Text('One passphrase opens all of them. They stay open on this $deviceWord until you $tapWord Lock now.', style: SereneType.meta),
@@ -170,7 +170,7 @@ class _KeyCard extends ConsumerWidget {
     final used = k.dailyLimit > 0 ? 'Used ${k.usedToday} of ${k.dailyLimit} today' : 'Used ${k.usedToday} today';
     return Container(
       padding: EdgeInsets.all(dp(40)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('${k.label} · ${k.hint}', style: SereneType.row)),
@@ -181,7 +181,7 @@ class _KeyCard extends ConsumerWidget {
                 label: 'Drag to reorder',
                 child: SizedBox.square(
                   dimension: SereneFit.minTapOf(context),
-                  child: const Center(child: Icon(Icons.drag_handle_rounded, color: SereneColors.ink2)),
+                  child: Center(child: Icon(Icons.drag_handle_rounded, color: SereneColors.ink2)),
                 ),
               ),
             ),

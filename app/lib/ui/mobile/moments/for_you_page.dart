@@ -288,7 +288,7 @@ class _MinuteWheelState extends State<_MinuteWheel> {
       excludeSemantics: true,
       child: Container(
         height: item * 3,
-        decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+        decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
         child: ListWheelScrollView.useDelegate(
           controller: _c,
           itemExtent: item,

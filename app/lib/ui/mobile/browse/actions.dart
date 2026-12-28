@@ -3,6 +3,8 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:serene_music/core/themes/theme_package.dart' show ThemeCue;
+import 'package:serene_music/design/theme/effects.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/bridge/bridge.dart';
@@ -86,6 +88,7 @@ Future<void> playCollection(
 
 Future<void> toggleLike(WidgetRef ref, Track t, bool liked) async {
   final all = ProviderScope.containerOf(ref.context, listen: false);
+  ThemeEffects.instance.came(liked ? ThemeCue.like : ThemeCue.unlike);
   await all.read(browseDataProvider).setLiked(t.id, liked);
   all.invalidate(likedIdsProvider);
   all.invalidate(likedCountProvider);
@@ -215,7 +218,7 @@ class _NameSheetState extends State<_NameSheet> {
           Container(
             height: SereneSpace.searchH,
             padding: EdgeInsets.symmetric(horizontal: dp(40)),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: SereneColors.field,
               borderRadius: SereneRadii.pill,
             ),

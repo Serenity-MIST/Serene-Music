@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import '../fit.dart';
 import '../haptics.dart';
 import '../icons.dart';
+import '../../core/themes/theme_package.dart' show ThemeArt, ThemeCue;
+import '../theme/effects.dart';
+import '../theme/skin.dart';
+import '../theme/theme_art.dart';
 import '../tokens.dart';
 import 'pressable.dart';
 
@@ -98,6 +102,7 @@ class _SereneHeartButtonState extends State<SereneHeartButton> with TickerProvid
     final next = !_target;
     if (next) SereneHaptics.confirm();
     _go(next);
+    ThemeEffects.instance.came(next ? ThemeCue.like : ThemeCue.unlike);
     widget.onChanged?.call(next);
   }
 
@@ -126,18 +131,18 @@ class _SereneHeartButtonState extends State<SereneHeartButton> with TickerProvid
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
-                if (_burst.value > 0 && _burst.value < 1)
+                if (_burst.value > 0 && _burst.value < 1 && Skin.now == null)
                   Positioned.fill(
                     child: CustomPaint(
                       key: const Key('sereneHeartBurst'),
                       painter: _BurstPainter(SereneMotion.enter.transform(_burst.value), _burst.value),
                     ),
                   ),
-                Opacity(opacity: 1 - f, child: SereneIcon(SereneIcons.heart, size: size, color: SereneColors.ink3)),
+                Opacity(opacity: 1 - f, child: ThemeOr(ThemeArt.heartOff, size: size, own: SereneIcon(SereneIcons.heart, size: size, color: SereneColors.ink3))),
                 Opacity(
                   key: const Key('sereneHeartFilled'),
                   opacity: f,
-                  child: Transform.scale(scale: scale, child: SereneIcon(SereneIcons.heartFilled, size: size, color: SereneColors.on)),
+                  child: Transform.scale(scale: scale, child: ThemeOr(ThemeArt.heartOn, size: size, own: SereneIcon(SereneIcons.heartFilled, size: size, color: SereneColors.on))),
                 ),
               ],
             ),

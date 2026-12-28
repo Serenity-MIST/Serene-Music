@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'fit.dart';
+import 'theme/opening.dart';
 import 'tokens.dart';
 
 /// Launch animation (fix #11), the end card of the concept video (finale.html,
@@ -233,7 +234,10 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
   bool _exiting = false;
   bool _done = false; // overlay removed
 
-  double get _end => _warm ? _warmEnd : _exitAt;
+  /// A theme's own opening, in place of the bloom.
+  ThemeOpening? _themed;
+
+  double get _end => _themed?.length ?? (_warm ? _warmEnd : _exitAt);
 
   @override
   void initState() {
@@ -242,6 +246,8 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
     _warm = SereneBoot._bootedOnce;
     SereneBoot._bootedOnce = true;
     SereneBoot.finished.value = false;
+    _themed = ThemeOpening.now;
+    if (_warm) _clock.time = _themed?.length ?? 0;
     _warmFonts();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     _timeout = Timer(_firstFrameTimeout, _startClock);
@@ -284,7 +290,8 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
       _done = false;
       _exiting = false;
       _atEnd = false;
-      _clock.time = 0;
+      _themed = ThemeOpening.now;
+      _clock.time = _themed?.length ?? 0; // a theme's: only the way back into the app
       _clock.breath = 0;
       _fade.value = 0; // the app waits 10 dp low, under the opaque overlay
     });
@@ -315,8 +322,18 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
   void _onTick(Duration elapsed) {
     final step = math.min((elapsed - _last).inMicroseconds / 1e6, _maxStep);
     _last = elapsed;
-    if (!_atEnd) {
-      _clock.time = math.min(_clock.time + step, _end);
+    final themed = _themed;
+    if (_exiting && themed != null) {
+      final before = _clock.time;
+      _clock.time += step;
+      themed.fire(before, _clock.time, MediaQueryData.fromView(View.of(context)).size);
+      ThemeOpening.leaving.value = _clock.time - themed.length;
+      if (_clock.time >= themed.length + themed.handoff) return _leave();
+    } else if (!_atEnd) {
+      final before = _clock.time;
+      // Nothing moves with "remove animations" on: its last picture, then Home.
+      _clock.time = themed != null && _calm ? _end : math.min(_clock.time + step, _end);
+      if (!_calm) themed?.fire(before, _clock.time, MediaQueryData.fromView(View.of(context)).size);
       if (_clock.time >= _end) {
         _atEnd = true;
         _mountApp();
@@ -340,8 +357,31 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
     _maybeExit();
   }
 
-  void _maybeExit() {
+  bool get _calm => View.of(context).platformDispatcher.accessibilityFeatures.disableAnimations;
+
+  /// The theme's opening has given way to Home.
+  void _leave() {
+    _ticker?.dispose();
+    _ticker = null;
+    ThemeOpening.leaving.value = null;
+    if (mounted) setState(() => _done = true);
+    SereneBoot.finished.value = true;
+  }
+
+  Future<void> _maybeExit() async {
     if (_exiting || !_atEnd || !_appDrawn || !mounted) return;
+    final themed = _themed;
+    if (themed != null && themed.handoff > 0 && !_calm) {
+      _fade.value = 1; // the parts of Home move by themselves
+      ThemeOpening.leaving.value = 0;
+      setState(() => _exiting = true);
+      return;
+    }
+    if (themed != null && _calm && !_warm) {
+      _exiting = true;
+      await Future<void>.delayed(Duration(milliseconds: (themed.still * 1000).round()));
+      if (!mounted) return;
+    }
     _ticker?.dispose(); // the one ticker is done; the fade takes over
     _ticker = null;
     setState(() => _exiting = true);
@@ -354,6 +394,7 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
   @override
   void dispose() {
     SereneBoot.finished.value = true;
+    ThemeOpening.leaving.value = null;
     _timeout?.cancel();
     _lifecycle?.dispose();
     _ticker?.dispose();
@@ -389,7 +430,7 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
                     listenable: _clock,
                     builder: (context, _) => IgnorePointer(
                       ignoring: _exiting,
-                      child: SereneLaunch(
+                      child: _themed != null ? FadeTransition(opacity: _themed!.handoff > 0 && !_calm ? kAlwaysCompleteAnimation : _overlayOpacity, child: CustomPaint(size: Size.infinite, painter: ThemeOpeningPainter(_themed!, _clock.time))) : SereneLaunch(
                         time: _clock.time,
                         fade: _overlayOpacity,
                         words: !_warm,
@@ -409,7 +450,7 @@ class _SereneBootState extends State<SereneBoot> with TickerProviderStateMixin {
 class _BootError extends StatelessWidget {
   const _BootError();
   @override
-  Widget build(BuildContext context) => const ColoredBox(
+  Widget build(BuildContext context) => ColoredBox(
         color: SereneColors.ground,
         child: Center(
           child: Text(

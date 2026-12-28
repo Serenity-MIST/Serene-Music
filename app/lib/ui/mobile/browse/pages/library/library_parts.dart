@@ -199,7 +199,7 @@ class SortRow extends StatelessWidget {
       Container(
         width: dp(220),
         padding: EdgeInsets.all(dp(6)),
-        decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+        decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
         child: Row(children: [
           _Thumb(icon: SereneIcons.viewList, on: !grid, label: 'List', onTap: () => onGrid(false)),
           SizedBox(width: dp(4)),

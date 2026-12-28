@@ -68,7 +68,7 @@ class AlarmPage extends ConsumerWidget {
         SettingAnchor(id: 'alarm.wake', child: Container(
           constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
           padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 8), SereneFit.realDp(context, 8), SereneFit.realDp(context, 12), SereneFit.realDp(context, 8)),
-          decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+          decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
           child: Row(children: [
             cover,
             SizedBox(width: SereneFit.realDp(context, SereneSizes.rowGap)),
@@ -219,7 +219,7 @@ class _LockPreview extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: dp(25)),
         decoration: BoxDecoration(
           borderRadius: SereneRadii.pill,
-          gradient: LinearGradient(begin: at(-1), end: at(1), colors: const [SereneColors.tintCapsule, SereneColors.surface, SereneColors.surface], stops: const [0, 0.75, 1]),
+          gradient: LinearGradient(begin: at(-1), end: at(1), colors: [SereneColors.tintCapsule, SereneColors.surface, SereneColors.surface], stops: const [0, 0.75, 1]),
         ),
         child: Row(children: [
           cover,
@@ -234,7 +234,7 @@ class _LockPreview extends StatelessWidget {
             height: dp(120),
             padding: EdgeInsets.symmetric(horizontal: dp(44)),
             alignment: Alignment.center,
-            decoration: const BoxDecoration(color: SereneColors.ink, borderRadius: SereneRadii.pill),
+            decoration: BoxDecoration(color: SereneColors.ink, borderRadius: SereneRadii.pill),
             child: SereneFitLabel('Stop', style: SereneType.button.copyWith(color: SereneColors.ground)),
           ),
         ]),

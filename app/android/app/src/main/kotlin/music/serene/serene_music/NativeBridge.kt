@@ -19,7 +19,7 @@ import java.lang.ref.WeakReference
 /**
  * The channel for everything that must also work with no screen (a car or the
  * night job started Serene). It hangs off the engine that plays music, not off
- * MainActivity. Only voice typing needs the screen.
+ * SereneActivity. Only voice typing needs the screen.
  */
 object NativeBridge {
     private const val CHANNEL = "music.serene/native"
@@ -28,7 +28,7 @@ object NativeBridge {
     private var channel: MethodChannel? = null
 
     /** The open screen, for voice typing. */
-    var screen: WeakReference<MainActivity>? = null
+    var screen: WeakReference<SereneActivity>? = null
 
     /** Safe to call again for the same engine. Main thread only. */
     fun attach(context: Context, to: FlutterEngine) {
@@ -111,6 +111,17 @@ object NativeBridge {
                 "songSavingStop" -> {
                     SongDownloadService.stop(app)
                     result.success(null)
+                }
+                "appIcon" -> result.success(AppIcon.current(app))
+                "setAppIcon" -> background(result) {
+                    AppIcon.set(app, call.argument<String>("id") ?: "")
+                    null
+                }
+                "canPinShortcut" -> result.success(AppIcon.canPin(app))
+                "pinShortcut" -> background(result) {
+                    AppIcon.pin(
+                        app, call.argument<String>("id")!!, call.argument<String>("label")!!, call.argument<ByteArray>("picture")!!,
+                    )
                 }
                 "aiDeviceKey" -> background(result) { DeviceKey.get(app) }
                 "speak" -> Speaker.speak(app, call.argument<String>("text") ?: "", result)

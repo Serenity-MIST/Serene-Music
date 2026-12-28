@@ -9,7 +9,7 @@ class DownloadsMock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget gap(double px) => SizedBox(height: dp(px));
-    Widget amberFoot(String a, String b) => Text.rich(TextSpan(style: SereneType.meta, children: [TextSpan(text: a, style: const TextStyle(color: SereneColors.amber)), TextSpan(text: b)]));
+    Widget amberFoot(String a, String b) => Text.rich(TextSpan(style: SereneType.meta, children: [TextSpan(text: a, style: TextStyle(color: SereneColors.amber)), TextSpan(text: b)]));
     return SereneScaffold(
       body: SingleChildScrollView(
         physics: const NeverScrollableScrollPhysics(),

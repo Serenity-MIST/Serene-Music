@@ -327,7 +327,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
         Container(
           height: SereneSpace.searchH,
           padding: EdgeInsets.only(left: dp(40), right: dp(16)),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: SereneColors.field,
             borderRadius: SereneRadii.pill,
           ),
@@ -411,7 +411,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
   Widget _runningBody() {
     final known = _progress.known;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -442,7 +442,7 @@ class _ImportPlaylistPageState extends ConsumerState<ImportPlaylistPage> {
   }
 
   Widget _failedBody() => Padding(
-    padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+    padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
     child: ErrorState(
       title: "Couldn't import this playlist",
       message: _error ?? 'Something went wrong. Check the link and try again.',
@@ -472,7 +472,7 @@ class _Bar extends StatelessWidget {
         height: h,
         child: Stack(
           children: [
-            const Positioned.fill(child: ColoredBox(color: SereneColors.track)),
+            Positioned.fill(child: ColoredBox(color: SereneColors.track)),
             TweenAnimationBuilder<double>(
               tween: Tween<double>(end: (value ?? 0.08).clamp(0.0, 1.0)),
               duration: duration,

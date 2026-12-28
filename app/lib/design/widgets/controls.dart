@@ -7,6 +7,9 @@ import '../desktop/pc_kit.dart';
 import '../fit.dart';
 import '../haptics.dart';
 import '../text_format.dart';
+import '../../core/themes/theme_package.dart' show ThemeArt, ThemeCue;
+import '../theme/effects.dart';
+import '../theme/theme_art.dart';
 import '../tokens.dart';
 import 'fit_label.dart';
 
@@ -184,7 +187,7 @@ class SereneSegmented<T> extends StatelessWidget {
     final n = segments.length;
     final reduced = SereneMotion.reduced(context);
     return Container(
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+      decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
       child: LayoutBuilder(builder: (context, c) {
         final segW = (c.maxWidth - 2 * pad - gap * (n - 1)) / n;
         // Labels are one line (they shrink to fit), so the height only follows the line.
@@ -211,7 +214,7 @@ class SereneSegmented<T> extends StatelessWidget {
               top: thumbTop,
               width: segW,
               height: thumbH,
-              child: const DecoratedBox(decoration: BoxDecoration(color: SereneColors.ink, borderRadius: SereneRadii.pill)),
+              child: DecoratedBox(decoration: BoxDecoration(color: SereneColors.strong, borderRadius: SereneRadii.pill)),
             ),
           ),
           Padding(
@@ -418,10 +421,16 @@ class _SereneSliderState extends State<SereneSlider> with SingleTickerProviderSt
                 }
               : null,
           onHorizontalDragStart: enabled ? (d) => _set(_valueAt(d.localPosition.dx, w)) : null,
-          onHorizontalDragUpdate: enabled ? (d) => _set(_valueAt(d.localPosition.dx, w)) : null,
+          onHorizontalDragUpdate: enabled
+              ? (d) {
+                  ThemeEffects.instance.cue(ThemeCue.drag);
+                  _set(_valueAt(d.localPosition.dx, w));
+                }
+              : null,
           onHorizontalDragEnd: enabled
               ? (_) {
                   _grab(false);
+                  ThemeEffects.instance.cue(ThemeCue.drop);
                   widget.onChangeEnd?.call(widget.value);
                 }
               : null,
@@ -464,7 +473,7 @@ class _SereneSliderState extends State<SereneSlider> with SingleTickerProviderSt
                     top: (boxH - knob) / 2,
                     width: knob,
                     height: knob,
-                    child: const DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink)),
+                    child: ThemeOr(ThemeArt.thumb, size: knob, own: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink))),
                   ),
                   if (widget.showValue && grow > 0)
                     Positioned(

@@ -6,11 +6,11 @@ library;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 
-import '../../../../../design/design.dart';
 import '../../../../../core/bridge/bridge.dart' show Album, Mix;
 import '../../../../../diagnostics/app_log.dart';
 import '../../helpers.dart' show normaliseImageUrl;
 import '../search/merge.dart' show albumKey;
+import 'package:serene_music/design/theme/skin.dart';
 
 const double minCardContrast = 4.5;
 
@@ -33,8 +33,11 @@ class CardColors {
 }
 
 CardColors cardColorsFor(Color tint) {
-  const light = SereneColors.ink;
-  const dark = SereneColors.ground;
+  final skin = Skin.now;
+  if (skin != null && skin.light) tint = Color.lerp(tint, skin.card, 0.72)!;
+  // Always these two: the card is painted from a cover, whatever the theme.
+  const light = Color(0xFFF4F1EA);
+  const dark = Color(0xFF0B0D10);
   var card = Color.fromARGB(255, (tint.r * 255).round(), (tint.g * 255).round(), (tint.b * 255).round());
   for (var i = 0; i < 12; i++) {
     final onLight = contrastRatio(light, card);

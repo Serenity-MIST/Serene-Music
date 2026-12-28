@@ -11,6 +11,9 @@ import '../covers.dart';
 import '../fit.dart';
 import '../glyph.dart';
 import '../icons.dart';
+import '../../core/themes/theme_package.dart' show ThemeCue;
+import '../theme/effects.dart';
+import '../theme/opening.dart';
 import '../tokens.dart';
 import 'basics.dart';
 import 'buttons.dart';
@@ -144,7 +147,7 @@ class _RenderHitSlop extends RenderProxyBox {
 /// ticker, so the content is never rebuilt per frame. It eases to still over 1.2 s
 /// when paused and is off with "remove animations".
 class MiniPlayer extends StatelessWidget {
-  const MiniPlayer({super.key, required this.title, required this.artist, this.image, this.gradient, this.cover, this.tint = SereneColors.miniPlayerDefault, this.progress = 0, this.playing = true, this.onTap, this.onPlayPause, this.heroTag, this.onArtistTap, this.glow = false, this.glowColors, this.liked, this.onLikedChanged, this.buffering = false});
+  const MiniPlayer({super.key, required this.title, required this.artist, this.image, this.gradient, this.cover, this._tint, this.progress = 0, this.playing = true, this.onTap, this.onPlayPause, this.heroTag, this.onArtistTap, this.glow = false, this.glowColors, this.liked, this.onLikedChanged, this.buffering = false});
   final String title;
   final String artist;
 
@@ -165,7 +168,8 @@ class MiniPlayer extends StatelessWidget {
   final SereneCover? cover;
 
   /// Pill fill. For a cover tint use [SereneColors.miniTint].
-  final Color tint;
+  final Color? _tint;
+  Color get tint => _tint ?? SereneColors.miniPlayerDefault;
   final double progress;
   final bool playing;
   final VoidCallback? onTap;
@@ -250,8 +254,8 @@ class MiniPlayer extends StatelessWidget {
               width: discSize,
               height: discSize,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
-              child: SerenePlayPauseIcon(playing: playing, size: discSize * 0.46, color: SereneColors.ground),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.strong),
+              child: SerenePlayPauseIcon(playing: playing, size: discSize * 0.46, color: SereneColors.onStrong),
             ),
           ),
         ]),
@@ -556,7 +560,7 @@ class SereneNavBar extends StatelessWidget {
       // Fixed enough for the Stack of tabs, but grows with the text scale (label line).
       height: SereneFit.realDp(context, SereneSizes.nav) + (MediaQuery.textScalerOf(context).scale(SereneType.navLabel.fontSize!) - SereneType.navLabel.fontSize!).clamp(0.0, 100.0) * 1.3,
       padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 8), vertical: SereneFit.realDp(context, 6)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+      decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
       child: LayoutBuilder(builder: (_, c) {
         final w = c.maxWidth / items.length;
         return Stack(children: [
@@ -567,7 +571,7 @@ class SereneNavBar extends StatelessWidget {
             width: w,
             top: 0,
             bottom: 0,
-            child: Container(decoration: const BoxDecoration(color: SereneColors.fillStrong, borderRadius: SereneRadii.pill)),
+            child: Container(decoration: BoxDecoration(color: SereneColors.fillStrong, borderRadius: SereneRadii.pill)),
           ),
           Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (var i = 0; i < items.length; i++)
@@ -577,7 +581,10 @@ class SereneNavBar extends StatelessWidget {
                   semanticLabel: items[i].label,
                   selected: i == index,
                   pressedColor: SereneColors.transparent,
-                  onTap: () => onChanged(i),
+                  onTap: () {
+                    ThemeEffects.instance.came(ThemeCue.tab);
+                    onChanged(i);
+                  },
                   child: TweenAnimationBuilder<Color?>(
                     tween: ColorTween(end: i == index ? SereneColors.ink : SereneColors.ink3),
                     duration: SereneMotion.arriveShort,
@@ -662,8 +669,8 @@ class SereneScaffold extends StatelessWidget {
         child: SafeArea(bottom: !hasChrome, child: body),
       ),
       if (miniPlayer != null)
-        Positioned(left: SereneSpace.floatSide, right: SereneSpace.floatSide, bottom: (navTop ?? navGap) + (nav == null ? 0 : chromeGap), child: miniPlayer!),
-      if (nav != null) Positioned(left: SereneSpace.floatSide, right: SereneSpace.floatSide, bottom: navGap, child: nav!),
+        Positioned(left: SereneSpace.floatSide, right: SereneSpace.floatSide, bottom: (navTop ?? navGap) + (nav == null ? 0 : chromeGap), child: OpeningPart(0.85, child: miniPlayer!)),
+      if (nav != null) Positioned(left: SereneSpace.floatSide, right: SereneSpace.floatSide, bottom: navGap, child: OpeningPart(1, child: nav!)),
     ]);
     final t = tint;
     // How far the floating chrome reaches up, so message pop-ups sit above it.

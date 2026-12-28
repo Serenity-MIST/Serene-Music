@@ -19,12 +19,13 @@ import 'pressable.dart';
 /// SerenePlayPauseIcon(playing: isPlaying, size: 28, color: SereneColors.ink)
 /// ```
 class SerenePlayPauseIcon extends StatefulWidget {
-  const SerenePlayPauseIcon({super.key, required this.playing, this.size = 24, this.color = SereneColors.ink});
+  const SerenePlayPauseIcon({super.key, required this.playing, this.size = 24, this._color});
 
   /// True shows the pause bars (the song is playing); false shows the play triangle.
   final bool playing;
   final double size;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? SereneColors.ink;
 
   static const Duration duration = SereneMotion.short;
 
@@ -241,8 +242,8 @@ class _SerenePlayPauseButtonState extends State<SerenePlayPauseButton> with Tick
               width: size,
               height: size,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ink),
-              child: SerenePlayPauseIcon(playing: widget.playing, size: size * 0.46, color: SereneColors.ground),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.strong),
+              child: SerenePlayPauseIcon(playing: widget.playing, size: size * 0.46, color: SereneColors.onStrong),
             ),
           ],
         ),

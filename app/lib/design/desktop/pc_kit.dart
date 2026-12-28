@@ -13,6 +13,10 @@ import 'package:flutter/services.dart';
 import '../../core/desktop/desktop.dart';
 import '../../diagnostics/use_log.dart';
 import '../design.dart';
+import '../../core/themes/theme_package.dart' show ThemeArt, ThemeCue;
+import '../theme/effects.dart';
+import '../theme/skin.dart';
+import '../theme/theme_art.dart';
 import 'pc_theme.dart';
 
 export 'pc_look.dart';
@@ -71,50 +75,50 @@ class PcRadius {
   static BorderRadius get flyout => _of(18);
 
   /// The panels the window is made of, and the cards on a page.
-  static BorderRadius get panel => _of(20);
+  static BorderRadius get panel => Skin.now?.panelRadius == null ? _of(20) : BorderRadius.circular(px(Skin.now!.panelRadius!));
 }
 
 class PcColors {
   PcColors._();
 
   /// The page.
-  static Color get content => PcTones.surface(0.047, 0.34);
+  static Color get content => Skin.or(PcTones.surface(0.047, 0.34), (s) => s.panel);
 
   /// A group of settings.
-  static Color get panel => PcTones.surface(0.115, 0.3);
+  static Color get panel => Skin.or(PcTones.surface(0.115, 0.3), (s) => s.card);
 
   /// A card on a page, one step up from it.
-  static Color get card => PcTones.surface(0.083, 0.32);
+  static Color get card => Skin.or(PcTones.surface(0.083, 0.32), (s) => s.card);
 
   /// Menus, flyouts and dialogs.
-  static Color get flyout => PcTones.surface(0.135, 0.28);
-  static const edge = Color(0x24F4F1EA);
-  static const line = Color(0x17F4F1EA);
-  static const hover = SereneColors.ink7;
-  static Color get selected => PcLook.on.withValues(alpha: 0.2);
+  static Color get flyout => Skin.or(PcTones.surface(0.135, 0.28), (s) => s.card2);
+  static Color get edge => Skin.or(const Color(0x24F4F1EA), (s) => s.line);
+  static Color get line => Skin.or(const Color(0x17F4F1EA), (s) => s.line);
+  static Color get hover => SereneColors.ink7;
+  static Color get selected => Skin.or(PcLook.on.withValues(alpha: 0.2), (s) => s.card2);
 
   /// Second lines. Solid, so it reads the same on every surface.
-  static const quiet = Color(0xFFADB0B0);
+  static Color get quiet => Skin.or(const Color(0xFFADB0B0), (s) => s.ink2);
 
   /// The title bar, the sidebar and the player.
-  static Color get frame => PcTones.surface(0.036, 0.34);
+  static Color get frame => Skin.or(PcTones.surface(0.036, 0.34), (s) => s.bg);
 
   /// Now Playing and the small player, a little lighter than [frame].
-  static Color get stage => PcTones.surface(0.075, 0.45);
+  static Color get stage => Skin.or(PcTones.surface(0.075, 0.45), (s) => s.panel);
 }
 
 class PcType {
   PcType._();
-  static final page = SereneType.hero.copyWith(fontSize: px(28), height: 1.15, fontWeight: FontWeight.w800, letterSpacing: px(-0.8));
-  static final hero = SereneType.hero.copyWith(fontSize: px(40), height: 1.12, fontWeight: FontWeight.w900, letterSpacing: px(-1.2));
-  static final section = SereneType.section.copyWith(fontSize: px(22), height: 1.2, fontWeight: FontWeight.w800, letterSpacing: px(-0.4));
+  static TextStyle get page => Skin.heading(SereneType.hero.copyWith(fontSize: px(28), height: 1.15, fontWeight: FontWeight.w800, letterSpacing: px(-0.8)));
+  static TextStyle get hero => Skin.heading(SereneType.hero.copyWith(fontSize: px(40), height: 1.12, fontWeight: FontWeight.w900, letterSpacing: px(-1.2)));
+  static TextStyle get section => Skin.heading(SereneType.section.copyWith(fontSize: px(22), height: 1.2, fontWeight: FontWeight.w800, letterSpacing: px(-0.4)));
 
   /// The name of a small part: a panel, a column.
-  static final part = SereneType.rowStrong.copyWith(fontSize: px(16), height: 1.25, fontWeight: FontWeight.w700);
-  static final row = SereneType.row.copyWith(fontSize: px(14), height: 1.3);
-  static final cell = SereneType.row.copyWith(fontSize: px(13), height: 1.3);
-  static final rowStrong = SereneType.rowStrong.copyWith(fontSize: px(14), height: 1.3);
-  static final meta = SereneType.meta.copyWith(fontSize: px(12), height: 1.35, color: PcColors.quiet);
+  static TextStyle get part => SereneType.rowStrong.copyWith(fontSize: px(16), height: 1.25, fontWeight: FontWeight.w700);
+  static TextStyle get row => SereneType.row.copyWith(fontSize: px(14), height: 1.3);
+  static TextStyle get cell => SereneType.row.copyWith(fontSize: px(13), height: 1.3);
+  static TextStyle get rowStrong => SereneType.rowStrong.copyWith(fontSize: px(14), height: 1.3);
+  static TextStyle get meta => SereneType.meta.copyWith(fontSize: px(12), height: 1.35, color: PcColors.quiet);
 }
 
 /// The box round a menu, a flyout or a dialog.
@@ -158,7 +162,7 @@ class PcTap extends StatefulWidget {
     this.onMenu,
     this.radius,
     this.color = SereneColors.transparent,
-    this.hover = PcColors.hover,
+    this._hover,
     this.label,
     this.selected,
     this.builder,
@@ -178,7 +182,8 @@ class PcTap extends StatefulWidget {
   final ValueChanged<Offset>? onMenu;
   final BorderRadius? radius;
   final Color color;
-  final Color hover;
+  final Color? _hover;
+  Color get hover => _hover ?? PcColors.hover;
 
   /// What a screen reader says; null reads the text inside.
   final String? label;
@@ -214,6 +219,7 @@ class _PcTapState extends State<PcTap> {
 
   void _tap() {
     logPress(context, label: widget.label ?? widget.tooltip);
+    ThemeEffects.instance.pressing(context);
     widget.onTap?.call();
   }
 
@@ -321,6 +327,12 @@ class PcIcon extends StatelessWidget {
   /// Its keyboard shortcut, shown in the tooltip.
   final String? keys;
 
+  /// A like button in a theme's own shape.
+  Widget? get _heart {
+    final a = identical(icon, SereneIcons.heart) ? ThemeArt.heartOff : identical(icon, SereneIcons.heartSolid) ? ThemeArt.heartOn : null;
+    return a == null || themeArt(a) == null ? null : ThemeOr(a, size: px(glyph * 1.15), own: const SizedBox.shrink());
+  }
+
   @override
   Widget build(BuildContext context) => PcTap(
     onTap: onTap,
@@ -332,7 +344,7 @@ class PcIcon extends StatelessWidget {
     builder: (context, active, _) => SizedBox.square(
       dimension: px(size),
       child: Center(
-        child: SereneIcon(
+        child: _heart ?? SereneIcon(
           icon,
           size: px(glyph),
           color: onTap == null
@@ -414,7 +426,10 @@ class PcTabs<T> extends StatelessWidget {
       children: [
         for (final (v, name) in tabs)
           PcTap(
-            onTap: () => onChanged(v),
+            onTap: () {
+              ThemeEffects.instance.came(ThemeCue.tab);
+              onChanged(v);
+            },
             selected: v == selected,
             hover: SereneColors.transparent,
             builder: (context, active, _) => Container(
@@ -493,6 +508,28 @@ class _PcSliderState extends State<PcSlider> {
     widget.onChangeEnd?.call(v);
   }
 
+  /// The theme's own handle, over the drawn one.
+  Widget _thumb(bool shown, Widget line) {
+    final f = shown ? themeArt(ThemeArt.thumb) : null;
+    if (f == null) return line;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        line,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                clipBehavior: Clip.none,
+                children: [Positioned(left: box.maxWidth * widget.value.clamp(0.0, 1.0) - px(10), top: box.maxHeight / 2 - px(10), child: ThemePicture(f, width: px(20), height: px(20)))],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final on = widget.onChanged != null;
@@ -538,19 +575,21 @@ class _PcSliderState extends State<PcSlider> {
               onHorizontalDragUpdate: on
                   ? (d) {
                       widget.onChanged!(_of(d.localPosition));
+                      ThemeEffects.instance.cue(ThemeCue.drag);
                       setState(() => _at = _of(d.localPosition));
                     }
                   : null,
               onHorizontalDragEnd: on
                   ? (_) {
                       setState(() => _drag = false);
+                      ThemeEffects.instance.cue(ThemeCue.drop);
                       widget.onChangeEnd?.call(widget.value);
                     }
                   : null,
-              child: CustomPaint(
+              child: _thumb(active && widget.colors == null, CustomPaint(
                 size: Size(double.infinity, px(24)),
                 painter: _SliderPainter(widget.value.clamp(0.0, 1.0), active, _focus, on, _at == null || widget.hint == null ? null : widget.hint!(_at!), _at ?? 0, widget.amber, widget.colors),
-              ),
+              )),
             ),
           ),
         ),
@@ -687,7 +726,7 @@ class _PcFieldState extends State<PcField> {
         height: px(widget.height),
         clipBehavior: Clip.antiAlias,
         foregroundDecoration: BoxDecoration(borderRadius: PcRadius.control, border: Border.all(color: PcColors.line, width: px(1))),
-        decoration: BoxDecoration(color: on ? PcColors.content : const Color(0x33000000), borderRadius: PcRadius.control),
+        decoration: BoxDecoration(color: on ? PcColors.content : Skin.or(const Color(0x33000000), (s) => s.light ? s.card.withValues(alpha: 0.7) : const Color(0x33000000)), borderRadius: PcRadius.control),
         child: Stack(
           children: [
             Positioned.fill(
@@ -735,7 +774,7 @@ class _PcFieldState extends State<PcField> {
                 ),
               ),
             ),
-            if (on) Positioned(left: 0, right: 0, bottom: 0, height: px(2), child: const ColoredBox(color: SereneColors.ink)),
+            if (on) Positioned(left: 0, right: 0, bottom: 0, height: px(2), child: ColoredBox(color: SereneColors.ink)),
           ],
         ),
       );

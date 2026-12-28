@@ -200,7 +200,7 @@ class _CalmScrim extends StatelessWidget {
   const _CalmScrim();
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
+  Widget build(BuildContext context) => DecoratedBox(
         key: ValueKey('calm-scrim'),
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -378,7 +378,7 @@ class _CalmLyrics extends ConsumerStatefulWidget {
   const _CalmLyrics({required this.snapshot});
   final PlayerSnapshot snapshot;
 
-  static final style = TextStyle(
+  static TextStyle get style => TextStyle(
     fontFamily: SereneType.row.fontFamily,
     fontSize: dp(76),
     fontWeight: FontWeight.w700,
@@ -389,7 +389,7 @@ class _CalmLyrics extends ConsumerStatefulWidget {
   );
 
   /// Solid white with a stronger shadow, for the high-contrast option.
-  static final contrastStyle = style.copyWith(
+  static TextStyle get contrastStyle => style.copyWith(
     color: SereneColors.white,
     shadows: [
       Shadow(color: SereneColors.shadow55, offset: Offset(0, dp(2)), blurRadius: dp(14)),

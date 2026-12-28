@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../device/app_icons.dart' show AppIcons;
 import '../device/native_bridge.dart';
 import '../player/player_prefs.dart' show parseBoolSetting;
 
@@ -49,6 +50,9 @@ class Nightly {
         return null;
       case 'mediaVolumeChanged':
         SereneNative.volumeKeys.add(null);
+        return null;
+      case 'shortcutAdded':
+        AppIcons.shortcutAdded.add('${c.arguments}');
         return null;
       default:
         throw MissingPluginException();

@@ -223,7 +223,7 @@ class CollectionView extends ConsumerWidget {
 /// The round Back button of a collection page's top bar (an empty box of the same size on a root page).
 Widget _backButton(BuildContext context) => Navigator.canPop(context)
     ? TopRoundButton(icon: SereneIcons.back, tooltip: 'Back', onTap: () => Navigator.maybePop(context))
-    : SizedBox(width: SereneSpace.roundBtn, height: SereneSpace.roundBtn);
+    : const SizedBox(width: SereneSpace.roundBtn, height: SereneSpace.roundBtn);
 
 /// Wraps a loading, error or empty state with a back button.
 class PageShell extends StatelessWidget {
@@ -717,7 +717,7 @@ class _DownloadCapsule extends StatelessWidget {
         ),
         0,
       ),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: SereneColors.surface,
         borderRadius: SereneRadii.pill,
       ),

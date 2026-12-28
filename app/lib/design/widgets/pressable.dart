@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import '../../core/desktop/desktop.dart';
 import '../../diagnostics/use_log.dart';
 import '../desktop/pc_kit.dart';
+import '../theme/effects.dart';
 import '../tokens.dart';
 
 /// The one pressed look for anything tappable (design/MOTION.md section 6, #84, #125, #126).
@@ -43,7 +44,7 @@ class SerenePressable extends StatefulWidget {
     this.onLongPress,
     this.shape = const StadiumBorder(),
     this.color = SereneColors.transparent,
-    this.pressedColor = SereneColors.surface2,
+    this._pressedColor,
     this.haptic,
     this.semanticLabel,
     this.selected,
@@ -71,7 +72,8 @@ class SerenePressable extends StatefulWidget {
 
   /// Fill at rest (transparent for a row, surface for a pill) and while pressed.
   final Color color;
-  final Color pressedColor;
+  final Color? _pressedColor;
+  Color get pressedColor => _pressedColor ?? SereneColors.surface2;
 
   /// A [SereneHaptics] call fired on lift, just before [onTap], for example
   /// `SereneHaptics.toggle`. Never for automatic events.
@@ -180,6 +182,7 @@ class _SerenePressableState extends State<SerenePressable> with TickerProviderSt
     // On a PC the PcTap underneath says it.
     if (!isDesktop) logPress(context, label: widget.semanticLabel);
     widget.haptic?.call();
+    ThemeEffects.instance.pressing(context);
     widget.onTap?.call();
   }
 

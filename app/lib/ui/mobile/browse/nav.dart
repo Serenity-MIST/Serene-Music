@@ -11,6 +11,8 @@ import 'pages/album_page.dart';
 import 'pages/artist_page.dart';
 import 'pages/collection_page.dart';
 import 'pages/library_lists.dart';
+import 'package:serene_music/core/themes/theme_package.dart';
+import 'package:serene_music/design/theme/effects.dart';
 
 /// The PC app shows pages its own way: it sets this, and every page the shared code
 /// opens goes through it. Null on a phone.
@@ -24,7 +26,12 @@ Future<T?>? pushOnDesktop<T>(Widget page) => desktopPush?.call(page).then((v) =>
 /// (power2.inOut) while the old page dims out (0.3 s, power3.in) and the new
 /// one fades in around the cover.
 Future<T?> pushBrowse<T>(BuildContext context, Widget page) =>
-    pushOnDesktop<T>(page) ?? Navigator.of(context).push<T>(browseRoute<T>(page));
+    pushOnDesktop<T>(page) ?? _push<T>(context, page);
+
+Future<T?> _push<T>(BuildContext context, Widget page) {
+  ThemeEffects.instance.came(ThemeCue.page);
+  return Navigator.of(context).push<T>(browseRoute<T>(page));
+}
 
 PageRouteBuilder<T> browseRoute<T>(Widget page) => SereneBrowseRoute<T>(page);
 

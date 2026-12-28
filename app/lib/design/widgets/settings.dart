@@ -41,7 +41,7 @@ class SettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => isDesktop ? PcGroup(children: children) : Container(
         padding: EdgeInsets.symmetric(vertical: flush ? 0 : SereneFit.realDp(context, 6)),
-        decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+        decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
         child: Column(children: [
           // The hairline is drawn over the top 2 px of the row (an inset shadow in the
           // mockup), so it adds no height.
@@ -50,7 +50,7 @@ class SettingsGroup extends StatelessWidget {
                 ? children[i]
                 : Stack(children: [
                     children[i],
-                    Positioned(left: 0, right: 0, top: 0, height: dp(2), child: const ExcludeSemantics(child: IgnorePointer(child: ColoredBox(color: SereneColors.line)))),
+                    Positioned(left: 0, right: 0, top: 0, height: dp(2), child: ExcludeSemantics(child: IgnorePointer(child: ColoredBox(color: SereneColors.line)))),
                   ]),
         ]),
       );
@@ -187,7 +187,7 @@ class NavRow extends StatelessWidget {
             width: r(SereneSizes.navPillDisc),
             height: r(SereneSizes.navPillDisc),
             alignment: Alignment.center,
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface2),
             child: sereneGlyph(icon, size: isDesktop ? px(18) : r(SereneSizes.rowIcon), color: SereneColors.ink),
           ),
           SizedBox(width: r(14)),
@@ -315,7 +315,7 @@ class SliderRow extends StatelessWidget {
     final labelStyle = SereneType.meta.copyWith(fontWeight: FontWeight.w700).tabular;
     return Container(
       padding: hasFoot || inlineLabels ? padding : padding.copyWith(bottom: math.max(0.0, padding.bottom - edge)),
-      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+      decoration: isDesktop ? BoxDecoration(color: PcColors.panel, borderRadius: PcRadius.group) : BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
       child: Column(children: [
         // The slider below already speaks the title and the value.
         ExcludeSemantics(
@@ -352,7 +352,7 @@ class SliderRow extends StatelessWidget {
 /// Download quality); without it, a [GroupLabel]. [compact] is the Playback / Downloads
 /// spacing and a 76 px thumb; [background] changes the track colour (surface2 inside a sheet).
 class ChoiceRow extends StatelessWidget {
-  const ChoiceRow({super.key, required this.title, this.subtitle, required this.options, required this.selected, required this.onChanged, this.icon, this.compact = false, this.background = SereneColors.surface, this.segHeight, this.titleTop});
+  const ChoiceRow({super.key, required this.title, this.subtitle, required this.options, required this.selected, required this.onChanged, this.icon, this.compact = false, this._background, this.segHeight, this.titleTop});
   final String title;
   final String? subtitle;
   final List<String> options;
@@ -362,7 +362,8 @@ class ChoiceRow extends StatelessWidget {
   /// A [SereneIconData] (or an old Material [IconData]): switches the title to the icon line.
   final Object? icon;
   final bool compact;
-  final Color background;
+  final Color? _background;
+  Color get background => _background ?? SereneColors.surface;
 
   /// Drawn height of each choice in layout units; defaults to 40 real dp (36 when [compact]).
   /// Each choice still has a touch area of at least 48 real dp.
@@ -437,7 +438,7 @@ class _Seg extends StatelessWidget {
                   duration: SereneMotion.quick,
                   constraints: BoxConstraints(minHeight: height),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: i == selected ? SereneColors.ink : SereneColors.transparent, borderRadius: SereneRadii.pill),
+                  decoration: BoxDecoration(color: i == selected ? SereneColors.strong : SereneColors.transparent, borderRadius: SereneRadii.pill),
                   padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 8)),
                   child: SereneFitLabel(options[i],
                       style: i == selected ? SereneType.chipOn : SereneType.chip.copyWith(color: SereneColors.ink2)),

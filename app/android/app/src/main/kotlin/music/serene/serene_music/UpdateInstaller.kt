@@ -32,7 +32,7 @@ object UpdateInstaller {
     private const val NOTIFICATION_ID = 7312
     const val RESULT = "music.serene.UPDATE_RESULT"
 
-    /** Serene's screen is showing (MainActivity). */
+    /** Serene's screen is showing (SereneActivity). */
     @Volatile
     var visible = false
 

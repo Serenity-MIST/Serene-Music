@@ -165,7 +165,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     key: const Key('noBackups'),
     constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
     padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 20)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
     child: Row(children: [
       SereneIcon(SereneIcons.clock, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink2),
       SizedBox(width: SereneFit.realDp(context, 14)),
@@ -178,7 +178,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     return Container(
       constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.rowH)),
       padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 20), SereneFit.realDp(context, 8), SereneFit.realDp(context, 12), SereneFit.realDp(context, 8)),
-      decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
+      decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.pill),
       child: Row(children: [
         SereneIcon(SereneIcons.clock, size: SereneFit.realDp(context, SereneSizes.rowIcon), color: SereneColors.ink2),
         SizedBox(width: SereneFit.realDp(context, 14)),

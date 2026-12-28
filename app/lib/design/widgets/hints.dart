@@ -557,7 +557,7 @@ class _HintViewState extends State<_HintView> {
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
     final size = mq.size;
-    final margin = SereneSpace.gutter;
+    const margin = SereneSpace.gutter;
     final spot = widget.target.inflate(_pad);
     final radius = (spot.shortestSide / 2).clamp(0.0, 24.0);
     final bubbleW = (SereneFit.realDp(context, 260)).clamp(0.0, size.width - 2 * margin);

@@ -33,7 +33,7 @@ String _kind(FitItem it) {
 
 Widget _caption(String s) => Padding(
       padding: const EdgeInsets.only(bottom: 3),
-      child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Inter', fontSize: 9, color: SereneColors.ink3, decoration: TextDecoration.none)),
+      child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Inter', fontSize: 9, color: SereneColors.ink3, decoration: TextDecoration.none)),
     );
 
 Widget _column(List<FitItem> items, double scale, double height, GlobalKey content) {
@@ -50,7 +50,7 @@ Widget _column(List<FitItem> items, double scale, double height, GlobalKey conte
               key: content,
               padding: const EdgeInsets.all(10),
               child: Wrap(spacing: 12, runSpacing: 12, children: [
-                Padding(padding: const EdgeInsets.only(bottom: 4), child: SizedBox(width: 380, child: Text('text scale $scale', style: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700, color: SereneColors.amber, decoration: TextDecoration.none)))),
+                Padding(padding: const EdgeInsets.only(bottom: 4), child: SizedBox(width: 380, child: Text('text scale $scale', style: TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700, color: SereneColors.amber, decoration: TextDecoration.none)))),
                 for (final it in items)
                   SizedBox(
                     width: it.cap + (it.tight ? 0 : 0),
@@ -186,7 +186,7 @@ void main() {
         final c = ui.Canvas(rec);
         c.drawRect(ui.Rect.fromLTWH(0, 0, w, h), ui.Paint()..color = SereneColors.ground);
         void title(String s, double x) {
-          final tp = TextPainter(text: TextSpan(text: s, style: const TextStyle(fontFamily: 'Inter', fontSize: 24, fontWeight: FontWeight.w700, color: SereneColors.ink)), textDirection: TextDirection.ltr)..layout();
+          final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(fontFamily: 'Inter', fontSize: 24, fontWeight: FontWeight.w700, color: SereneColors.ink)), textDirection: TextDirection.ltr)..layout();
           tp.paint(c, Offset(x + 10, 6));
         }
         title('BEFORE', 0);

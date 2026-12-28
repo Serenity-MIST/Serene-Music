@@ -188,7 +188,7 @@ class CollapsingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gap = SereneSpace.gutter;
+    const gap = SereneSpace.gutter;
     final behind = backdrop ?? PageBackdrop.maybeOf(context);
     final page = MediaQuery.sizeOf(context).height;
     final soft = SereneFit.realDp(context, 16);
@@ -235,7 +235,7 @@ class CollapsingBar extends StatelessWidget {
               ),
               Positioned.fill(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: gap),
+                  padding: const EdgeInsets.symmetric(horizontal: gap),
                   child: Row(children: [
                     leading,
                     SizedBox(width: dp(16)),

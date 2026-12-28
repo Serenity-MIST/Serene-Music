@@ -8,10 +8,11 @@ import 'package:serene_music/design/design.dart';
 
 /// One icon (a [SereneIconData]). [color] tints it.
 class PIcon extends StatelessWidget {
-  const PIcon(this.icon, {super.key, required this.size, this.color = SereneColors.ink, this.semanticLabel});
+  const PIcon(this.icon, {super.key, required this.size, this._color, this.semanticLabel});
   final Object icon;
   final double size;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? SereneColors.ink;
   final String? semanticLabel;
 
   @override

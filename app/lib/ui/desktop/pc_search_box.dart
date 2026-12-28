@@ -245,7 +245,7 @@ class _PcSearchBoxState extends ConsumerState<PcSearchBox> {
             if (i == 0 || _hits[i - 1].group != h.group) Padding(padding: EdgeInsets.fromLTRB(px(10), px(i == 0 ? 6 : 10), px(10), px(4)), child: Text(h.group, style: PcType.meta)),
             _row(i, h),
           ],
-          Padding(padding: EdgeInsets.fromLTRB(px(4), px(8), px(4), 0), child: SizedBox(height: px(1), child: const ColoredBox(color: PcColors.line))),
+          Padding(padding: EdgeInsets.fromLTRB(px(4), px(8), px(4), 0), child: SizedBox(height: px(1), child: ColoredBox(color: PcColors.line))),
           Padding(
             padding: EdgeInsets.fromLTRB(px(10), px(9), px(10), px(5)),
             child: Wrap(

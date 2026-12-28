@@ -25,7 +25,7 @@ class _CountPainter extends CustomPainter {
 
 void main() {
   testWidgets('playing false: one still frame, no scheduled frames', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback, playing: false)));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback, playing: false)));
     await t.pumpAndSettle();
     expect(t.binding.hasScheduledFrame, isFalse);
     expect(_state(t).ticking, isFalse);
@@ -33,26 +33,26 @@ void main() {
   });
 
   testWidgets('reduced motion: no ticker, no frames', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback), reduced: true));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback), reduced: true));
     await t.pumpAndSettle();
     expect(t.binding.hasScheduledFrame, isFalse);
     expect(_state(t).ticking, isFalse);
   });
 
   testWidgets('TickerMode off: no frames; back on, it moves again', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback), tickers: false));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback), tickers: false));
     await t.pump(const Duration(milliseconds: 16));
     await t.pump(const Duration(seconds: 2));
     expect(t.binding.hasScheduledFrame, isFalse);
     expect(_state(t).motion, 0);
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback)));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback)));
     await t.pump(const Duration(milliseconds: 16));
     await t.pump(const Duration(seconds: 2));
     expect(_state(t).motion, 1);
   });
 
   testWidgets('app not resumed: ticker stops; resumed: it restarts', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback)));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback)));
     await t.pump(const Duration(milliseconds: 16));
     expect(_state(t).ticking, isTrue);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -65,7 +65,7 @@ void main() {
   });
 
   testWidgets('playing true: it advances, and the gradients are made once', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback, bpm: 60)));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback, bpm: 60)));
     await t.pump(const Duration(milliseconds: 16));
     await t.pump(const Duration(seconds: 2));
     final p1 = _state(t).pulse;
@@ -81,7 +81,7 @@ void main() {
 
   testWidgets('new colours make them again; a stable frame does not', (t) async {
     const other = SereneCoverColors(tint: Color(0xFF223344), accent: Color(0xFFAA5533), accent2: Color(0xFF55AA33));
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback, playing: false)));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback, playing: false)));
     await t.pumpAndSettle();
     expect(_state(t).gradientCount, 1);
     await t.pumpWidget(_host(const SereneAmbience(colors: other, playing: false)));

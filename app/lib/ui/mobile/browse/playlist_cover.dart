@@ -57,7 +57,7 @@ class PlaylistCover extends ConsumerWidget {
       Widget tile(ImageProvider i) => Image(
         image: i,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => const ColoredBox(color: SereneColors.surface2),
+        errorBuilder: (_, _, _) => ColoredBox(color: SereneColors.surface2),
       );
       Widget mosaic = ClipOval(
         child: SizedBox(

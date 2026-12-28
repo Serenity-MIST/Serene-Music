@@ -11,12 +11,12 @@ import '../../../tool/compare/harness.dart';
 
 Widget _page(bool after) => SereneScaffold(
       tint: SereneColors.tint,
-      body: ListView(padding: EdgeInsets.only(top: SereneSpace.screenTop), children: [
+      body: ListView(padding: const EdgeInsets.only(top: SereneSpace.screenTop), children: [
         MediaRow(
           title: 'New playlist',
           cover: after
               ? const CoverArt(icon: SereneIcons.plus, gradient: SereneCovers.north)
-              : const CoverArt(cover: SereneCover.north, child: SereneIcon(SereneIcons.plus, size: 44 * 88 / 96 / 1, color: SereneColors.ink2)),
+              : CoverArt(cover: SereneCover.north, child: SereneIcon(SereneIcons.plus, size: 44 * 88 / 96 / 1, color: SereneColors.ink2)),
         ),
       ]),
     );

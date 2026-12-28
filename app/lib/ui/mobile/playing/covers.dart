@@ -79,7 +79,7 @@ CoverLook deriveLook(String name, Gradient gradient, Color hi, Color hi2) {
 }
 
 final Map<String, CoverLook> coverLooks = {
-  'lowTide': const CoverLook(
+  'lowTide': CoverLook(
     name: 'lowTide',
     gradient: SereneCovers.lowTide,
     tint: SereneColors.tint,

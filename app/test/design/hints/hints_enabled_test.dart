@@ -17,7 +17,7 @@ Widget _app(bool enabled) => MaterialApp(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () {},
-              child: const SizedBox(width: 56, height: 56, child: ColoredBox(color: SereneColors.surface2)),
+              child: SizedBox(width: 56, height: 56, child: ColoredBox(color: SereneColors.surface2)),
             ),
           ),
         ),

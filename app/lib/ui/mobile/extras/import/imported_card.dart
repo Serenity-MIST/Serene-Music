@@ -36,7 +36,7 @@ class _ImportedCardState extends ConsumerState<ImportedCard> {
   @override
   Widget build(BuildContext context) => Container(
     padding: EdgeInsets.all(dp(36)),
-    decoration: const BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
+    decoration: BoxDecoration(color: SereneColors.surface, borderRadius: SereneRadii.group),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

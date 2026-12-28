@@ -133,7 +133,7 @@ class _Steps extends StatelessWidget {
           width: dp(96),
           height: dp(96),
           child: Stack(clipBehavior: Clip.none, children: [
-            Positioned(left: -dp(10), top: -dp(10), child: Container(width: dp(116), height: dp(116), decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground))),
+            Positioned(left: -dp(10), top: -dp(10), child: Container(width: dp(116), height: dp(116), decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground))),
             Container(
               decoration: BoxDecoration(shape: BoxShape.circle, color: done ? SereneColors.ink : now ? SereneColors.on : SereneColors.surface2),
               alignment: Alignment.center,
@@ -183,7 +183,7 @@ class _Viewfinder extends StatelessWidget {
             key: const Key('restoreTick'),
             width: dp(120) + dp(24),
             height: dp(120) + dp(24),
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground),
             alignment: Alignment.center,
             child: Container(
               width: dp(120),

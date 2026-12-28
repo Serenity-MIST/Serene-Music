@@ -118,7 +118,7 @@ class _StorageSizeDialogState extends State<StorageSizeDialog> {
           child: Stack(alignment: Alignment.center, children: [
             Container(
               height: SereneFit.realDp(context, SereneSizes.iconButton),
-              decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
+              decoration: BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
             ),
             Semantics(
               label: 'Size in GB',

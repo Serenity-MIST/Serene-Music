@@ -497,7 +497,7 @@ class _Columns extends ConsumerWidget {
                           ..set(PcColumns.start)
                           ..save();
                       },
-                      child: Center(child: SizedBox(width: px(1), height: px(14), child: const ColoredBox(color: PcColors.line))),
+                      child: Center(child: SizedBox(width: px(1), height: px(14), child: ColoredBox(color: PcColors.line))),
                     ),
                   ),
                 ),

@@ -72,7 +72,7 @@ Gradient coverFor(String? artworkUrl, String? id) {
 /// is FNV-1a, which is the same on every run (String.hashCode is not
 /// guaranteed to be). Pass a name when the id may change between visits.
 Gradient gradientFor(String? id) {
-  final all = SereneCovers.all;
+  const all = SereneCovers.all;
   if (id == null || id.isEmpty) return all.first;
   return all[stableHash(id) % all.length];
 }

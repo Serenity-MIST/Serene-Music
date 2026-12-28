@@ -29,9 +29,17 @@ abstract final class QuickShortcut {
 Future<void> installQuickShortcuts(void Function(String type) onShortcut) async {
   if (kIsWeb || !Platform.isAndroid) return;
   try {
-    const qa = QuickActions();
-    await qa.initialize(onShortcut);
-    await qa.setShortcutItems(const [
+    await const QuickActions().initialize(onShortcut);
+  } catch (_) {/* no plugin here: no shortcuts */}
+  await publishQuickShortcuts();
+}
+
+/// Hands the four shortcuts to Android. Again after the app icon changed: Android ties them
+/// to the launcher entry that was on, and drops them with it.
+Future<void> publishQuickShortcuts() async {
+  if (kIsWeb || !Platform.isAndroid) return;
+  try {
+    await const QuickActions().setShortcutItems(const [
       ShortcutItem(type: QuickShortcut.search, localizedTitle: 'Search'),
       ShortcutItem(type: QuickShortcut.liked, localizedTitle: 'Liked songs'),
       ShortcutItem(type: QuickShortcut.resume, localizedTitle: 'Resume'),

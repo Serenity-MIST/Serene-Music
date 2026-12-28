@@ -120,10 +120,10 @@ A real Windows app with its own layout: a mini player, a tray icon, media keys a
 <!-- code count: scripts/count-code.mjs -->
 <div align="center">
 
-### 222,253 lines of code in 983 files
+### 225,878 lines of code in 1,004 files
 
-<sub>Dart 105,656 · Rust 104,347 · JavaScript 7,438 · Kotlin 2,225 · C++ 1,410 · SQL 1,177</sub><br>
-<sub>54,789 of those lines are tests. Empty lines and generated files are not counted.</sub>
+<sub>Dart 109,015 · Rust 104,347 · JavaScript 7,559 · Kotlin 2,356 · C++ 1,424 · SQL 1,177</sub><br>
+<sub>55,659 of those lines are tests. Empty lines and generated files are not counted.</sub>
 
 </div>
 <!-- end of code count -->
@@ -170,7 +170,7 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/android/app/src/main/j
 # 2. build and install the app
 cd ../app
 flutter build apk --debug
-flutter install
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
 For Windows, the steps are in [`windows-build.yml`](.github/workflows/windows-build.yml): it builds the Rust core, the app and the installer, then installs and opens it.

@@ -26,7 +26,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.lang.ref.WeakReference
 
-class MainActivity : AudioServiceActivity() {
+class SereneActivity : AudioServiceActivity() {
     /** Opened over the lock screen by the alarm; taken back once the person leaves. */
     private var overLockScreen = false
     private var hadFocus = false

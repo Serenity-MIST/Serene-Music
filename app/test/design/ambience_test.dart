@@ -50,7 +50,7 @@ void main() {
       textDirection: TextDirection.ltr,
       child: RepaintBoundary(
         key: key,
-        child: const ColoredBox(color: SereneColors.ground, child: SereneAmbience(colors: green, playing: false)),
+        child: ColoredBox(color: SereneColors.ground, child: const SereneAmbience(colors: green, playing: false)),
       ),
     ));
     final data = await t.runAsync(() async {
@@ -82,7 +82,7 @@ void main() {
   }
 
   testWidgets('pulse eases up quickly and falls away slowly', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback, bpm: 60)));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback, bpm: 60)));
     await t.pump();
     final (lo, hi) = await _pulseRange(t, const Duration(seconds: 3));
     expect(hi, greaterThan(0.95));
@@ -151,7 +151,7 @@ void main() {
   });
 
   testWidgets('with disableAnimations the ticker does not run', (t) async {
-    await t.pumpWidget(_host(const SereneAmbience(colors: SereneCoverColors.fallback), disableAnimations: true));
+    await t.pumpWidget(_host(SereneAmbience(colors: SereneCoverColors.fallback), disableAnimations: true));
     await t.pump();
     expect(_state(t).ticking, isFalse);
     expect(t.binding.hasScheduledFrame, isFalse);
@@ -184,9 +184,9 @@ void main() {
   });
 
   testWidgets('a new cover crossfades over about 800 ms then the ticker rests when paused', (t) async {
-    const a = SereneCoverColors.fallback;
+    final a = SereneCoverColors.fallback;
     const b = SereneCoverColors(tint: Color(0xFF203040), accent: Color(0xFFAA5544), accent2: Color(0xFFEECC88));
-    await t.pumpWidget(_host(const SereneAmbience(colors: a, playing: false)));
+    await t.pumpWidget(_host(SereneAmbience(colors: a, playing: false)));
     await t.pump();
     expect(_state(t).ticking, isFalse);
     await t.pumpWidget(_host(const SereneAmbience(colors: b, playing: false)));

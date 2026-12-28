@@ -118,7 +118,7 @@ class _AskPageState extends ConsumerState<AskPage> {
             child: Container(
               constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.searchField)),
               padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, SereneSizes.gutter), vertical: dp(16)),
-              decoration: const BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
+              decoration: BoxDecoration(color: SereneColors.field, borderRadius: SereneRadii.pill),
               alignment: Alignment.centerLeft,
               child: TextField(
                 key: const Key('askField'),

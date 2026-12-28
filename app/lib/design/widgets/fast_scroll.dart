@@ -251,7 +251,7 @@ class _SereneFastScrollState extends State<SereneFastScroll> with TickerProvider
                       constraints: BoxConstraints(minWidth: bubbleSize, minHeight: bubbleSize),
                       padding: EdgeInsets.symmetric(horizontal: SereneFit.realDp(context, 14)),
                       alignment: Alignment.center,
-                      decoration: const ShapeDecoration(color: SereneColors.ink, shape: StadiumBorder()),
+                      decoration: ShapeDecoration(color: SereneColors.ink, shape: const StadiumBorder()),
                       child: Text(
                         _label,
                         maxLines: 1,

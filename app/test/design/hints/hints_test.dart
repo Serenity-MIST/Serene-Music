@@ -25,7 +25,7 @@ Widget _btn(String id, {String? text, Key? key, double size = 56, HintSide side 
         key: key,
         behavior: HitTestBehavior.opaque,
         onTap: () {},
-        child: SizedBox(width: size, height: size, child: const ColoredBox(color: SereneColors.surface2)),
+        child: SizedBox(width: size, height: size, child: ColoredBox(color: SereneColors.surface2)),
       ),
     );
 
@@ -245,7 +245,7 @@ void main() {
   testWidgets('a target adds no size', (t) async {
     await t.pumpWidget(_app(const Center(child: SizedBox(width: 50, height: 40, child: ColoredBox(color: Colors.red)))));
     final plain = t.getSize(find.byType(ColoredBox).last);
-    await t.pumpWidget(_app(Center(child: SereneHintTarget(id: 'x', text: 'x', child: const SizedBox(width: 50, height: 40, child: ColoredBox(color: Colors.red))))));
+    await t.pumpWidget(_app(const Center(child: SereneHintTarget(id: 'x', text: 'x', child: SizedBox(width: 50, height: 40, child: ColoredBox(color: Colors.red))))));
     expect(t.getSize(find.byType(ColoredBox).last), plain);
     expect(t.getSize(find.byType(SereneHintTarget)), plain);
   });

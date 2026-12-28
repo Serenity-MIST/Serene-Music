@@ -43,6 +43,7 @@ import '../pc_songs.dart' show showSongMenu;
 import '../pc_tiles.dart';
 import 'pc_collection.dart' show PcDownloads;
 import 'pc_page.dart';
+import 'package:serene_music/design/theme/skin.dart';
 
 enum _Show { all, mixes, playlists, albums, artists }
 
@@ -375,7 +376,7 @@ class _Week extends StatelessWidget {
                         child: Container(
                           width: px(18),
                           height: px(6 + 66 * min / most),
-                          decoration: BoxDecoration(color: i == w.days.length - 1 ? SereneColors.on : PcTheme.now.value.tone(0.32, 0.6), borderRadius: BorderRadius.circular(px(9))),
+                          decoration: BoxDecoration(color: i == w.days.length - 1 ? SereneColors.on : Skin.or(PcTheme.worn.tone(0.32, 0.6), (s) => s.dim), borderRadius: BorderRadius.circular(px(9))),
                         ),
                       ),
                     ),

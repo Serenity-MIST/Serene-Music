@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:serene_music/design/theme/skin.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -58,13 +59,13 @@ class RecapPage extends ConsumerWidget {
 }
 
 /// The PC keeps glows off its pages.
-BoxDecoration get _recapBack => isDesktop ? const BoxDecoration(color: SereneColors.ground) : const BoxDecoration(gradient: _recapGradient);
+BoxDecoration get _recapBack => isDesktop ? BoxDecoration(color: SereneColors.ground) : BoxDecoration(gradient: _recapGradient);
 
-const _recapGradient = RadialGradient(
-  center: Alignment(0, -0.64),
+RadialGradient get _recapGradient => RadialGradient(
+  center: const Alignment(0, -0.64),
   radius: 1.541,
-  colors: [SereneColors.recapWine, SereneColors.recapPlum, SereneColors.ground],
-  stops: [0, 0.38, 0.75],
+  colors: [Skin.or(SereneColors.recapWine, (s) => s.wash), Skin.or(SereneColors.recapPlum, (s) => s.panel), SereneColors.ground],
+  stops: const [0, 0.38, 0.75],
 );
 
 class _CloseButton extends StatelessWidget {
@@ -297,7 +298,7 @@ class _Bars extends StatelessWidget {
       child: SizedBox(
         height: dp(10),
         child: Stack(children: [
-          Container(decoration: const BoxDecoration(color: SereneColors.ghostLine, borderRadius: SereneRadii.pill)),
+          Container(decoration: BoxDecoration(color: SereneColors.ghostLine, borderRadius: SereneRadii.pill)),
           Positioned.fill(child: fill),
         ]),
       ),

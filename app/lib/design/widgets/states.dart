@@ -18,7 +18,7 @@ class OfflinePill extends StatelessWidget {
         child: Container(
           constraints: BoxConstraints(minHeight: SereneFit.realDp(context, SereneSizes.pillButtonSmall)),
           padding: EdgeInsets.fromLTRB(SereneFit.realDp(context, 14), 0, SereneFit.realDp(context, 18), 0),
-          decoration: const BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
+          decoration: BoxDecoration(color: SereneColors.fill, borderRadius: SereneRadii.pill),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             SereneIcon(SereneIcons.cloudOff, size: SereneFit.realDp(context, 22), color: SereneColors.ink2),
             SizedBox(width: SereneFit.realDp(context, 10)),
@@ -129,7 +129,7 @@ class ErrorState extends StatelessWidget {
               child: Stack(clipBehavior: Clip.none, children: [
                 Container(
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.surface),
                   child: SereneIcon(SereneIcons.disc, size: dp(130), color: SereneColors.ink2),
                 ),
                 Positioned(
@@ -140,8 +140,8 @@ class ErrorState extends StatelessWidget {
                     width: dp(56),
                     height: dp(56),
                     alignment: Alignment.center,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground),
-                    child: Container(width: dp(40), height: dp(40), decoration: const BoxDecoration(shape: BoxShape.circle, color: SereneColors.bad)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.ground),
+                    child: Container(width: dp(40), height: dp(40), decoration: BoxDecoration(shape: BoxShape.circle, color: SereneColors.bad)),
                   ),
                 ),
               ]),
@@ -255,7 +255,7 @@ class LoadingSkeleton extends StatelessWidget {
         ]);
     return SingleChildScrollView(
       physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
+      padding: const EdgeInsets.symmetric(horizontal: SereneSpace.gutter),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(height: dp(36)),
         Row(children: [
