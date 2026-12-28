@@ -49,6 +49,23 @@ void main() {
     expect(lines.last, contains('not scrolling'));
   });
 
+  test('once a minute each page that moved says how smooth it was', () {
+    watch.frames([for (var i = 0; i < 30; i++) frame(i < 3 ? 20 : 8)]);
+    now = now.add(const Duration(seconds: 61));
+    ScreenNow.tab = 2;
+    watch.frames([frame(8)]);
+    expect(lines, ['smoothness: Home, 30 frames, 3 over 17 ms, 0 over 33 ms, worst 20 ms (build 20 / raster 5)']);
+  });
+
+  test('the frames of one effect', () {
+    watch.frames([frame(8), frame(8)]);
+    final began = DateTime.fromMicrosecondsSinceEpoch(at + 1000);
+    watch.frames([frame(8), frame(60), frame(8)]);
+    final s = watch.between(began, 0.1);
+    expect((s.frames, s.late33), (3, 1));
+    expect(watch.between(began.add(const Duration(seconds: 5)), 1).toString(), 'no frames');
+  });
+
   test('a freeze is said at once', () {
     watch.frames([frame(8), frame(1190, 50)]);
     expect(lines.single, 'slow: Home, not scrolling, 1 of 2 frames over 33 ms, worst 1190 ms, build 1190 / raster 50');

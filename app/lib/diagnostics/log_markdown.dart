@@ -41,6 +41,7 @@ const logCategories = <String>[
   'Import',
   'App screens',
   'Slow moments',
+  'Themes',
   'Calls to the core',
   'Settings',
   'Other',
@@ -59,6 +60,7 @@ String categoryOf(String source, String text) {
   if (s.startsWith('[core-call]')) return 'Calls to the core';
   if (s.startsWith('[settings]')) return 'Settings';
   if (s.startsWith('[page-error]')) return 'App screens';
+  if (s.startsWith('[theme]') || source == 'theme') return 'Themes';
   bool has(List<String> words) => words.any(s.contains);
   if (has(['app-exit', 'memory', 'flutter-error', 'platform-error', 'crash', 'log started', 'lifecycle', 'core started', 'panicked', 'in the same process', '[phone', '[windows]', 'mpv_guard'])) {
     return 'Crashes and app closes';
