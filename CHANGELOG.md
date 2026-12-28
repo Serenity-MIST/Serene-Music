@@ -4,6 +4,10 @@ All notable changes to Serene Music. Newest first.
 
 ## [Unreleased]
 
+## [1.1.3] (28 Dec 2026)
+
+Everything from the five test versions below, and a little more.
+
 ### Added
 - **The size of each theme effect:** Off, Small, Normal or Large for taps, tabs, pages, play, next, like and the rest, in Imported themes. It works with every theme, and the effect plays when you choose
 

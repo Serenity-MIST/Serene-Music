@@ -124,10 +124,10 @@ The [privacy policy](PRIVACY.md) says exactly what is kept, where, and who can s
 <!-- code count: scripts/count-code.mjs -->
 <div align="center">
 
-### 228,531 lines of code in 1,017 files
+### 228,726 lines of code in 1,017 files
 
-<sub>Dart 110,078 · Rust 105,619 · JavaScript 7,668 · Kotlin 2,356 · C++ 1,544 · SQL 1,266</sub><br>
-<sub>56,008 of those lines are tests. Empty lines and generated files are not counted.</sub>
+<sub>Dart 110,224 · Rust 105,649 · JavaScript 7,687 · Kotlin 2,356 · C++ 1,544 · SQL 1,266</sub><br>
+<sub>56,052 of those lines are tests. Empty lines and generated files are not counted.</sub>
 
 </div>
 <!-- end of code count -->
