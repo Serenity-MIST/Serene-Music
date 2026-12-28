@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/desktop/desktop.dart';
+import '../../../core/desktop/pc_app_icon.dart';
+import '../../../core/device/app_icons.dart';
 import '../../../core/themes/theme_link.dart';
 import '../../../core/themes/theme_now.dart';
 import '../../../core/themes/theme_package.dart';
@@ -84,9 +88,11 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
   });
 
   Future<void> _wear(ThemeShop shop, ThemeChoice to, {KeptTheme? kept, ThemeCue? cue = ThemeCue.theme}) async {
+    final was = ThemeNow.instance.choice.value.key;
     final on = await ThemeNow.instance.wear(to, shop, kept: kept);
     await shop.choose(on);
     if (cue != null) ThemeEffects.instance.cue(cue);
+    if (isDesktop && was != on.key) unawaited(PcAppIcon.wear(ThemeNow.instance.theme.value));
   }
 
   void _choose(ThemeChoice to, {KeptTheme? kept, ThemeCue? cue = ThemeCue.theme}) {
@@ -176,6 +182,12 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
       ]),
       SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
       MkGroup(children: [
+        // On a PC the icon comes with the theme; Android may take it off the home screen.
+        if (PcAppIcon.madeFor(t) case final String icon when !isDesktop && (ref.watch(appIconProvider).value ?? icon) != icon)
+          MkItem(key: const Key('themeIcon'), title: 'Use its app icon too', subtitle: 'You may have to put the icon back on your home screen.', onTap: () => _work('icon', (_) async {
+            await ref.read(appIconsProvider).choose(icon);
+            ref.invalidate(appIconProvider);
+          })),
         if (_newer[t.key] case final ThemeOffer n)
           MkItem(title: 'Update to version ${n.package.version}', subtitle: _busy == t.key ? _progress : 'From ${n.link.page}', onTap: () => _add(n), trailing: SereneIcon(SereneIcons.download, size: SereneFit.realDp(context, SereneSizes.chevron), color: SereneColors.on))
         else if (t.link != null)

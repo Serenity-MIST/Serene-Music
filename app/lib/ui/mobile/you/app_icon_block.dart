@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop/desktop.dart';
 import '../../../core/device/app_icons.dart';
 import '../../../design/design.dart';
 import '../shell/quick_shortcuts.dart' show publishQuickShortcuts;
@@ -12,8 +13,7 @@ import 'setting_anchor.dart';
 import 'settings_registry.dart';
 import 'you_common.dart';
 
-/// Look and feel: the app icon (three pictures) and a shortcut for the home screen.
-/// Android phones only.
+/// Look and feel: the app icon (three pictures), and on a phone a shortcut for the home screen.
 class AppIconBlock extends ConsumerStatefulWidget {
   const AppIconBlock({super.key, required this.entry});
   final SettingEntry entry;
@@ -48,7 +48,7 @@ class _AppIconBlockState extends ConsumerState<AppIconBlock> {
     if (!mounted) return;
     ref.invalidate(appIconProvider);
     // The long-press shortcuts belonged to the old icon.
-    unawaited(publishQuickShortcuts());
+    if (!isDesktop) unawaited(publishQuickShortcuts());
   }
 
   Future<void> _add() async {

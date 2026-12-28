@@ -13,10 +13,12 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../bridge/bridge.dart' as api;
+import '../../diagnostics/app_log.dart';
 import '../../diagnostics/pc_watch.dart';
 import '../device/device_links.dart' show appLog;
 import '../player/player_types.dart' show PlayerSnapshot;
 import '../player/serene_player.dart';
+import 'pc_app_icon.dart';
 import 'taskbar_progress.dart';
 
 const trayKey = 'pc_keep_in_tray';
@@ -216,7 +218,8 @@ class DesktopWindow with WindowListener, TrayListener {
   Future<void> _setTray(bool on) async {
     if (on == _tray) return;
     if (on) {
-      await trayManager.setIcon('assets/logo/tray.ico');
+      await _picture();
+      PcAppIcon.shown.addListener(_newPicture);
       if (Platform.isWindows) await trayManager.setToolTip('Serene Music');
       await _setMenu(_player.snapshot.playing);
       _watch = _player.snapshots.listen((p) {
@@ -224,6 +227,7 @@ class DesktopWindow with WindowListener, TrayListener {
       });
       trayManager.addListener(this);
     } else {
+      PcAppIcon.shown.removeListener(_newPicture);
       await _watch?.cancel();
       _menuPlaying = null;
       trayManager.removeListener(this);
@@ -231,6 +235,9 @@ class DesktopWindow with WindowListener, TrayListener {
     }
     _tray = on;
   }
+
+  static Future<void> _picture() => trayManager.setIcon(PcAppIcon.shown.value.isEmpty ? 'assets/logo/tray.ico' : PcAppIcon.shown.value);
+  static void _newPicture() => unawaited(_try(_picture));
 
   Future<void> _setMenu(bool playing) {
     _menuPlaying = playing;
@@ -263,6 +270,10 @@ class DesktopWindow with WindowListener, TrayListener {
     // Quitting must work even if one of these does not answer.
     try {
       await _keep().timeout(const Duration(seconds: 1));
+    } catch (_) {}
+    // Out of sight at once; what is left to do needs no window.
+    await _try(() => windowManager.hide().timeout(const Duration(seconds: 1)));
+    try {
       if (_player.snapshot.playing) await _player.pause().timeout(const Duration(seconds: 1));
       if (_tray) await trayManager.destroy().timeout(const Duration(seconds: 1));
     } catch (_) {}
@@ -272,6 +283,13 @@ class DesktopWindow with WindowListener, TrayListener {
       appLog('[window] before the end: ${e.runtimeType}');
     }
     await PcWatch.closed().timeout(const Duration(seconds: 1), onTimeout: () {});
+    if (Platform.isWindows) {
+      // Everything is saved. Taking the drawing engine apart crashed inside it, and the
+      // window said "Not responding" for 15 seconds: Windows clears up after us instead.
+      appLog('[window] the end');
+      await AppLog.flush().timeout(const Duration(seconds: 1), onTimeout: () {});
+      await _try(() => _device.invokeMethod<void>('end').timeout(const Duration(seconds: 2)));
+    }
     await windowManager.destroy();
   }
 

@@ -16,6 +16,7 @@ import 'core/bridge/bridge.dart';
 import 'core/desktop/desktop.dart';
 import 'core/desktop/desktop_window.dart';
 import 'core/desktop/pc_certificates.dart';
+import 'core/desktop/pc_app_icon.dart';
 import 'core/themes/theme_now.dart';
 import 'design/theme/effects.dart';
 import 'core/device/device_links.dart';
@@ -130,6 +131,7 @@ Future<Widget> _boot() async {
     );
     if (isDesktop) await _loadPcTheme();
     if (isDesktop) await DesktopWindow.start(player);
+    if (Platform.isWindows) unawaited(PcAppIcon.begin());
     // Once the app is up (not before it can show).
     unawaited(Future<void>(() => _afterBoot(container)));
     return UncontrolledProviderScope(
