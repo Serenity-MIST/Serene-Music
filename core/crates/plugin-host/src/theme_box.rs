@@ -326,6 +326,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_size_the_person_wants_is_kept_while_it_runs() {
+        let b = open("serene.on('page', (e) => serene.animate(1, (pen) => pen.sprite('petal', e.x, e.y, 40)));").await.unwrap();
+        // About the middle of what was pressed.
+        let f = b
+            .frame(input(
+                0.0,
+                r#"{"name":"page","x":10,"y":20,"size":0.5,"box":{"x":30,"y":40,"width":8,"height":8}}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            f.ops[..12],
+            [
+                7.0, 30.0, 40.0, 0.0, 0.5, 0.5, 7.0, -30.0, -40.0, 0.0, 1.0, 1.0
+            ]
+        );
+        assert_eq!(f.ops[16], 40.0);
+        assert_eq!(f.ops[f.ops.len() - 2..], [8.0, 8.0]);
+        // The next one has its own size; this one only its pictures.
+        let f = b
+            .frame(input(
+                0.1,
+                r#"{"name":"page","x":10,"y":20,"size":0.5,"each":true}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(f.ops[0], 7.0);
+        assert_eq!(f.ops[25..30], [1.0, 0.0, 10.0, 20.0, 20.0]);
+    }
+
+    #[tokio::test]
     async fn every_drawing_word_works() {
         let b = open(
             "serene.on('tap', () => { serene.play('spark', 1, 2); serene.animate(1, (pen) => {

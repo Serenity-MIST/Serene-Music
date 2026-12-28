@@ -131,6 +131,30 @@ void main() {
     expect(find.byKey(const Key('theme:me.plum')), findsOneWidget, reason: 'it is still kept');
   });
 
+  for (final pc in [false, true]) {
+    testWidgets('an effect is made smaller and stays so${pc ? ', on a PC' : ''}', (t) async {
+      await open(t, pc: pc);
+      await add(t);
+      expect(find.byKey(const Key('size:shuffle')), findsNothing, reason: 'this theme has none');
+      final row = find.byKey(const Key('size:like'));
+      await t.ensureVisible(row);
+      if (pc) {
+        await t.tap(find.descendant(of: row, matching: find.text('Normal')));
+        await settle(t);
+        await t.tap(find.text('Small').last);
+      } else {
+        await t.tap(find.descendant(of: row, matching: find.text('S')));
+      }
+      await settle(t);
+      expect((await t.runAsync(shop.chosen))!.sizes, {ThemeMove.like: ThemeSize.small});
+      await t.tap(find.byKey(const Key('part:effects')));
+      await settle(t);
+      await t.pump(const Duration(seconds: 2));
+      expect(find.byKey(const Key('size:like')), findsNothing, reason: 'no effects, no sizes');
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('an update is offered and put on', (t) async {
     await open(t);
     await add(t);
@@ -219,6 +243,22 @@ void main() {
       await t.tap(find.text('press'));
       await t.pump(const Duration(milliseconds: 50));
       expect(fx.pieces, 0);
+    });
+
+    testWidgets('each one is as large as the user wants it, or left out', (t) async {
+      await wear(t);
+      await stage(t);
+      final shown = <double>[];
+      for (final z in ThemeSize.values) {
+        ThemeNow.instance.choice.value = ThemeNow.instance.choice.value.sized(ThemeMove.like, z);
+        fx.clear();
+        fx.cue(ThemeCue.like, at: const Offset(50, 50));
+        shown.add(fx.scales.firstOrNull ?? 0);
+      }
+      expect(shown, [0, 0.6, 1, 1.4]);
+      fx.clear();
+      fx.cue(ThemeCue.tap, at: const Offset(50, 50));
+      expect(fx.scales.toSet(), {1.0}, reason: 'the others stay as they were');
     });
 
     testWidgets('a song that starts by itself throws nothing', (t) async {

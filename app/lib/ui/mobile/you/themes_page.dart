@@ -180,6 +180,17 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
               onChanged: (v) => _choose(choice.to(off: v ? choice.off.difference({part}) : {...choice.off, part}), kept: t, cue: null),
             ),
       ]),
+      if (!choice.off.contains(ThemePart.effects) && _moves(t.package, choice).isNotEmpty) ...[
+        const MkLabel('Size of each effect', bold: true),
+        Padding(
+          padding: EdgeInsets.fromLTRB(isDesktop ? 0 : SereneFit.realDp(context, SereneSizes.gapGroup), 0, 0, px(6)),
+          child: const MkSubtitle('Choose one and it plays, so you can see how large it is.'),
+        ),
+        MkGroup(children: [
+          for (final m in _moves(t.package, choice))
+            _SizeRow(key: Key('size:${m.name}'), move: m, size: choice.sizeOf(m), onChanged: (s) => _resize(choice.sized(m, s), m)),
+        ]),
+      ],
       SizedBox(height: SereneFit.realDp(context, SereneSizes.gapGroup)),
       MkGroup(children: [
         // On a PC the icon comes with the theme; Android may take it off the home screen.
@@ -200,6 +211,24 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
       },
     ];
   }
+
+  /// The pictures stay as they are, so nothing is read again; the effect plays once to show it.
+  Future<void> _resize(ThemeChoice to, ThemeMove m) async {
+    SereneHaptics.toggle();
+    ThemeNow.instance.choice.value = to;
+    ThemeEffects.instance.cue(m.cues.first);
+    try {
+      await (await ref.read(themeShopProvider.future)).choose(to);
+    } catch (e) {
+      if (mounted) showSereneMessage(context, 'Could not save that. It is back to how it was when Serene opens again.');
+    }
+  }
+
+  /// What this theme answers and the switches above leave on.
+  static List<ThemeMove> _moves(ThemePackage p, ThemeChoice choice) => [
+    for (final m in ThemeMove.values)
+      if ((m != ThemeMove.move || isDesktop) && m.cues.any((c) => !choice.off.contains(ThemePart.of(c)) && [?p.dark, ?p.light].any((s) => s.effects.containsKey(c.name)))) m,
+  ];
 
   static List<Widget> _news(Iterable<ThemeChange> changes) => [
     if (changes.isNotEmpty) const MkLabel("What's new", bold: true),
@@ -251,6 +280,25 @@ class _ThemesPageState extends ConsumerState<ThemesPage> {
       action: _busy == key ? _progress : have == null ? 'Add' : same ? 'Add again' : 'Update',
       onTap: _busy == null ? () => _add(o) : null,
     );
+  }
+}
+
+/// One effect and how large it is.
+class _SizeRow extends StatelessWidget {
+  const _SizeRow({super.key, required this.move, required this.size, required this.onChanged});
+  final ThemeMove move;
+  final ThemeSize size;
+  final ValueChanged<ThemeSize> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final control = SereneSegmented<ThemeSize>(segments: [for (final s in ThemeSize.values) SereneSegment(s, isDesktop ? s.label : s.short)], selected: size, onChanged: onChanged);
+    if (isDesktop) return MkItem(title: move.label, trailing: SizedBox(width: px(180), child: control));
+    final pad = SereneFit.realDp(context, SereneSizes.gapGroup);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      MkItem(title: move.label),
+      Padding(padding: EdgeInsets.fromLTRB(pad, 0, pad, pad), child: control),
+    ]);
   }
 }
 

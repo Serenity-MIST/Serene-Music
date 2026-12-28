@@ -89,6 +89,9 @@ class ThemeEffects {
   /// Which of them the user left on.
   bool Function(ThemeCue cue) allowed = (_) => true;
 
+  /// How large the user wants each of them, 1 as the theme's maker made it.
+  double Function(ThemeCue cue) sizeOf = (_) => 1;
+
   /// "Remove animations" is on.
   bool calm = false;
   Size size = Size.zero;
@@ -105,6 +108,8 @@ class ThemeEffects {
 
   @visibleForTesting
   int get pieces => _pieces.length;
+  @visibleForTesting
+  Iterable<double> get scales => _pieces.map((p) => p.scale);
 
   /// How many of the app's own cues were played; tells a plain tap from one that did something.
   int get cues => _cues;
@@ -182,8 +187,13 @@ class ThemeEffects {
       _lastTrail = p;
     }
     final where = at ?? (box != null && !box.inflate(24).contains(pointer) ? box.center : pointer);
-    if (code?.answers.contains(cue.name) ?? false) return tell(cue.name, where, box: box);
-    play(cue.name, at: where, box: box);
+    if (code?.answers.contains(cue.name) ?? false) {
+      final k = sizeOf(cue);
+      // What runs over the screen or along with the finger stays in its place; only its pictures change.
+      final each = switch (cue) { ThemeCue.drag || ThemeCue.move || ThemeCue.mode || ThemeCue.theme => true, _ => false };
+      return tell(cue.name, where, box: box, more: {if (k != 1) 'size': k, if (k != 1 && each) 'each': true});
+    }
+    play(cue.name, at: where, box: box, by: sizeOf(cue));
   }
 
   /// Lets the theme's code know of something, and keeps the frames coming while it draws.
@@ -195,7 +205,8 @@ class ThemeEffects {
   }
 
   /// [scale] enlarges all of it about [at], for a window much bigger than a phone.
-  void play(String name, {required Offset at, Rect? box, double scale = 1}) {
+  /// [by] is how large the user wants it: each layer about its own middle.
+  void play(String name, {required Offset at, Rect? box, double scale = 1, double by = 1}) {
     final e = side?.effects[name];
     if (e == null || calm) return;
     _names.add(name);
@@ -206,7 +217,15 @@ class ThemeEffects {
         'element' when box != null => box.center,
         _ => at,
       };
-      _layer(l, p, box == null ? 20 : math.min(box.width, box.height) / 2);
+      final from = _pieces.length;
+      _layer(l, p, box == null ? 20 : math.min(box.width, box.height) / 2, by);
+      // Pictures that cross the screen still cross all of it, and a sweep still reaches the corners.
+      if (by == 1 || l.kind == 'flock' || l.kind == 'sweep') continue;
+      for (final x in _pieces.skip(from)) {
+        x
+          ..about = p
+          ..scale = by;
+      }
     }
     if (scale != 1) {
       for (final p in _pieces.skip(before)) {
@@ -337,7 +356,7 @@ class ThemeEffects {
       ..color = Color.from(alpha: o, red: 0, green: 0, blue: 0));
   }
 
-  void _layer(EffectLayer l, Offset p, double rx) {
+  void _layer(EffectLayer l, Offset p, double rx, double by) {
     final n = _Nums(l.of, _rnd);
     switch (l.kind) {
       case 'burst':
@@ -353,7 +372,7 @@ class ThemeEffects {
       case 'beam':
         _beam(n, p);
       case 'flock':
-        _flock(n);
+        _flock(n, by);
       case 'sweep':
         _sweep(n, p);
     }
@@ -507,7 +526,7 @@ class ThemeEffects {
   }
 
   /// Pictures that cross the whole screen, for a change of theme or of light and dark.
-  void _flock(_Nums n) {
+  void _flock(_Nums n, double by) {
     final count = _some(n.n('count', 18, least: 0, most: 80)), up = n.of['from'] == 'bottom', down = n.of['from'] == 'top', spread = n.n('spread', 20), window = n.n('window', 0.5, least: 0, most: 4), opacity = n.opacity, straight = n.of['ease'] == 'lin';
     final angle = n.n('angle', up ? -90 : down ? 90 : 0), w = size.width, h = size.height;
     for (var k = 0; k < count; k++) {
@@ -520,7 +539,7 @@ class ThemeEffects {
         c.translate(from.dx + math.cos(a) * far * e + math.sin(age * 3 + phase) * sway, from.dy + math.sin(a) * far * e + math.cos(age * 2.4 + phase) * sway);
         c.rotate((rot + spin * age) * _d);
         if (flap > 0) c.scale(0.25 + 0.75 * math.cos(age * flap * math.pi + phase).abs(), 1);
-        drawSprite(c, i, s, opacity);
+        drawSprite(c, i, s * by, opacity);
       });
     }
   }

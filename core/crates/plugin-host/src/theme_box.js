@@ -3,6 +3,11 @@
 (() => {
   'use strict';
   const MOST = 60000, WORDS = 60, LONGEST = 12, AT_ONCE = 160;
+  // The size the user wants for what is running now, and how it is reached.
+  const PLAIN = { by: 1, each: false, x: 0, y: 0 };
+  let now = PLAIN;
+  // These play where the finger was, the others round what was pressed.
+  const AT_FINGER = new Set(['tap', 'song', 'drop']);
   let out = [], words = [], heard = {}, running = [], opened = 0;
   const names = __setup.sprites, at = new Map(names.map((n, i) => [n, i]));
   const num = (v, or) => (typeof v === 'number' && v - v === 0 ? v : or);
@@ -28,14 +33,15 @@
     return words.push(String(s).slice(0, 80)) - 1;
   };
   const BLEND = { normal: 0, screen: 1, add: 2, multiply: 3, overlay: 4, lighten: 5, 'soft-light': 6 };
+  const pic = () => (now.each ? now.by : 1);
   const pen = Object.freeze({
     sprite(name, x, y, width, o = {}) {
       const i = at.get(name);
       if (i === undefined) return;
-      add(1, i, x, y, width, num(o.turn, 0), num(o.opacity, 1), BLEND[o.blend] || 0, num(o.scaleX, 1), num(o.scaleY, 1), num(o.frame, -1));
+      add(1, i, x, y, num(width, 0) * pic(), num(o.turn, 0), num(o.opacity, 1), BLEND[o.blend] || 0, num(o.scaleX, 1), num(o.scaleY, 1), num(o.frame, -1));
     },
-    circle(x, y, r, c, o = {}) { add(2, x, y, r, colour(c), num(o.line, 0), num(o.opacity, 1), BLEND[o.blend] || 0); },
-    glow(x, y, r, c, o = {}) { add(3, x, y, r, colour(c), num(o.opacity, 1), BLEND[o.blend] || 0); },
+    circle(x, y, r, c, o = {}) { add(2, x, y, num(r, 0) * pic(), colour(c), num(o.line, 0), num(o.opacity, 1), BLEND[o.blend] || 0); },
+    glow(x, y, r, c, o = {}) { add(3, x, y, num(r, 0) * pic(), colour(c), num(o.opacity, 1), BLEND[o.blend] || 0); },
     rect(x, y, w, h, c, o = {}) { add(4, x, y, w, h, colour(c), num(o.round, 0), num(o.turn, 0), num(o.line, 0), num(o.opacity, 1), BLEND[o.blend] || 0); },
     // points: [x1, y1, x2, y2, ...]
     path(points, c, o = {}) {
@@ -70,7 +76,7 @@
     animate(seconds, draw) {
       if (typeof draw !== 'function') throw new Error('animate() needs a function');
       if (running.length >= AT_ONCE) running.shift();
-      const one = { life: Math.min(LONGEST, Math.max(0.02, num(seconds, 0.6))), age: 0, draw };
+      const one = { life: Math.min(LONGEST, Math.max(0.02, num(seconds, 0.6))), age: 0, draw, size: now };
       running.push(one);
       return { stop() { one.age = Infinity; } };
     },
@@ -100,9 +106,22 @@
     if (f.room > 0) room = f.room;
     screen.width = f.w; screen.height = f.h; pointer.x = f.x; pointer.y = f.y;
     for (const r of running) r.age += f.dt;
-    for (const e of f.events) if (heard[e.name]) heard[e.name](e);
+    for (const e of f.events) {
+      if (!heard[e.name]) continue;
+      const by = num(e.size, 1), at = AT_FINGER.has(e.name) ? e : e.box || e;
+      now = by === 1 ? PLAIN : { by, each: e.each === true, x: at.x, y: at.y };
+      heard[e.name](e);
+    }
     running = running.filter((r) => r.age < r.life);
-    for (const r of running.slice()) if (r.age < r.life) r.draw(pen, r.age / r.life, r.age, f.dt);
+    for (const r of running.slice()) {
+      if (r.age >= r.life) continue;
+      now = r.size;
+      const whole = now.by !== 1 && !now.each;
+      if (whole) { add(7, now.x, now.y, 0, now.by, now.by); add(7, -now.x, -now.y, 0, 1, 1); }
+      r.draw(pen, r.age / r.life, r.age, f.dt);
+      if (whole) { add(8); add(8); }
+    }
+    now = PLAIN;
     return { ops: out, words, busy: running.length > 0 };
   };
   return { frame, heard: () => Object.keys(heard) };
